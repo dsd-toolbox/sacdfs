@@ -274,6 +274,14 @@ mod linux {
         (r as isize, io::Error::last_os_error().raw_os_error().unwrap_or(0))
     }
 
+    /// Whether this process has no_new_privs set already (`NoNewPrivs: 1` in /proc/self/status).
+    /// If /proc cannot be read the answer is no: the case runs, and fails if it must.
+    fn no_new_privs_already_set() -> bool {
+        std::fs::read_to_string("/proc/self/status")
+            .map(|s| s.lines().any(|l| l.split_whitespace().eq(["NoNewPrivs:", "1"])))
+            .unwrap_or(false)
+    }
+
     fn eacces_without_privilege() {
         // No no_new_privs, and no capabilities at all: the install is refused.
         #[repr(C)]
@@ -360,11 +368,22 @@ mod linux {
             &ok,
             &namespaces_by_clone,
         );
-        case(
-            "no privilege and no no_new_privs: install fails with EACCES, process unfiltered",
-            &ok,
-            &eacces_without_privilege,
-        );
+        // The case needs a process that does not have no_new_privs yet (a container started with
+        // `no-new-privileges` has it, and the install then succeeds). It cannot be undone, so the
+        // case is skipped there, in a way scripts/check_skips.py reads: a job that does not expect it
+        // fails on it.
+        if no_new_privs_already_set() {
+            println!(
+                "SKIPPED deny_list::eacces_without_privilege: NoNewPrivs is already 1 in this process \
+                 (/proc/self/status), and the case needs a process without it"
+            );
+        } else {
+            case(
+                "no privilege and no no_new_privs: install fails with EACCES, process unfiltered",
+                &ok,
+                &eacces_without_privilege,
+            );
+        }
         case(
             "the production errno is EPERM; install returns the number of denied calls",
             &ok,
