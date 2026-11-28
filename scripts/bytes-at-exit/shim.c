@@ -13,7 +13,7 @@
  * original free: they carry no header, which free() recognises by the address (see `ours`).
  * Counting is atomic and lock-free, so threads are fine.
  *
- *   gcc -O2 -fPIC -shared -o libbytes-at-exit.so shim.c -ldl
+ *   gcc -O2 -fPIC -shared -o libbytes-at-exit.so shim.c -ldl -lpthread
  *   LD_PRELOAD=$PWD/libbytes-at-exit.so sacdfs ...
  *
  * BYTES_AT_EXIT_FILE=<path> appends the line to that file instead of stderr.
@@ -22,6 +22,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <pthread.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <stdatomic.h>
@@ -29,6 +30,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define HDR 16
@@ -186,6 +188,47 @@ void *valloc(size_t n) { return make(n, (size_t)sysconf(_SC_PAGESIZE)); }
 void *pvalloc(size_t n) {
     size_t pg = (size_t)sysconf(_SC_PAGESIZE);
     return make((n + pg - 1) & ~(pg - 1), pg);
+}
+
+/* BYTES_AT_EXIT_EVERY=<seconds>: a thread appends one line every that many seconds while the process runs:
+ *     bytes-sample pid=<pid> t=<seconds since start> live_bytes=<n> live_blocks=<n> peak_bytes=<n> allocs=<n>
+ * to BYTES_AT_EXIT_FILE (else stderr). Live bytes that stay flat while the resident size climbs is memory the
+ * allocator keeps, not memory the program holds. The thread allocates nothing (it only formats into a buffer
+ * on its own stack and writes), so it does not disturb the count. */
+static void *sampler(void *arg) {
+    long every = (long)(intptr_t)arg;
+    time_t t0 = time(NULL);
+    for (;;) {
+        sleep((unsigned)every);
+        char line[220];
+        int k = snprintf(line, sizeof line,
+                         "bytes-sample pid=%d t=%ld live_bytes=%lld live_blocks=%lld peak_bytes=%lld allocs=%lld\n",
+                         (int)getpid(), (long)(time(NULL) - t0), atomic_load(&live_bytes), atomic_load(&live_blocks),
+                         atomic_load(&peak), atomic_load(&allocs));
+        if (k <= 0) continue;
+        const char *path = getenv("BYTES_AT_EXIT_FILE");
+        int fd = 2;
+        if (path && *path) {
+            fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0600);
+            if (fd < 0) fd = 2;
+        }
+        ssize_t w = write(fd, line, (size_t)k);
+        (void)w;
+        if (fd != 2) close(fd);
+    }
+    return NULL;
+}
+
+__attribute__((constructor)) static void start_sampler(void) {
+    const char *e = getenv("BYTES_AT_EXIT_EVERY");
+    long every = e ? atol(e) : 0;
+    if (every <= 0) return;
+    pthread_t t;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&a, 64 * 1024);
+    if (pthread_create(&t, &a, sampler, (void *)(intptr_t)every) != 0) return;
 }
 
 __attribute__((destructor)) static void report(void) {

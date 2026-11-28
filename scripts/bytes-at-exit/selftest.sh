@@ -8,7 +8,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-gcc -O2 -Wall -Wextra -fPIC -shared -o "$work/libbytes-at-exit.so" "$here/shim.c" -ldl
+gcc -O2 -Wall -Wextra -fPIC -shared -o "$work/libbytes-at-exit.so" "$here/shim.c" -ldl -lpthread
 cat >"$work/t.c" <<'C'
 #include <stdint.h>
 #include <stdio.h>
