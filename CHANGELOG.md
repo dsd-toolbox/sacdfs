@@ -6,6 +6,12 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0-rc.1] - 2026-12-01
+
+This is a pre-release. The install guides, the Compose file, the Unraid template, the TrueNAS app and
+`:latest` stay on 0.9.1 (the last final release, by its digest) until 0.10.0 is released and they are pinned
+to its image; nothing installs this one by default.
+
 ### Added
 
 - **The upsampled view (`--upsample dsd128,dsd256`).** Opt-in: each disc's stereo area also shows as
@@ -2392,7 +2398,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0-rc.1...HEAD
+[0.10.0-rc.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.1
 [0.9.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.7.2...v0.8.0
