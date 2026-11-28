@@ -554,7 +554,7 @@ fn changed_since_read(d: &Dir) -> bool {
         DirKind::Source(s) => mtime_of(&s.path) != s.stamp.own,
         DirKind::Flat(_, top) => top.chain_changed(),
         DirKind::Folder(p, _) => mtime_of(p) != d.stamp.own,
-        DirKind::Image(_) | DirKind::Closed(_) | DirKind::Area(..) => false,
+        DirKind::Image(_) | DirKind::Closed(_) | DirKind::Area(..) | DirKind::Up(..) => false,
     }
 }
 
@@ -567,6 +567,8 @@ fn live(d: &Dir) -> bool {
         // Never re-read, but its mtime moves with the tags file: kept by the kernel no
         // longer than a re-read directory's.
         DirKind::Image(_) | DirKind::Closed(_) => crate::tags::installed(),
+        // The view is not re-read: with `--tags` it follows a tags file only after a remount.
+        DirKind::Up(..) => false,
     }
 }
 
@@ -589,6 +591,9 @@ pub enum DirKind {
     Folder(PathBuf, Vec<Sidecar>),
     /// The directory of one area: one file per track.
     Area(Arc<Disc>, usize),
+    /// A folder of the upsampled view: the DSF files of area `usize` (a stereo one) at the rate
+    /// `u32` (128 or 256).
+    Up(Arc<Disc>, usize, u32),
 }
 
 /// A directory entry.
@@ -655,7 +660,7 @@ impl Dir {
             DirKind::Folder(p, _) | DirKind::Closed(p) => Some(p),
             // An image's own directories move with its tags file (#81), noted under the
             // image's path (`Tree::bump`).
-            DirKind::Image(disc) | DirKind::Area(disc, _) => Some(&disc.path),
+            DirKind::Image(disc) | DirKind::Area(disc, _) | DirKind::Up(disc, ..) => Some(&disc.path),
         }
     }
 
@@ -886,6 +891,8 @@ pub enum Node {
     File(Arc<TrackFile>),
     /// A sidecar file passed through from SOURCE.
     Sidecar(Arc<SidecarFile>),
+    /// A file of the upsampled view.
+    Up(Arc<crate::upsample::UpFile>),
 }
 
 /// A sidecar file passed through: its bytes are its source file's.
@@ -982,6 +989,8 @@ pub struct Tree {
     art_epoch: AtomicU64,
     /// Art files of areas the kernel was told of lately, with when (#235).
     art_told: Mutex<HashMap<u64, Instant>>,
+    /// The upsampled view, if it is on: the rates and the cache.
+    upsample: Option<Arc<crate::upsample::Setup>>,
 }
 
 /// The images that hold their discs and files in memory, under a bound (#237), each looked at in
@@ -1084,6 +1093,7 @@ impl Tree {
             released: AtomicUsize::new(0),
             art_epoch: AtomicU64::new(0),
             art_told: Mutex::new(HashMap::new()),
+            upsample: None,
         }
     }
 
@@ -1126,8 +1136,9 @@ impl Tree {
         }
         let disc = match node {
             Node::File(f) => &f.disc,
+            Node::Up(u) => &u.plain.disc,
             Node::Dir(d) => match &d.kind {
-                DirKind::Image(disc) | DirKind::Area(disc, _) => disc,
+                DirKind::Image(disc) | DirKind::Area(disc, _) | DirKind::Up(disc, ..) => disc,
                 _ => return,
             },
             Node::Sidecar(_) => return,
@@ -1447,6 +1458,21 @@ impl Tree {
     pub fn with_pcm(mut self, pcm: &PcmConfig) -> Tree {
         self.wav_flavour = ident::wav_flavour(ident::pcm_flavour(pcm), self.output.samples_per_frame);
         self.wav_mtime_offset = ident::pcm_mtime_offset(pcm);
+        self
+    }
+
+    /// Stops the upsampled view's renders and removes what they had not finished (at exit).
+    pub fn close_upsample(&self) {
+        if let Some(u) = &self.upsample {
+            u.cache.close();
+        }
+    }
+
+    /// Turns the upsampled view on (`--upsample`): its folders appear beside each image's first
+    /// stereo area. Before the tree is shared.
+    #[must_use]
+    pub fn with_upsample(mut self, setup: Option<Arc<crate::upsample::Setup>>) -> Tree {
+        self.upsample = setup;
         self
     }
 
@@ -1783,7 +1809,7 @@ impl Tree {
                     paths.push(image);
                     images.push(image);
                 }
-                DirKind::Area(..) => {}
+                DirKind::Area(..) | DirKind::Up(..) => {}
             }
         }
         let gone = |p: &&Path| fs::symlink_metadata(p).is_err();
@@ -1894,7 +1920,7 @@ impl Tree {
         let Some(node) = self.loaded(ino) else { return true };
         match &*node {
             Node::Dir(d) => match &d.kind {
-                DirKind::Image(disc) | DirKind::Area(disc, _) => disc.current(),
+                DirKind::Image(disc) | DirKind::Area(disc, _) | DirKind::Up(disc, ..) => disc.current(),
                 _ => true,
             },
             _ => true,
@@ -1940,7 +1966,19 @@ impl Tree {
         match node {
             Node::Dir(_) => 0,
             Node::File(f) => ident::generation(f, self.wav_flavour),
+            Node::Up(u) => ident::up_generation(u.key()),
             Node::Sidecar(s) => s.generation,
+        }
+    }
+
+    /// The generation the kernel is told for `node` (FUSE entries): the real one ([`Tree::generation`]), except
+    /// for a view file, whose number is stable by name while its bytes follow the track's tag and image: the
+    /// kernel marks an inode bad when its number returns with another generation (#641), so it gets one fixed
+    /// value (1) and the real generation stays in NFS handles, which `ESTALE` on a change as they should.
+    pub fn kernel_generation(&self, node: &Node) -> u64 {
+        match node {
+            Node::Up(_) => 1,
+            _ => self.generation(node),
         }
     }
 
@@ -1951,6 +1989,7 @@ impl Tree {
         match node {
             Node::Dir(d) => self.dir_mtime(d),
             Node::File(f) => ident::mtime(f, self.wav_mtime_offset),
+            Node::Up(u) => ident::mtime(&u.plain, self.wav_mtime_offset),
             Node::Sidecar(s) => s.meta.mtime,
         }
     }
@@ -2222,6 +2261,7 @@ impl Tree {
             DirKind::Image(disc) => self.load_image(disc, at, &mut dedup, &mut out),
             DirKind::Flat(image, top) => self.load_flat(image, top, at, &mut dedup, &mut out, cx),
             DirKind::Area(disc, i) => self.load_area(disc, *i, at, &mut dedup, &mut out, cx),
+            DirKind::Up(disc, i, mult) => self.load_up(disc, *i, *mult, at, &mut dedup, &mut out),
         }
         out
     }
@@ -2426,6 +2466,58 @@ impl Tree {
                 continue;
             }
             out.push(Entry { name: dedup.unique(OsStr::new(name), false), ino, is_dir: true });
+        }
+        // The upsampled view (opt-in): a folder per rate beside the first stereo area. Nothing
+        // is rendered or even sized by listing it.
+        let Some(up) = &self.upsample else { return };
+        let Some((i, _)) = disc.toc().areas.iter().enumerate().find(|(_, a)| a.slot == Slot::TwoChannel)
+        else {
+            return;
+        };
+        for &mult in &up.mults {
+            let ino = ident::up_area(parent, mult);
+            let dir = Dir::new(DirKind::Up(disc.clone(), i, mult), disc.mtime, parent).with_stamp(*dir.stamp);
+            if !self.add(ino, Node::Dir(Box::new(dir))) {
+                continue;
+            }
+            let name = format!("{STEREO} [DSD{mult}]");
+            out.push(Entry { name: dedup.unique(OsStr::new(&name), false), ino, is_dir: true });
+        }
+    }
+
+    /// [`Tree::load`] for the view folder of area `i` of `disc` at `mult`: one DSF file per track
+    /// the plain area lists, in the same order and with the same names.
+    fn load_up(
+        &self,
+        disc: &Arc<Disc>,
+        i: usize,
+        mult: u32,
+        at: At<'_>,
+        dedup: &mut Deduper,
+        out: &mut Vec<Entry>,
+    ) {
+        let At { parent, .. } = at;
+        let (Some(up), Some(area)) = (&self.upsample, disc.toc().areas.get(i)) else { return };
+        let sectors = crate::area_data::data_sectors(disc, area);
+        for listed in crate::track_ranges::listed(area, sectors, self.output.pauses_kept) {
+            let Some(track) = &listed.track else { continue };
+            let spf = self.output.samples_per_frame;
+            let Some(plain) = TrackFile::with_pauses(disc.clone(), i, track, Format::Dsf, spf, false) else {
+                continue;
+            };
+            let name = track_file_name(track.number, track.text.title.as_deref(), Format::Dsf.extension());
+            let shown = format!("{}/{STEREO} [DSD{mult}]/{name}", disc.path.display());
+            let file = match crate::upsample::UpFile::new(Arc::new(plain), mult, shown, up) {
+                Ok(f) => f,
+                Err(e) => {
+                    log::warn!("{}: track {} not shown in DSD{mult}: {e}", disc.path.display(), track.number);
+                    continue;
+                }
+            };
+            let ino = ident::up_file(parent, track.number, mult);
+            if self.add(ino, Node::Up(Arc::new(file))) {
+                out.push(Entry { name: dedup.unique(OsStr::new(&name), true), ino, is_dir: false });
+            }
         }
     }
 
@@ -2802,6 +2894,7 @@ mod tests {
                 let (size, extra) = match &*node {
                     Node::File(f) => (f.size, format!("{} {:?}", f.header_len(), f.tag())),
                     Node::Sidecar(s) => (s.meta.size, String::new()),
+                    Node::Up(u) => (u.plan.size, format!("{:?}", u.plan.tag)),
                     Node::Dir(_) => (0, String::new()),
                 };
                 let mtime = tree.mtime(&node);

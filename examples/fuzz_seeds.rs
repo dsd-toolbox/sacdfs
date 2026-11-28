@@ -278,6 +278,33 @@ fn main() {
         }
     }
 
+    // The upsampled view's read path: both images at both rates with room, the reads of the same patterns.
+    for pick in 0..2u8 {
+        for settings in [0x00u8, 0x01, 0x02, 0x07] {
+            let mut ops = Vec::new();
+            for f in [0u8, 1] {
+                ops.extend(read(f, 0, 0, 1 << 16));
+                ops.extend(read(f, 0, 92, 4096));
+                ops.extend(read(f, 0, 50_000, 70_000));
+                ops.extend(read(f, 1, 100, 1 << 16));
+            }
+            let mut seed = vec![pick, settings];
+            seed.extend_from_slice(&joined(&[&ops, b""]));
+            out.seed("upsample_read", &seed);
+        }
+    }
+
+    // A read that starts past the end of the file, within the 4 KiB the target allows: found by the fuzzer
+    // (crash-2c6f4e15, the oracle sliced its reference there); kept as a seed so that it is replayed first.
+    out.seed(
+        "upsample_read",
+        &[
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x70, 0x11, 0x01, 0x01, 0x01, 0x64, 0x70, 0x11,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01, 0x00, 0x50, 0xc3, 0x00, 0x00, 0x70, 0x11,
+            0x01, 0x01, 0x01, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xfe,
+        ],
+    );
+
     for text in TAGS {
         assert!(text.contains('[') && (TagsFile::parse(text).is_ok() || text.contains("track.0")));
         out.seed("tags_toml", text.as_bytes());

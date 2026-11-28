@@ -396,6 +396,7 @@ fn run(args: Args) -> io::Result<()> {
                         "{stop_grace} s after the signal files are still open: exiting; \
                          their clients get I/O errors"
                     );
+                    stop_tree.close_upsample();
                     stop_tree.save_tag_watch();
                     if let Some(cache) = index_cache::global() {
                         let _ = cache.flush();
@@ -428,6 +429,8 @@ fn run(args: Args) -> io::Result<()> {
         }
     }
     background.stop();
+    // The upsampled view's renders stop and what they had not finished is removed.
+    tags_tree.close_upsample();
     // The mount is gone or detached: the helper has nothing left to do. Not told on a crash,
     // where the end of its socket tells it to detach a dead mount.
     unmounter.stand_down();

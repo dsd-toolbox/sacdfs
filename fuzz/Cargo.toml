@@ -104,6 +104,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "upsample_read"
+path = "fuzz_targets/upsample_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "nfs_rpc"
 path = "fuzz_targets/nfs_rpc.rs"
 test = false

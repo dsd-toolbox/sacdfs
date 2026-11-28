@@ -2730,6 +2730,57 @@ so reads of one disc by several players, a tagger and read-ahead run at once.
   contention on the cache's lock, so more code for nothing); the library's `parallel`
   cursor window (more memory per open file, see the PCM and memory notes of #28).
 
+## The upsampled view (`--upsample`)
+
+An opt-in view that shows each image's first stereo area as DSD128 and DSD256 DSF files, made by the
+`dsd-upsample` crate (`=0.1.0`, from crates.io). Source: `src/upsample/`.
+
+- **Opt-in, and nothing on the read path without it.** *Why:* a media server's scan must not be able to
+  start a conversion that keeps a core busy for minutes; the view is `DirKind::Up` folders and
+  `Node::Up` files that exist only when asked for, and a plain mount's inode numbers and listings are
+  unchanged (a test pins the numbers of every kind).
+- **The engine's input is the plain DSF.** The converter reads the DSF that sacdfs serves for the track
+  through its own DSF reader, and writes through its own DSF writer with the plain file's tag. *Why:*
+  the input is then the reference procedure's by construction (the converter's command line on the DSD64
+  DSF), and tests compare every DSF track of every accepted corpus image at both rates, byte for byte,
+  with the converter's own file conversion. Options are `Options::new` only (no gain, order or thread
+  setting); a test pins it.
+- **Sizes before conversion.** The size, header and tag of a view file come from the plain file's layout
+  (`TrackFile::dsf_header`): no audio is read or decoded to list or `stat` it. A test compares them with
+  what the converter writes, and the cache checks them again on every finished file.
+- **Conversion on first read of audio, progressively.** One background render per file into `KEY.part`;
+  reads past the written point wait (bounded by `--upsample-wait`); renders run `--upsample-renders` at
+  a time. *Why queued renders nobody waits for are dropped, and started ones cancelled:* a scanner that
+  reads 4 KiB of every file would otherwise convert the whole library one file after another long after
+  it has left; a started render with nobody reading is given up when another read needs its slot and
+  nobody has read from it for 5 s (`GRACE`: a listener whose render is ahead of them reads in bursts, and
+  must not lose it to a scan; judged by TIME, not by the instant of a progress report), else after 30 s
+  (a pause, a seek). A queued render leaves the line when its last reader does.
+- **The cache is written by the process that parses hostile images,** so: one directory handle, every
+  operation relative to it with `O_NOFOLLOW`, the unfinished file `O_EXCL` mode 0600 in a 0700 folder of
+  the daemon's user, names that are SHA-256 hex keys and never anything from an image, complete-or-absent
+  (`.part`, checks against the plan, digest, `fsync`, rename), kept files verified once per run against
+  their digest, limits that refuse at once (cap, free space, largest file) and never hang, and nothing
+  that needs `DAC_OVERRIDE`. See `src/upsample/cachefs.rs`.
+- **The key** is a SHA-256 over the engine build (version and checksum of `Cargo.lock`, tested), the
+  view version, the rate, the plain file's header, tag and size, the image's path, sector count and
+  mtime, the track and its frames, and the DSF layout version: a changed option, tag, image or engine
+  misses.
+- **Identity.** View files are inodes of their own kind (3 of the 2 kind bits), numbered from
+  the image's path, the track and the rate: replacing the image under the same path gives the same
+  number with other bytes. The real generation (a hash of the key) is what NFS handles carry, so a handle
+  to bytes that may differ is stale; the kernel is told ONE fixed generation for a view file
+  (`Tree::kernel_generation`), because a node number that returns with another generation makes it mark
+  the old inode bad and fail every reader holding it with EIO. Every other node's kernel generation is
+  its real one. A held view file then gives the old bytes or an error, and a new open the new file
+  (`tests/upsample_mount.rs`, on a real mount).
+- **Two copies of `dsd2pcm` are in the binary on purpose** (0.2.0 converts the WAV files; the engine's
+  0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
+  readers are compiled in but never fed anything from an image or a user.
+- **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
+  (`cachefs`); only the engine call is Linux x86-64 today. The Windows equivalent of the no-follow,
+  handle-relative operations is designed in that module's documentation.
+
 ## PCM conversion
 
 The DSD-to-PCM conversion behind the WAV files is the `dsd2pcm` crate, through `sacdfs::pcm`,

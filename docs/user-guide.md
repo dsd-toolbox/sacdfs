@@ -658,6 +658,51 @@ a mount without the option while the lookups ran.
 As with `verify`, a directory named `tags` in the current directory must be given as `./tags`
 to mount it.
 
+## Listening in DSD128 and DSD256 (`--upsample`)
+
+For a DAC or a listener who prefers DSD128 or DSD256 to DSD64, sacdfs can show each disc's stereo
+area also as DSD128 and DSD256 files, made from the disc's DSD64 by the
+[dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) converter (the same bytes as its
+file conversion, which its command line runs, makes from the DSD64 DSF that sacdfs shows: that is tested). It is off unless you ask:
+
+```sh
+sacdfs --upsample dsd128,dsd256 /srv/sacd /mnt/sacd            # or: -o upsample=dsd128+dsd256
+docker run ... -e SACDFS_UPSAMPLE=dsd128,dsd256 ...            # the container
+```
+
+Each disc then has `Stereo [DSD128]` and `Stereo [DSD256]` beside `Stereo`, with the same file names
+([layout](layout.md#the-upsampled-view---upsample)). Stereo areas, DSF files only: no multichannel, no WAV.
+
+**When a file is made.** Not by a listing, a `stat`, or a read of a file's header or tag, so a library
+scan that only reads tags converts nothing. A file is made when a client first reads its audio, in a
+cache folder (`--upsample-cache`, by default next to the seek index), by a background conversion. A
+read of the beginning waits for the first part to be made; the player then plays while the rest is made.
+If a client reads a little of the audio of many files and leaves (a scanner), the conversion it started
+is given up when another client waits for the turn and nobody has read from it for 5 seconds, and after
+30 seconds without a read otherwise: nothing partial is kept. A conversion that has been read from in the last 5 seconds is not given up
+for another client's: that client's read waits for its turn, for at most `--upsample-wait` seconds, and then fails with an I/O error and a line in the log. A conversion that is not far enough along when a read needs it makes the read wait in the same way.
+
+**How long it takes depends on your CPU, and this version does not say how long.** A conversion keeps a
+core busy; `--upsample-renders` sets how many run at once (default 1). The speeds are not measured for
+this release's documentation yet: when they are, each figure will come with its CPU and how it was
+measured. Until then, try one album before relying on it, and watch for waits in the log.
+
+**The level.** With the converter's default gain of -6 dB, DSD input comes out 6 dB lower than it went
+in. The default leaves 6 dB of headroom, so that legal input is not limited (from the
+[dsd-upsample options](https://github.com/dsd-toolbox/dsd-upsample-rs/blob/main/docs/options.md)).
+sacdfs has no option to change the gain: a player's replay gain or the DAC's volume compensates.
+
+**The cache.** Finished files are kept in the folder up to `--upsample-cache-gb` (default 10 GiB; the
+least recently used go first) and the cache leaves `--upsample-keep-free-gb` free on its disk. They
+survive a restart: each one is checked against a digest stored with it before it is first served, and a
+file that fails the check is made again. The folder is made with mode 0700 and must belong to the user
+sacdfs runs as; sacdfs refuses to start (and says why) if it does not, if it is inside or above the source, or
+inside the mount point, or if there is not the room. Nothing in it is read from or written through a link, and
+nothing that is not sacdfs's own is touched.
+
+**What it does not do (yet).** Linux on x86-64 only (the converter's platform in this release); stereo
+and DSF only; with `--tags`, a change of a tags file shows in the view after a remount, not at once.
+
 ## Sidecar files: art, scans, playlists
 
 A folder that holds images often holds what goes with them: `folder.jpg` or `cover.jpg`,

@@ -320,7 +320,7 @@ pub fn region(layout: &LibLayout, kind: RegionKind) -> Vec<u8> {
 }
 
 /// A source of no audio, for the regions that need none.
-struct NoAudio;
+pub(crate) struct NoAudio;
 
 impl PositionSource for NoAudio {
     fn content(&mut self, _t: u32) -> Result<std::borrow::Cow<'_, [u8]>, scarletbook::Error> {

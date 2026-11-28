@@ -6,6 +6,17 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The upsampled view (`--upsample dsd128,dsd256`).** Opt-in: each disc's stereo area also shows as
+  `Stereo [DSD128]` and `Stereo [DSD256]` folders of DSF files, made by the `dsd-upsample` converter
+  (`=0.1.0`) when a file's audio is first read, into a cache folder (`--upsample-cache`, by default next
+  to the seek index). Listings, `stat` and reads of headers and tags never convert. Linux x86-64, stereo
+  and DSF only in this version. Options: `--upsample`, `--upsample-cache`, and the tuning options
+  `--upsample-cache-gb`, `--upsample-keep-free-gb`, `--upsample-wait`, `--upsample-renders`; in a
+  container `SACDFS_UPSAMPLE` and its companions ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)). Its memory use is measured in the lab, not claimed: the tests and the lab's results are in
+  [the test plan](docs/test-plan.md#memory-of-the-upsampled-view).
+
 ## [0.9.1] - 2026-11-27
 
 ### Added

@@ -8,7 +8,7 @@ sacdfs\-nfs \- Read\-only FUSE filesystem that shows SACD disc images as DSF fil
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBsacdfs\-nfs\fR [\fB\-\-threads\fR] [\fB\-\-cache\-mb\fR] [\fB\-\-listing\-mb\fR] [\fB\-\-start\-burst\fR] [\fB\-\-start\-burst\-secs\fR] [\fB\-\-format\fR] [\fB\-\-pauses\fR] [\fB\-\-pcm\-rate\fR] [\fB\-\-pcm\-cutoff\fR] [\fB\-\-pcm\-filter\fR] [\fB\-\-pcm\-gain\fR] [\fB\-\-no\-multichannel\-album\-suffix\fR] [\fB\-\-tags\fR] [\fB\-\-musicbrainz\fR] [\fB\-\-flatten\fR] [\fB\-\-sidecars\fR] [\fB\-\-listen\fR] [\fB\-\-port\fR] [\fB\-\-allow\-other\fR] [\fB\-o\fR|\fB\-\-mount\-options\fR] [\fB\-\-index\-cache\fR] [\fB\-\-max\-open\-images\fR] [\fB\-\-request\-timeout\fR] [\fB\-\-launch\-agent\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fISOURCE\fR> [\fIMOUNTPOINT\fR] 
+\fBsacdfs\-nfs\fR [\fB\-\-threads\fR] [\fB\-\-cache\-mb\fR] [\fB\-\-listing\-mb\fR] [\fB\-\-start\-burst\fR] [\fB\-\-start\-burst\-secs\fR] [\fB\-\-format\fR] [\fB\-\-pauses\fR] [\fB\-\-pcm\-rate\fR] [\fB\-\-pcm\-cutoff\fR] [\fB\-\-pcm\-filter\fR] [\fB\-\-pcm\-gain\fR] [\fB\-\-no\-multichannel\-album\-suffix\fR] [\fB\-\-tags\fR] [\fB\-\-musicbrainz\fR] [\fB\-\-flatten\fR] [\fB\-\-sidecars\fR] [\fB\-\-upsample\fR] [\fB\-\-upsample\-cache\fR] [\fB\-\-upsample\-cache\-gb\fR] [\fB\-\-upsample\-keep\-free\-gb\fR] [\fB\-\-upsample\-wait\fR] [\fB\-\-upsample\-renders\fR] [\fB\-\-listen\fR] [\fB\-\-port\fR] [\fB\-\-allow\-other\fR] [\fB\-o\fR|\fB\-\-mount\-options\fR] [\fB\-\-index\-cache\fR] [\fB\-\-max\-open\-images\fR] [\fB\-\-request\-timeout\fR] [\fB\-\-launch\-agent\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fISOURCE\fR> [\fIMOUNTPOINT\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -78,6 +78,24 @@ Collapse each chain of folders below the top level that holds a single image int
 .TP
 \fB\-\-sidecars\fR \fI<LIST>\fR [default: default]
 Files passed through from SOURCE, byte for byte, next to the images\*(Aq folders: a comma\-separated list of extensions and folder names ending in / (whose whole content passes). `default` is jpg,jpeg,png,webp,m3u,m3u8,Artwork/,Scans/; `\-item` removes an item (default,\-webp), `none` passes nothing
+.TP
+\fB\-\-upsample\fR \fI<LIST>\fR
+Also show each stereo area as DSD128 and/or DSD256 files (`Stereo [DSD128]`, `Stereo [DSD256]` beside `Stereo`): `dsd128`, `dsd256` or both, comma\-separated. Off by default; a scan or a listing never makes one: a file is made, into the cache folder, when its audio is first read. The files are 6 dB quieter than the disc, as the converter makes them
+.TP
+\fB\-\-upsample\-cache\fR \fI<DIR>\fR
+Folder of the upsampled files (made, with mode 0700, if missing; owned by the user sacdfs runs as; not inside the mount point, and not inside SOURCE or above it) (default: `upsample` in the seek index cache\*(Aqs folder)
+.TP
+\fB\-\-upsample\-cache\-gb\fR \fI<GIB>\fR [default: 10]
+The most the upsampled files may take, in GiB; the least recently used go first
+.TP
+\fB\-\-upsample\-keep\-free\-gb\fR \fI<GIB>\fR [default: 1]
+Free space the cache\*(Aqs file system keeps, in GiB: no file is made that would leave less
+.TP
+\fB\-\-upsample\-wait\fR \fI<SECS>\fR [default: 120]
+Seconds a read of an upsampled file waits for its conversion to get that far before it fails with an I/O error and a log line
+.TP
+\fB\-\-upsample\-renders\fR \fI<N>\fR [default: 1]
+Upsampled files converted at once (each takes a core or more); the others wait for their turn
 .TP
 \fB\-\-listen\fR \fI<ADDR>\fR [default: 127.0.0.1]
 Address to listen on. The default, 127.0.0.1, takes connections from this computer only; any other address serves the files to whoever can reach it

@@ -113,6 +113,44 @@ pub struct Options {
     /// item (default,-webp), `none` passes nothing.
     #[arg(long, default_value = "default", value_name = "LIST", value_parser = Sidecars::parse)]
     pub sidecars: Sidecars,
+    /// Also show each stereo area as DSD128 and/or DSD256 files (`Stereo [DSD128]`, `Stereo
+    /// [DSD256]` beside `Stereo`): `dsd128`, `dsd256` or both, comma-separated. Off by default; a
+    /// scan or a listing never makes one: a file is made, into the cache folder, when its audio is
+    /// first read. The files are 6 dB quieter than the disc, as the converter makes them.
+    #[arg(long, value_name = "LIST", value_delimiter = ',', value_parser = parse_upsample_rate)]
+    pub upsample: Vec<u32>,
+    /// Folder of the upsampled files (made, with mode 0700, if missing; owned by the user sacdfs
+    /// runs as; not inside the mount point, and not inside SOURCE or above it) (default: `upsample` in the seek index
+    /// cache's folder).
+    #[arg(long, value_name = "DIR", requires = "upsample")]
+    pub upsample_cache: Option<PathBuf>,
+    /// The most the upsampled files may take, in GiB; the least recently used go first.
+    #[arg(hide = true, long, default_value_t = 10, value_name = "GIB", requires = "upsample",
+          value_parser = clap::builder::RangedU64ValueParser::<u64>::new().range(1..=100_000))]
+    pub upsample_cache_gb: u64,
+    /// Free space the cache's file system keeps, in GiB: no file is made that would leave less.
+    #[arg(hide = true, long, default_value_t = 1, value_name = "GIB", requires = "upsample",
+          value_parser = clap::builder::RangedU64ValueParser::<u64>::new().range(0..=100_000))]
+    pub upsample_keep_free_gb: u64,
+    /// Seconds a read of an upsampled file waits for its conversion to get that far before it
+    /// fails with an I/O error and a log line.
+    #[arg(hide = true, long, default_value_t = 120, value_name = "SECS", requires = "upsample",
+          value_parser = clap::builder::RangedU64ValueParser::<u64>::new().range(1..=3600))]
+    pub upsample_wait: u64,
+    /// Upsampled files converted at once (each takes a core or more); the others wait for
+    /// their turn.
+    #[arg(hide = true, long, default_value_t = 1, value_name = "N", requires = "upsample",
+          value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=8))]
+    pub upsample_renders: usize,
+}
+
+/// One rate of `--upsample`: `dsd128` or `dsd256`, in any case.
+pub fn parse_upsample_rate(s: &str) -> Result<u32, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "dsd128" => Ok(128),
+        "dsd256" => Ok(256),
+        _ => Err("use dsd128, dsd256 or both separated by a comma".to_owned()),
+    }
 }
 
 /// The persistent seek index, open files and request time limits. A struct of its own so that
@@ -532,6 +570,24 @@ pub fn build(options: &Options, parts: Parts<'_>) -> io::Result<(Arc<Tree>, Arc<
     }
     // The tags files' state is kept with the seek index (#81).
     let tree = tree.with_tag_watch(parts.cache_dir.map(|d| d.join("tag-keys")));
+    // The upsampled view, if asked for: refused here, before anything is mounted, when its cache
+    // cannot be set up.
+    let tree = if options.upsample.is_empty() {
+        tree
+    } else {
+        let cfg = crate::upsample::Config::check(
+            &options.upsample,
+            options.upsample_cache.as_deref(),
+            parts.cache_dir,
+            options.upsample_cache_gb,
+            options.upsample_keep_free_gb,
+            options.upsample_wait,
+            options.upsample_renders,
+            parts.source,
+            parts.exclude,
+        )?;
+        tree.with_upsample(Some(crate::upsample::setup(&cfg, &engine)?))
+    };
     // A folder SOURCE is re-read when it changes (#101); a single image has no folder.
     let tree = Arc::new(if parts.source.is_dir() { tree.watching(&options.sidecars) } else { tree });
     Ok((tree, engine))
@@ -666,6 +722,48 @@ mod option_tests {
         assert_eq!(parse(&["--pcm-filter", "fast"]).unwrap().options.pcm_filter, Filter::Fast);
         assert_eq!(parse(&["--pcm-filter", "precise"]).unwrap().options.pcm_filter, Filter::Precise);
         assert!(parse(&["--pcm-filter", "default"]).is_err());
+    }
+
+    /// The upsampled view's options: off by default, rates by name, and every hostile value
+    /// refused by the parser before anything starts.
+    #[test]
+    fn upsample_options_are_checked() {
+        let o = |args: &[&str]| parse(args).unwrap().options;
+        assert!(o(&[]).upsample.is_empty());
+        assert_eq!(o(&["--upsample", "dsd128"]).upsample, [128]);
+        assert_eq!(o(&["--upsample=DSD256,dsd128"]).upsample, [256, 128]);
+        let d = o(&["--upsample", "dsd128"]);
+        assert_eq!(
+            (d.upsample_cache_gb, d.upsample_keep_free_gb, d.upsample_wait, d.upsample_renders),
+            (10, 1, 120, 1)
+        );
+        for bad in [
+            &["--upsample", "dsd64"][..],
+            &["--upsample", "dsd512"],
+            &["--upsample", ""],
+            &["--upsample", "dsd128,"],
+            &["--upsample", "128"],
+            &["--upsample", "dsd128", "--upsample-cache-gb", "0"],
+            &["--upsample", "dsd128", "--upsample-cache-gb", "100001"],
+            &["--upsample", "dsd128", "--upsample-cache-gb", "-1"],
+            &["--upsample", "dsd128", "--upsample-cache-gb", "99999999999999999999999"],
+            &["--upsample", "dsd128", "--upsample-keep-free-gb", "100001"],
+            &["--upsample", "dsd128", "--upsample-wait", "0"],
+            &["--upsample", "dsd128", "--upsample-wait", "3601"],
+            &["--upsample", "dsd128", "--upsample-renders", "0"],
+            &["--upsample", "dsd128", "--upsample-renders", "9"],
+            &["--upsample", "dsd128", "--upsample-renders", "x"],
+            // The other options mean nothing without the view.
+            &["--upsample-cache", "/c"],
+            &["--upsample-cache-gb", "5"],
+            &["--upsample-wait", "5"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?} was accepted");
+        }
+        assert!(
+            parse(&["--upsample", "dsd256", "--upsample-keep-free-gb", "0"]).is_ok(),
+            "0 free to keep is allowed"
+        );
     }
 
     #[test]

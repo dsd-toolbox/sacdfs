@@ -243,6 +243,8 @@ enum Open {
     Track(Arc<Reader>),
     /// A sidecar file: its source file, open, and its node.
     Sidecar(Arc<SidecarOpen>, Arc<SidecarFile>),
+    /// A file of the upsampled view: read through its cache.
+    Up(Arc<crate::upsample::UpFile>),
 }
 
 /// A sidecar's source file, open, with its place under the bound on open sidecar files
@@ -260,7 +262,162 @@ impl Open {
         match self {
             Open::Track(r) => Node::File(r.file.clone()),
             Open::Sidecar(_, s) => Node::Sidecar(s.clone()),
+            Open::Up(u) => Node::Up(u.clone()),
         }
+    }
+}
+
+/// Reads of view files in progress: each runs on a thread of its own (see [`read_up`]).
+static UP_READS: AtomicU64 = AtomicU64::new(0);
+/// How many may run at once; past it a read fails with EIO ("busy") at once, so that waiting
+/// readers never take every thread of the process.
+const UP_READS_MAX: u64 = 64;
+
+thread_local! {
+    /// The buffer a pool thread builds each read in, kept for the next: a read of a view file is up to
+    /// 1 MiB, and one allocated, zeroed and freed for every read of the kernel is what the memory of a
+    /// soak followed (see [`UpPool`]).
+    static UP_SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The threads that run view reads. A read takes an idle one, or starts one when none is idle (the bound on
+/// reads in progress, [`UP_READS_MAX`], bounds the threads); a thread that has had nothing to do for
+/// [`UP_IDLE`] ends. *Why not a new thread for every read:* with direct I/O every read of the kernel reaches
+/// the daemon, and a soak of the view grew by about 140 KiB a minute in resident size although the live heap is
+/// exactly flat (measured, no code holds that memory) while the same view opened without direct I/O did not
+/// grow; threads kept for their next read are the one difference in how reads are run that is not forced by
+/// the kernel's. (Whether this removes the growth is measured in the lab, not claimed here.)
+struct UpPool {
+    state: Mutex<UpState>,
+    wake: std::sync::Condvar,
+    /// Tests only: the next thread start fails.
+    #[cfg(test)]
+    fail_spawn: std::sync::atomic::AtomicBool,
+}
+
+struct UpState {
+    jobs: std::collections::VecDeque<Box<dyn FnOnce() + Send>>,
+    workers: usize,
+    idle: usize,
+}
+
+/// How long a thread of the pool waits for another read before it ends.
+const UP_IDLE: Duration = Duration::from_secs(60);
+
+fn up_pool() -> &'static UpPool {
+    static POOL: std::sync::OnceLock<UpPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(UpPool::new)
+}
+
+impl UpPool {
+    fn new() -> UpPool {
+        UpPool {
+            state: Mutex::new(UpState { jobs: std::collections::VecDeque::new(), workers: 0, idle: 0 }),
+            wake: std::sync::Condvar::new(),
+            #[cfg(test)]
+            fail_spawn: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Runs `job` on an idle thread, or on a new one; `Err` if none could be started (the job is dropped).
+    fn run(&'static self, job: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        st.jobs.push_back(job);
+        if st.idle >= st.jobs.len() {
+            self.wake.notify_one();
+            return Ok(());
+        }
+        st.workers += 1;
+        // The lock stays held while the thread starts (the new thread's first act is to wait for it), so
+        // that the job to take back on a failure is still the caller's own, the last one queued.
+        #[cfg(test)]
+        let started = if self.fail_spawn.swap(false, Ordering::SeqCst) {
+            Err(io::Error::new(io::ErrorKind::OutOfMemory, "no thread (test)"))
+        } else {
+            std::thread::Builder::new().name("sacdfs-upread".to_owned()).spawn(move || self.work())
+        };
+        #[cfg(not(test))]
+        let started = std::thread::Builder::new().name("sacdfs-upread".to_owned()).spawn(move || self.work());
+        if let Err(e) = started {
+            st.workers -= 1;
+            st.jobs.pop_back();
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn work(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        loop {
+            if let Some(job) = st.jobs.pop_front() {
+                drop(st);
+                job();
+                st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+                continue;
+            }
+            st.idle += 1;
+            let (guard, timeout) = self.wake.wait_timeout(st, UP_IDLE).unwrap_or_else(|p| p.into_inner());
+            st = guard;
+            st.idle -= 1;
+            if timeout.timed_out() && st.jobs.is_empty() {
+                st.workers -= 1;
+                return;
+            }
+        }
+    }
+}
+
+/// A read of a view file: the header and tag at once, audio when the render has got that far,
+/// else after the wait (`--upsample-wait`) an error. *Why a thread of its own and no request
+/// thread or watchdog:* it can legitimately wait for a render for minutes, longer than the
+/// request timeout, and the request threads are what every other read needs.
+fn read_up(
+    ino: u64,
+    fh: u64,
+    offset: u64,
+    size: u32,
+    up: Arc<crate::upsample::UpFile>,
+    reply: impl DataReply,
+) {
+    if UP_READS.fetch_add(1, Ordering::AcqRel) >= UP_READS_MAX {
+        UP_READS.fetch_sub(1, Ordering::AcqRel);
+        crate::errlog::failed(
+            "upsample reads",
+            format_args!(
+                "upsampled read of inode {ino} at {offset}: refused, {UP_READS_MAX} reads are waiting: EIO"
+            ),
+        );
+        reply.fail(Error::Io);
+        return;
+    }
+    let spawned = up_pool().run(Box::new(move || {
+        UP_SCRATCH.with(|cell| {
+            let mut buf = cell.borrow_mut();
+            let r = catch_unwind(AssertUnwindSafe(|| up.read_into(offset, u64::from(size), &mut buf)));
+            UP_READS.fetch_sub(1, Ordering::AcqRel);
+            crate::trace_line!(
+                "read fh={fh} off={offset} len={size} upsampled{}",
+                if matches!(r, Ok(Ok(()))) { "" } else { " failed" }
+            );
+            match r {
+                Ok(Ok(())) => reply.data(&buf),
+                Ok(Err(e)) => {
+                    crate::errlog::failed(
+                        &format!("upsampled {up:?}"),
+                        format_args!("upsampled read of inode {ino} at {offset}: {e}: EIO"),
+                    );
+                    reply.fail(Error::Io);
+                }
+                Err(_) => reply.fail(Error::Io),
+            }
+            // What this thread keeps for its next read is at most one read's worth.
+            buf.clear();
+            buf.shrink_to(super::MAX_READ as usize);
+        });
+    }));
+    if let Err(e) = spawned {
+        UP_READS.fetch_sub(1, Ordering::AcqRel);
+        log::error!("upsample: cannot start a read thread: {e}");
     }
 }
 
@@ -451,6 +608,11 @@ impl Volume {
     pub fn read(&self, ino: u64, fh: u64, offset: u64, size: u32, reply: impl DataReply) {
         let reader = match self.shared.handle(fh) {
             Some(Open::Track(r)) => r,
+            Some(Open::Up(up)) => {
+                self.warm.read(None);
+                read_up(ino, fh, offset, size, up, reply);
+                return;
+            }
             Some(Open::Sidecar(file, sidecar)) => {
                 self.warm.read(None);
                 // The source may be slow (a network filesystem): read on a request thread.
@@ -751,6 +913,7 @@ impl Shared {
         let (kind, size, perm, nlink) = match node {
             Node::Dir(_) => (Kind::Dir, 0, 0o555, 2),
             Node::File(f) => (Kind::File, f.size, 0o444, 1),
+            Node::Up(u) => (Kind::File, u.plan.size, 0o444, 1),
             Node::Sidecar(s) => (Kind::File, s.meta.size, 0o444, 1),
         };
         let mtime = self.tree.mtime(node);
@@ -805,7 +968,7 @@ impl Shared {
             b"." => self.tree.get(parent).map(|_| parent),
             b".." => match self.tree.get(parent).as_deref() {
                 Some(Node::Dir(d)) => Some(d.parent),
-                Some(Node::File(_) | Node::Sidecar(_)) => return Err(Error::NotDir),
+                Some(Node::File(_) | Node::Sidecar(_) | Node::Up(_)) => return Err(Error::NotDir),
                 None => None,
             },
             _ => {
@@ -853,11 +1016,18 @@ impl Shared {
             // Art in an area is asked about again each time (#235), in a listing too.
             Node::Sidecar(_) if self.tree.is_area_art(parent, node) => Duration::ZERO,
             Node::File(_) if !crate::tags::installed() => TTL,
+            // Fixed: a view file's size, time and number follow nothing that changes under a mount.
+            Node::Up(_) => TTL,
             _ => self.ttl(parent, ino),
         };
         let generation = self.tree.generation(node);
-        let kernel_generation =
-            if matches!(node, Node::Sidecar(_)) { ART_KERNEL_GENERATION } else { generation };
+        // Folder art keeps one generation for the kernel (#631); so does a view file (#641), whose
+        // bytes change under one number when its image is replaced.
+        let kernel_generation = if matches!(node, Node::Sidecar(_)) {
+            ART_KERNEL_GENERATION
+        } else {
+            self.tree.kernel_generation(node)
+        };
         EntryAttr { ttl, attr: self.attr(ino, node), generation, kernel_generation }
     }
 
@@ -956,6 +1126,12 @@ impl Shared {
                     }
                 }
             }
+            Node::Up(u) => {
+                // A replaced image keeps its view file's number, so a handle held open and a new one
+                // share one inode and one page cache: nothing is read from it (#641).
+                caching = Caching::Direct;
+                Open::Up(u.clone())
+            }
             Node::Dir(_) => return Err(Error::IsDir),
         };
         let fh = self.next_fh.fetch_add(1, Ordering::Relaxed);
@@ -971,6 +1147,7 @@ impl Shared {
                     "open fh={fh} pid={pid} sidecar \"{}\"",
                     s.target.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
                 ),
+                Open::Up(u) => crate::trace_line!("open fh={fh} pid={pid} upsampled {u:?}"),
             }
         }
         self.handles.lock().unwrap_or_else(|p| p.into_inner()).insert(fh, (ino, open));
@@ -983,7 +1160,7 @@ impl Shared {
     fn opendir(&self, node: Option<Arc<Node>>, keep: bool) -> Result<DirOpen, Error> {
         match node.as_deref() {
             Some(Node::Dir(_)) => Ok(DirOpen { keep_cache: keep }),
-            Some(Node::File(_) | Node::Sidecar(_)) => Err(Error::NotDir),
+            Some(Node::File(_) | Node::Sidecar(_) | Node::Up(_)) => Err(Error::NotDir),
             None => Err(self.not_found()),
         }
     }
@@ -992,7 +1169,7 @@ impl Shared {
         match node.as_deref() {
             None => Err(Error::NotFound),
             Some(_) if want.write => Err(Error::ReadOnly),
-            Some(Node::File(_) | Node::Sidecar(_)) if want.execute => Err(Error::Access),
+            Some(Node::File(_) | Node::Sidecar(_) | Node::Up(_)) if want.execute => Err(Error::Access),
             Some(_) => Ok(()),
         }
     }
@@ -1094,5 +1271,45 @@ mod network_tests {
         child.wait().unwrap();
         assert!(seen, "a process named smbd");
         assert!(!network_server(pid), "gone");
+    }
+}
+
+#[cfg(test)]
+mod up_pool_tests {
+    use super::*;
+
+    /// A thread that cannot be started takes back the caller's own job, and the pool goes on.
+    #[test]
+    fn a_failed_thread_start_takes_back_its_own_job_and_the_pool_goes_on() {
+        let pool: &'static UpPool = Box::leak(Box::new(UpPool::new()));
+        let ran = Arc::new(AtomicU64::new(0));
+        // Another job is already queued (no worker yet takes it: the lock is ours to hold the picture).
+        pool.state.lock().unwrap().jobs.push_back(Box::new({
+            let ran = ran.clone();
+            move || {
+                ran.fetch_add(10, Ordering::SeqCst);
+            }
+        }));
+        pool.fail_spawn.store(true, Ordering::SeqCst);
+        let mine = ran.clone();
+        let r = pool.run(Box::new(move || {
+            mine.fetch_add(1000, Ordering::SeqCst);
+        }));
+        assert!(r.is_err(), "the start failed");
+        {
+            let st = pool.state.lock().unwrap();
+            assert_eq!(
+                (st.workers, st.jobs.len()),
+                (0, 1),
+                "the caller's job is gone, the other one is kept"
+            );
+        }
+        // A start that works: the kept job and a new one both run, and the failed one never does.
+        pool.run(Box::new(|| {})).unwrap();
+        let start = std::time::Instant::now();
+        while ran.load(Ordering::SeqCst) != 10 && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(ran.load(Ordering::SeqCst), 10, "the other job ran once, the failed one not at all");
     }
 }

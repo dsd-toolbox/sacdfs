@@ -32,9 +32,11 @@ memcheck() {
 for l in sys.stdin:
     m = json.loads(l)
     if m.get("reason") == "compiler-artifact" and m.get("executable") and m["profile"]["test"]:
-        print(m["executable"])' | grep -v '/no_growth-' | grep -E "${ONLY:-.}" >"$OUT/tests.txt"
+        print(m["executable"])' | grep -Ev '/(no_growth|upsample_memory)-' | grep -E "${ONLY:-.}" >"$OUT/tests.txt"
     # tests/no_growth.rs is left out: dhat replaces the allocator there (memcheck would see
-    # nothing), and its in-process mount hangs under valgrind.
+    # nothing), and its in-process mount hangs under valgrind. So is tests/upsample_memory.rs
+    # (the upsampled view's exact heap gate): it is dhat as well, and timed in real time (a
+    # 100 ms pace and 100 conversions), which valgrind's slowdown would only make long.
     # The system tools the tests run (mkfifo, ls, df, awk) are not followed: on the CI runner
     # they are uutils coreutils, which leaks at exit (43 KiB from mkfifo alone) and is not ours.
     # The skip is by path, so it would also skip a sacdfs installed in /usr/bin or /bin
