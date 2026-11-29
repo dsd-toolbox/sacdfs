@@ -1491,7 +1491,16 @@ mod tests {
         assert_eq!(files(&root).len(), 3, "{:?}", files(&root));
         // A file of the same key as a folder cannot be adopted or replaced by a render either.
         let v = view("s", 4);
-        assert!(c.read(&v, 100_000, 10).is_err() || files(&root).iter().any(|n| n.ends_with(".part")));
+        // The read may be served from the render's own file, or fail: either way, once the render has ended
+        // (its rename onto the folder fails and its file goes), the folder is still a folder and nothing
+        // foreign was touched. (A check of the read's result alone raced with the render's end.)
+        let _ = c.read(&v, 100_000, 10);
+        let t = Instant::now();
+        while files(&root).iter().any(|n| n.ends_with(".part")) {
+            assert!(t.elapsed() < Duration::from_secs(30), "never ended: {:?}", files(&root));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(root.join(format!("{}.dsf", v.key)).is_dir(), "the folder was replaced");
         assert!(root.join("README.txt").exists() && root.join("Some Album - 01 - Title.dsf").exists());
     }
 
@@ -1580,34 +1589,111 @@ mod tests {
         f.allow(2); // two steps (64 KiB) of every render, then it stalls
         let c = Cache::open(
             d.path(),
+            // The idle time is out of reach, so no render goes for want of readers: each is given up for
+            // the NEXT reader, whatever the speed of the host; the last one stays until the cache is closed.
             Limits::new(1 << 40, 0)
-                .with_idle(Duration::from_millis(200))
+                .with_idle(Duration::from_secs(3600))
                 .with_grace(Duration::from_millis(20)),
-            Duration::from_secs(10),
+            Duration::from_secs(120),
             1,
             f.clone(),
         )
         .unwrap();
-        let t = Instant::now();
         for i in 0..200 {
             let v = view(&format!("{i:03}"), 8);
             assert_eq!(c.read(&v, 92, 4096).unwrap(), expected(&v)[92..92 + 4096], "file {i}");
         }
-        assert!(t.elapsed() < Duration::from_secs(8), "a scan of 200 files took {:?}", t.elapsed());
-        // The last render has nobody: it goes after the idle time.
+        // The first 199 were given up for the next reader; the last has nobody and runs on, stalled.
         let t = Instant::now();
-        while c.stats().preempted + c.stats().cancelled_idle < 200
-            || files(d.path()).iter().any(|n| n.ends_with(".part"))
-        {
-            assert!(t.elapsed() < Duration::from_secs(5), "{:?} {:?}", c.stats(), files(d.path()));
+        while c.stats().preempted < 199 {
+            assert!(t.elapsed() < Duration::from_secs(30), "{:?}", c.stats());
             std::thread::sleep(Duration::from_millis(10));
         }
         let s = c.stats();
-        assert!(s.threads_held <= 1, "{s:?}");
-        assert_eq!((s.started, s.finished, s.failed, s.dropped_unwanted), (200, 0, 0, 0), "{s:?}");
-        assert_eq!(s.preempted + s.cancelled_idle, 200, "{s:?}");
-        assert!(s.preempted >= 190, "the renders were not given up for the next reader: {s:?}");
+        assert_eq!(
+            (s.started, s.finished, s.failed, s.dropped_unwanted, s.preempted, s.cancelled_idle),
+            (200, 0, 0, 0, 199, 0),
+            "{s:?}"
+        );
+        // Closing removes what the last one had written and joins every thread: nothing is kept.
+        c.close();
+        assert_eq!(c.stats().threads_held, 0, "{:?}", c.stats());
         assert!(files(d.path()).is_empty() && c.used() == 0, "{:?}", files(d.path()));
+    }
+
+    /// The rule itself, with no clock: a render nobody reads from, whose last read was longer ago than the
+    /// grace, is given up for a reader that waits for the slot. The last read is set directly.
+    #[test]
+    fn a_render_silent_past_the_grace_is_given_up_for_a_reader_that_waits() {
+        let d = private_dir();
+        let f = Fake::gated();
+        let c = Cache::open(
+            d.path(),
+            Limits::new(1 << 40, 0).with_idle(Duration::from_secs(3600)).with_grace(Duration::from_secs(5)),
+            Duration::from_secs(20),
+            1,
+            f.clone(),
+        )
+        .unwrap();
+        let (a, b) = (view("a", 8), view("b", 8));
+        f.allow(1);
+        let hold = c.entry(&a).unwrap();
+        let entry = hold.entry.clone();
+        let started = Instant::now();
+        while f.started.load(Ordering::SeqCst) < 1 {
+            assert!(started.elapsed() < Duration::from_secs(10), "A never started");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        drop(hold);
+        // A's last reader left ten seconds ago (the grace is five); B waits for the slot.
+        *lock(&entry.wanted) =
+            Instant::now().checked_sub(Duration::from_secs(10)).expect("a clock past ten seconds");
+        // A stays gated (it cannot finish) until B has taken its slot: whatever the speed of the host, the
+        // only way out for A is to be given up.
+        let cb = c.clone();
+        let vb = b.clone();
+        let reader = std::thread::spawn(move || cb.read(&vb, 92, 4096));
+        let t = Instant::now();
+        while c.stats().preempted < 1 {
+            assert!(t.elapsed() < Duration::from_secs(60), "{:?}", c.stats());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // B's own render may now run to the end.
+        f.allow(u64::MAX);
+        assert_eq!(reader.join().unwrap().unwrap(), expected(&b)[92..92 + 4096]);
+        assert_eq!(c.stats().preempted, 1, "{:?}", c.stats());
+    }
+
+    /// The other side of the rule, with no clock: a render whose last read is inside the grace is NOT given
+    /// up for a reader that waits, however long the host takes to schedule it.
+    #[test]
+    fn a_render_read_within_the_grace_is_kept_against_a_reader_that_waits() {
+        let d = private_dir();
+        let f = Fake::gated();
+        let c = Cache::open(
+            d.path(),
+            Limits::new(1 << 40, 0)
+                .with_idle(Duration::from_secs(3600))
+                .with_grace(Duration::from_secs(3600)),
+            Duration::from_millis(300),
+            1,
+            f.clone(),
+        )
+        .unwrap();
+        let (a, b) = (view("a", 8), view("b", 8));
+        f.allow(1);
+        let hold = c.entry(&a).unwrap();
+        let started = Instant::now();
+        while f.started.load(Ordering::SeqCst) < 1 {
+            assert!(started.elapsed() < Duration::from_secs(10), "A never started");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        drop(hold);
+        // B waits for the slot, which A (gated: it stays running) holds, and gives up after its wait; A,
+        // read from a moment ago, is never given up for it.
+        assert!(matches!(c.read(&b, 92, 4096), Err(Error::Timeout)));
+        assert_eq!(c.stats().preempted, 0, "{:?}", c.stats());
+        assert_eq!(c.stats().cancelled_idle, 0, "{:?}", c.stats());
     }
 
     /// Readers that give up while queued (their wait ran out) leave nothing to start: the queue is
@@ -1660,7 +1746,12 @@ mod tests {
         *f.step_sleep.lock().unwrap() = Duration::from_millis(4); // 24 steps: about 100 ms of rendering
         let c = Cache::open(
             d.path(),
-            Limits::new(1 << 40, 0).with_idle(Duration::from_secs(30)).with_grace(Duration::from_secs(2)),
+            // Out of reach of any host's scheduling: what this test shows is that the other readers cannot
+            // take the listener's slot or make its render start twice; the grace rule itself is the subject of
+            // the two tests above, which set the last read directly.
+            Limits::new(1 << 40, 0)
+                .with_idle(Duration::from_secs(3600))
+                .with_grace(Duration::from_secs(3600)),
             Duration::from_secs(20),
             1,
             f.clone(),
@@ -1724,7 +1815,9 @@ mod tests {
         *f.step_sleep.lock().unwrap() = Duration::from_millis(4);
         let c = Cache::open(
             d.path(),
-            Limits::new(1 << 40, 0).with_grace(Duration::from_millis(150)),
+            // The grace is out of reach, so no timing of the host can make a render be given up: the hand-off
+            // of the slot is what is shown (the rule itself: the two tests on the grace above).
+            Limits::new(1 << 40, 0).with_grace(Duration::from_secs(3600)),
             Duration::from_secs(20),
             1,
             f.clone(),
