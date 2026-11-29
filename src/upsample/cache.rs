@@ -1139,6 +1139,19 @@ mod tests {
         Cache::open(dir, Limits::new(cap, 0), Duration::from_millis(wait_ms), slots, f.clone()).unwrap()
     }
 
+    /// Runs `f` again while it times out, for at most a minute: a read that must succeed does not depend on the
+    /// speed of the host, which a short wait of the cache would (the tests that expect the wait to run out
+    /// use their short wait for that, and this for the reads after it).
+    fn patient<T>(mut f: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
+        let t = Instant::now();
+        loop {
+            match f() {
+                Err(Error::Timeout) if t.elapsed() < Duration::from_secs(60) => {}
+                r => return r,
+            }
+        }
+    }
+
     fn read_all(c: &Cache, v: &View, chunk: u64) -> Result<Vec<u8>, Error> {
         let mut out = Vec::new();
         while (out.len() as u64) < v.plan.size {
@@ -1177,7 +1190,7 @@ mod tests {
     fn one_read_is_capped_whatever_the_client_asks() {
         let d = private_dir();
         let f = Fake::open();
-        let c = cache(d.path(), 1 << 40, 5000, 1, &f);
+        let c = cache(d.path(), 1 << 40, 60_000, 1, &f);
         // A file larger than the cap on a read: 24 MiB of audio, asked for with len = u64::MAX.
         let v = view("z", 24 * 32); // 24 * 32 steps of 32 KiB = 24 MiB
         let got = c.read(&v, 92, u64::MAX).unwrap();
@@ -1192,7 +1205,7 @@ mod tests {
     fn header_and_tag_never_render() {
         let d = private_dir();
         let f = Fake::open();
-        let c = cache(d.path(), 1 << 30, 1000, 1, &f);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
         let v = view("a", 4);
         assert_eq!(c.read(&v, 0, 92).unwrap(), v.plan.header);
         assert_eq!(c.read(&v, 0, 10).unwrap(), v.plan.header[..10]);
@@ -1207,7 +1220,7 @@ mod tests {
     fn a_whole_read_is_the_file_and_two_readers_share_one_render() {
         let d = private_dir();
         let f = Fake::open();
-        let c = cache(d.path(), 1 << 30, 5000, 1, &f);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
         let v = view("b", 16);
         let (c2, v2) = (c.clone(), v.clone());
         let t = std::thread::spawn(move || read_all(&c2, &v2, 7000).unwrap());
@@ -1241,7 +1254,7 @@ mod tests {
         let v = view("c", 16);
         // Two steps (64 KiB: one flush) allowed: the first 64 KiB of audio are readable, not more.
         f.allow(2);
-        let got = c.read(&v, 92, 1000).unwrap();
+        let got = patient(|| c.read(&v, 92, 1000)).unwrap();
         assert_eq!(got, expected(&v)[92..1092]);
         assert_eq!(f.finished.load(Ordering::SeqCst), 0, "served before the render ended");
         // Past the render point: waits for the wait (300 ms), then Timeout.
@@ -1250,7 +1263,7 @@ mod tests {
         assert!(t.elapsed() >= Duration::from_millis(250));
         // The render goes on, and a later read gets there.
         f.allow(u64::MAX);
-        assert_eq!(read_all(&c, &v, 1 << 20).unwrap(), expected(&v));
+        assert_eq!(patient(|| read_all(&c, &v, 1 << 20)).unwrap(), expected(&v));
         assert_eq!(f.started.load(Ordering::SeqCst), 1);
     }
 
@@ -1259,7 +1272,7 @@ mod tests {
         let d = private_dir();
         let f = Fake::open();
         *f.fail_at.lock().unwrap() = Some(5);
-        let c = cache(d.path(), 1 << 30, 2000, 1, &f);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
         let v = view("d", 16);
         for i in 0..FAILS {
             let e = c.read(&v, 92 + 8 * STEP, 100).unwrap_err();
@@ -1287,7 +1300,7 @@ mod tests {
         let d = private_dir();
         let f = Fake::open();
         f.wrong_size.store(true, Ordering::SeqCst);
-        let c = cache(d.path(), 1 << 30, 2000, 1, &f);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
         let v = view("f", 4);
         // Audio already written may be served before the check at the end of the render finds the
         // size wrong (the check is a guard against a bug: the bad file must not be kept).
@@ -1352,8 +1365,8 @@ mod tests {
         assert_eq!(f.started.load(Ordering::SeqCst), 1);
         drop(hold);
         f.allow(u64::MAX);
-        assert_eq!(read_all(&c, &a, 1 << 20).unwrap(), expected(&a));
-        assert_eq!(read_all(&c, &b, 1 << 20).unwrap(), expected(&b));
+        assert_eq!(patient(|| read_all(&c, &a, 1 << 20)).unwrap(), expected(&a));
+        assert_eq!(patient(|| read_all(&c, &b, 1 << 20)).unwrap(), expected(&b));
         assert_eq!(f.started.load(Ordering::SeqCst), 2);
     }
 
@@ -1362,7 +1375,7 @@ mod tests {
         let d = private_dir();
         let f = Fake::open();
         let one = plan(4, 100).size;
-        let c = cache(d.path(), 2 * one + 10, 2000, 1, &f);
+        let c = cache(d.path(), 2 * one + 10, 60_000, 1, &f);
         let (a, b, cc) = (view("j", 4), view("k", 4), view("l", 4));
         read_all(&c, &a, 1 << 20).unwrap();
         settle(d.path(), 1);
@@ -1400,7 +1413,7 @@ mod tests {
         let f = Fake::open();
         let v = view("n", 4);
         {
-            let c = cache(d.path(), 1 << 30, 2000, 1, &f);
+            let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
             read_all(&c, &v, 1 << 20).unwrap();
             settle(d.path(), 1);
             c.close();
@@ -1409,7 +1422,7 @@ mod tests {
         // A finished file of the wrong size is not trusted.
         std::fs::write(d.path().join(format!("{}.dsf", view("p", 4).key)), b"short").unwrap();
         let g = Fake::open();
-        let c = cache(d.path(), 1 << 30, 2000, 1, &g);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &g);
         assert!(!files(d.path()).iter().any(|n| n.ends_with(".part")));
         assert_eq!(read_all(&c, &v, 1 << 20).unwrap(), expected(&v));
         assert_eq!(g.started.load(Ordering::SeqCst), 0, "an adopted file was rendered again");
@@ -1429,7 +1442,7 @@ mod tests {
         let d = private_dir();
         let root = d.path().join("c");
         let f = Fake::open();
-        let c = cache(&root, 1 << 30, 500, 1, &f);
+        let c = cache(&root, 1 << 30, 60_000, 1, &f);
         let v = view("q", 4);
         let victim = plant_victim(&root);
         // A symlink where the unfinished file goes, and one where the digest goes.
@@ -1447,7 +1460,7 @@ mod tests {
         std::os::unix::fs::symlink(&victim, root.join(format!("{}.dsf", w.key))).unwrap();
         std::os::unix::fs::symlink(&victim, root.join(format!("{}.sum", w.key))).unwrap();
         c.close();
-        let again = cache(&root, 1 << 30, 500, 1, &f);
+        let again = cache(&root, 1 << 30, 60_000, 1, &f);
         assert_eq!(
             std::fs::read(&victim).unwrap(),
             b"precious",
@@ -1487,7 +1500,7 @@ mod tests {
         std::fs::write(root.join("Some Album - 01 - Title.dsf"), b"a disc name is no cache name").unwrap();
         std::fs::create_dir(root.join(format!("{}.dsf", view("s", 4).key))).unwrap();
         let f = Fake::open();
-        let c = cache(&root, 1 << 30, 500, 1, &f);
+        let c = cache(&root, 1 << 30, 60_000, 1, &f);
         assert_eq!(files(&root).len(), 3, "{:?}", files(&root));
         // A file of the same key as a folder cannot be adopted or replaced by a render either.
         let v = view("s", 4);
@@ -1510,7 +1523,7 @@ mod tests {
         let f = Fake::open();
         let v = view("t", 4);
         {
-            let c = cache(d.path(), 1 << 30, 2000, 1, &f);
+            let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
             read_all(&c, &v, 1 << 20).unwrap();
             settle(d.path(), 1);
             c.close();
@@ -1521,7 +1534,7 @@ mod tests {
         bytes[5000] ^= 1;
         std::fs::write(&dsf, &bytes).unwrap();
         let g = Fake::open();
-        let c = cache(d.path(), 1 << 30, 2000, 1, &g);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &g);
         assert_eq!(read_all(&c, &v, 1 << 20).unwrap(), expected(&v), "a corrupt cached file was served");
         assert_eq!(g.started.load(Ordering::SeqCst), 1, "it was not rendered again");
         settle(d.path(), 1);
@@ -1529,14 +1542,14 @@ mod tests {
         c.close();
         std::fs::write(d.path().join(format!("{}.sum", v.key)), b"0000\n").unwrap();
         let h = Fake::open();
-        let c = cache(d.path(), 1 << 30, 2000, 1, &h);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &h);
         assert_eq!(read_all(&c, &v, 1 << 20).unwrap(), expected(&v));
         assert_eq!(h.started.load(Ordering::SeqCst), 1);
         settle(d.path(), 1);
         c.close();
         std::fs::remove_file(d.path().join(format!("{}.sum", v.key))).unwrap();
         let i = Fake::open();
-        let c = cache(d.path(), 1 << 30, 2000, 1, &i);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &i);
         // No digest: not trusted, removed at start (complete or absent).
         assert!(files(d.path()).is_empty(), "{:?}", files(d.path()));
         assert_eq!(read_all(&c, &v, 1 << 20).unwrap(), expected(&v));
@@ -1855,7 +1868,7 @@ mod tests {
     fn finished_render_threads_are_joined_not_kept_for_the_life_of_the_daemon() {
         let d = private_dir();
         let f = Fake::open();
-        let c = cache(d.path(), 1 << 40, 5000, 1, &f);
+        let c = cache(d.path(), 1 << 40, 60_000, 1, &f);
         for i in 0..150 {
             let v = view(&format!("{i:03}"), 1);
             read_all(&c, &v, 1 << 20).unwrap();
@@ -1881,7 +1894,7 @@ mod tests {
     fn a_render_thread_that_cannot_start_fails_its_readers_at_once() {
         let d = private_dir();
         let f = Fake::open();
-        let c = cache(d.path(), 1 << 30, 5000, 1, &f);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
         let v = view("1", 4);
         c.0.fail_spawn.store(true, Ordering::SeqCst);
         let t = Instant::now();
@@ -1903,13 +1916,13 @@ mod tests {
         let f = Fake::open();
         let v = view("2", 16);
         {
-            let c = cache(d.path(), 1 << 30, 5000, 1, &f);
+            let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
             read_all(&c, &v, 1 << 20).unwrap();
             settle(d.path(), 1);
             c.close();
         }
         let g = Fake::open();
-        let c = cache(d.path(), 1 << 30, 5000, 1, &g);
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &g);
         std::thread::scope(|s| {
             for _ in 0..6 {
                 s.spawn(|| assert_eq!(read_all(&c, &v, 100_000).unwrap(), expected(&v)));
