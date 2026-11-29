@@ -79,6 +79,12 @@ const VALUES: &[&str] = &[
     "request_timeout",
     "stop_grace",
     "log_file",
+    "upsample",
+    "upsample_cache",
+    "upsample_cache_gb",
+    "upsample_keep_free_gb",
+    "upsample_wait",
+    "upsample_renders",
 ];
 /// Command-line options that are not `-o` options: clap's own, and `verbose`, which
 /// [`option_list`] turns into `-v`s itself.
@@ -183,6 +189,33 @@ mod tests {
         assert_eq!(
             run(&["s", "-o", "log_file=/var/log/x,flatten"]).unwrap(),
             ["s", "--log-file", "/var/log/x", "--flatten"]
+        );
+    }
+
+    /// `-o upsample=dsd128+dsd256,upsample_cache_gb=20`: the list value takes `+`, as `format` does.
+    #[test]
+    fn the_upsampled_view_as_mount_options() {
+        let got = run(&[
+            "sacdfs",
+            "/s",
+            "/m",
+            "-o",
+            "upsample=dsd128+dsd256,upsample_cache_gb=20,upsample_wait=60",
+        ])
+        .unwrap();
+        assert_eq!(
+            got,
+            [
+                "sacdfs",
+                "/s",
+                "/m",
+                "--upsample",
+                "dsd128,dsd256",
+                "--upsample-cache-gb",
+                "20",
+                "--upsample-wait",
+                "60"
+            ]
         );
     }
 

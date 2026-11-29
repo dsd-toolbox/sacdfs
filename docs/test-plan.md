@@ -901,6 +901,51 @@ threads where the single ceiling of the old rule would have sat at 89; rc.2 reac
 **Not run.** Isolated rigs (no other load, no swap) with `VmSwap` recorded: whether a quiet rig
 still steps by itself. The soak CI job (20 minutes) wasn't re-run on this change beyond the unit tests.
 
+## Memory of the upsampled view
+
+The view (`--upsample`) is gated twice, with two referees that answer different questions. Both gates
+carry a control that must fail; a gate that cannot fail proves nothing.
+
+**In process, exact (`tests/upsample_memory.rs`, in the normal test run, about 50 s).** The referee is
+`dhat`, which counts every live byte of the process.
+
+- The gate file is fixed by its hash: sha256 `66fdb4a12a9e74a1593b579dd025f6420436debbc20c79f9cfc43420aaadcb69`.
+  A release candidate records the hash of the file it ran; a changed hash is a changed gate and is reviewed
+  again.
+- *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing
+  renderer, a cancelled render, a refused oversize file and four malformed corpus images. The live heap
+  must be exactly equal after cycle 2, the thread count equal, and the peak at most 48,000,000 bytes.
+- *One open cache:* 100 conversions, each a full render, with a warm-up of 30 and a pace of 100 ms. The live
+  heap must be exactly equal from conversion 30, the thread count equal, the render threads held at most 2,
+  and the mapped size within 32 MiB (the range seen was 8,124 to 8,296 kB in 8 runs). The mapped-size
+  condition is a bound, not an exact one, because malloc's mappings come and go.
+- *Controls:* a leak of 4 KiB and a thread kept per cycle, and the same per conversion with a finished
+  thread nobody joined; each must fail its check, in the same run.
+- Smallest detectable leak: 1 byte per cycle for the live heap.
+
+**On the daemon, by the lab (RssAnon of the sacdfs process; not exact).** The rule, fixed before a run:
+calibration of 3 runs (a warm-up of 60 cycles, then 20 measured), a margin of the larger of 3 times the largest
+spread and 64 KiB, and both the spread and the first-to-last drift within it. Its controls: a process that
+leaks 0 KiB per cycle passes, and one that leaks 64 KiB per cycle must fail. The warm-up must cover the idle
+release (about 70 MB, 40 to 75 s after the last render read). An earlier candidate passed this gate
+(5.93 MB anonymous, drift 20 KiB, margins from spreads of 40, 20 and 20 KiB).
+
+**On the candidate with the reused read buffer (rc4), measured by the lab on its AMD Ryzen 9 3950X,
+28 and 29 November:** the RssAnon gate could not be proven on this head (its positive control passed in two
+attempts; one unexplained whole-MiB step per calibration run); the evidence is the 20- and 60-minute soaks
+(drift 0 over 20,150 conversions) and the in-process heap gate. The soaks: anonymous memory of the daemon, read
+every 2 minutes from its own process, 10,180 KiB (20 minutes, 6,062 conversions) and 10,068 KiB (60 minutes,
+20,150 conversions) in every sample from minute 5, drift 0 KiB, threads 75 and open files 13 throughout. The
+unexplained steps: one step of exactly 1,024 KiB (attempt 1, at cycle 5 of 20) and one of exactly 2,048 KiB
+(attempt 2, at cycle 9), each in one of the three calibration runs, then flat, with the thread count
+unchanged; their cause is not identified. A leak of 64 KiB per cycle would sit below the margin those steps
+set, so the gate as built cannot see it; a leak per conversion is what the 60-minute soak is the stronger
+instrument for. A better gate (a calibration that explains or excludes the step) is a follow-up, not a
+condition of this release. The view's memory use is measured in the lab, not claimed.
+
+Not yet in either gate: the bytes-at-exit check on the released binary, LeakSanitizer and Valgrind
+cross-checks, and the `upsample_read` fuzz run under a memory limit.
+
 ## Exit criteria
 
 A final tag needs all of:

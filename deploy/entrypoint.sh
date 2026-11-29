@@ -43,6 +43,16 @@ on "${SACDFS_FLATTEN:-0}" && args+=(--flatten)
 on "${SACDFS_MC_ALBUM_SUFFIX:-1}" || args+=(--no-multichannel-album-suffix)
 [ -n "${SACDFS_SIDECARS:-}" ] && args+=(--sidecars "$SACDFS_SIDECARS")
 [ -n "${SACDFS_TAGS:-}" ] && args+=(--tags "$SACDFS_TAGS")
+# The upsampled view (DSD128 and DSD256 files made when their audio is first read): off unless asked.
+# sacdfs checks every value (and the cache folder) and refuses to start, with the reason, if one is bad.
+if [ -n "${SACDFS_UPSAMPLE:-}" ]; then
+    args+=(--upsample "$SACDFS_UPSAMPLE")
+    [ -n "${SACDFS_UPSAMPLE_CACHE:-}" ] && args+=(--upsample-cache "$SACDFS_UPSAMPLE_CACHE")
+    [ -n "${SACDFS_UPSAMPLE_CACHE_GB:-}" ] && args+=(--upsample-cache-gb "$SACDFS_UPSAMPLE_CACHE_GB")
+    [ -n "${SACDFS_UPSAMPLE_KEEP_FREE_GB:-}" ] && args+=(--upsample-keep-free-gb "$SACDFS_UPSAMPLE_KEEP_FREE_GB")
+    [ -n "${SACDFS_UPSAMPLE_WAIT:-}" ] && args+=(--upsample-wait "$SACDFS_UPSAMPLE_WAIT")
+    [ -n "${SACDFS_UPSAMPLE_RENDERS:-}" ] && args+=(--upsample-renders "$SACDFS_UPSAMPLE_RENDERS")
+fi
 # Background lookups on MusicBrainz (#185): off unless asked; they need SACDFS_TAGS, writable.
 if on "${SACDFS_MUSICBRAINZ:-0}"; then
     [ -n "${SACDFS_TAGS:-}" ] || die "SACDFS_MUSICBRAINZ=1 needs SACDFS_TAGS (a writable tags directory)"

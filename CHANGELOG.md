@@ -6,6 +6,23 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0-rc.1] - 2026-12-01
+
+This is a pre-release. The install guides, the Compose file, the Unraid template, the TrueNAS app and
+`:latest` stay on 0.9.1 (the last final release, by its digest) until 0.10.0 is released and they are pinned
+to its image; nothing installs this one by default.
+
+### Added
+
+- **The upsampled view (`--upsample dsd128,dsd256`).** Opt-in: each disc's stereo area also shows as
+  `Stereo [DSD128]` and `Stereo [DSD256]` folders of DSF files, made by the `dsd-upsample` converter
+  (`=0.1.0`) when a file's audio is first read, into a cache folder (`--upsample-cache`, by default next
+  to the seek index). Listings, `stat` and reads of headers and tags never convert. Linux x86-64, stereo
+  and DSF only in this version. Options: `--upsample`, `--upsample-cache`, and the tuning options
+  `--upsample-cache-gb`, `--upsample-keep-free-gb`, `--upsample-wait`, `--upsample-renders`; in a
+  container `SACDFS_UPSAMPLE` and its companions ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)). Its memory use is measured in the lab, not claimed: the tests and the lab's results are in
+  [the test plan](docs/test-plan.md#memory-of-the-upsampled-view).
+
 ## [0.9.1] - 2026-11-27
 
 ### Added
@@ -2381,7 +2398,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0-rc.1...HEAD
+[0.10.0-rc.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.1
 [0.9.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.7.2...v0.8.0

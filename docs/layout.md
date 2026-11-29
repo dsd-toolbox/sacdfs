@@ -52,6 +52,26 @@ shows as `MOUNTPOINT/Artist/2001 - Album [SACD]/Stereo/01 - Title.dsf` instead o
 It is decided from the file names alone, so it does not slow down mounting. The sidecar files
 of the collapsed folders all show in the one that is kept, next to `Stereo`.
 
+## The upsampled view (`--upsample`)
+
+With `--upsample dsd128` or `dsd256` (or both), each image's first stereo area also appears as
+`Stereo [DSD128]` and/or `Stereo [DSD256]`, next to `Stereo` and `Multichannel`:
+
+In an image's folder, the areas are:
+
+- `Stereo`: `01 - Title.dsf`, `01 - Title.wav`, and so on;
+- `Stereo [DSD128]`: `01 - Title.dsf`, and so on (with `dsd128`);
+- `Stereo [DSD256]`: `01 - Title.dsf`, and so on (with `dsd256`);
+- `Multichannel`: as before.
+
+The files have the same names, in the same order, as the DSF files of `Stereo`, and the same tag
+(the tag never says DSD128 or DSD256; a player reads the rate from the file's header). Only DSF, and
+only for the stereo area: no WAV files and no multichannel folders in this version. A file's size is
+exact before anything is converted, so listing and `stat` convert nothing: a DSD128 file is twice the
+size of its DSD64 DSF (plus rounding up to whole blocks of the DSF format), a DSD256 file four times.
+Without `--upsample` none of this exists: no folder, no file, nothing is changed ([user
+guide](user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
+
 ## Formats and quality
 
 The **DSF files** (DSD64, 2.8224 MHz, 1 bit) hold each track's audio byte-identical to what

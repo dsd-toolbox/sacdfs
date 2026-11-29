@@ -1,6 +1,6 @@
 [package]
 name = "sacdfs"
-version = "0.9.1"
+version = "0.10.0-rc.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Read-only FUSE filesystem that shows SACD disc images as DSF files, decoded on demand"
@@ -67,6 +67,17 @@ fuser = { version = "0.18", default-features = false }
 # Windows: the platform layer's calls (src/platform/windows.rs). Already in the graph.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading"] }
+
+# The upsampled view (docs: docs/design.md): the engine, from crates.io, pinned exactly. It
+# brings dsd2pcm 0.1.2, so two dsd2pcm versions are in the binary on purpose: this one, used only
+# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.2.0` above, used for the WAV
+# files; deny.toml allows exactly that pair. That copy has its default `flac` feature (the claxon FLAC
+# reader) on, because the engine asks for it: sacdfs never gives the engine a file from SOURCE; the
+# only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`
+# on a `Read + Seek` of the track's own bytes), so no FLAC (or WAV or DFF) parser sees anything an
+# image or a user put there.
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+dsd-upsample = "=0.1.0"
 
 [dev-dependencies]
 # The converter benchmark (benches/pcm.rs); no plots, no rayon.

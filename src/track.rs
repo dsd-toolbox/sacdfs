@@ -740,6 +740,15 @@ impl TrackFile {
         }
     }
 
+    /// A DSF file's first 92 bytes (its header), built from its layout alone: no audio is read
+    /// or decoded. `None` for a WAV file.
+    pub fn dsf_header(&self) -> Option<[u8; 92]> {
+        let l = self.dsf.as_ref()?;
+        let mut out = [0u8; 92];
+        l.fill(0, &mut out, &mut crate::dsf::NoAudio).ok()?;
+        Some(out)
+    }
+
     /// The ID3v2.4 tag bytes.
     pub fn tag(&self) -> &[u8] {
         self.trailer.get(self.tag.clone()).unwrap_or(&[])

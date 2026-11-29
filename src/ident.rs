@@ -64,6 +64,10 @@ const KEY_MASK: u64 = !((1 << ENTRY_BITS) - 1);
 
 const KIND_AREA: u64 = 1 << 14;
 const KIND_FILE: u64 = 2 << 14;
+/// The upsampled view's folders and files (kind 3 was unused): bit 13 is 0 for a folder and 1
+/// for a file, bits 12 to 5 the track number (files), the low 4 bits the rate code. No number
+/// of any other kind changes.
+const KIND_UP: u64 = 3 << 14;
 
 /// Version of the bytes of DSF files: bump when a change makes the same track's DSF file
 /// differ (header, tag, padding), so that handles to the old bytes go stale and the files'
@@ -430,8 +434,41 @@ pub fn area_of(ino: u64) -> Option<u64> {
     match ino & (3 << 14) {
         KIND_AREA => Some(ino),
         KIND_FILE => Some(key_of(ino) | KIND_AREA | (ino & (1 << 13))),
+        // A view file's folder: the same key and rate.
+        KIND_UP => Some(key_of(ino) | KIND_UP | (ino & 0xf)),
         _ => None,
     }
+}
+
+/// The rate code of the view numbers: 1 for DSD128, 2 for DSD256; 0 for any other.
+fn up_code(mult: u32) -> u64 {
+    match mult {
+        128 => 1,
+        256 => 2,
+        _ => 0,
+    }
+}
+
+/// The inode number of the stereo view folder at `mult` of the image `image`.
+pub fn up_area(image: u64, mult: u32) -> u64 {
+    key_of(image) | KIND_UP | up_code(mult)
+}
+
+/// The inode number of track `number`'s file in the view at `mult` of the image `image`.
+pub fn up_file(image: u64, number: u8, mult: u32) -> u64 {
+    key_of(image) | KIND_UP | (1 << 13) | (u64::from(number) << 5) | up_code(mult)
+}
+
+/// The generation of a view file: from its cache key, which holds everything its bytes depend
+/// on (the engine pin, the rate, the plain file's header, tag and image), so that a handle to
+/// bytes that may differ goes stale. Never 0.
+pub fn up_generation(key: &str) -> u64 {
+    (sha64(&[b"sacdfs up gen v1\0", key.as_bytes()]) & 0xffff_ffff).max(1)
+}
+
+/// Whether `ino` is a view folder or file.
+pub fn is_up(ino: u64) -> bool {
+    ino & (3 << 14) == KIND_UP
 }
 
 /// The inode number of the area in `slot` of the image whose number is `image`.
@@ -523,6 +560,45 @@ mod tests {
         }
         assert!(!all.contains(&st) && !all.contains(&mc) && !all.contains(&img));
         assert!(all.iter().all(|&i| key_of(i) == img && i != ROOT));
+    }
+
+    #[test]
+    fn the_view_numbers_leave_every_other_number_alone() {
+        let img = key_ino(Domain::Image, b"a/b.iso", 0);
+        // The numbers of folders and files of the plain tree, pinned bit for bit (any change would
+        // break file handles across an upgrade).
+        assert_eq!(entry_of(area(img, Slot::TwoChannel)), 1 << 14);
+        assert_eq!(entry_of(area(img, Slot::Multichannel)), (1 << 14) | (1 << 13));
+        assert_eq!(entry_of(file(img, Slot::TwoChannel, 1, Format::Dsf, 0)), (2 << 14) | (1 << 5));
+        assert_eq!(
+            entry_of(file(img, Slot::Multichannel, 255, Format::Wav, 0)),
+            (2 << 14) | (1 << 13) | (255 << 5) | (1 << 4)
+        );
+        // The view's numbers: all different from each other and from every plain number.
+        let mut plain = HashSet::new();
+        plain.insert(img);
+        for slot in [Slot::TwoChannel, Slot::Multichannel] {
+            plain.insert(area(img, slot));
+            for n in 1..=255u8 {
+                for fmt in [Format::Dsf, Format::Wav] {
+                    for fl in [0, u64::MAX] {
+                        plain.insert(file(img, slot, n, fmt, fl));
+                    }
+                }
+            }
+        }
+        let mut up = HashSet::new();
+        for mult in [128, 256] {
+            let a = up_area(img, mult);
+            assert!(up.insert(a) && !plain.contains(&a) && is_up(a) && key_of(a) == img);
+            assert_eq!(area_of(a), Some(a));
+            for n in 1..=255u8 {
+                let f = up_file(img, n, mult);
+                assert!(up.insert(f) && !plain.contains(&f) && is_up(f) && key_of(f) == img);
+                assert_eq!(area_of(f), Some(a), "track {n} at DSD{mult}");
+            }
+        }
+        assert!(plain.iter().all(|&i| !is_up(i)));
     }
 
     #[test]
