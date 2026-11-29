@@ -57,13 +57,12 @@ of the collapsed folders all show in the one that is kept, next to `Stereo`.
 With `--upsample dsd128` or `dsd256` (or both), each image's first stereo area also appears as
 `Stereo [DSD128]` and/or `Stereo [DSD256]`, next to `Stereo` and `Multichannel`:
 
-```
-Album/
-├── Stereo/                  01 - Title.dsf   01 - Title.wav   ...
-├── Stereo [DSD128]/         01 - Title.dsf   ...
-├── Stereo [DSD256]/         01 - Title.dsf   ...
-└── Multichannel/            ...
-```
+In an image's folder, the areas are:
+
+- `Stereo`: `01 - Title.dsf`, `01 - Title.wav`, and so on;
+- `Stereo [DSD128]`: `01 - Title.dsf`, and so on (with `dsd128`);
+- `Stereo [DSD256]`: `01 - Title.dsf`, and so on (with `dsd256`);
+- `Multichannel`: as before.
 
 The files have the same names, in the same order, as the DSF files of `Stereo`, and the same tag
 (the tag never says DSD128 or DSD256; a player reads the rate from the file's header). Only DSF, and

@@ -666,12 +666,8 @@ apps move to 0.10.0 only with the final release.
 For a DAC or a listener who prefers DSD128 or DSD256 to DSD64, sacdfs can show each disc's stereo
 area also as DSD128 and DSD256 files, made from the disc's DSD64 by the
 [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) converter (the same bytes as its
-file conversion, which its command line runs, makes from the DSD64 DSF that sacdfs shows: that is tested). It is off unless you ask:
-
-```sh
-sacdfs --upsample dsd128,dsd256 /srv/sacd /mnt/sacd            # or: -o upsample=dsd128+dsd256
-docker run ... -e SACDFS_UPSAMPLE=dsd128,dsd256 ...            # the container
-```
+file conversion, which its command line runs, makes from the DSD64 DSF that sacdfs shows: that is tested). It is off unless you ask: give `--upsample dsd128,dsd256` (or `-o upsample=dsd128+dsd256` as a mount
+option), or, in a container, the environment variable `SACDFS_UPSAMPLE=dsd128,dsd256`.
 
 Each disc then has `Stereo [DSD128]` and `Stereo [DSD256]` beside `Stereo`, with the same file names
 ([layout](layout.md#the-upsampled-view---upsample)). Stereo areas, DSF files only: no multichannel, no WAV.

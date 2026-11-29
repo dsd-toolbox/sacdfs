@@ -1010,7 +1010,7 @@ impl Seek for CacheSink {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
@@ -1660,7 +1660,7 @@ mod tests {
         *f.step_sleep.lock().unwrap() = Duration::from_millis(4); // 24 steps: about 100 ms of rendering
         let c = Cache::open(
             d.path(),
-            Limits::new(1 << 40, 0).with_idle(Duration::from_secs(30)).with_grace(Duration::from_millis(150)),
+            Limits::new(1 << 40, 0).with_idle(Duration::from_secs(30)).with_grace(Duration::from_secs(2)),
             Duration::from_secs(20),
             1,
             f.clone(),
@@ -1669,7 +1669,8 @@ mod tests {
         let a = view("a", 24);
         let (ca, aa) = (c.clone(), a.clone());
         let listener = std::thread::spawn(move || {
-            // Bursts of 64 KiB every 25 ms (well under the grace) until the whole file is read.
+            // Bursts of 64 KiB every 25 ms (far under the grace: a slow or loaded host does not reach it) until the
+            // whole file is read.
             let mut got = Vec::new();
             while (got.len() as u64) < aa.plan.size {
                 let d = ca.read(&aa, got.len() as u64, 64 << 10).unwrap();

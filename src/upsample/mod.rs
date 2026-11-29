@@ -7,7 +7,7 @@
 //! engine reads it through its own DSF reader, exactly as it reads a file on disk, so the
 //! input bytes are the ones the reference procedure uses by construction. The sink is the
 //! engine's own `DsfWriter`, fed the tag the plain file carries, as the engine's file
-//! conversion does. Nothing but [`Options::new`] sets the engine's options: no gain, no order,
+//! conversion does. Nothing but the engine's `Options::new` sets the engine's options: no gain, no order,
 //! no threads setting (the level is the engine's default, -6 dB, by design).
 //!
 //! [`Plan`] knows the exact size and the header and tag bytes of the output before anything is
@@ -289,10 +289,26 @@ const DENIED_TREES: [&str; 10] =
 /// is the folder `root` of the top one: [`denied_exact`].
 const DENIED_EXACT: [&str; 5] = ["/", "/var", "/run", "/tmp", "/home"];
 
-/// Whether `canon` is one of the folders a cache is never put in itself.
-fn denied_exact(canon: &std::path::Path) -> bool {
-    DENIED_EXACT.iter().any(|d| canon == std::path::Path::new(d))
-        || canon == std::path::Path::new("/").join("root")
+/// What the folders above read as on macOS once their links are resolved: `/etc`, `/var` and `/tmp` are
+/// links into `/private`, and `/home` is an automount of the data volume.
+#[cfg(target_os = "macos")]
+const DENIED_TREES_RESOLVED: [&str; 1] = ["/private/etc"];
+#[cfg(not(target_os = "macos"))]
+const DENIED_TREES_RESOLVED: [&str; 0] = [];
+#[cfg(target_os = "macos")]
+const DENIED_EXACT_RESOLVED: [&str; 3] = ["/private/var", "/private/tmp", "/System/Volumes/Data/home"];
+#[cfg(not(target_os = "macos"))]
+const DENIED_EXACT_RESOLVED: [&str; 0] = [];
+
+/// Whether `p` is one of the folders a cache is never put in itself.
+fn denied_exact(p: &std::path::Path) -> bool {
+    DENIED_EXACT.iter().chain(DENIED_EXACT_RESOLVED.iter()).any(|d| p == std::path::Path::new(d))
+        || p == std::path::Path::new("/").join("root")
+}
+
+/// Whether `p` is a system folder or below one, or one of the folders of [`denied_exact`].
+fn denied(p: &std::path::Path) -> bool {
+    denied_exact(p) || DENIED_TREES.iter().chain(DENIED_TREES_RESOLVED.iter()).any(|d| p.starts_with(d))
 }
 
 /// The cache folder `raw` as a path the cache may use: absolute and canonical (a link in it is
@@ -316,7 +332,8 @@ pub fn check_cache_root(
     }
     let abs = std::path::absolute(raw).map_err(|e| bad(e.to_string()))?;
     let canon = crate::serve::canonical_prefix(&abs);
-    if denied_exact(&canon) || DENIED_TREES.iter().any(|d| canon.starts_with(d)) {
+    // The path as written and as its links resolve: either may name a system folder.
+    if denied(&abs) || denied(&canon) {
         return Err(bad(format!("{} is a system folder: choose a folder of its own", canon.display())));
     }
     if let Some(m) = mountpoint {
