@@ -138,6 +138,9 @@ fn read_whole(f: &sacdfs::upsample::UpFile) -> Result<usize, String> {
 }
 
 /// One cycle; everything it makes is dropped before it returns.
+/// Bytes the small-leak controls keep per cycle (0: none): leaks far below the 2304-byte block of the old dip.
+static SMALL_LEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn cycle(root: &std::path::Path, images: &[(String, std::path::PathBuf)], leak: bool) {
     let engine = Arc::new(Engine::new(2, 1 << 22).unwrap());
     let cache_dir = root.join("cache");
@@ -209,6 +212,11 @@ fn cycle(root: &std::path::Path, images: &[(String, std::path::PathBuf)], leak: 
     let f = view_files(&tree).remove(0);
     assert!(f.read(f.plan.data_end - 1000, 10).is_err());
     tree.close_upsample();
+    // The small positive controls: a few bytes that are never freed, once per cycle.
+    let small = SMALL_LEAK.load(std::sync::atomic::Ordering::SeqCst);
+    if small > 0 {
+        std::mem::forget(vec![1u8; small]);
+    }
     // The positive control: a buffer that is never freed, once per cycle.
     if leak {
         std::mem::forget(vec![1u8; 4 << 10]);
@@ -221,10 +229,26 @@ fn cycle(root: &std::path::Path, images: &[(String, std::path::PathBuf)], leak: 
 }
 
 /// The live heap once the threads of the cycle are gone: the lowest of a few samples.
+/// Lets crossbeam-epoch free what it keeps back. Rayon's queues (crossbeam-deque) reclaim memory lazily: a thread
+/// that pins the epoch leaves a 2072-byte `Local` and, when it exits, a 2304-byte sealed bag in the global queue;
+/// both are freed only by a later `collect`, whenever some thread next pins and the epoch has advanced twice. The
+/// engine's pool threads exit when an engine is dropped, at the end of every cycle, so the heap this gate reads
+/// held 0 or 1 such block (2304 bytes) depending on when the last collect ran: the "one cycle 2304 bytes lower"
+/// that failed the exact check on the lab's mars (cycle 5) and on GitHub's runners (cycle 6, twice). The dip was
+/// never a leak (it is below the level of every other cycle, and the next cycle is back at it); a 4 KiB leak
+/// per cycle is still seen by the positive control. Flushing from the test thread advances the epoch and frees
+/// the garbage (a dead thread's `Local` takes several epochs: eight flushes still left it freed in every second
+/// cycle only), so the level is the same in every cycle without any slack in the check.
+fn collect_epoch_garbage() {
+    for _ in 0..64 {
+        crossbeam_epoch::pin().flush();
+    }
+}
 fn settled_bytes() -> u64 {
     let mut low = u64::MAX;
     for _ in 0..7 {
         std::thread::sleep(Duration::from_millis(100));
+        collect_epoch_garbage();
         low = low.min(dhat::HeapStats::get().curr_bytes as u64);
     }
     low
@@ -449,6 +473,23 @@ fn the_view_does_not_grow_the_heap_and_the_check_can_fail() {
         "the thread check cannot see a kept thread: {leaky_threads:?}"
     );
     assert!(!flat(&leaky), "the positive control did not fail: the check cannot see a leak ({leaky:?})");
+    // Smaller leaks, far below the 2304-byte block of the old dip: the exact check still sees each of them. (A check
+    // that let 2304 bytes per cycle through would not.)
+    for bytes in [64usize, 1024] {
+        SMALL_LEAK.store(bytes, std::sync::atomic::Ordering::SeqCst);
+        let mut small = Vec::with_capacity(CYCLES);
+        for _ in 0..CYCLES {
+            cycle(root, &images, false);
+            small.push(settled_bytes());
+        }
+        SMALL_LEAK.store(0, std::sync::atomic::Ordering::SeqCst);
+        eprintln!("live heap after each cycle (bytes), leaking {bytes} bytes per cycle: {small:?}");
+        assert!(!flat(&small), "the positive control of {bytes} bytes per cycle did not fail ({small:?})");
+        assert!(
+            small[CYCLES - 1] - small[1] >= bytes as u64 * (CYCLES as u64 - 2),
+            "the control of {bytes} bytes per cycle does not leak what it should: {small:?}"
+        );
+    }
     assert!(
         flat(&clean),
         "the heap is not exactly flat across cycles of the upsampled view: {} bytes after cycle 2, {} after cycle \

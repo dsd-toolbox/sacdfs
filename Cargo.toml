@@ -86,6 +86,9 @@ dhat = "0.3"
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
+# The no-growth gate of the upsampled view (tests/upsample_memory.rs) lets the garbage of rayon's lock-free
+# queues be collected before it reads the heap (see `settled_bytes`); rayon already brings this version.
+crossbeam-epoch = "=0.9.21"
 
 [features]
 # `sacdfs-nfs` and `sacdfs::nfs`, the NFS front end (#420): macOS's, and NFS clients' without FUSE.

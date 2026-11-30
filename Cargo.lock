@@ -1186,6 +1186,7 @@ dependencies = [
  "clap",
  "clap_mangen",
  "criterion",
+ "crossbeam-epoch",
  "dhat",
  "dsd-upsample",
  "dsd2pcm 0.2.0",
