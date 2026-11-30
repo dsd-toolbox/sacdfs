@@ -12,7 +12,7 @@ listed yet. This page says what is in the repository, how to use the Unraid temp
 and what was checked where.
 
 The Compose file, the Unraid template and the TrueNAS app pin the 0.9.1 image by the digest of its
-index (`sha256:9c5bf42e…`), as for 0.9.0. The upsampled view is in 0.10.0-rc.1 and later: the 0.9.1 image
+index (`sha256:9c5bf42e…`), as for 0.9.0. The upsampled view is in 0.10.0-rc.2 and later: the 0.9.1 image
 these three files pin does not have it, and they move to 0.10.0 only with its final release.
 
 Both entries run the same published image as [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml):
