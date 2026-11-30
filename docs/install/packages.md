@@ -75,6 +75,10 @@ The same packages, built from the release's source by Fedora's COPR service, com
 repository, so `dnf upgrade` brings each new release. The repository's packages are signed by
 COPR, and dnf checks the signature.
 
+**State on 2026-11-30:** the COPR repository has not been rebuilt since 0.7.2, so `dnf` installs
+0.7.2 from it. For the current release, install the `.rpm` from the release page ([Fedora and RHEL](#fedora-and-rhel)).
+This note goes when COPR builds the current release.
+
 Fedora 44 and 45:
 
 <!-- docs-run: group=packages-copr image=fedora45 setup="dnf -y -q install sudo tar iproute && echo assumeyes=True >> /etc/dnf/dnf.conf" -->
