@@ -137,10 +137,10 @@ fn read_whole(f: &sacdfs::upsample::UpFile) -> Result<usize, String> {
     Ok(at as usize)
 }
 
-/// One cycle; everything it makes is dropped before it returns.
 /// Bytes the small-leak controls keep per cycle (0: none): leaks far below the 2304-byte block of the old dip.
 static SMALL_LEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// One cycle; everything it makes is dropped before it returns.
 fn cycle(root: &std::path::Path, images: &[(String, std::path::PathBuf)], leak: bool) {
     let engine = Arc::new(Engine::new(2, 1 << 22).unwrap());
     let cache_dir = root.join("cache");
@@ -228,7 +228,6 @@ fn cycle(root: &std::path::Path, images: &[(String, std::path::PathBuf)], leak: 
     }
 }
 
-/// The live heap once the threads of the cycle are gone: the lowest of a few samples.
 /// Lets crossbeam-epoch free what it keeps back. Rayon's queues (crossbeam-deque) reclaim memory lazily: a thread
 /// that pins the epoch leaves a 2072-byte `Local` and, when it exits, a 2304-byte sealed bag in the global queue;
 /// both are freed only by a later `collect`, whenever some thread next pins and the epoch has advanced twice. The
@@ -244,6 +243,8 @@ fn collect_epoch_garbage() {
         crossbeam_epoch::pin().flush();
     }
 }
+
+/// The live heap once the threads of the cycle are gone: the lowest of a few samples.
 fn settled_bytes() -> u64 {
     let mut low = u64::MAX;
     for _ in 0..7 {
@@ -486,7 +487,7 @@ fn the_view_does_not_grow_the_heap_and_the_check_can_fail() {
         eprintln!("live heap after each cycle (bytes), leaking {bytes} bytes per cycle: {small:?}");
         assert!(!flat(&small), "the positive control of {bytes} bytes per cycle did not fail ({small:?})");
         assert!(
-            small[CYCLES - 1] - small[1] >= bytes as u64 * (CYCLES as u64 - 2),
+            small[CYCLES - 1].saturating_sub(small[1]) >= bytes as u64 * (CYCLES as u64 - 2),
             "the control of {bytes} bytes per cycle does not leak what it should: {small:?}"
         );
     }
