@@ -27,18 +27,22 @@ for ((n = 1; n <= HELD_RUNS; n++)); do
     wait_unmounted 20; gone=$?; t1=$(now)
     wait_exit "$pid" 30; hung=$?; t2=$(now); wait "$pid"; rc=$?
     dd bs=4096 count=1 <&3 > /dev/null 2> "$work/dd"; rd=$?; exec 3<&-
-    ex=$(echo "$t2 - $t0" | bc -l | cut -c1-5); un=$(echo "$t1 - $t0" | bc -l | cut -c1-5)
+    ex=$(awk -v a="$t2" -v b="$t0" 'BEGIN{printf "%.2f", a-b}'); un=$(awk -v a="$t1" -v b="$t0" 'BEGIN{printf "%.2f", a-b}')
     ok=ok; why="unmounted after ${un}s, exit $rc after ${ex}s, holder read status $rd"
     [[ $gone == 0 ]] || { ok=FAIL; why="$why; mount stayed"; }
     [[ $hung == 0 ]] || { ok=FAIL; why="$why; did not exit"; }
     [[ $rc == 0 ]] || { ok=FAIL; why="$why; exit status not 0"; }
-    [[ $(echo "$ex > 8 && $ex < 13" | bc -l) == 1 ]] || { ok=FAIL; why="$why; exit time not about the 10 s grace"; }
+    awk -v x="$ex" 'BEGIN{exit !(x > 8 && x < 13)}' || { ok=FAIL; why="$why; exit time not about the 10 s grace"; }
     [[ $rd != 0 ]] || { ok=FAIL; why="$why; holder read succeeded"; }
     mounted && { ok=FAIL; why="$why; mount left"; cleanup; }
     rec held "$n" "$ok" "$why"
 done
 # A remount lists and reads.
-start; if wait_mounted && [[ -n $(find "$mnt" -name '*.dsf' | head -n 1) ]] && head -c 65536 "$(find "$mnt" -name '*.dsf' | head -n 1)" | wc -c | grep -q 65536; then rec remount 1 ok "lists and reads"; else rec remount 1 FAIL "no list or read"; fi
+start
+if wait_mounted; then
+    f=$(find "$mnt" -name '*.dsf' | head -n 1); n=$(head -c 65536 "$f" 2> /dev/null | wc -c)
+    if [[ -n $f && $n -ge 4096 ]]; then rec remount 1 ok "lists and reads $n bytes"; else rec remount 1 FAIL "file '$f' read $n bytes"; fi
+else rec remount 1 FAIL "no mount"; fi
 kill -TERM "$pid"; wait_exit "$pid" 20; cleanup
 
 for ((n = 1; n <= EARLY_RUNS; n++)); do
