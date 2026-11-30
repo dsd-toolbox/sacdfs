@@ -1,0 +1,46 @@
+# Security paths of sacdfs: a change touching one of these needs two approvals on its exact head (owner-approved list, 30 Nov 2026).
+# gitignore-like: * within a folder, ** any depth, trailing / = everything below. Read from the base branch, never from the pull request.
+# Reads untrusted input: disc images, tags, names, sidecars, network clients
+src/disc.rs                 # parses the SACD disc image (table of contents, track layout)
+src/area_data.rs            # reads audio area data straight from the image
+src/names.rs                # file names derived from disc text (path-trick and look-alike defence)
+src/printable.rs            # makes disc text safe for logs and terminals
+src/safe_file.rs            # writes in folders other users can write to (symlink and race defence)
+src/sidecar.rs              # art/scan/playlist files passed through from the source folder
+src/tags.rs                 # reads user tag files (TOML) that override disc text
+src/lookup/**               # MusicBrainz/AcoustID web answers, read as hostile input; runs fpcalc
+src/nfs/**                  # NFS server: network listener, file handles, RPC/XDR parsing
+src/upsample/**             # "upsampled view" cache on disk; 25 unsafe blocks in cachefs.rs
+# Privilege, mount and permission decisions
+src/privs.rs                # gives up CAP_SYS_ADMIN after mounting; 7 unsafe
+src/unmount_helper.rs       # the one process that keeps CAP_SYS_ADMIN; 19 unsafe
+src/deny_list.rs            # seccomp filter for the mount process
+src/linux_main.rs           # Linux start-up, mount, privilege order; 15 unsafe
+src/startup.rs              # pre-mount safety checks
+src/mount_opts.rs           # mount options from fstab/command line (allow_other, ownership)
+src/platform/unix.rs        # Unix OS calls (ownership, permissions); 5 unsafe
+src/platform/windows.rs     # Windows OS calls (ACLs, handles); 12 unsafe
+src/stop_signals.rs         # signal handling at shutdown; 2 unsafe
+winfsp/src/**               # Windows filesystem driver glue; 9 unsafe
+winfsp/build.rs             # runs at build time
+# Containers, installers and packaging that run as root on a user's machine
+deploy/entrypoint.sh        # container start-up as root: SMB users, passwords, NFS exports
+deploy/install.sh           # the one-line installer, runs as root on NAS and Linux hosts
+deploy/sacdfs-ctl           # control script installed on the host
+deploy/systemd/**           # service unit (sandboxing settings)
+deploy/healthcheck.sh       # runs inside the container
+packaging/scripts/**        # package post-install/remove scripts, run as root
+packaging/nfpm.yaml         # what the .deb/.rpm installs and with which permissions
+packaging/sacdfs.spec       # RPM spec
+# Promises to users
+SECURITY.md                 # reporting and support promises
+.github/workflows/release.yml       # builds, signs and publishes releases (holds signing secrets)
+.github/workflows/container.yml     # builds and pushes the container image
+# the pipeline itself: what decides, tags and publishes
+.forgejo/pipeline/
+.forgejo/pipeline.json
+.forgejo/security-paths
+.forgejo/reviewed-paths
+.forgejo/workflows/security-approvals.yml
+.forgejo/workflows/tag.yml
+.forgejo/workflows/release-major.yml
