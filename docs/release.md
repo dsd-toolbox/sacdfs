@@ -63,11 +63,11 @@ never moved.
    archive's copy of `nas-compose.yaml` names the tag only. `scripts/check-version-drift.py` compares
    all three files with the published image index once the release exists, so main is red in docs-check
    from the publication until this commit, by design: a missing pin shows.
-   **TrueNAS catalog:** the catalog's own update pull requests take the release. Once it is published
-   there, set `version` in `deploy/truenas/sacdfs/app.yaml` to the number the catalog published it under
-   (the catalog numbers its app itself;
-   [store-apps.md](install/store-apps.md#checked-with-the-stores-own-tooling)); the catalog's image
-   pin is the same digest.
+   **TrueNAS catalog: on hold.** By the owner's rule of 2026-11-30, nothing is sent to the TrueNAS
+   catalog (truenas/apps) for any product or release until the owner lifts it: no pull request, issue or
+   comment. Keep the catalog files in this repository (`deploy/truenas/`) current (the tag and the digest
+   of the image index above, and `app_version`); `version` in `app.yaml` stays as it is. The catalog may
+   be read, not written to.
 8. **Roll-up:** update [RELEASES.md](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/RELEASES.md)
    in dsd-toolbox/dsd-toolbox (the minor version's summary and release list).
 
