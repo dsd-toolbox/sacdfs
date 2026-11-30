@@ -11,9 +11,9 @@ The Unraid template isn't
 listed yet. This page says what is in the repository, how to use the Unraid template today,
 and what was checked where.
 
-The Compose file, the Unraid template and the TrueNAS app name the 0.10.0 image by its tag. The change that
-follows the release pins it by the digest of its index, as 0.9.1 and 0.9.0 were pinned; until it lands, they
-hold the tag alone. The upsampled view is in 0.10.0 and later; the 0.9.1 image does not have it.
+The Compose file, the Unraid template and the TrueNAS app pin the 0.10.0 image by the digest of its
+index (`sha256:39ab5932…`), as 0.9.1 and 0.9.0 were pinned. The upsampled view is in 0.10.0 and later; the
+0.9.1 image does not have it.
 
 Both entries run the same published image as [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml):
 `ghcr.io/dsd-toolbox/sacdfs:0.10.0`, with the FUSE device, all capabilities dropped but the seven
