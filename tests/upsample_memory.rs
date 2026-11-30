@@ -233,7 +233,7 @@ fn cycle(root: &std::path::Path, images: &[(String, std::path::PathBuf)], leak: 
 /// both are freed only by a later `collect`, whenever some thread next pins and the epoch has advanced twice. The
 /// engine's pool threads exit when an engine is dropped, at the end of every cycle, so the heap this gate reads
 /// held 0 or 1 such block (2304 bytes) depending on when the last collect ran: the "one cycle 2304 bytes lower"
-/// that failed the exact check on the lab's mars (cycle 5) and on GitHub's runners (cycle 6, twice). The dip was
+/// that failed the exact check on a lab host (cycle 5) and on GitHub's runners (cycle 6, twice). The dip was
 /// never a leak (it is below the level of every other cycle, and the next cycle is back at it); a 4 KiB leak
 /// per cycle is still seen by the positive control. Flushing from the test thread advances the epoch and frees
 /// the garbage (a dead thread's `Local` takes several epochs: eight flushes still left it freed in every second
