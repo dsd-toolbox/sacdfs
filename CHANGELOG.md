@@ -6,7 +6,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.10.0-rc.1] - 2026-12-01
+## [0.10.0-rc.1] - 2026-11-30
 
 This is a pre-release. The install guides, the Compose file, the Unraid template, the TrueNAS app and
 `:latest` stay on 0.9.1 (the last final release, by its digest) until 0.10.0 is released and they are pinned
