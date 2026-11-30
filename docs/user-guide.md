@@ -660,7 +660,7 @@ to mount it.
 
 ## Listening in DSD128 and DSD256 (`--upsample`)
 
-The upsampled view is in 0.10.0-rc.1 and later; the 0.9.1 image does not have it. `:latest` and the store
+The upsampled view is in 0.10.0-rc.2 and later; the 0.9.1 image does not have it. `:latest` and the store
 apps move to 0.10.0 only with the final release.
 
 For a DAC or a listener who prefers DSD128 or DSD256 to DSD64, sacdfs can show each disc's stereo
