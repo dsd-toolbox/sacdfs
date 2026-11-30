@@ -22,6 +22,7 @@ and 0.10.0-rc.2 preceded it; the program is the same as in 0.10.0-rc.2.
   container `SACDFS_UPSAMPLE` and its companions ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)). Its memory use is measured in the lab, not claimed: the tests and the lab's results are in
   [the test plan](docs/test-plan.md#memory-of-the-upsampled-view).
 
+<!-- docs-lint: ignore changelog-format -- a release candidate sits below its release, with the same x.y.z -->
 ## [0.10.0-rc.2] - 2026-11-30
 
 A pre-release, the first of 0.10.0 that was published. Its only change from the tag 0.10.0-rc.1 (which
