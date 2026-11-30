@@ -6,6 +6,23 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0-rc.2] - 2026-11-30
+
+A pre-release, like 0.10.0-rc.1, which was tagged but not published: its release run failed on a test
+(below). The install guides, the Compose file, the Unraid template, the TrueNAS app and `:latest` stay on
+0.9.1 until 0.10.0 is released. The program is the same as in 0.10.0-rc.1 (the version string apart).
+
+### Fixed
+
+- **The no-growth test of the upsampled view (`tests/upsample_memory.rs`) no longer fails now and then.**
+  It requires the live heap to be exactly the same after every cycle, and one cycle in some runs was
+  2304 bytes lower (on the lab's hosts and on the release's build). That was not a leak and not the
+  view: rayon's queues (crossbeam-epoch) free their garbage late, a thread that has pinned the epoch
+  leaving two blocks (2072 and 2304 bytes) until some later collection, and the engine's pool threads end
+  with every cycle. The test now lets the garbage be collected before it reads the heap, and the check
+  stays exact. It also gains two controls, leaks of 64 and 1024 bytes per cycle, which it must see. The
+  test needs `crossbeam-epoch =0.9.21` as a dev-dependency (already in `Cargo.lock`, through rayon).
+
 ## [0.10.0-rc.1] - 2026-11-30
 
 This is a pre-release. The install guides, the Compose file, the Unraid template, the TrueNAS app and
@@ -2398,7 +2415,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0-rc.1...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0-rc.2...HEAD
+[0.10.0-rc.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0-rc.1...v0.10.0-rc.2
 [0.10.0-rc.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.1
 [0.9.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.8.0...v0.9.0
