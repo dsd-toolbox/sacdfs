@@ -5,6 +5,7 @@
 # usage: heap-flat.sh OUTDIR [N]   (run in the source tree)
 set -u
 out=$1 N=${2:-10}; mkdir -p "$out"
+# shellcheck disable=SC2016
 want=$(grep -o 'sha256 `[0-9a-f]\{64\}`' docs/test-plan.md | head -n 1 | grep -o '[0-9a-f]\{64\}')
 have=$(sha256sum tests/upsample_memory.rs | cut -d' ' -f1)
 echo "gate file tests/upsample_memory.rs sha256 $have (docs/test-plan.md says $want)" | tee "$out/gate-hash.txt"

@@ -15,7 +15,7 @@ one() { # BINARY NAME OPTIONS...
     for ((i = 0; i < 50; i++)); do mounted || break; sleep 0.1; done
 }
 while IFS='|' read -r cfg opts; do
-    # shellcheck disable=SC2086
+    # shellcheck disable=SC2086,SC2015
     one "$prev" "prev-$cfg" $opts && one "$cand" "cand-$cfg" $opts || { echo "FAIL $cfg: a mount or hash run failed"; fail=1; continue; }
     n=$(wc -l < "$out/cand-$cfg.sha256")
     if [[ $n -gt 0 ]] && cmp -s "$out/prev-$cfg.sha256" "$out/cand-$cfg.sha256"; then echo "ok   $cfg: $n files, names and sha256 identical"

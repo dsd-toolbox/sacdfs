@@ -68,10 +68,12 @@ jobs:
         run: bash tests/unmount_helper_real.sh target/debug/sacdfs tests/corpus/images 2>&1 | tee ../gate-out/unmount_helper_real.log; tail -n 1 ../gate-out/unmount_helper_real.log | grep -E '[1-9][0-9]* passed, 0 failed'
       - name: tests/drop_caps_real.sh
         run: bash tests/drop_caps_real.sh target/debug/sacdfs tests/corpus/images 2>&1 | tee ../gate-out/drop_caps_real.log; tail -n 1 ../gate-out/drop_caps_real.log | grep -E '[1-9][0-9]* passed, 0 failed'
-      - name: File-handle and export tests as root (SACDFS_EXPORT_TESTS=1)
-        env: {SACDFS_EXPORT_TESTS: "1", SACDFS_FUSE_TESTS: "1"}
+      - name: "Export tests as root: the directory-handle tests run; the file-handle ones need root in the initial user namespace and skip themselves (a VM)"
+        env: {SACDFS_FUSE_TESTS: "1"}
         run: |
-          cargo test --locked --features nfs --test export --test handles 2>&1 | tee ../gate-out/handles.log; grep -E 'test result: ok' ../gate-out/handles.log
+          cargo test --locked --features nfs --test export --test handles 2>&1 | tee ../gate-out/handles.log
+          grep -E 'test result: ok' ../gate-out/handles.log
+          grep -c '^SKIPPED' ../gate-out/handles.log || true
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: privileged-real, path: gate-out, if-no-files-found: warn}
@@ -300,17 +302,34 @@ jobs:
         if: always()
         with: {name: perf, path: gate-out, if-no-files-found: warn}
 
+  miri:
+    name: miri over the library unit tests (pinned nightly)
+    runs-on: lab-fuse
+    timeout-minutes: 240
+    container:
+      image: localhost/lab/ci-rust:2-miri
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - run: bash ../gate/.forgejo/gate/miri.sh ../gate-out/miri 6
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: miri, path: gate-out, if-no-files-found: warn}
+
   verdict:
     runs-on: lab-container
     if: always()
-    needs: [tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
+    needs: [miri, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
     steps:
       - uses: actions/checkout@v4
         with: {ref: "${{ inputs.ref || github.sha }}"}
       - name: Verdict
         env:
-          RESULTS: ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }}
-          NAMES: tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf
+          RESULTS: ${{ needs.miri.result }} ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }}
+          NAMES: miri tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}

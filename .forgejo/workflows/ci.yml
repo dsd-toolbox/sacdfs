@@ -79,7 +79,8 @@ jobs:
         run: |
           set -o pipefail
           $NOCAP cargo-zigbuild test --locked --target "$TARGET" 2>&1 | tee "$HOME/test-output.txt"
-          file "target/$TARGET/debug/sacdfs" | tee /dev/stderr | grep -q 'ELF 32-bit.*Intel.*statically linked'
+          readelf -h "target/$TARGET/debug/sacdfs" | grep -q 'Class: *ELF32'
+          ! readelf -d "target/$TARGET/debug/sacdfs" | grep -q NEEDED
       - run: python3 -I scripts/check_skips.py --job tests-i686 "$HOME/test-output.txt"
 
   msrv:
@@ -121,7 +122,7 @@ jobs:
 
   docs:
     name: docs
-    runs-on: lab-container-python
+    runs-on: lab-fuse
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -141,3 +142,14 @@ jobs:
           $NOCAP cargo llvm-cov --locked --features nfs --no-report 2>&1 | tee "$HOME/test-output.txt"
           cargo llvm-cov report --summary-only | tee "$HOME/coverage.txt"
       - run: python3 -I scripts/check_skips.py --job coverage "$HOME/test-output.txt"
+
+  miri:
+    name: miri (library unit tests)
+    runs-on: lab-fuse
+    timeout-minutes: 180
+    container:
+      image: localhost/lab/ci-rust:2-miri
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo miri test --lib, one process per test (nightly-2026-11-01); unsupported operations are listed, not silenced
+        run: bash .forgejo/gate/miri.sh "$HOME/miri-out" 6 2>&1 | tee "$HOME/miri.log"
