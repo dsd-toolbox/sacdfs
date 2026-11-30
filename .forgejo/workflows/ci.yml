@@ -121,7 +121,7 @@ jobs:
 
   docs:
     name: docs
-    runs-on: lab-container-rust
+    runs-on: lab-container-python
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

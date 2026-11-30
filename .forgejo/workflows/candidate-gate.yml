@@ -1,0 +1,325 @@
+# The release gate of docs/test-plan.md that machines can run, on the lab's own runners. Triggered by a
+# release-candidate tag (v*-rc*) or by hand with a ref to test. One job per gate item, each at the plan's own
+# size; the last job, `candidate-gate / verdict`, is green only if every item passed, and posts the commit
+# status of that name. Not covered here (docs/lab-ci.md): everything that needs the real library, real
+# discs, real client devices, VMs for other operating systems, a container engine or a kernel NFS/SMB server.
+# The scripts come from the workflow's own commit (gate/), the code under test from `ref` (src/).
+name: candidate-gate
+on:
+  push:
+    tags: ['v*-rc*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, tag or branch to test (empty: the commit of the workflow)'
+        required: false
+      previous:
+        description: 'Previous release tag for the comparisons (empty: the highest final release below this version)'
+        required: false
+env:
+  NOCAP: "setpriv --inh-caps=-all --ambient-caps=-all"
+  CARGO_TERM_COLOR: never
+jobs:
+  tests:
+    name: tests (full suite, FUSE, nfs feature)
+    runs-on: lab-fuse
+    timeout-minutes: 120
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - name: Full suite with the FUSE tests, as a normal user (the NAS jobs of the plan, "Pull request" level)
+        env: {SACDFS_FUSE_TESTS: "1"}
+        run: |
+          set -o pipefail; mkdir -p ../gate-out
+          $NOCAP cargo test --locked 2>&1 | tee ../gate-out/test-output.txt
+          python3 -I scripts/check_skips.py --job tests ../gate-out/test-output.txt | tee ../gate-out/skips-tests.txt
+      - name: Full suite with the nfs feature
+        env: {SACDFS_FUSE_TESTS: "1"}
+        run: |
+          set -o pipefail
+          $NOCAP cargo test --locked --features nfs 2>&1 | tee ../gate-out/test-output-nfs.txt
+          python3 -I scripts/check_skips.py --job coverage ../gate-out/test-output-nfs.txt | tee ../gate-out/skips-nfs.txt
+      - name: The scripts' own tests
+        run: |
+          for t in test_check_skips test_soak test_trace_replay test_stall_gate test_bench_compare test_read_phases test_check_version_drift; do python3 -I scripts/$t.py; done 2>&1 | tail -20
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: tests, path: gate-out, if-no-files-found: warn}
+
+  privileged-real:
+    name: helper, capability drop and file handles as root (real binary, real FUSE mount)
+    runs-on: lab-fuse
+    timeout-minutes: 60
+    container:
+      image: localhost/lab/ci-sacdfs:1
+      options: --user 0 --cap-add DAC_READ_SEARCH
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - run: id; grep Cap /proc/self/status; mkdir -p ../gate-out
+      - run: cargo build --locked
+      - name: tests/unmount_helper_real.sh
+        run: bash tests/unmount_helper_real.sh target/debug/sacdfs tests/corpus/images 2>&1 | tee ../gate-out/unmount_helper_real.log; tail -n 1 ../gate-out/unmount_helper_real.log | grep -E '[1-9][0-9]* passed, 0 failed'
+      - name: tests/drop_caps_real.sh
+        run: bash tests/drop_caps_real.sh target/debug/sacdfs tests/corpus/images 2>&1 | tee ../gate-out/drop_caps_real.log; tail -n 1 ../gate-out/drop_caps_real.log | grep -E '[1-9][0-9]* passed, 0 failed'
+      - name: File-handle and export tests as root (SACDFS_EXPORT_TESTS=1)
+        env: {SACDFS_EXPORT_TESTS: "1", SACDFS_FUSE_TESTS: "1"}
+        run: cargo test --locked --features nfs --test export --test handles 2>&1 | tee ../gate-out/handles.log; grep -E 'test result: ok' ../gate-out/handles.log
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: privileged-real, path: gate-out, if-no-files-found: warn}
+
+  glibc217:
+    name: release recipe build and tests, glibc 2.17
+    runs-on: lab-fuse
+    timeout-minutes: 120
+    defaults: {run: {working-directory: src}}
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - name: Build and test, linked against glibc 2.17 (FUSE tests required), as release.yml does
+        env: {SACDFS_FUSE_TESTS: "1"}
+        run: |
+          set -o pipefail; mkdir -p ../gate-out
+          export RUSTFLAGS="-C target-cpu=x86-64 --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$PWD=/sacdfs"
+          zig version
+          cargo zigbuild --release --locked --bin sacdfs --target "$TARGET.2.17"
+          $NOCAP cargo-zigbuild test --release --locked --target "$TARGET.2.17" 2>&1 | tee ../gate-out/test-output.txt
+          python3 -I scripts/check_skips.py --job tests ../gate-out/test-output.txt | tee ../gate-out/skips.txt
+      - name: Newest glibc symbol 2.17, stripped
+        run: |
+          bin=target/$TARGET/release/sacdfs
+          max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          echo "newest glibc symbol: $max" | tee ../gate-out/glibc.txt
+          [ "$(printf '%s\n' "$max" 2.17 | sort -V | tail -n 1)" = 2.17 ]
+          ! readelf -S "$bin" | grep -q '\.symtab'
+          sha256sum "$bin" | tee -a ../gate-out/glibc.txt
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: glibc217, path: gate-out, if-no-files-found: warn}
+
+  heap-flat:
+    name: heap-flat of the upsampled view, 10 quiet + 10 glibc 2.17 + 10 busy runs, with controls
+    runs-on: lab-fuse
+    timeout-minutes: 180
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - run: bash ../gate/.forgejo/gate/heap-flat.sh ../gate-out/heap-flat 10
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: heap-flat, path: gate-out, if-no-files-found: warn}
+
+  memcheck:
+    name: valgrind memcheck of every test binary, with its positive control
+    runs-on: lab-fuse
+    timeout-minutes: 330
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - run: bash ../gate/.forgejo/gate/memcheck.sh ../gate-out/memcheck
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: memcheck, path: gate-out, if-no-files-found: warn}
+
+  soak:
+    name: soak, 2 hours, induced stalls
+    runs-on: lab-fuse
+    timeout-minutes: 240
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - name: The soak's verdict logic against built series (a step, a leak, a thread spike: the positive controls)
+        run: python3 -I scripts/test_soak.py
+      - run: cargo build --locked --release --bins --example stallfs
+      - name: Soak, 2 hours (scripts/soak.py, the plan's size)
+        run: |
+          mkdir -p target/soak-images ../gate-out
+          for i in dsd-stereo-mch-2048 dst-features-2ch-6ch dst-features-4ch album-set-disc-2-of-3; do ln -sf "$PWD/tests/corpus/images/$i.iso" target/soak-images/; done
+          $NOCAP python3 -I scripts/soak.py --sacdfs target/release/sacdfs --images target/soak-images --work "$HOME/soak-work" \
+            --sample-paths --hours 2 --interval 30 --warmup 600 --out ../gate-out/soak.tsv 2>&1 | tee ../gate-out/soak.log
+      - name: Soak logs
+        if: always()
+        run: mkdir -p ../gate-out/soak-logs; cp "$HOME"/soak-work/*.stderr "$HOME"/soak-work/*.log ../gate-out/soak-logs/ 2>/dev/null || true; nproc; cat /proc/loadavg
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: soak, path: gate-out, if-no-files-found: warn}
+
+  fuzz:
+    name: fuzz, every target 20 minutes, four at a time
+    runs-on: lab-fuse
+    timeout-minutes: 240
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - run: rustup default nightly-2026-11-01
+      - name: fuzz/run.sh 1200 4 (the weekly workflow's size)
+        run: mkdir -p ../gate-out; fuzz/run.sh 1200 4 2>&1 | tee ../gate-out/fuzz.log
+      - name: Crashes, if any
+        if: failure()
+        run: cp -r fuzz/artifacts fuzz/logs ../gate-out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: fuzz, path: gate-out, if-no-files-found: warn}
+
+  stop-checks:
+    name: stop checks, 20 held-open + 200 early SIGTERM + 100 outside unmount, as a normal user
+    runs-on: lab-fuse
+    timeout-minutes: 90
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - name: Build the release recipe (glibc 2.17)
+        env: {CARGO_PROFILE_RELEASE_STRIP: symbols}
+        run: |
+          export RUSTFLAGS="-C target-cpu=x86-64 --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$PWD=/sacdfs"
+          cargo zigbuild --release --locked --bin sacdfs --target x86_64-unknown-linux-gnu.2.17
+          mkdir -p ../gate-out; cp target/x86_64-unknown-linux-gnu/release/sacdfs ../gate-out/sacdfs-release-recipe
+      - name: The published binary of this version, checked against SHA256SUMS (when it is published)
+        run: bash ../gate/.forgejo/gate/fetch-published.sh ../gate-out
+      - name: Stop checks on the release-recipe build
+        run: $NOCAP bash ../gate/.forgejo/gate/stop-checks.sh ../gate-out/sacdfs-release-recipe tests/corpus/images ../gate-out/stop-recipe.tsv
+      - name: Stop checks on the published binary
+        run: |
+          if [ -x ../gate-out/sacdfs-published ]; then $NOCAP bash ../gate/.forgejo/gate/stop-checks.sh ../gate-out/sacdfs-published tests/corpus/images ../gate-out/stop-published.tsv
+          else echo "NOT PUBLISHED: no release of this version on GitHub; the release-recipe build above stands in" | tee ../gate-out/stop-published.txt; fi
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: stop-checks, path: gate-out, if-no-files-found: warn}
+
+  stop-checks-root:
+    name: stop checks as root with the unmount helper armed (a NAS service's way)
+    runs-on: lab-fuse
+    timeout-minutes: 90
+    container:
+      image: localhost/lab/ci-sacdfs:1
+      options: --user 0
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - name: Build the release recipe (glibc 2.17)
+        env: {CARGO_PROFILE_RELEASE_STRIP: symbols}
+        run: |
+          export RUSTFLAGS="-C target-cpu=x86-64 --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$PWD=/sacdfs"
+          cargo zigbuild --release --locked --bin sacdfs --target x86_64-unknown-linux-gnu.2.17
+          mkdir -p ../gate-out; cp target/x86_64-unknown-linux-gnu/release/sacdfs ../gate-out/sacdfs-release-recipe
+      - run: bash ../gate/.forgejo/gate/fetch-published.sh ../gate-out
+      - name: Stop checks on the release-recipe build
+        run: bash ../gate/.forgejo/gate/stop-checks.sh ../gate-out/sacdfs-release-recipe tests/corpus/images ../gate-out/stop-recipe-root.tsv
+      - name: Stop checks on the published binary
+        run: |
+          if [ -x ../gate-out/sacdfs-published ]; then bash ../gate/.forgejo/gate/stop-checks.sh ../gate-out/sacdfs-published tests/corpus/images ../gate-out/stop-published-root.tsv
+          else echo "NOT PUBLISHED: no release of this version on GitHub" | tee ../gate-out/stop-published-root.txt; fi
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: stop-checks-root, path: gate-out, if-no-files-found: warn}
+
+  audio-identity:
+    name: audio and tree identity against the previous release, five output configurations
+    runs-on: lab-fuse
+    timeout-minutes: 120
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - name: Build the previous release and the candidate
+        run: |
+          prev=${{ inputs.previous }}; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
+          echo "previous release: $prev"; mkdir -p ../gate-out
+          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          git worktree add -f "$HOME/prev" "$prev"
+          (cd "$HOME/prev" && cargo build --release --locked)
+          cargo build --release --locked
+          { echo "previous $prev $(git rev-parse "$prev^{commit}")"; echo "candidate $(git rev-parse HEAD)"; sha256sum "$HOME/prev/target/release/sacdfs" target/release/sacdfs; } | tee ../gate-out/builds.txt
+      - name: Identity
+        run: $NOCAP bash ../gate/.forgejo/gate/audio-identity.sh "$HOME/prev/target/release/sacdfs" target/release/sacdfs tests/corpus/images ../gate-out/identity .github/scripts/hash-tree.sh 2>&1 | tee ../gate-out/identity.log; ! grep -q '^FAIL' ../gate-out/identity.log
+      - name: Read counts by phase against the previous release (scripts/read_phases.py, on the corpus)
+        run: |
+          mkdir -p "$HOME/lib"; for i in dsd-stereo-mch-2048 dst-features-2ch-6ch dst-features-4ch album-set-disc-2-of-3; do cp tests/corpus/images/$i.iso "$HOME/lib/"; done
+          $NOCAP python3 -I scripts/read_phases.py run --sacdfs "$HOME/prev/target/release/sacdfs" --library "$HOME/lib" --out ../gate-out/phases-prev.json
+          $NOCAP python3 -I scripts/read_phases.py run --sacdfs target/release/sacdfs --library "$HOME/lib" --out ../gate-out/phases-cand.json
+          python3 -I scripts/read_phases.py check --base ../gate-out/phases-prev.json --head ../gate-out/phases-cand.json | tee ../gate-out/phases-check.txt
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: audio-identity, path: gate-out, if-no-files-found: warn}
+
+  perf:
+    name: performance against the previous release (quiet host only)
+    runs-on: lab-perf-fuse
+    timeout-minutes: 180
+    defaults: {run: {working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+      - name: Build the previous release and the candidate
+        run: |
+          prev=${{ inputs.previous }}; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
+          echo "previous release: $prev"; mkdir -p ../gate-out
+          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          git worktree add -f "$HOME/prev" "$prev"
+          (cd "$HOME/prev" && cargo build --release --locked)
+          cargo build --release --locked
+          { echo "previous $prev $(git rev-parse "$prev^{commit}")"; echo "candidate $(git rev-parse HEAD)"; sha256sum "$HOME/prev/target/release/sacdfs" target/release/sacdfs; uname -r; grep -m1 'model name' /proc/cpuinfo; } | tee ../gate-out/builds.txt
+      - name: Reads, 11 alternating rounds, medians, host load recorded; INVALID when the host was busy
+        run: $NOCAP python3 -I ../gate/.forgejo/gate/perf.py "$HOME/prev/target/release/sacdfs" target/release/sacdfs ../gate-out/perf.json 2>&1 | tee ../gate-out/perf.log
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: perf, path: gate-out, if-no-files-found: warn}
+
+  verdict:
+    runs-on: lab-container
+    if: always()
+    needs: [tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ inputs.ref || github.sha }}"}
+      - name: Verdict
+        env:
+          RESULTS: ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }}
+          NAMES: tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          sha=$(git rev-parse HEAD); state=success
+          set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; [ "$r" = success ] || state=failure; done
+          echo "tested commit $sha: $state"
+          code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
+          echo "status post http $code"; head -c 300 /tmp/out; echo
+          [ "$code" = 201 ] || { echo "could not record the status"; exit 1; }
+          [ "$state" = success ]
