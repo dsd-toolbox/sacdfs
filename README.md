@@ -18,8 +18,8 @@ player or music server, with nothing extracted: keep the ISOs, delete the extrac
 | System | How | Guide |
 |---|---|---|
 | Linux, including NAS systems | Release builds for x86_64, x86_64-v3 and aarch64 (`.tar.gz` and `install.sh`), from 0.7.1 a static build for 32-bit x86 (`.tar.gz` only, [32-bit x86](docs/install/binary.md#32-bit-x86)), `.rpm` and `.deb` release files (x86_64 and aarch64; Fedora, RHEL 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04) and a COPR repository for dnf (Fedora 44 and 45, RHEL 9 and 10), and a container image. Needs glibc 2.17 or later; kernels older than 4.18 are untested | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [container](docs/install/docker-podman.md) |
-| Windows 10 and 11, x64 | Release build since 0.6.5 (<!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.9.0-x86_64-windows.zip`<!-- /facts -->), with [WinFsp](https://winfsp.dev) 2.1 or later; shows the images as a read-only drive letter. Not code-signed yet: signed once the certificate is in place. Checked on Windows 11 25H2 and Windows 10 22H2 in VMs | [windows.md](docs/install/windows.md) |
-| macOS 11 or later | Release builds since 0.6.5 for Apple Silicon and Intel (<!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.9.0-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`); mounts through the Mac's own NFS client, with no macFUSE. Signed with a Developer ID and notarised by Apple from 0.8.0 (earlier releases are not). Apple Silicon checked on macOS 27.2 in a VM on Apple hardware; Intel only on the release's CI runner (macOS 15) | [macos.md](docs/install/macos.md) |
+| Windows 10 and 11, x64 | Release build since 0.6.5 (<!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.10.0-x86_64-windows.zip`<!-- /facts -->), with [WinFsp](https://winfsp.dev) 2.1 or later; shows the images as a read-only drive letter. Not code-signed yet: signed once the certificate is in place. Checked on Windows 11 25H2 and Windows 10 22H2 in VMs | [windows.md](docs/install/windows.md) |
+| macOS 11 or later | Release builds since 0.6.5 for Apple Silicon and Intel (<!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.10.0-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`); mounts through the Mac's own NFS client, with no macFUSE. Signed with a Developer ID and notarised by Apple from 0.8.0 (earlier releases are not). Apple Silicon checked on macOS 27.2 in a VM on Apple hardware; Intel only on the release's CI runner (macOS 15) | [macos.md](docs/install/macos.md) |
 
 Any other system, and any Mac or Windows PC, can play the discs from a NAS or Linux computer
 that runs sacdfs, over its SMB or NFS share ([clients](docs/clients.md)).
@@ -67,6 +67,18 @@ sacdfs again. No `curl`, or checking the download first: see the
 · [release binary or source](docs/install/binary.md).
 
 **Have a NAS?** Tell us how it went on real hardware: [beta testing](docs/beta-testing.md).
+
+### Listening in DSD128 and DSD256
+
+From 0.10.0, sacdfs can show each disc's stereo area also as DSD128 and DSD256. Start it with
+`--upsample dsd128,dsd256` and the disc has `Stereo [DSD128]` and `Stereo [DSD256]` folders of DSF
+files next to the DSD64 ones. They are made from the disc's DSD64 by the
+[dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) converter the first time a file's
+audio is read, and kept in a cache folder; browsing, `stat` and reading headers and tags never
+convert. It is off unless you ask for it. In this version it is for Linux on x86-64, stereo discs and
+DSF files only. How to use it, the cache and its options are in the
+[user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample); its memory use was
+measured in the lab on Linux x86-64 ([test plan](docs/test-plan.md#memory-of-the-upsampled-view)).
 
 ## Documentation
 
