@@ -13,6 +13,9 @@ on:
       ref:
         description: 'Commit, tag or branch to test (empty: the commit of the workflow)'
         required: false
+      only:
+        description: 'Re-run only these jobs (space-separated job ids, e.g. "stop-checks perf"); empty: all, and the verdict is posted'
+        required: false
       previous:
         description: 'Previous release tag for the comparisons (empty: the highest final release below this version)'
         required: false
@@ -23,6 +26,7 @@ jobs:
   tests:
     name: tests (full suite, FUSE, nfs feature)
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' tests ') }}
     timeout-minutes: 120
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -52,6 +56,7 @@ jobs:
   privileged-real:
     name: helper, capability drop and file handles as root (real binary, real FUSE mount)
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' privileged-real ') }}
     timeout-minutes: 60
     container:
       image: localhost/lab/ci-sacdfs:1
@@ -81,6 +86,7 @@ jobs:
   glibc217:
     name: release recipe build and tests, glibc 2.17
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' glibc217 ') }}
     timeout-minutes: 120
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     env:
@@ -115,6 +121,7 @@ jobs:
   heap-flat:
     name: heap-flat of the upsampled view, 10 quiet + 10 glibc 2.17 + 10 busy runs, with controls
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' heap-flat ') }}
     timeout-minutes: 180
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -130,6 +137,7 @@ jobs:
   memcheck:
     name: valgrind memcheck of every test binary, with its positive control
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' memcheck ') }}
     timeout-minutes: 330
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -145,6 +153,7 @@ jobs:
   soak:
     name: soak, 2 hours, induced stalls
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' soak ') }}
     timeout-minutes: 240
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -171,6 +180,7 @@ jobs:
   fuzz:
     name: fuzz, every target 20 minutes, four at a time
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' fuzz ') }}
     timeout-minutes: 240
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -191,6 +201,7 @@ jobs:
   stop-checks:
     name: stop checks, 20 held-open + 200 early SIGTERM + 100 outside unmount, as a normal user
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' stop-checks ') }}
     timeout-minutes: 90
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -219,6 +230,7 @@ jobs:
   stop-checks-root:
     name: stop checks as root with the unmount helper armed (a NAS service's way)
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' stop-checks-root ') }}
     timeout-minutes: 90
     container:
       image: localhost/lab/ci-sacdfs:1
@@ -249,6 +261,7 @@ jobs:
   audio-identity:
     name: audio and tree identity against the previous release, five output configurations
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' audio-identity ') }}
     timeout-minutes: 120
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -280,6 +293,7 @@ jobs:
   perf:
     name: performance against the previous release (quiet host only)
     runs-on: lab-perf-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' perf ') }}
     timeout-minutes: 180
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -305,6 +319,7 @@ jobs:
   miri:
     name: miri over the library unit tests (pinned nightly)
     runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' miri ') }}
     timeout-minutes: 240
     container:
       image: localhost/lab/ci-rust:2-miri
@@ -321,7 +336,7 @@ jobs:
 
   verdict:
     runs-on: lab-container
-    if: always()
+    if: ${{ always() && inputs.only == '' }}
     needs: [miri, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
     steps:
       - uses: actions/checkout@v4
