@@ -906,12 +906,14 @@ still steps by itself. The soak CI job (20 minutes) wasn't re-run on this change
 The view (`--upsample`) is gated twice, with two referees that answer different questions. Both gates
 carry a control that must fail; a gate that cannot fail proves nothing.
 
-**In process, exact (`tests/upsample_memory.rs`, in the normal test run, about 50 s).** The referee is
+**In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the lab's hosts).** The referee is
 `dhat`, which counts every live byte of the process.
 
-- The gate file is fixed by its hash: sha256 `66fdb4a12a9e74a1593b579dd025f6420436debbc20c79f9cfc43420aaadcb69`.
+- The gate file is fixed by its hash: sha256 `3043fe5707abd11887b4bc7168bb8410415dc0e108444c7cfae52fa59ca8d0c4`.
   A release candidate records the hash of the file it ran; a changed hash is a changed gate and is reviewed
-  again.
+  again. The gate of 0.10.0-rc.1 (sha256 `66fdb4a1…`) failed once in about 100 lab runs and in both glibc 2.17
+  build jobs of the rc.1 tag run, on one cycle that was 2,304 bytes lower than the rest; the file above is the
+  gate after that finding, read and approved as a changed gate.
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing
   renderer, a cancelled render, a refused oversize file and four malformed corpus images. The live heap
   must be exactly equal after cycle 2, the thread count equal, and the peak at most 48,000,000 bytes.
@@ -920,8 +922,19 @@ carry a control that must fail; a gate that cannot fail proves nothing.
   and the mapped size within 32 MiB (the range seen was 8,124 to 8,296 kB in 8 runs). The mapped-size
   condition is a bound, not an exact one, because malloc's mappings come and go.
 - *Controls:* a leak of 4 KiB and a thread kept per cycle, and the same per conversion with a finished
-  thread nobody joined; each must fail its check, in the same run.
+  thread nobody joined; leaks of 64 and 1,024 bytes per cycle; each must fail its check, in the same run.
+- *What the check lets go before it reads the heap:* the garbage of rayon's queues (crossbeam-epoch frees a
+  dead thread's 2,072-byte and 2,304-byte blocks late, whenever a later thread collects) and what the engine
+  keeps in its process-wide pools (decoders, converters, reply buffers: bounded by the most readers ever at
+  work at once, so they are given back at the end of each cycle, as an idle daemon does). The check itself
+  stays exact; the view's own pools are therefore not measured as flat by this gate.
 - Smallest detectable leak: 1 byte per cycle for the live heap.
+- *Measured on this gate (the tree of 0.10.0-rc.2), Linux x86-64 only:* quiet host, 10 runs on each of two lab
+  hosts (an Intel Core i9-13900H and an AMD Ryzen 9 3950X), 20 of 20 passed; under 60 busy processes (3 times the
+  CPUs), 10 of 10 passed on the i9; in the glibc 2.17 build, 10 of 10 passed; every cycle equal in every run.
+  The whole-run level differs by 544 bytes between processes (a constant, cause not found), and an earlier
+  version of this gate showed a rise of 672 bytes mid-run under that load (cause not found; hypothesis: the
+  pools above). Nothing here is claimed for other hosts or other loads.
 
 **On the daemon, by the lab (RssAnon of the sacdfs process; not exact).** The rule, fixed before a run:
 calibration of 3 runs (a warm-up of 60 cycles, then 20 measured), a margin of the larger of 3 times the largest
