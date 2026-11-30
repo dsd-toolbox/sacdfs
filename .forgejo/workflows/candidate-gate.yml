@@ -24,7 +24,7 @@ jobs:
     name: tests (full suite, FUSE, nfs feature)
     runs-on: lab-fuse
     timeout-minutes: 120
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -56,7 +56,7 @@ jobs:
     container:
       image: localhost/lab/ci-sacdfs:1
       options: --user 0 --cap-add DAC_READ_SEARCH
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -70,7 +70,8 @@ jobs:
         run: bash tests/drop_caps_real.sh target/debug/sacdfs tests/corpus/images 2>&1 | tee ../gate-out/drop_caps_real.log; tail -n 1 ../gate-out/drop_caps_real.log | grep -E '[1-9][0-9]* passed, 0 failed'
       - name: File-handle and export tests as root (SACDFS_EXPORT_TESTS=1)
         env: {SACDFS_EXPORT_TESTS: "1", SACDFS_FUSE_TESTS: "1"}
-        run: cargo test --locked --features nfs --test export --test handles 2>&1 | tee ../gate-out/handles.log; grep -E 'test result: ok' ../gate-out/handles.log
+        run: |
+          cargo test --locked --features nfs --test export --test handles 2>&1 | tee ../gate-out/handles.log; grep -E 'test result: ok' ../gate-out/handles.log
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: privileged-real, path: gate-out, if-no-files-found: warn}
@@ -79,7 +80,7 @@ jobs:
     name: release recipe build and tests, glibc 2.17
     runs-on: lab-fuse
     timeout-minutes: 120
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     env:
       TARGET: x86_64-unknown-linux-gnu
       CARGO_PROFILE_RELEASE_STRIP: symbols
@@ -113,7 +114,7 @@ jobs:
     name: heap-flat of the upsampled view, 10 quiet + 10 glibc 2.17 + 10 busy runs, with controls
     runs-on: lab-fuse
     timeout-minutes: 180
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -128,7 +129,7 @@ jobs:
     name: valgrind memcheck of every test binary, with its positive control
     runs-on: lab-fuse
     timeout-minutes: 330
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -143,13 +144,13 @@ jobs:
     name: soak, 2 hours, induced stalls
     runs-on: lab-fuse
     timeout-minutes: 240
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
       - uses: actions/checkout@v4
         with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
-      - name: The soak's verdict logic against built series (a step, a leak, a thread spike: the positive controls)
+      - name: "The soak's verdict logic against built series (a step, a leak, a thread spike: the positive controls)"
         run: python3 -I scripts/test_soak.py
       - run: cargo build --locked --release --bins --example stallfs
       - name: Soak, 2 hours (scripts/soak.py, the plan's size)
@@ -169,7 +170,7 @@ jobs:
     name: fuzz, every target 20 minutes, four at a time
     runs-on: lab-fuse
     timeout-minutes: 240
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -189,7 +190,7 @@ jobs:
     name: stop checks, 20 held-open + 200 early SIGTERM + 100 outside unmount, as a normal user
     runs-on: lab-fuse
     timeout-minutes: 90
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -220,7 +221,7 @@ jobs:
     container:
       image: localhost/lab/ci-sacdfs:1
       options: --user 0
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -247,7 +248,7 @@ jobs:
     name: audio and tree identity against the previous release, five output configurations
     runs-on: lab-fuse
     timeout-minutes: 120
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
@@ -278,7 +279,7 @@ jobs:
     name: performance against the previous release (quiet host only)
     runs-on: lab-perf-fuse
     timeout-minutes: 180
-    defaults: {run: {working-directory: src}}
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate}
