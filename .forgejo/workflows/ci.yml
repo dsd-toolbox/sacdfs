@@ -1,0 +1,143 @@
+# Per-change checks on the lab's own runners: what .github/workflows/ci.yml, msrv, deny, coverage and
+# docs-check do for Linux x86-64, on every push and pull request. The macOS, Windows, arm64, container,
+# NFS-export-in-VM and release legs stay on GitHub (docs/lab-ci.md has the table).
+# Label lab-fuse (lennon): image .forgejo/gate/Containerfile (the lab-gate image plus FUSE 3, the pinned
+# toolchains, zig and cargo-zigbuild, cargo-deny, cargo-llvm-cov, ShellCheck), /dev/fuse and CAP_SYS_ADMIN.
+# The test steps run under `setpriv` without the ambient capability podman gives a non-root user: with it
+# sacdfs arms its unmount helper (as it would on a NAS as root) and tests/mount.rs's dead-mount test, which
+# GitHub's docker (no ambient capability) runs without the helper, sees a detached mount instead of ENOTCONN.
+name: ci
+on:
+  push:
+  pull_request:
+env:
+  CARGO_TERM_COLOR: never
+  NOCAP: "setpriv --inh-caps=-all --ambient-caps=-all"
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: lab-fuse
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+      - run: cargo fmt --manifest-path winfsp/Cargo.toml --check
+      - name: ShellCheck on every shell script
+        run: git ls-files -z '*.sh' deploy/sacdfs-ctl | xargs -0 shellcheck
+      - name: ruff on the Python scripts
+        run: |
+          python3 -m venv "$HOME/ruff"
+          "$HOME/ruff/bin/pip" install -q --require-hashes -r .github/requirements/ruff.txt
+          "$HOME/ruff/bin/ruff" check
+      - name: NAS service file
+        run: |
+          sed 's|/usr/local/bin/sacdfs|/bin/true|' deploy/systemd/sacdfs.service > /tmp/sacdfs.service
+          systemd-analyze verify /tmp/sacdfs.service
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo doc --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  tests:
+    name: tests
+    runs-on: lab-fuse
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests (FUSE tests required)
+        env:
+          SACDFS_FUSE_TESTS: "1"
+        run: |
+          set -o pipefail
+          $NOCAP cargo test --locked 2>&1 | tee "$HOME/test-output.txt"
+      - name: Only the expected tests skipped
+        run: |
+          python3 -I scripts/test_check_skips.py
+          python3 -I scripts/test_soak.py
+          python3 -I scripts/test_trace_replay.py
+          python3 -I scripts/test_stall_gate.py
+          python3 -I scripts/test_bench_compare.py
+          python3 -I scripts/test_read_phases.py
+          python3 -I scripts/test_check_version_drift.py
+          python3 -I scripts/check_skips.py --job tests "$HOME/test-output.txt"
+      - name: Converter benchmark (smoke test, each case once)
+        run: cargo bench --locked --bench pcm -- --test
+
+  tests-i686:
+    name: tests (i686)
+    runs-on: lab-fuse
+    timeout-minutes: 90
+    env:
+      TARGET: i686-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add --toolchain 1.99.1 "$TARGET"
+      - name: Tests (FUSE tests required)
+        env:
+          SACDFS_FUSE_TESTS: "1"
+          RUSTFLAGS: -C target-cpu=pentium4 -C target-feature=+crt-static
+        run: |
+          set -o pipefail
+          $NOCAP cargo-zigbuild test --locked --target "$TARGET" 2>&1 | tee "$HOME/test-output.txt"
+          file "target/$TARGET/debug/sacdfs" | tee /dev/stderr | grep -q 'ELF 32-bit.*Intel.*statically linked'
+      - run: python3 -I scripts/check_skips.py --job tests-i686 "$HOME/test-output.txt"
+
+  msrv:
+    name: msrv (1.85)
+    runs-on: lab-fuse
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo +1.85.0 check --all-targets --locked
+      - run: cargo +1.85.0 check --all-targets --locked --features nfs
+
+  deny:
+    name: cargo-deny
+    runs-on: lab-fuse
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo-deny --log-level warn --all-features check advisories bans licenses sources
+      - name: cargo-deny on the fuzz targets' own lock file
+        working-directory: fuzz
+        run: cargo-deny --log-level warn --all-features check advisories bans licenses sources
+
+  readme-options:
+    name: readme options and man pages
+    runs-on: lab-fuse
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --quiet
+      - run: target/debug/sacdfs --help | python3 -I .github/scripts/check-readme-options.py docs/options.md
+      - run: |
+          cargo build --locked --quiet --features man,nfs
+          python3 -I .github/scripts/check-man.py target/debug/sacdfs man docs/options.md
+      - name: Equal copies and container hardening; release hash lists; exposure warnings
+        run: |
+          sh .github/scripts/check-copies.sh
+          bash tests/hash-tree.sh
+          bash deploy/test-exposure-warnings.sh
+
+  docs:
+    name: docs
+    runs-on: lab-container-rust
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I scripts/check-docs.py
+
+  coverage:
+    name: coverage
+    runs-on: lab-fuse
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests under coverage (with the nfs feature)
+        env:
+          SACDFS_FUSE_TESTS: "1"
+        run: |
+          set -o pipefail
+          $NOCAP cargo llvm-cov --locked --features nfs --no-report 2>&1 | tee "$HOME/test-output.txt"
+          cargo llvm-cov report --summary-only | tee "$HOME/coverage.txt"
+      - run: python3 -I scripts/check_skips.py --job coverage "$HOME/test-output.txt"
