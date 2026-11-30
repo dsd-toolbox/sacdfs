@@ -6,11 +6,16 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.10.0-rc.1] - 2026-11-30
+## [0.10.0-rc.2] - 2026-11-30
 
 This is a pre-release. The install guides, the Compose file, the Unraid template, the TrueNAS app and
 `:latest` stay on 0.9.1 (the last final release, by its digest) until 0.10.0 is released and they are pinned
 to its image; nothing installs this one by default.
+
+The tag `v0.10.0-rc.1` was made, but its release run failed on a test and nothing was published, so this is
+the first pre-release of 0.10.0 that can be installed. The program is the same; the test that stopped rc.1
+(the no-growth check of the upsampled view, which now lets the garbage of the thread pool's queues be
+collected before it reads the heap, and stays exact) is the only change besides the version string.
 
 ### Added
 
@@ -2398,8 +2403,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0-rc.1...HEAD
-[0.10.0-rc.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.1
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0-rc.2...HEAD
+[0.10.0-rc.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.2
 [0.9.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.7.2...v0.8.0
