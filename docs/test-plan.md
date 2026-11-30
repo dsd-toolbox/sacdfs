@@ -224,6 +224,12 @@ Run on the release they describe, following the docs as written, in a clean envi
 - **TrueNAS catalog: not submitted:** the owner's issue is pending the VM test. Nothing is sent to the
   catalog (truenas/apps) for any release by this project's steps or agents; the owner raises the issue.
   The catalog app is not re-run here, and no page may say the catalog carries the current release.
+- **Public pages:** the README, the DSD Toolbox listing, the organisation profile and the repository
+  description say what this release adds: the README part is checked by the check "release pages" (required once the
+  ruleset names it)
+  (`scripts/check-release-pages.py`: every Added or Changed item of the release's CHANGELOG section is
+  linked from the README or skipped with a reason, and a release pull request changes the README); the
+  other three are read by the docs audit after the release, and a release is not reported out before.
 - **NAS guides:** TrueNAS SCALE (the YAML; the catalog app is not re-run) and
   OpenMediaVault are re-run. Each other guide says at
   its top what it was checked on, and stays that way until it is re-run: Synology (DSM 7.4.1)
