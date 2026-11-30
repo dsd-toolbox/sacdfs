@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: SIM115, PLW1510
 """Performance gate of the candidate against the previous release on one quiet host (the single-slot
 lab-perf-fuse runner): scripts/bench_compare.py (reads of DST stereo, DST multichannel and plain DSD from
 the corpus, 11 alternating rounds, medians, builds swapped each round), then the verdict:
