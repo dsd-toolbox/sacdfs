@@ -221,6 +221,9 @@ Run on the release they describe, following the docs as written, in a clean envi
 - **crates.io:** `cargo install --locked sacdfs` in a clean container; confirm the published
   version and its source. The release workflow publishes every final version (0.4.0 was
   published by hand, 0.4.1 to 0.7.2 by the workflow).
+- **TrueNAS catalog: not submitted (owner hold)** (the owner's rule of 2026-11-30): nothing is submitted to the
+  catalog for any release until the owner lifts it; the catalog app is not re-run, and no page may say the
+  catalog carries the current release.
 - **NAS guides:** TrueNAS SCALE (the catalog app from Apps, Discover Apps, once the catalog
   carries the release, and the YAML) and OpenMediaVault are re-run. Each other guide says at
   its top what it was checked on, and stays that way until it is re-run: Synology (DSM 7.4.1)
