@@ -101,7 +101,7 @@ option) any later version. The text, documentation, icons and data are licensed 
 [CC BY 4.0](LICENSES/CC-BY-4.0.txt): reuse them with credit to the sacdfs authors.
 
 How to cite: see [CITATION.cff](CITATION.cff), which GitHub's "Cite this repository" button reads.
-From 0.8.0 on, each release is archived with a DOI on Zenodo.
+From 0.9.0 on, each release is archived with a DOI on Zenodo.
 
 - [scarletbook](https://github.com/aclater/scarletbook-rs) (MIT OR Apache-2.0) does the SACD
   parsing and DST decoding, through its public APIs.
