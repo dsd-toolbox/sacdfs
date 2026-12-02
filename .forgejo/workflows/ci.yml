@@ -9,11 +9,34 @@
 name: ci
 on:
   push:
+    branches: [main]
   pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
   NOCAP: "setpriv --inh-caps=-all --ambient-caps=-all"
 jobs:
+  private-names:
+    name: no private names
+    runs-on: lab-container-rust
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan files and commit identities (PRIVATE_NAMES secret required)
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$PRIVATE_NAMES" ]; then echo "::error::the PRIVATE_NAMES secret is not set on this repository; the scan cannot run"; exit 1; fi
+          git config --global --add safe.directory "$PWD"
+          bash scripts/check-private-names.sh
+      - name: The check fails closed (scripts/test-check-private-names.sh)
+        run: bash scripts/test-check-private-names.sh
   lint:
     name: fmt + clippy
     runs-on: lab-fuse
