@@ -5,5 +5,5 @@ One line per branch that is neither brought in nor superseded. Written during th
 | branch | last commit | why parked |
 |---|---|---|
 | `harden/truenas-catalog-0.10.0` | 2026-11-30 | TrueNAS catalog patch ("not submitted"): only the owner raises the catalog change |
-| `main` (old `-dev`) `spike-macos`, `spike-winfsp`, `store-apps`, `seek-28`, `t8-musl-release-244` | 2026-11-01 to 2026-11-15 | stale spikes and a draft in the old repositories (macOS NFS front end, WinFsp, CasaOS store entry, seek measurement, musl static build): kept as reference, not in this repository |
+| old `-dev` and public-history repositories: `spike-macos`, `spike-winfsp`, `store-apps`, `seek-28`, `t8-musl-release-244` | 2026-11-01 to 2026-11-15 | stale spikes and a draft in the old repositories (macOS NFS front end, WinFsp, CasaOS store entry, seek measurement, musl static build): kept as reference, not in this repository |
 | `review/maintainability-zig-notes` (old repositories; GitHub pull request 540) | 2026-11-21 | the owner's change; it no longer applies to main (conflicts in `ci.yml` and `release.yml`): the owner rebases or drops it |

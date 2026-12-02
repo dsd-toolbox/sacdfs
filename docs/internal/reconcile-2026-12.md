@@ -46,6 +46,7 @@ Each family was checked against main (CHANGELOG entry plus the file or setting o
 | `harden/release-0.9.1-draft-nofigures` | 2026-11-26 | 0.9.1 release candidates and drafts: v0.9.1 is public and CHANGELOG lists it |
 | `harden/release-hash` | 2026-11-25 | 0.9.1 release candidates and drafts: v0.9.1 is public and CHANGELOG lists it |
 | `harden/release-pages-gate` | 2026-11-30 | README subsection and COPR note: already on main (README "Listening in DSD128 and DSD256", `docs/install/packages.md`); the release-pages check itself is brought in separately |
+| `harden/release-pages-gate2` | 2026-11-30 | README subsection and COPR note: already on main (README "Listening in DSD128 and DSD256", `docs/install/packages.md`); the release-pages check itself is brought in separately |
 | `harden/scarletbook-1.1.1` | 2026-11-25 | scarletbook 1.1.1 pin: `scarletbook = "=1.1.1"` is on main |
 | `harden/scarletbook-1.1.1-r2` | 2026-11-25 | scarletbook 1.1.1 pin: `scarletbook = "=1.1.1"` is on main |
 | `harden/truenas-hold` | 2026-11-30 | TrueNAS "not submitted" wording: already in `docs/release.md` and `docs/test-plan.md` on main |
@@ -88,6 +89,7 @@ Each family was checked against main (CHANGELOG entry plus the file or setting o
 | `harden/upsample-soak-nodirect` | 2026-11-28 | upsampled view build-up, release candidates and gate fixes: shipped in 0.10.0 (CHANGELOG 0.10.0 and 0.10.0-rc.2; `src/upsample/`, `tests/upsample_memory.rs` with the epoch settle on main) |
 | `harden/upsample-view` | 2026-11-26 | upsampled view build-up, release candidates and gate fixes: shipped in 0.10.0 (CHANGELOG 0.10.0 and 0.10.0-rc.2; `src/upsample/`, `tests/upsample_memory.rs` with the epoch settle on main) |
 | `harden/upsample-view-0.9.1` | 2026-11-30 | upsampled view build-up, release candidates and gate fixes: shipped in 0.10.0 (CHANGELOG 0.10.0 and 0.10.0-rc.2; `src/upsample/`, `tests/upsample_memory.rs` with the epoch settle on main) |
+| `main` |  | merge-bot commit on main itself |
 | `pipeline/setup` | 2026-12-02 | already merged to main (pull request 1) |
 | `release/0.9.1-c2` | 2026-11-25 | 0.9.1 release candidates and drafts: v0.9.1 is public and CHANGELOG lists it |
 | `release/0.9.1-c4` | 2026-11-25 | 0.9.1 release candidates and drafts: v0.9.1 is public and CHANGELOG lists it |
