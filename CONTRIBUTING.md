@@ -21,7 +21,9 @@ contains security fixes. See [How a report is handled](SECURITY.md#how-a-report-
 2. Work on a branch and open a pull request against `main`. The default branch only accepts
    pull requests whose checks pass on a branch that is up to date with `main`. If `main` moves
    while yours waits, merge it into your branch (no force-push) and let the checks run again.
-3. Run the checks before you push:
+3. Run `make check` before you push: format, ShellCheck, ruff, the copies check, clippy and the
+   fast unit tests, the same target CI's lint job runs. The heavier checks run in CI; to run
+   the longer ones yourself:
 
    <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
    ```sh
