@@ -8,6 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- A mount that watches its source no longer keeps a record for every image path it has seen: a sweep drops the look and the `EIO` count kept for images that are gone from the folders it reads again, and finds a folder's known subdirectories from one index instead of one scan per changed folder. Closes #556.
 - A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.
 - `sacdfs-win`: the last `sacdfs-win: ...` line of a failed mount now escapes a newline in SOURCE (as `\x0a`), so the message stays on one line, as the log line does (#487).
 
