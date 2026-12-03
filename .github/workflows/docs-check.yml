@@ -7,6 +7,8 @@
 #   - docs version drift: Cargo.toml's version against the install guides and deploy files,
 #     the scarletbook pin quoted in the docs, CHANGELOG dates against the releases
 #     (scripts/check-version-drift.py; reads the releases through the API).
+#   - release pages: every Added or Changed item of the new CHANGELOG section is covered in the README
+#     or skipped with a reason, and a release pull request changes the README (scripts/check-release-pages.py).
 # A failed weekly run opens an issue, or comments on the open one.
 
 name: docs-check
@@ -64,9 +66,36 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 -I scripts/check-version-drift.py
 
+  # A release is not complete until the README says what it adds (owner rule, issue 729):
+  # scripts/check-release-pages.py. On a pull request that moves the version, README.md must change
+  # too (--base HEAD^1: the checkout of a pull request is a merge commit whose first parent is the base).
+  pages:
+    name: release pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: registry.access.redhat.com/ubi10/ubi@sha256:1e9193f051ac70582821c8a941325c5053488c54c75cd0c31b577d871ac29dba
+    steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core && dnf clean all
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: scripts/check-release-pages.py
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "$EVENT" = pull_request ]; then
+              python3 -I scripts/check-release-pages.py --base HEAD^1
+          else
+              python3 -I scripts/check-release-pages.py
+          fi
+
   report:
     name: weekly report
-    needs: [links, drift]
+    needs: [links, drift, pages]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5

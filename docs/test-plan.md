@@ -224,6 +224,12 @@ Run on the release they describe, following the docs as written, in a clean envi
 - **TrueNAS catalog: not submitted:** the owner's issue is pending the VM test. Nothing is sent to the
   catalog (truenas/apps) for any release by this project's steps or agents; the owner raises the issue.
   The catalog app is not re-run here, and no page may say the catalog carries the current release.
+- **Public pages:** the README, the DSD Toolbox listing, the organisation profile and the repository
+  description say what this release adds: the README part is checked by the check "release pages" (required once the
+  ruleset names it)
+  (`scripts/check-release-pages.py`: every Added or Changed item of the release's CHANGELOG section is
+  linked from the README or skipped with a reason, and a release pull request changes the README); the
+  other three are read by the docs audit after the release, and a release is not reported out before.
 - **NAS guides:** TrueNAS SCALE (the YAML; the catalog app is not re-run) and
   OpenMediaVault are re-run. Each other guide says at
   its top what it was checked on, and stays that way until it is re-run: Synology (DSM 7.4.1)
@@ -912,7 +918,7 @@ carry a control that must fail; a gate that cannot fail proves nothing.
 **In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the lab's hosts).** The referee is
 `dhat`, which counts every live byte of the process.
 
-- The gate file is fixed by its hash: sha256 `3043fe5707abd11887b4bc7168bb8410415dc0e108444c7cfae52fa59ca8d0c4`.
+- The gate file is fixed by its hash: sha256 `2e2cf1a53f0ff331dcd9709918a421a305cd033e40e384628987455bdb476384`.
   A release candidate records the hash of the file it ran; a changed hash is a changed gate and is reviewed
   again. The gate of 0.10.0-rc.1 (sha256 `66fdb4a1…`) failed once in about 100 lab runs and in both glibc 2.17
   build jobs of the rc.1 tag run, on one cycle that was 2,304 bytes lower than the rest; the file above is the
