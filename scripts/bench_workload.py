@@ -25,7 +25,7 @@ WORKLOADS = {
 }
 
 
-def unmount(mountpoint: str) -> None:
+def unmount(mountpoint: str, log: Path) -> None:
     deadline = time.monotonic() + 20
     while True:
         r = subprocess.run(["fusermount3", "-u", mountpoint], capture_output=True, text=True, check=False)
@@ -33,12 +33,20 @@ def unmount(mountpoint: str) -> None:
             return
         if time.monotonic() > deadline:
             # Keep the reason: fusermount3's own message (busy, permission denied, ...) is the evidence.
-            sys.exit(f"{mountpoint} stays busy: fusermount3 -u exited {r.returncode}: {r.stderr.strip()!r}")
+            sys.exit(
+                f"{mountpoint} stays busy: fusermount3 -u exited {r.returncode}: {r.stderr.strip()!r}\n"
+                f"sacdfs stderr: {log.read_text(errors='replace')[-2000:]!r}"
+            )
         time.sleep(0.01)
 
 
 def one_pass(binary: str, image: Path, areas: list[str], mountpoint: str) -> float:
-    subprocess.run([binary, "--index-cache", "off", "--format", "dsf", str(image), mountpoint], check=True)
+    # A file, not a pipe: the daemon keeps its stderr open and a pipe would never reach EOF.
+    log = Path(mountpoint + ".stderr")
+    with open(log, "wb") as err:
+        subprocess.run(
+            [binary, "--index-cache", "off", "--format", "dsf", str(image), mountpoint], stderr=err, check=True
+        )
     try:
         start = time.perf_counter()
         for area in areas:
@@ -49,7 +57,8 @@ def one_pass(binary: str, image: Path, areas: list[str], mountpoint: str) -> flo
                         pass
         return time.perf_counter() - start
     finally:
-        unmount(mountpoint)
+        unmount(mountpoint, log)
+        log.unlink(missing_ok=True)
 
 
 def main() -> None:
