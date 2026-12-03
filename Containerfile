@@ -12,7 +12,7 @@
 # three. sacdfs links only glibc and libgcc_s, which Fedora's newer glibc runs.
 
 # Build stage: UBI 10 and RHEL's Rust (AppStream).
-FROM registry.access.redhat.com/ubi10/ubi:latest@sha256:1e9193f051ac70582821c8a941325c5053488c54c75cd0c31b577d871ac29dba AS build
+FROM registry.access.redhat.com/ubi10/ubi:latest@sha256:87ceab8634a53a36c75a8ba7282f09f11c46ab3e8906db6c6d2b3cd2a7dc4f4e AS build
 RUN dnf -y --setopt=install_weak_deps=False install cargo gcc && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -39,7 +39,7 @@ RUN if [ -z "$RUSTFLAGS" ] && [ "$(uname -m)" = x86_64 ]; then RUSTFLAGS="-C tar
 # needs a setuid or setgid bit: they are cleared.
 # The digest pins the starting point; `dnf upgrade` then brings the packages the base already
 # has up to Fedora 44's updates at build time (#399), as the installs below are.
-FROM registry.fedoraproject.org/fedora:44@sha256:b414c09be79dd1f32529b55b096b6bb30435d82ee16fbdbbabf8985eb5f86db0
+FROM registry.fedoraproject.org/fedora:44@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26
 RUN dnf -y --refresh --setopt=install_weak_deps=False upgrade \
  && dnf -y --setopt=install_weak_deps=False install \
         samba nfs-ganesha nfs-ganesha-vfs fuse3 procps-ng util-linux \

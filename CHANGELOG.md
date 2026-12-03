@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Changed
 
-- The release workflow and the Containerfile use the same UBI 10 and Fedora 44 base image digests as the CI workflows, and `.github/scripts/check-copies.sh` now fails when they differ again.
+- Every workflow, the Containerfile and the deploy scripts use the same, newest UBI 10 and Fedora 44 base image digests (the Containerfile keeps the 2026-11-23 UBI 10 bump; the CI workflows and release matrices move up to it, and Fedora 44 to the 2026-11-17 digest), and `.github/scripts/check-copies.sh` now fails when they differ again.
 
 ### Fixed
 
