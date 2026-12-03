@@ -269,6 +269,19 @@ fn proc_status(key: &str) -> u64 {
     line.split_whitespace().nth(1).unwrap().parse().unwrap()
 }
 
+/// The names of the process's threads (`/proc/self/task/*/comm`), sorted, as `name:count` pairs: for the
+/// message of a thread-count check that fails, to tell which thread was the extra one. Read only, no condition.
+fn thread_names() -> String {
+    let mut by_name = std::collections::BTreeMap::<String, usize>::new();
+    if let Ok(dir) = std::fs::read_dir("/proc/self/task") {
+        for t in dir.flatten() {
+            let name = std::fs::read_to_string(t.path().join("comm")).unwrap_or_default();
+            *by_name.entry(name.trim().to_string()).or_default() += 1;
+        }
+    }
+    by_name.iter().map(|(n, c)| format!("{n}:{c}")).collect::<Vec<_>>().join(" ")
+}
+
 /// Whether a series of readings is EXACTLY flat after its second: every one equals the second.
 fn flat(series: &[u64]) -> bool {
     series[1..].iter().all(|&b| b == series[1])
@@ -309,7 +322,7 @@ fn conversions_in_one_cache(
     img: &std::path::Path,
     leak: bool,
     n: usize,
-) -> (Vec<u64>, Vec<u64>, Vec<u64>, usize) {
+) -> (Vec<u64>, Vec<u64>, Vec<u64>, usize, Vec<String>) {
     let engine = Arc::new(Engine::new(2, 1 << 22).unwrap());
     // How big the files are: the cache gets room for one of them only.
     let plain = Tree::new(SourceDir::scan(img).unwrap());
@@ -343,6 +356,7 @@ fn conversions_in_one_cache(
     assert_eq!(pair.len(), 2);
     let (mut heap, mut threads, mut mapped) =
         (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+    let mut names = Vec::with_capacity(n);
     let mut max_held = 0;
     let mut next = std::time::Instant::now();
     for k in 0..n {
@@ -366,6 +380,7 @@ fn conversions_in_one_cache(
         }
         heap.push(low);
         threads.push(proc_status("Threads:"));
+        names.push(thread_names());
         mapped.push(proc_status("VmSize:"));
         max_held = max_held.max(cache.stats().threads_held);
         if let Some(left) = next.checked_duration_since(std::time::Instant::now()) {
@@ -375,7 +390,7 @@ fn conversions_in_one_cache(
     let s = cache.stats();
     assert_eq!(s.started, n as u64, "every read was a render: {s:?}");
     tree.close_upsample();
-    (heap, threads, mapped, max_held)
+    (heap, threads, mapped, max_held, names)
 }
 
 /// The series of the standard (test 1) in one open cache: 100 conversions, the level after each EQUAL after the
@@ -384,7 +399,7 @@ fn conversions_in_one_cache(
 fn series_in_one_cache(root: &std::path::Path, images: &[(String, std::path::PathBuf)]) {
     const N: usize = 100;
     let (_, img) = images.iter().find(|(id, _)| id == GOOD).unwrap();
-    let (heap, threads, mapped, held) = conversions_in_one_cache(root, img, false, N);
+    let (heap, threads, mapped, held, names) = conversions_in_one_cache(root, img, false, N);
     eprintln!(
         "one open cache, {N} conversions: heap at 1, {WARMUP}, {N}: {} {} {}; threads {:?}..{:?}; mapped kB (observation) {:?}..{:?}",
         heap[0],
@@ -395,7 +410,7 @@ fn series_in_one_cache(root: &std::path::Path, images: &[(String, std::path::Pat
         mapped.iter().min().unwrap(),
         mapped.iter().max().unwrap()
     );
-    let (leaky, _, leaky_mapped, _) = conversions_in_one_cache(root, img, true, N);
+    let (leaky, _, leaky_mapped, _, _) = conversions_in_one_cache(root, img, true, N);
     // The control: 4 KiB per conversion leaked, exactly, and the check sees it.
     assert!(
         !flat(&leaky[WARMUP - 1..]),
@@ -413,7 +428,9 @@ fn series_in_one_cache(root: &std::path::Path, images: &[(String, std::path::Pat
     );
     assert!(
         threads[WARMUP..].iter().all(|&t| t == threads[WARMUP]),
-        "render threads accumulate in one open cache: {threads:?}"
+        "render threads accumulate in one open cache: {threads:?}; thread names at the samples that differ from sample {WARMUP}: {:?}; at sample {WARMUP}: {}",
+        (WARMUP..N).filter(|&k| threads[k] != threads[WARMUP]).map(|k| (k, &names[k])).collect::<Vec<_>>(),
+        names[WARMUP]
     );
     // The cache's own count of render threads it holds (running ones and finished ones not yet joined).
     assert!(held <= 2, "the cache holds {held} render threads after {N} conversions: they are not joined");

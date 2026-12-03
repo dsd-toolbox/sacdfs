@@ -50,6 +50,12 @@ fi
 known=$({ grep -oE '^[0-9a-f]{7,40}' scripts/private-names-known-commits 2>/dev/null || true; } | tr '\n' '|' | sed 's/|$//')
 if git rev-parse --verify -q HEAD >/dev/null; then
     log=$(git log --format='%H %h %an <%ae> %cn <%ce>' "$range") || failed "git log $?"
+    # Stopgap of 3 Dec 2026, to be removed when the agents get a publishable bot identity:
+    # an author or committer e-mail that is exactly <product>-agent@noreply.home.arpa is not a
+    # private detail here. Only the whole <address> is dropped (case-sensitive); the same
+    # domain anywhere else (files, names, other addresses) still fails. Commits carrying it
+    # must not be published to the public mirror as they are.
+    log=$(printf '%s\n' "$log" | sed -E 's/<[a-z0-9]+(-[a-z0-9]+)*-agent@noreply\.home\.arpa>//g') || failed "sed exited $?"
     rc=0
     hits=$(printf '%s\n' "$log" | grep -iE -e "$ids") || rc=$?
     [ "$rc" -le 1 ] || failed "$rc"
