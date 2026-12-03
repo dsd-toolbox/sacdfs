@@ -567,7 +567,8 @@ fn a_view_file_keeps_its_node_number_and_the_kernel_one_generation_when_its_imag
         (1, 1),
         "the kernel is told one fixed generation"
     );
-    // Other nodes: the kernel's generation is the real one.
+    // A track file's kernel generation is its real one without the tags layer (#641), the same
+    // here as no tags file is read; directories keep the real one.
     let plain = a.get(ia).unwrap();
     assert_eq!(a.kernel_generation(&plain), a.generation(&plain));
     for (_, f) in a.all_files().into_iter().take(3) {
