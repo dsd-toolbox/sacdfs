@@ -7,9 +7,13 @@
 set -u
 out=$1 jobs=${2:-4}; tc=${MIRI_TOOLCHAIN:-nightly-2026-11-01}; mkdir -p "$out/logs"
 export MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}"
-cargo "+$tc" miri setup 2>&1 | tail -2
-cargo "+$tc" miri test --locked --lib --no-run 2>&1 | tail -2
-mapfile -t tests < <(cargo "+$tc" miri test --locked --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p')
+set -o pipefail
+cargo "+$tc" miri setup 2>&1 | tail -2 || { echo "miri: setup failed"; exit 1; }
+cargo "+$tc" miri test --locked --lib --no-run 2>&1 | tail -2 || { echo "miri: build failed"; exit 1; }
+list=$(cargo "+$tc" miri test --locked --lib -- --list 2>/dev/null) || { echo "miri: listing the tests failed"; exit 1; }
+mapfile -t tests < <(printf '%s\n' "$list" | sed -n 's/^\(.*\): test$/\1/p')
+[[ ${#tests[@]} -gt 0 ]] || { echo "miri: no tests listed, nothing was checked"; exit 1; }
+set +o pipefail
 echo "${#tests[@]} unit tests"
 one() {
     t=$1; log=$OUT/logs/$(echo "$t" | tr ':/' '__').log
