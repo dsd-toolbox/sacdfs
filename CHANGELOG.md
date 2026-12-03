@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72.
+
 ### Fixed
 
 - A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.
@@ -52,6 +56,7 @@ exact; and the version string.
 
 ### Changed
 
+- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (their findings are printed, not gated) until a release's packages pass them. Refs #72.
 - **sacdfs drops CAP_SYS_ADMIN once it has mounted.** With the unmount helper armed, the daemon cuts every thread
   to `CAP_DAC_OVERRIDE` (or `CAP_DAC_READ_SEARCH`, only where `CAP_DAC_OVERRIDE` is not held), sets `no_new_privs`
   and the securebits `NOROOT`: it can no longer mount, unmount, `ptrace` its helper or regain a capability through

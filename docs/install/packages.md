@@ -13,6 +13,11 @@ package manager installs with it). About 5 minutes.
 | Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.10.0-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.10.0-1.aarch64.rpm`<!-- /facts --> |
 | Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.10.0-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.10.0-1_arm64.deb`<!-- /facts --> |
 
+The `.deb` files are for Debian 12 and 13 and Ubuntu 22.04 and 24.04 (each tested in a container
+of that release, on x86_64 and aarch64); they need `fuse3` and glibc 2.17 or later, which all four
+have. The upsampled view (`--upsample`) is in the x86_64 package only. An apt repository, so that
+`apt upgrade` brings new releases, is not offered yet.
+
 The packages are not signed with a package key. Check each download against its `.sha256`
 file, and, on a computer with the GitHub CLI, against its attestation, which shows that
 GitHub's release workflow built it.
