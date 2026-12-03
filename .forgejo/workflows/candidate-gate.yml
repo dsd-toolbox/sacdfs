@@ -31,9 +31,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - name: Full suite with the FUSE tests, as a normal user (the NAS jobs of the plan, "Pull request" level)
         env: {SACDFS_FUSE_TESTS: "1"}
         run: |
@@ -64,9 +64,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - run: id; grep Cap /proc/self/status; mkdir -p ../gate-out
       - run: cargo build --locked
       - name: tests/unmount_helper_real.sh
@@ -94,9 +94,9 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - name: Build and test, linked against glibc 2.17 (FUSE tests required), as release.yml does
         env: {SACDFS_FUSE_TESTS: "1"}
         run: |
@@ -126,9 +126,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - run: bash ../gate/.forgejo/gate/heap-flat.sh ../gate-out/heap-flat 10
       - uses: actions/upload-artifact@v3
         if: always()
@@ -142,9 +142,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - run: bash ../gate/.forgejo/gate/memcheck.sh ../gate-out/memcheck
       - uses: actions/upload-artifact@v3
         if: always()
@@ -158,9 +158,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - name: "The soak's verdict logic against built series (a step, a leak, a thread spike: the positive controls)"
         run: python3 -I scripts/test_soak.py
       - run: cargo build --locked --release --bins --example stallfs
@@ -185,9 +185,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - run: rustup default nightly-2026-11-01
       - name: fuzz/run.sh 1200 4 (the weekly workflow's size)
         run: mkdir -p ../gate-out; fuzz/run.sh 1200 4 2>&1 | tee ../gate-out/fuzz.log
@@ -206,9 +206,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - name: Build the release recipe (glibc 2.17)
         env: {CARGO_PROFILE_RELEASE_STRIP: symbols}
         run: |
@@ -238,9 +238,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - name: Build the release recipe (glibc 2.17)
         env: {CARGO_PROFILE_RELEASE_STRIP: symbols}
         run: |
@@ -266,12 +266,15 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - name: Build the previous release and the candidate
+        env:
+          PREVIOUS: ${{ inputs.previous }}
         run: |
-          prev=${{ inputs.previous }}; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
+          prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
+          printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
           git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
           git worktree add -f "$HOME/prev" "$prev"
@@ -298,12 +301,15 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - name: Build the previous release and the candidate
+        env:
+          PREVIOUS: ${{ inputs.previous }}
         run: |
-          prev=${{ inputs.previous }}; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
+          prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
+          printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
           git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
           git worktree add -f "$HOME/prev" "$prev"
@@ -326,9 +332,9 @@ jobs:
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
-        with: {path: gate}
+        with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0}
+        with: {ref: "${{ inputs.ref || github.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - run: bash ../gate/.forgejo/gate/miri.sh ../gate-out/miri 6
       - uses: actions/upload-artifact@v3
         if: always()
@@ -336,7 +342,7 @@ jobs:
 
   verdict:
     runs-on: lab-container
-    if: ${{ always() && inputs.only == '' }}
+    if: ${{ always() && inputs.only == '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     needs: [miri, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
     steps:
       - name: Resolve the tested commit (no repository code is checked out in this job)

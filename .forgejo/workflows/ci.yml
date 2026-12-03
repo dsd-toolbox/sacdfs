@@ -43,6 +43,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - run: cargo fmt --all --check
       - run: cargo fmt --manifest-path winfsp/Cargo.toml --check
       - name: ShellCheck on every shell script
@@ -67,6 +68,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - name: Tests (FUSE tests required)
         env:
           SACDFS_FUSE_TESTS: "1"
@@ -94,6 +96,7 @@ jobs:
       TARGET: i686-unknown-linux-musl
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - run: rustup target add --toolchain 1.99.1 "$TARGET"
       - name: Tests (FUSE tests required)
         env:
@@ -112,6 +115,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - run: cargo +1.85.0 check --all-targets --locked
       - run: cargo +1.85.0 check --all-targets --locked --features nfs
 
@@ -121,6 +125,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - run: cargo-deny --log-level warn --all-features check advisories bans licenses sources
       - name: cargo-deny on the fuzz targets' own lock file
         working-directory: fuzz
@@ -132,6 +137,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - run: cargo build --locked --quiet
       - run: target/debug/sacdfs --help | python3 -I .github/scripts/check-readme-options.py docs/options.md
       - run: |
@@ -149,6 +155,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - run: python3 -I scripts/check-docs.py
 
   coverage:
@@ -157,6 +164,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - name: Tests under coverage (with the nfs feature)
         env:
           SACDFS_FUSE_TESTS: "1"
@@ -174,5 +182,8 @@ jobs:
       image: localhost/lab/ci-rust:2-miri
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - name: cargo miri test --lib, one process per test (nightly-2026-11-01); unsupported operations are listed, not silenced
-        run: bash .forgejo/gate/miri.sh "$HOME/miri-out" 6 2>&1 | tee "$HOME/miri.log"
+        run: |
+          set -o pipefail
+          bash .forgejo/gate/miri.sh "$HOME/miri-out" 6 2>&1 | tee "$HOME/miri.log"

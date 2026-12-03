@@ -282,35 +282,6 @@ fn thread_names() -> String {
     by_name.iter().map(|(n, c)| format!("{n}:{c}")).collect::<Vec<_>>().join(" ")
 }
 
-/// A thread-name summary kept inline (no heap): the series keeps one per sample, and a `String` each would
-/// itself grow the live heap the series measures. Cut at 255 bytes (at a character boundary).
-#[derive(Clone, Copy)]
-struct NameBuf([u8; 256], usize);
-
-impl NameBuf {
-    fn new(s: &str) -> Self {
-        let mut n = s.len().min(255);
-        while !s.is_char_boundary(n) {
-            n -= 1;
-        }
-        let mut b = [0u8; 256];
-        b[..n].copy_from_slice(&s.as_bytes()[..n]);
-        NameBuf(b, n)
-    }
-}
-
-impl std::fmt::Display for NameBuf {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(std::str::from_utf8(&self.0[..self.1]).unwrap_or(""))
-    }
-}
-
-impl std::fmt::Debug for NameBuf {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&self.to_string(), f)
-    }
-}
-
 /// Whether a series of readings is EXACTLY flat after its second: every one equals the second.
 fn flat(series: &[u64]) -> bool {
     series[1..].iter().all(|&b| b == series[1])
@@ -351,7 +322,7 @@ fn conversions_in_one_cache(
     img: &std::path::Path,
     leak: bool,
     n: usize,
-) -> (Vec<u64>, Vec<u64>, Vec<u64>, usize, Vec<NameBuf>) {
+) -> (Vec<u64>, Vec<u64>, Vec<u64>, usize, Vec<String>) {
     let engine = Arc::new(Engine::new(2, 1 << 22).unwrap());
     // How big the files are: the cache gets room for one of them only.
     let plain = Tree::new(SourceDir::scan(img).unwrap());
@@ -411,8 +382,11 @@ fn conversions_in_one_cache(
             low = low.min(dhat::HeapStats::get().curr_bytes as u64);
         }
         heap.push(low);
-        threads.push(proc_status("Threads:"));
-        names.push(NameBuf::new(&thread_names()));
+        // Only when the count moved (the message of the thread check needs it then): a name list kept for
+        // every sample is 66 bytes of live heap per conversion, the harness's own record in the measured series.
+        let count = proc_status("Threads:");
+        threads.push(count);
+        names.push(if count == threads[0] { String::new() } else { thread_names() });
         mapped.push(proc_status("VmSize:"));
         max_held = max_held.max(cache.stats().threads_held);
         if let Some(left) = next.checked_duration_since(std::time::Instant::now()) {
