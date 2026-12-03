@@ -182,14 +182,18 @@ the key to this repository.
 
 **The key** is published at the address in step 1, and used for this repository only. To check
 a key file, `gpg --show-keys /etc/apt/keyrings/sacdfs-archive-keyring.asc` prints its
-fingerprint; compare it with the one in this guide's source on GitHub.
+fingerprint, which must be this one (the release job refuses to sign with any other key):
+
+```text
+UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET
+```
 
 **Rotation and loss.** The key is replaced before it expires (every three years), or at once if
 it is lost or exposed: a new key signs the repository, the new public key replaces the file at
 the address in step 1, and a release note says so. Until you fetch the new file, `apt update`
 reports a signature it cannot verify and installs nothing: that is the safe failure. To
 recover, run step 1 again, and `sudo apt update`. If the old key was exposed, check the new
-fingerprint against this guide on GitHub before you trust the new file. Installed packages keep
+fingerprint against the one above on GitHub before you trust the new file. Installed packages keep
 working throughout.
 
 **Not yet run against the published repository:** the CI test (release workflow, job "apt

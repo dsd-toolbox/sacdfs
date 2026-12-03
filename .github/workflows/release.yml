@@ -1999,10 +1999,11 @@ jobs:
         run: cargo publish --locked
 
   # The apt repository (#74) on GitHub Pages (branch gh-pages), for final versions only, after
-  # the GitHub release exists and the repository test passed. The old versions in the pool
-  # stay. The private-names scan runs over the whole tree before it is pushed. The signing
-  # key is the secret APT_SIGNING_KEY of the environment "release", read in this job only; it
-  # fails closed without it. Never runs on a pull request or a dry run.
+  # the GitHub release exists and the repository test passed. Every version in the pool
+  # stays (reprepro "Limit: 0"). The private-names scan (it prints file paths only) runs over
+  # the whole tree before it is pushed. The signing key must have the fingerprint pinned in
+  # packaging/apt-signing-key.fpr, which docs/install/packages.md states too. The key is the secret APT_SIGNING_KEY of the
+  # environment "release", read in this job only; it fails closed without it. Never runs on a pull request or a dry run.
   apt-publish:
     name: publish the apt repository
     if: >-
@@ -2054,6 +2055,12 @@ jobs:
           gpg --batch --quiet --import <<< "$APT_SIGNING_KEY"
           key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
           [[ -n $key ]] || { echo "::error::no key imported"; exit 1; }
+          # The pinned fingerprint (one line) is the one in the guide; both must say the same.
+          APT_KEY_FPR=$(tr -d ' \n' < packaging/apt-signing-key.fpr)
+          [[ $APT_KEY_FPR =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "::error::packaging/apt-signing-key.fpr holds no full fingerprint"; exit 1; }
+          grep -qi -- "$(sed 's/.\{4\}/& /g; s/ $//' <<< "$APT_KEY_FPR")" docs/install/packages.md \
+            || { echo "::error::the guide does not state the pinned fingerprint"; exit 1; }
+          export APT_KEY_FPR
           mkdir "$RUNNER_TEMP/deb"
           cp "$RUNNER_TEMP"/a/sacdfs_"$VERSION"-1_*.deb "$RUNNER_TEMP/deb/"
           ls "$RUNNER_TEMP/deb"
@@ -2064,15 +2071,7 @@ jobs:
         env:
           PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
         run: |
-          pat='\.home\.arpa\b|\b(192\.168|10\.[0-9]+)\.[0-9]+\.[0-9]+\b'
-          [[ -z "$PRIVATE_NAMES" ]] || pat="$pat|$PRIVATE_NAMES"
-          # The package files are binary but their control data and the indexes are text.
-          for f in $(cd site && find . -type f -not -path './.git/*' | sort); do
-            case $f in *.deb) dpkg-deb -I "site/$f" | cat; dpkg-deb -c "site/$f" ;; *) cat "site/$f" ;; esac
-          done > "$RUNNER_TEMP/published.txt"
-          if grep -nEi "$pat" "$RUNNER_TEMP/published.txt"; then
-            echo "::error::private names in the tree to publish"; exit 1
-          fi
+          packaging/scan-private-names.sh site
       - name: Push gh-pages
         working-directory: site
         run: |

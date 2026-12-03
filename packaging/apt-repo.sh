@@ -8,12 +8,22 @@
 # release the package supports (it is the same package on all of them; see
 # docs/install/packages.md). The public key is written to SITE/sacdfs-archive-keyring.asc, with
 # sacdfs.sources, the file users copy to /etc/apt/sources.list.d/. APT_URL is where SITE is
-# served (default: the project's GitHub Pages).
+# served (default: the project's GitHub Pages). APT_KEY_FPR, when set, is the full fingerprint
+# the signing key must have (the one in the guide); another key fails the build. Needs
+# reprepro 5.4 or newer: "Limit: 0" keeps every version of a package in the suite.
 set -euo pipefail
 site=$1 debdir=$2 keyid=$3
 url=${APT_URL:-https://dsd-toolbox.github.io/sacdfs}
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [[ $keyid =~ ^[0-9A-Fa-f]{16,40}$ ]] || fail "KEYID is not a key id or fingerprint"
+if [[ -n ${APT_KEY_FPR:-} ]]; then
+    want=$(tr -d ' ' <<< "$APT_KEY_FPR" | tr a-f A-F)
+    [[ $want =~ ^[0-9A-F]{40}$ ]] || fail "APT_KEY_FPR is not a full fingerprint"
+    have=$(gpg --batch --with-colons --fingerprint "$keyid" | awk -F: '/^fpr/ {print $10; exit}' | tr a-f A-F)
+    [[ $have == "$want" ]] || fail "the signing key's fingerprint is not the pinned one"
+fi
+rv=$(dpkg-query -W -f='${Version}' reprepro 2>/dev/null) || fail "reprepro is not installed"
+dpkg --compare-versions "$rv" ge 5.4.0 || fail "reprepro $rv is older than 5.4.0 (Limit: 0)"
 mkdir -p "$site"
 site=$(cd "$site" && pwd)
 work=$(mktemp -d)
@@ -39,8 +49,10 @@ Suite: stable
 Architectures: amd64 arm64
 Components: main
 Description: sacdfs packages
+Limit: 0
 SignWith: $keyid
 CONF
+# With Limit: 0 every version stays, so the order of adding does not matter.
 for f in "$work/in"/sacdfs_*.deb; do
     reprepro -b "$work/repo" --silent includedeb stable "$f"
 done

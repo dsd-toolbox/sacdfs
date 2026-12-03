@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
-- A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74.
+- A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository (its fingerprint is pinned in the workflow and stated in the guide), every version kept in the repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74.
 
 ### Fixed
 
