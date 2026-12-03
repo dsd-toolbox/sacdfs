@@ -123,6 +123,12 @@ def manifest_deps(text, path):
     return out
 
 
+def check_files(files, diff):
+    """Fail closed: an empty file list is believable only when the raw diff is empty too."""
+    if not files and (diff or "").strip():
+        raise ValueError("empty file list with a non-empty diff")
+
+
 # ---- security-approvals evaluation ----------------------------------------------------------------
 def evaluate(touched, deps, reviews, head, author, reviewers, need):
     """-> (state, description)"""
@@ -270,14 +276,16 @@ def cmd_security(env):
         files = api.pages("/repos/%s/pulls/%s/files" % (repo, pr_no))
         names = [n for f in files for n in (f["filename"], f.get("previous_filename")) if n]
         touched = path_hits(names, pats)
-        deps = lock_additions(api.get("/repos/%s/pulls/%s.diff" % (repo, pr_no), raw=True))
+        diff = api.get("/repos/%s/pulls/%s.diff" % (repo, pr_no), raw=True)
+        check_files(files, diff)
+        deps = lock_additions(diff)
         for n in sorted({f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}):
             old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
             deps += [d for d in sorted(manifest_deps(api.file(repo, n, head) or "", n) - manifest_deps(old, n))]
         reviews = api.pages("/repos/%s/pulls/%s/reviews" % (repo, pr_no))
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
     except Exception as e:
-        desc = "check could not run: %s" % type(e).__name__
+        desc = "check could not run: %s" % (str(e) if isinstance(e, ValueError) else type(e).__name__)
     c, _ = api.call("POST", "/repos/%s/statuses/%s" % (repo, head), {"context": "security-approvals", "state": state, "description": desc[:140]})
     print("security-approvals", state, desc, "(status post %s)" % c)
     if c != 201 or desc.startswith("check could not run"):
