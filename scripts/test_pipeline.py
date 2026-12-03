@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Tests of .forgejo/pipeline/pipeline.py (Api.pages, the security gate input check): `python3 -I scripts/test_pipeline.py`."""
+
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("pipeline", Path(__file__).resolve().parent.parent / ".forgejo" / "pipeline" / "pipeline.py")
+pipeline = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pipeline)
+
+DIFF = "diff --git a/src/x.rs b/src/x.rs\n--- a/src/x.rs\n+++ b/src/x.rs\n@@ -1 +1 @@\n-a\n+b\n"
+
+
+class Stub(pipeline.Api):
+    def __init__(self, bodies):
+        self.bodies = list(bodies)
+
+    def get(self, path, raw=False):
+        return self.bodies.pop(0)
+
+
+def old_pages_line(chunk):
+    """The line before the fix: `(chunk or {})` only guarded the dict case, not a null list page."""
+    return chunk if isinstance(chunk, list) else chunk.get("commits") or []
+
+
+class PagesTest(unittest.TestCase):
+    def test_old_line_raised_on_null(self):
+        with self.assertRaises(AttributeError):
+            old_pages_line(None)
+
+    def test_null_page_is_empty(self):
+        self.assertEqual(Stub([None]).pages("/x"), [])
+
+    def test_pages_continue(self):
+        full = [{"i": i} for i in range(50)]
+        self.assertEqual(len(Stub([full, None]).pages("/x")), 50)
+
+
+class GateTest(unittest.TestCase):
+    def gate(self, files, diff):
+        """The gate's steps on already-fetched inputs -> state."""
+        try:
+            pipeline.check_files(files, diff)
+        except ValueError:
+            return "failure"
+        names = [f["filename"] for f in files]
+        touched = pipeline.path_hits(names, pipeline.read_patterns("src/**\n"))
+        return pipeline.evaluate(touched, pipeline.lock_additions(diff), [], "h", "a", ["r1", "r2"], 2)[0]
+
+    def test_null_files_nonempty_diff_not_success(self):
+        files = Stub([None]).pages("/files")
+        self.assertNotEqual(self.gate(files, DIFF), "success")
+
+    def test_null_files_empty_diff_success(self):
+        files = Stub([None]).pages("/files")
+        self.assertEqual(self.gate(files, ""), "success")
+
+    def test_security_path_without_approvals_not_success(self):
+        self.assertNotEqual(self.gate([{"filename": "src/x.rs"}], DIFF), "success")
+
+
+if __name__ == "__main__":
+    unittest.main()
