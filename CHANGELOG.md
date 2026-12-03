@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74.
+
 ### Fixed
 
 - A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.

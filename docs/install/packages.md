@@ -145,9 +145,63 @@ instead of being the release archive's.
 To remove it: `sudo apt remove sacdfs` keeps `/etc/default/sacdfs`; `sudo apt purge sacdfs`
 removes it too.
 
+## Debian and Ubuntu: apt repository (updates through apt)
+
+The same `.deb` packages come from a signed apt repository on GitHub Pages, so `apt upgrade`
+brings each new release. It has one suite, `stable`, for Debian 12 and 13 and Ubuntu 22.04 and
+24.04 (amd64 and arm64): the package is the same on all of them. Older versions stay in the
+repository. The packages are signed through the repository: apt checks the signature of the
+repository's `Release` file, made with a key used only for this repository.
+
+1. **Fetch the repository's key:**
+
+   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   ```sh
+   sudo install -d -m 0755 /etc/apt/keyrings
+   sudo curl -fsSL -o /etc/apt/keyrings/sacdfs-archive-keyring.asc https://dsd-toolbox.github.io/sacdfs/sacdfs-archive-keyring.asc
+   ```
+
+2. **Add the repository** (the file names the key it is signed with):
+
+   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   ```sh
+   sudo curl -fsSL -o /etc/apt/sources.list.d/sacdfs.sources https://dsd-toolbox.github.io/sacdfs/sacdfs.sources
+   ```
+
+3. **Install it:**
+
+   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   ```sh
+   sudo apt update
+   sudo apt install sacdfs
+   ```
+
+Then name your folders and start sacdfs as in steps 3 and 4 above. `sudo apt upgrade` updates it
+later. Do not use `apt-key` or `trusted=yes`: the `Signed-By` line in the sources file limits
+the key to this repository.
+
+**The key** is published at the address in step 1, and used for this repository only. To check
+a key file, `gpg --show-keys /etc/apt/keyrings/sacdfs-archive-keyring.asc` prints its
+fingerprint; compare it with the one in this guide's source on GitHub.
+
+**Rotation and loss.** The key is replaced before it expires (every three years), or at once if
+it is lost or exposed: a new key signs the repository, the new public key replaces the file at
+the address in step 1, and a release note says so. Until you fetch the new file, `apt update`
+reports a signature it cannot verify and installs nothing: that is the safe failure. To
+recover, run step 1 again, and `sudo apt update`. If the old key was exposed, check the new
+fingerprint against this guide on GitHub before you trust the new file. Installed packages keep
+working throughout.
+
+**Not yet run against the published repository:** the CI test (release workflow, job "apt
+repository test") builds the repository with a throwaway key and, in a clean container of each of
+the four releases and both architectures, does steps 1 to 3 against a local copy, runs the smoke
+test (mount a test image, read files, unmount), checks that apt refuses the repository without
+its key, and that `apt upgrade` takes a higher version from a scratch copy. The published
+repository is first made by the release job on a final version's tag.
+
 ## Updating
 
-Download the newer release's package and install it the same way (`sudo dnf install ./FILE` or
+With the apt repository, `sudo apt upgrade`. Otherwise download the newer release's package and install it the same way (`sudo dnf install ./FILE` or
 `sudo apt install ./FILE`, with the new file name). Your settings file is kept, and a running
 sacdfs restarts on the new program.
 

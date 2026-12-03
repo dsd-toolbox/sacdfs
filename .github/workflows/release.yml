@@ -1174,6 +1174,45 @@ jobs:
             -v "$PWD:/src:ro" -v "$RUNNER_TEMP/pk:/pk:ro" -v "$RUNNER_TEMP/tar/sacdfs-$VERSION-$ARCH-linux:/tar:ro" \
             "$IMAGE" bash /src/packaging/test-packages.sh /pk /tar /src/tests/corpus/images
 
+  # The apt repository (#74), tested the way a user uses it: built with a throwaway key from
+  # this build's .deb, then in a clean container of each release, key into /etc/apt/keyrings,
+  # one .sources file, apt install, smoke test, and apt upgrade to a higher scratch version
+  # (packaging/test-apt-repo.sh). Nothing is published here.
+  apt-test:
+    name: apt repository test (${{ matrix.distro.name }}, ${{ matrix.arch }})
+    needs: packages
+    if: ${{ !cancelled() && needs.packages.result == 'success' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        distro:
+          - {name: Debian 12, image: "docker.io/library/debian@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8"}
+          - {name: Debian 13, image: "docker.io/library/debian@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"}
+          - {name: Ubuntu 22.04, image: "docker.io/library/ubuntu@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde"}
+          - {name: Ubuntu 24.04, image: "docker.io/library/ubuntu@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8"}
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ matrix.distro.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: pkg-linux
+          path: ${{ runner.temp }}/a
+      - name: reprepro
+        run: sudo apt-get update -q && sudo apt-get install -y -q reprepro
+      - name: packaging/test-apt-repo.sh
+        run: |
+          [[ $ARCH == x86_64 ]] && deb=amd64 || deb=arm64
+          mkdir "$RUNNER_TEMP/deb"
+          cp "$RUNNER_TEMP"/a/sacdfs_*_"$deb".deb "$RUNNER_TEMP/deb/"
+          packaging/test-apt-repo.sh "$RUNNER_TEMP/deb" tests/corpus/images "$IMAGE"
+
   # The source RPM for COPR (#460, packaging/make-srpm.sh): the release tag's source (on a
   # manual run with `packages_tag`, that tag's; on a dry run, this commit's), its crates from
   # `cargo vendor`, and packaging/sacdfs.spec. Built in UBI 10 with its own cargo.
@@ -1958,3 +1997,88 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked
+
+  # The apt repository (#74) on GitHub Pages (branch gh-pages), for final versions only, after
+  # the GitHub release exists and the repository test passed. The old versions in the pool
+  # stay. The private-names scan runs over the whole tree before it is pushed. The signing
+  # key is the secret APT_SIGNING_KEY of the environment "release", read in this job only; it
+  # fails closed without it. Never runs on a pull request or a dry run.
+  apt-publish:
+    name: publish the apt repository
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && !contains(needs.preflight.outputs.version, '-')
+      && needs.preflight.result == 'success' && needs.release.result == 'success'
+      && needs.apt-test.result == 'success'
+    needs: [preflight, release, apt-test, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    # One publisher at a time changes gh-pages.
+    concurrency:
+      group: apt-publish
+      cancel-in-progress: false
+    permissions:
+      # Pushing the gh-pages branch.
+      contents: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      APT_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The gh-pages branch (created empty the first time)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code --heads "$url" gh-pages >/dev/null; then
+            git clone -q --depth 1 --branch gh-pages "$url" site
+          else
+            git init -q -b gh-pages site
+            git -C site remote add origin "$url"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: pkg-linux
+          path: ${{ runner.temp }}/a
+      - name: reprepro
+        run: sudo apt-get update -q && sudo apt-get install -y -q reprepro
+      - name: Build and sign the tree
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          [[ -n "$APT_SIGNING_KEY" ]] || { echo "::error::secret APT_SIGNING_KEY is not set (vault entry sacdfs/apt-signing-key)"; exit 1; }
+          export GNUPGHOME=$RUNNER_TEMP/gnupg
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --import <<< "$APT_SIGNING_KEY"
+          key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          [[ -n $key ]] || { echo "::error::no key imported"; exit 1; }
+          mkdir "$RUNNER_TEMP/deb"
+          cp "$RUNNER_TEMP"/a/sacdfs_"$VERSION"-1_*.deb "$RUNNER_TEMP/deb/"
+          ls "$RUNNER_TEMP/deb"
+          packaging/apt-repo.sh site "$RUNNER_TEMP/deb" "$key"
+          gpgconf --kill gpg-agent || :
+          rm -rf "$GNUPGHOME"
+      - name: No private names in what is published
+        env:
+          PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
+        run: |
+          pat='\.home\.arpa\b|\b(192\.168|10\.[0-9]+)\.[0-9]+\.[0-9]+\b'
+          [[ -z "$PRIVATE_NAMES" ]] || pat="$pat|$PRIVATE_NAMES"
+          # The package files are binary but their control data and the indexes are text.
+          for f in $(cd site && find . -type f -not -path './.git/*' | sort); do
+            case $f in *.deb) dpkg-deb -I "site/$f" | cat; dpkg-deb -c "site/$f" ;; *) cat "site/$f" ;; esac
+          done > "$RUNNER_TEMP/published.txt"
+          if grep -nEi "$pat" "$RUNNER_TEMP/published.txt"; then
+            echo "::error::private names in the tree to publish"; exit 1
+          fi
+      - name: Push gh-pages
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "nothing changed"; exit 0; }
+          git commit -q -m "apt repository: sacdfs $VERSION"
+          git push origin HEAD:gh-pages
