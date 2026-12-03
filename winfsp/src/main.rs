@@ -52,7 +52,7 @@ fn main() -> ExitCode {
                 eprintln!(
                     "sacdfs-win: --log-file {}: {}",
                     sacdfs::safe_file::shown(path),
-                    sacdfs::safe_file::printable(&e.to_string())
+                    sacdfs::safe_file::one_line(&e.to_string())
                 );
                 return ExitCode::FAILURE;
             }
@@ -74,7 +74,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             // The error can hold names from SOURCE (#448).
-            eprintln!("sacdfs-win: {}", sacdfs::safe_file::printable(&e));
+            eprintln!("sacdfs-win: {}", sacdfs::safe_file::one_line(&e));
             ExitCode::FAILURE
         }
     }
