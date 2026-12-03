@@ -918,13 +918,13 @@ carry a control that must fail; a gate that cannot fail proves nothing.
 **In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the lab's hosts).** The referee is
 `dhat`, which counts every live byte of the process.
 
-- The gate file is fixed by its hash: sha256 `dd17eef301b380e2062cceeeae70c20b9a183e9309231549016c1f7b5f196731`.
+- The gate file is fixed by its hash: sha256 `624e6b73f7ff0b876cee483b82ef0370905885654cb69d9aa503967d3977c7dd`.
   A release candidate records the hash of the file it ran; a changed hash is a changed gate and is reviewed
   again. The gate of 0.10.0-rc.1 (sha256 `66fdb4a1…`) failed once in about 100 lab runs and in both glibc 2.17
   build jobs of the rc.1 tag run, on one cycle that was 2,304 bytes lower than the rest; the file above is the
   gate after that finding, read and approved as a changed gate.
   Change since: the one-cache series collects epoch garbage before each sample (it frees only deferred memory),
-  and the thread-name record is kept off the heap it measures.
+  the thread-name record is kept off the heap it measures, and the baseline thread names (taken before the flat window) stay in the thread-count failure message.
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing
   renderer, a cancelled render, a refused oversize file and four malformed corpus images. The live heap
   must be exactly equal after cycle 2, the thread count equal, and the peak at most 48,000,000 bytes.
