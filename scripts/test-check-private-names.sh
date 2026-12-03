@@ -81,6 +81,25 @@ new_repo ip-identity
 echo y > f && git add -A && git -c user.email="me@192.168.1.5" commit -q -m id
 expect "a private address in an identity fails" 1 PRIVATE_NAMES=
 
+# The stopgap exemption of 3 Dec 2026: only the whole e-mail <product>-agent@noreply.home.arpa
+agent=sacdfs-agent@noreply.home.arpa
+new_repo agent-ok
+echo y > f && git add -A && git -c user.email="$agent" commit -q -m id
+expect "the agent address as author and committer passes" 0 PRIVATE_NAMES=
+n=0
+for bad in someone@host.home.arpa agent@noreply.home.arpa.evil "x.$agent" "$agent.evil" Sacdfs-Agent@noreply.home.arpa; do
+    n=$((n + 1))
+    new_repo "agent-bad-$n"
+    echo y > f && git add -A && git -c user.email="$bad" commit -q -m id
+    expect "another e-mail still fails: $bad" 1 PRIVATE_NAMES=
+done
+new_repo agent-name
+echo y > f && git add -A && git -c user.email="$agent" -c user.name="Agent $agent" commit -q -m id
+expect "the agent address inside a name still fails" 1 PRIVATE_NAMES=
+new_repo agent-file
+echo "see $agent" > f && git add -A && git -c user.email="$agent" commit -q -m id
+expect "the agent address in a file still fails" 1 PRIVATE_NAMES=
+
 # Known commits are skipped
 new_repo known
 echo y > f && git add -A && git -c user.name="Zebrafish Person" commit -q -m id

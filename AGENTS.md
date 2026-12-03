@@ -3,6 +3,9 @@
 Facts taken from this repository's own CONTRIBUTING.md and docs/development.md; read them first.
 
 ## Build and test
+Before every push run `make check` (format, shellcheck, ruff, copies check, clippy, fast unit tests; one line per step when green). CI's lint job runs the same target. CI also runs, and `make check` does not: the FUSE tests, arm64, cargo-deny, docs checks, sanitizers, Miri, fuzzing, valgrind, soak, benchmarks and the other platforms.
+
+The steps by hand:
 ```
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
