@@ -1,7 +1,7 @@
 # Per-change checks on the lab's own runners: what .github/workflows/ci.yml, msrv, deny, coverage and
 # docs-check do for Linux x86-64, on every push and pull request. The macOS, Windows, arm64, container,
 # NFS-export-in-VM and release legs stay on GitHub (docs/lab-ci.md has the table).
-# Label lab-fuse (lennon): image .forgejo/gate/Containerfile (the lab-gate image plus FUSE 3, the pinned
+# Label lab-fuse: image .forgejo/gate/Containerfile (the lab-gate image plus FUSE 3, the pinned
 # toolchains, zig and cargo-zigbuild, cargo-deny, cargo-llvm-cov, ShellCheck), /dev/fuse and CAP_SYS_ADMIN.
 # The test steps run under `setpriv` without the ambient capability podman gives a non-root user: with it
 # sacdfs arms its unmount helper (as it would on a NAS as root) and tests/mount.rs's dead-mount test, which
