@@ -74,8 +74,15 @@ pub struct FrameBuf {
 }
 
 enum Home {
-    Slab { pool: Arc<Pool>, slab: u32, slot: u32, head: bool },
-    Heap(#[allow(dead_code)] Box<[u8]>),
+    Slab {
+        pool: Arc<Pool>,
+        slab: u32,
+        slot: u32,
+        head: bool,
+    },
+    /// The bytes of a boxed slice given up with `Box::into_raw`; `FrameBuf::drop` takes
+    /// them back. (Keeping a `Box` here would retag, and so invalidate, `FrameBuf::ptr`.)
+    Heap,
 }
 
 // SAFETY: a FrameBuf owns its bytes exclusively (a slot is handed to one buffer at a time,
@@ -90,7 +97,7 @@ impl std::ops::Deref for FrameBuf {
     type Target = [u8];
     #[allow(unsafe_code)]
     fn deref(&self) -> &[u8] {
-        // SAFETY: ptr..ptr+len is this buffer's slot (or its box), valid while it lives.
+        // SAFETY: ptr..ptr+len is this buffer's slot (or its heap allocation), valid while it lives.
         unsafe { std::slice::from_raw_parts(self.ptr.as_ptr(), self.len) }
     }
 }
@@ -112,10 +119,14 @@ impl std::fmt::Debug for FrameBuf {
 
 impl From<Vec<u8>> for FrameBuf {
     fn from(v: Vec<u8>) -> Self {
-        let mut b = v.into_boxed_slice();
+        let b = v.into_boxed_slice();
         let len = b.len();
-        let ptr = std::ptr::NonNull::new(b.as_mut_ptr()).unwrap_or(std::ptr::NonNull::dangling());
-        FrameBuf { ptr, len, home: Home::Heap(b) }
+        // The allocation stays raw for the buffer's life: no Box is moved after the pointer
+        // is taken (a move is a Unique retag that would invalidate it).
+        let raw = Box::into_raw(b).cast::<u8>();
+        // A boxed slice's pointer is never null (dangling when empty).
+        let ptr = std::ptr::NonNull::new(raw).unwrap_or(std::ptr::NonNull::dangling());
+        FrameBuf { ptr, len, home: Home::Heap }
     }
 }
 
@@ -128,8 +139,16 @@ impl FrameBuf {
 
 impl Drop for FrameBuf {
     fn drop(&mut self) {
-        if let Home::Slab { pool, slab, slot, .. } = &self.home {
-            pool.release(*slab, *slot);
+        match &self.home {
+            Home::Slab { pool, slab, slot, .. } => pool.release(*slab, *slot),
+            Home::Heap => {
+                // SAFETY: ptr and len came from Box::into_raw of a Box<[u8]> in From<Vec<u8>>
+                // and are not used again; this is the only place the box is rebuilt.
+                #[allow(unsafe_code)]
+                drop(unsafe {
+                    Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.ptr.as_ptr(), self.len))
+                });
+            }
         }
     }
 }

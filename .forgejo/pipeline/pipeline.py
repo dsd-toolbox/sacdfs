@@ -141,6 +141,12 @@ def manifest_deps(text, path):
     return out
 
 
+def check_files(files, diff):
+    """Fail closed: an empty file list is believable only when the raw diff is empty too."""
+    if not files and (diff or "").strip():
+        raise ValueError("empty file list with a non-empty diff")
+
+
 # ---- security-approvals evaluation ----------------------------------------------------------------
 def latest_reviews(reviews):
     """The latest approval or change request of each user (dismissed reviews do not count)."""
@@ -329,7 +335,7 @@ class Api:
         out, n = [], 1
         while True:
             chunk = self.get(f"{path}{'&' if '?' in path else '?'}limit=50&page={n}")
-            chunk = chunk if isinstance(chunk, list) else chunk.get("commits", [])
+            chunk = chunk if isinstance(chunk, list) else ((chunk or {}).get("commits") or [])  # a null body (empty page) is an empty list
             out += chunk
             if len(chunk) < 50:
                 return out
@@ -355,7 +361,9 @@ def cmd_security(env):
         files = api.pages(f"/repos/{repo}/pulls/{pr_no}/files")
         names = [n for f in files for n in (f["filename"], f.get("previous_filename")) if n]
         touched = path_hits(names, pats)
-        deps = lock_additions(api.get(f"/repos/{repo}/pulls/{pr_no}.diff", raw=True))
+        diff = api.get(f"/repos/{repo}/pulls/{pr_no}.diff", raw=True)
+        check_files(files, diff)
+        deps = lock_additions(diff)
         manifests = {f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}
         for n in sorted(manifests):
             old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
@@ -363,7 +371,7 @@ def cmd_security(env):
         reviews = api.pages(f"/repos/{repo}/pulls/{pr_no}/reviews")
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
     except Exception as e:  # noqa: BLE001  red status, never a pass
-        desc = f"check could not run: {type(e).__name__}"
+        desc = "check could not run: " + (str(e) if isinstance(e, ValueError) else type(e).__name__)
     c, _ = api.call("POST", f"/repos/{repo}/statuses/{head}",
                     {"context": "security-approvals", "state": state, "description": desc[:140]})
     print("security-approvals", state, desc, f"(status post {c})")
