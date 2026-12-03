@@ -247,7 +247,7 @@ class Api:
         out, n = [], 1
         while True:
             chunk = self.get("%s%slimit=50&page=%d" % (path, "&" if "?" in path else "?", n))
-            chunk = chunk if isinstance(chunk, list) else chunk.get("commits", [])
+            chunk = chunk if isinstance(chunk, list) else ((chunk or {}).get("commits") or [])    # a null body (empty page) is an empty list
             out += chunk
             if len(chunk) < 50:
                 return out
