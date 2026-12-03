@@ -376,6 +376,9 @@ fn conversions_in_one_cache(
         let mut low = u64::MAX;
         for _ in 0..3 {
             std::thread::sleep(Duration::from_millis(10));
+            // As in `settled_bytes`: the engine's rayon threads live through the whole series, and each
+            // conversion leaves deferred garbage in crossbeam-epoch that is freed only by a later collect.
+            collect_epoch_garbage();
             low = low.min(dhat::HeapStats::get().curr_bytes as u64);
         }
         heap.push(low);
