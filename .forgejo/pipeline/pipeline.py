@@ -362,21 +362,24 @@ def cmd_security(env):
             deps += sorted(manifest_deps(api.file(repo, n, head) or "", n) - manifest_deps(old, n))
         reviews = api.pages(f"/repos/{repo}/pulls/{pr_no}/reviews")
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
-    except (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError) as e:  # red status, never a pass
+    except Exception as e:  # noqa: BLE001  red status, never a pass
         desc = f"check could not run: {type(e).__name__}"
-    if state == "pending":
-        # Ask the reviewer seats: the dispatcher wakes a Reviewer for a pull request that asks for it (also for a new
-        # dependency, which no path list shows). Not those who asked already, and not those who approved this head:
-        # a submitted review clears the request and runs this step again.
-        asked = [(r or {}).get("login") for r in (pr.get("requested_reviewers") or [])]
-        done = approvers(latest_reviews(reviews), head, author, cfg.get("reviewers", []))
-        want = [u for u in cfg.get("reviewers", []) if u != author and u not in asked and u not in done]
-        if want:
-            c, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
-            print("reviewers requested:", ", ".join(want), f"(http {c})")
     c, _ = api.call("POST", f"/repos/{repo}/statuses/{head}",
                     {"context": "security-approvals", "state": state, "description": desc[:140]})
     print("security-approvals", state, desc, f"(status post {c})")
+    try:
+        if state == "pending":
+            # Ask the reviewer seats: the dispatcher wakes a Reviewer for a pull request that asks for it (also for a new
+            # dependency, which no path list shows). Not those who asked already, and not those who approved this head:
+            # a submitted review clears the request and runs this step again.
+            asked = [(r or {}).get("login") for r in (pr.get("requested_reviewers") or [])]
+            done = approvers(latest_reviews(reviews), head, author, cfg.get("reviewers", []))
+            want = [u for u in cfg.get("reviewers", []) if u != author and u not in asked and u not in done]
+            if want:
+                c, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
+                print("reviewers requested:", ", ".join(want), f"(http {c})")
+    except Exception as e:  # noqa: BLE001  the status is already posted; only log
+        print("reviewer request failed:", type(e).__name__)
     if c != 201 or desc.startswith("check could not run"):
         sys.exit(1)
 
