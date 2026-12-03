@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The release workflow and the Containerfile use the same UBI 10 and Fedora 44 base image digests as the CI workflows, and `.github/scripts/check-copies.sh` now fails when they differ again.
+
 ## [0.10.0] - 2026-11-30
 
 The upsampled view. The pre-releases 0.10.0-rc.1 (tagged, not published: its release run failed on a test)
