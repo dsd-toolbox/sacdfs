@@ -27,9 +27,13 @@ WORKLOADS = {
 
 def unmount(mountpoint: str) -> None:
     deadline = time.monotonic() + 20
-    while subprocess.run(["fusermount3", "-u", mountpoint], stderr=subprocess.DEVNULL, check=False).returncode:
+    while True:
+        r = subprocess.run(["fusermount3", "-u", mountpoint], capture_output=True, text=True, check=False)
+        if not r.returncode:
+            return
         if time.monotonic() > deadline:
-            sys.exit(f"{mountpoint} stays busy")
+            # Keep the reason: fusermount3's own message (busy, permission denied, ...) is the evidence.
+            sys.exit(f"{mountpoint} stays busy: fusermount3 -u exited {r.returncode}: {r.stderr.strip()!r}")
         time.sleep(0.01)
 
 
