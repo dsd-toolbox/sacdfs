@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pre-release checksums name the published files.** GitHub turns `~` into `.` in asset names, so the packages of a pre-release were published as `0.7.0.rc.1` while `SHA256SUMS`, the `.sha256` files and the notes said `0.7.0~rc.1`, and `sha256sum -c` found no file. The release workflow now names the package files with `.` before it writes them. The package metadata is unchanged.
+
 ## [0.10.0] - 2026-11-30
 
 The upsampled view. The pre-releases 0.10.0-rc.1 (tagged, not published: its release run failed on a test)
