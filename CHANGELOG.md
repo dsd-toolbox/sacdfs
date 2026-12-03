@@ -8,6 +8,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.
+
+### Fixed
+
 - **Pre-release checksums name the published files.** GitHub turns `~` into `.` in asset names, so the packages of a pre-release were published as `0.7.0.rc.1` while `SHA256SUMS`, the `.sha256` files and the notes said `0.7.0~rc.1`, and `sha256sum -c` found no file. The release workflow now names the package files with `.` before it writes them. The package metadata is unchanged.
 
 ## [0.10.0] - 2026-11-30
