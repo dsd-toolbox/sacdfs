@@ -18,7 +18,8 @@ use sacdfs::serve::{Limits, Options};
 /// lasts until sacdfs-win stops: Ctrl+C or Ctrl+Break in its console, or a stop of the
 /// service or WinFsp.Launcher instance that runs it.
 #[derive(Debug, Parser)]
-#[command(name = "sacdfs-win", version = crate::notice::VERSION, long_version = crate::notice::LONG_VERSION, about)]
+#[command(name = "sacdfs-win", version = crate::notice::VERSION, long_version = crate::notice::LONG_VERSION, about,
+          after_help = sacdfs::serve::TUNING_HELP)]
 pub struct Args {
     /// An SACD image file, or a folder of them.
     pub source: PathBuf,
@@ -32,12 +33,14 @@ pub struct Args {
     #[arg(long)]
     pub no_kernel_cache: bool,
     /// Let other users of this PC read the mount: the default when sacdfs-win runs as SYSTEM
-    /// (as a service or under WinFsp.Launcher). Needed to share the drive over SMB.
-    #[arg(long)]
-    pub allow_other: bool,
-    /// Only the user who mounted (and SYSTEM and Administrators) may read the mount, also
-    /// when run as SYSTEM.
-    #[arg(long, conflicts_with = "allow_other")]
+    /// (as a service or under WinFsp.Launcher). Needed to share the drive over SMB. With
+    /// `--allow-other=no` only the user who mounted (and SYSTEM and Administrators) may read
+    /// it, also when run as SYSTEM.
+    #[arg(long, value_name = "yes|no", num_args = 0..=1, require_equals = true,
+          default_missing_value = "yes", value_parser = sacdfs::serve::parse_yes_no)]
+    pub allow_other: Option<bool>,
+    /// Same as `--allow-other=no` (deprecated, kept until 1.0 at least).
+    #[arg(long, hide = true, conflicts_with = "allow_other")]
     pub no_allow_other: bool,
     #[command(flatten)]
     pub limits: Limits,
@@ -144,9 +147,13 @@ pub const SYSTEM_SID: &str = "S-1-5-18";
 
 /// Whether other users may read the mount: `--allow-other`, else the default for the account
 /// (as on Linux, where root's mount lets other users read and a user's doesn't): yes for SYSTEM,
-/// whose mount every session sees, no for a user.
-pub fn allow_other(flag: bool, no_flag: bool, sid: &str) -> bool {
-    !no_flag && (flag || sid == SYSTEM_SID)
+/// whose mount every session sees, no for a user. `--no-allow-other` (deprecated) is
+/// `--allow-other=no`.
+pub fn allow_other(flag: Option<bool>, no_flag: bool, sid: &str) -> bool {
+    if no_flag {
+        return false;
+    }
+    flag.unwrap_or(sid == SYSTEM_SID)
 }
 
 /// What MOUNTPOINT names.
@@ -238,11 +245,24 @@ mod tests {
 
     #[test]
     fn other_users_by_default_only_for_system() {
-        assert!(allow_other(false, false, SYSTEM_SID));
-        assert!(!allow_other(false, false, "S-1-5-21-1-2-3-1001"));
-        assert!(allow_other(true, false, "S-1-5-21-1-2-3-1001"));
-        assert!(!allow_other(false, true, SYSTEM_SID));
+        let user = "S-1-5-21-1-2-3-1001";
+        assert!(allow_other(None, false, SYSTEM_SID));
+        assert!(!allow_other(None, false, user));
+        assert!(allow_other(Some(true), false, user));
+        assert!(!allow_other(Some(false), false, SYSTEM_SID));
+        assert!(!allow_other(None, true, SYSTEM_SID));
         assert!(parse(&["s", "X:", "--allow-other", "--no-allow-other"]).is_err());
+    }
+
+    #[test]
+    fn allow_other_values() {
+        let a = parse(&["s", "X:", "--allow-other"]).unwrap();
+        assert_eq!(a.allow_other, Some(true));
+        let a = parse(&["s", "X:", "--allow-other=no"]).unwrap();
+        assert_eq!(a.allow_other, Some(false));
+        let a = parse(&["s", "X:", "--no-allow-other"]).unwrap();
+        assert!(a.no_allow_other && a.allow_other.is_none());
+        assert!(parse(&["s", "X:", "--allow-other=maybe"]).is_err());
     }
 
     #[test]
