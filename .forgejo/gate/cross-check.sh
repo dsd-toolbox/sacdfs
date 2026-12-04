@@ -13,7 +13,8 @@ wrap_dir=$(mktemp -d)
 trap 'rm -rf "$wrap_dir"' EXIT
 zigcc() { # <rust target> <zig target>
     local env=${1//-/_}
-    printf '#!/bin/sh\nexec zig cc -target %s "$@"\n' "$2" > "$wrap_dir/cc-$1"
+    # cc-rs adds --target=arm64-apple-macosx, a name zig does not know: drop it, the -target here decides.
+    printf '#!/bin/sh\nfor a; do shift; case "$a" in --target=*) ;; *) set -- "$@" "$a" ;; esac; done\nexec zig cc -target %s "$@"\n' "$2" > "$wrap_dir/cc-$1"
     printf '#!/bin/sh\nexec zig ar "$@"\n' > "$wrap_dir/ar-$1"
     chmod +x "$wrap_dir/cc-$1" "$wrap_dir/ar-$1"
     export "CC_$env=$wrap_dir/cc-$1" "AR_$env=$wrap_dir/ar-$1"
