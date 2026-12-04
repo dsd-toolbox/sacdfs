@@ -1968,6 +1968,26 @@ mod tests {
         assert!(cache.bytes() <= 7 * len);
     }
 
+    /// A disc whose image now holds another disc loses its cached frames and kept heads; the
+    /// frames of other discs stay, and the byte counts follow (#588).
+    #[test]
+    fn purge_disc_drops_only_that_discs_frames() {
+        let len = 1000;
+        let c = FrameCache::new(40 * len);
+        let other = |i| Key { disc: 2, ..key(i) };
+        for i in 0..6 {
+            c.insert(key(i), frame(len));
+            c.insert(other(i), frame(len));
+        }
+        c.keep((0..2).map(key));
+        c.keep(std::iter::once(other(0)));
+        assert_eq!(c.purge_disc(1), 6);
+        assert!((0..6).all(|i| c.get(&key(i)).is_none()), "a frame of the old disc stayed");
+        assert!((0..6).all(|i| c.get(&other(i)).is_some()), "another disc lost a frame");
+        assert_eq!((c.bytes(), c.lock().head_bytes), (6 * len, len));
+        assert_eq!(c.purge_disc(1), 0);
+    }
+
     /// Kept heads outlive a stream of new frames, within half the cap (#456), and count in
     /// its bytes; past that the least recently read ones go first.
     #[test]
