@@ -4,7 +4,7 @@
 # whole process. A test is PASS (no undefined behaviour found), UNSUPPORTED (Miri says "unsupported operation": the
 # reason line is printed and recorded, nothing is silenced), FAIL-UB (undefined behaviour: a finding) or FAIL-OTHER
 # (a panic Miri's emulation or the test causes, or a timeout: to triage). A FAIL-OTHER that is listed in
-# miri-known.tsv (name, signature, reason: reviewed) with a matching signature is KNOWN, with its reason; a listed test
+# miri-known.tsv (name, signature, reason: reviewed) with a matching signature is KNOWN, with its reason; a test listed by its own name
 # that passes is FIXED (remove its line). Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
 set -u
 out=$1 jobs=${2:-4}; tc=${MIRI_TOOLCHAIN:-nightly-2026-11-01}; mkdir -p "$out/logs"
@@ -25,7 +25,7 @@ one() {
     elif grep -q "Undefined Behavior" "$log"; then r="FAIL-UB $(grep -m1 -A1 'Undefined Behavior' "$log" | grep -m1 -- '-->' | sed 's/ *--> //')"
     else r="FAIL-OTHER $(sed -n '/panicked at/{n;p;q}' "$log" | cut -c1-100)"; fi
     case $r in FAIL-UB*) ;; FAIL*) r=$(known "$t" "$r" "$log") ;; esac
-    [[ $rc == 0 && -n $(known_line "$t") ]] && r="FIXED (listed in miri-known.tsv, now passes: remove the line)"
+    [[ $rc == 0 && $(known_line "$t") != *'*'* && -n $(known_line "$t") ]] && r="FIXED (listed in miri-known.tsv, now passes: remove the line)"
     printf '%s\t%s\n' "$r" "$t"
 }
 known_line() { # first line of the list that matches the test name
