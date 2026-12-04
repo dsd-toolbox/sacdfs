@@ -14,6 +14,32 @@ spec.loader.exec_module(pipeline)
 DIFF = "diff --git a/src/x.rs b/src/x.rs\n--- a/src/x.rs\n+++ b/src/x.rs\n@@ -1 +1 @@\n-a\n+b\n"
 
 
+class Classify(unittest.TestCase):
+    def test_plain_and_wrapped_subjects(self):
+        self.assertEqual(pipeline.classify([("fix: a", "")]), "patch")
+        self.assertEqual(pipeline.classify([("sacdfs-work: PR#56 fix: a", "")]), "patch")
+        self.assertEqual(pipeline.classify([("sacdfs-work: PR#56 feat(x): a", "")]), "minor")
+        self.assertEqual(pipeline.classify([("sacdfs-work: PR#56 feat!: a", "")]), "breaking")
+
+    def test_other_types_do_not_count(self):
+        self.assertIsNone(pipeline.classify([("sacdfs-work: PR#56 engine: keep FrameBuf raw", ""), ("tests: x", "")]))
+
+
+class ReleaseCommits(unittest.TestCase):
+    @staticmethod
+    def c(msg, n):
+        return {"commit": {"message": msg}, "parents": [{}] * n}
+
+    def test_wrapped_merge_proposes_patch(self):
+        got = pipeline.release_commits([self.c("tests: x", 1), self.c("sacdfs-work: PR#9 fix: y\n\nbody", 2)])
+        self.assertEqual(pipeline.classify(got), "patch")
+
+    def test_plain_merge_ignored(self):
+        got = pipeline.release_commits([self.c("Merge branch 'fix: z' into main", 2)])
+        self.assertEqual(got, [])
+        self.assertIsNone(pipeline.classify(got))
+
+
 class Stub(pipeline.Api):
     def __init__(self, bodies):
         self.bodies = list(bodies)

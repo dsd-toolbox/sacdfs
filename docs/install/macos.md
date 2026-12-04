@@ -74,7 +74,7 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.9.1`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.10.0`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
    (`verify` and `tags`), and the licences.
 
 4. **Make an empty folder to mount on, and start sacdfs.**

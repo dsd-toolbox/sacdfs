@@ -16,10 +16,6 @@ vfs::sidecar_slots::tests::slots_are_bounded_and_given_back	leaked	the test leak
 watchdog::tests::a_request_left_unanswered_fails_with_eio_and_logs	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 vfs::volume::up_pool_tests::a_failed_thread_start_takes_back_its_own_job_and_the_pool_goes_on	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 ident::tests::mtime_offsets	TIMEOUT	compute-heavy under the interpreter
-index_cache::tests::damaged_entries_are_safe	TIMEOUT	compute-heavy under the interpreter
-index_cache::tests::decode_never_panics	TIMEOUT	compute-heavy under the interpreter
 index_cache::tests::encode_decode_round_trip	TIMEOUT	compute-heavy under the interpreter
 lookup::fingerprint::tests::the_decimator_passes_low_tones_and_stops_high_ones	TIMEOUT	compute-heavy under the interpreter
-verify::container::tests::dsf_round_trips_any_block_and_channels	TIMEOUT	compute-heavy under the interpreter
-wav::tests::riff_header_fields	TIMEOUT	compute-heavy under the interpreter
 engine::tests::a_failed_conversion_is_an_error_not_a_frame	crossbeam-epoch-0.9.21/src/atomic.rs:200	crossbeam-epoch never frees its global collector records (five allocations, 152 and 384 bytes); a leak report at exit, not a memory error (#84)
