@@ -7,14 +7,15 @@ the corpus, 11 alternating rounds, medians, builds swapped each round), then the
   exit 1  valid and a workload more than 10 % slower (explain it or fix it: docs/test-plan.md exit criteria)
   exit 2  INVALID: the host was busy (CPU used by other processes, read from /proc/stat minus the job
           container's own (its control group, so the mounted daemons count as ours), over 1.0 CPU on
-          average during the run or in a 10 s sample before or after) in every attempt
+          average in a 10 s sample before or after the run, or over 1.0 + HOST_MOUNT_CPUS during it:
+          the host's own handling of our mounts, see below) in every attempt
 The host has other runners. A measurement takes about two minutes, so the gate does not give up at the
 first busy sample (4 Dec 2026: three runs INVALID, each with the candidate within 1.5 % of the release):
 it waits for a quiet sample before it measures (up to QUIET_WAIT seconds per attempt) and measures again
 when the host turned busy during the run, up to ATTEMPTS times. The rule for a valid result is unchanged:
 only a measurement the host was quiet for, before, during and after, counts; every attempt is in OUT.json.
     perf.py PREVIOUS CANDIDATE OUT.json     (run in the source tree; ROUNDS=11 FOREIGN_MAX_CPUS=1.0
-                                             ATTEMPTS=5 QUIET_WAIT=1200)
+                                             ATTEMPTS=5 QUIET_WAIT=1200 HOST_MOUNT_CPUS=1.25)
     perf.py --selftest                      (the attempt rule against built samples; no measurement)
 """
 import json
@@ -74,11 +75,22 @@ def thermal():
     return n
 
 
-def attempts_rule(measure, sample, fmax, attempts, wait, now=time.time, log=print):
+# What the HOST itself spends on our mounts while we measure, outside the job container: every mount and unmount
+# is a kernel event that the host's systemd-udevd (and systemd's mount tracking) handles, and a round makes 580.
+# Measured on the performance runner's host, otherwise idle (4 Dec 2026, rc15 gate, job 14376: quiet before and
+# after at 0.09 to 0.11 CPUs; during 1.17, 1.19, 1.22, 1.22 in four attempts; `top` on the host in the same
+# minute: systemd-udevd at 88 % of a CPU, nothing else above 5 %). It is caused by the measurement, is the same
+# for both builds (they alternate), and cannot be seen from inside the container, so it is allowed for during the
+# run only, on top of FOREIGN_MAX_CPUS. Before and after the run the limit stays FOREIGN_MAX_CPUS.
+HOST_MOUNT_CPUS = "1.25"
+
+
+def attempts_rule(measure, sample, fmax, attempts, wait, now=time.time, log=print, during_extra=0.0):
     """Up to `attempts` measurements. Before each: sample() (foreign CPUs over a short time) is repeated until it
     is at most fmax or `wait` seconds have passed. measure(start_sample) -> dict with idle_cpus_start,
-    foreign_cpus_during, idle_cpus_end, bench_rc (and whatever else). The first attempt that is valid (all three
-    at most fmax) or whose bench failed ends the loop. -> (the last attempt, all attempts)."""
+    foreign_cpus_during, idle_cpus_end, bench_rc (and whatever else). The first attempt that is valid (before and
+    after at most fmax, during at most fmax + during_extra) or whose bench failed ends the loop.
+    -> (the last attempt, all attempts)."""
     done = []
     for n in range(1, attempts + 1):
         t0, s0 = now(), sample()
@@ -86,8 +98,9 @@ def attempts_rule(measure, sample, fmax, attempts, wait, now=time.time, log=prin
             log(f"attempt {n}: the host is busy ({s0:.2f} foreign CPUs), waiting for a quiet sample")
             s0 = sample()
         res = measure(s0)
-        bad = [k for k, v in (("start", res["idle_cpus_start"]), ("during", res["foreign_cpus_during"]), ("end", res["idle_cpus_end"])) if v > fmax]
-        res.update(attempt=n, busy_at=bad, valid=not bad)
+        limits = (("start", res["idle_cpus_start"], fmax), ("during", res["foreign_cpus_during"], fmax + during_extra), ("end", res["idle_cpus_end"], fmax))
+        bad = [k for k, v, lim in limits if v > lim]
+        res.update(attempt=n, busy_at=bad, valid=not bad, limit_during=fmax + during_extra)
         done.append(res)
         if not bad or res.get("bench_rc"):
             break
@@ -112,7 +125,7 @@ def measure_once(prev, cand, rounds, start):
 
 
 def selftest():
-    def run(samples, runs, attempts=3, wait=100):
+    def run(samples, runs, attempts=3, wait=100, extra=0.0):
         clock, it, rs, said = [0], iter(samples), iter(runs), []
 
         def sample():
@@ -122,7 +135,7 @@ def selftest():
         def measure(s0):
             d, e, rc = next(rs)
             return {"idle_cpus_start": s0, "foreign_cpus_during": d, "idle_cpus_end": e, "bench_rc": rc}
-        last, done = attempts_rule(measure, sample, 1.0, attempts, wait, now=lambda: clock[0], log=said.append)
+        last, done = attempts_rule(measure, sample, 1.0, attempts, wait, now=lambda: clock[0], log=said.append, during_extra=extra)
         return last["valid"], len(done), last["busy_at"], last["bench_rc"]
     cases = [
         ("quiet at once: one valid measurement", run([0.2], [(0.3, 0.1, 0)]), (True, 1, [], 0)),
@@ -132,6 +145,10 @@ def selftest():
         ("busy in every attempt: INVALID, never a pass", run([0.2] * 3, [(3.0, 0.2, 0)] * 3), (False, 3, ["during"], 0)),
         ("never quiet before: measured anyway after the wait, and INVALID at start", run([5.0] * 40, [(0.2, 0.2, 0)] * 3), (False, 3, ["start"], 0)),
         ("exactly the limit is quiet", run([1.0], [(1.0, 1.0, 0)]), (True, 1, [], 0)),
+        ("host mount handling: 1.2 during is valid with the allowance", run([0.1], [(1.2, 0.1, 0)], extra=1.25), (True, 1, [], 0)),
+        ("host mount handling: the allowance is for during only, not before", run([1.2] * 40, [(1.2, 0.1, 0)] * 3, extra=1.25), (False, 3, ["start"], 0)),
+        ("host mount handling: nor after", run([0.1] * 3, [(1.2, 1.2, 0)] * 3, extra=1.25), (False, 3, ["end"], 0)),
+        ("host mount handling: real load on top is still INVALID", run([0.1] * 3, [(2.3, 0.1, 0)] * 3, extra=1.25), (False, 3, ["during"], 0)),
         ("a failed bench is not repeated", run([0.2] * 3, [(3.0, 0.2, 1)] * 3), (False, 1, ["during"], 1)),
     ]
     bad = [(n, got, want) for n, got, want in cases if got != want]
@@ -149,7 +166,8 @@ def main():
     fmax = float(os.environ.get("FOREIGN_MAX_CPUS", "1.0"))
     sys.stdout.reconfigure(line_buffering=True)  # the log shows each attempt when it happens, not at the end
     res, done = attempts_rule(lambda s0: measure_once(prev, cand, rounds, s0), idle, fmax,
-                              int(os.environ.get("ATTEMPTS", "5")), float(os.environ.get("QUIET_WAIT", "1200")))
+                              int(os.environ.get("ATTEMPTS", "5")), float(os.environ.get("QUIET_WAIT", "1200")),
+                              during_extra=float(os.environ.get("HOST_MOUNT_CPUS", HOST_MOUNT_CPUS)))
     res = dict(res, nproc=os.cpu_count(),
                attempts=[{k: v for k, v in d.items() if k != "report"} for d in done])
     bad = res["busy_at"]
