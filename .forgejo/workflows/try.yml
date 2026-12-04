@@ -50,6 +50,9 @@ jobs:
           git log -1 --format="commit %H %s"
           $c = $env:TRY_CMD.Substring(8).Trim()
           if (-not $c) { Write-Output "no command after windows:"; exit 2 }
+          # Windows PowerShell 5.1 turns a native command's stderr into error records, and the runner sets 'stop': cargo's normal progress
+          # lines would end the step red. The result comes from the exit code only.
+          $ErrorActionPreference = 'Continue'
           $global:LASTEXITCODE = 0
           Invoke-Expression $c 2>&1 | Out-Host
           if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }
