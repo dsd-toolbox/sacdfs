@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94.
+
 ### Fixed
 
 - A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.
