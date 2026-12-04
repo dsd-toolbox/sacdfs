@@ -235,6 +235,8 @@ jobs:
     container:
       image: localhost/lab/ci-sacdfs:1
       options: --user 0
+    # uid 0 cannot write the image's /root/.cache: point the zigbuild and zig caches at a writable path (HOME stays, so cargo and rustup are found)
+    env: {XDG_CACHE_HOME: /tmp/cache-root, CARGO_ZIGBUILD_CACHE_DIR: /tmp/cache-root/cargo-zigbuild}
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
