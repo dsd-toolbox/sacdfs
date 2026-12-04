@@ -166,5 +166,48 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(self.run_tag([self.st(1, self.ACCT, "success")]), ["v1.0.1"])
 
 
+class SecurityPendingIsNotAFailure(unittest.TestCase):
+    """Missing approvals are `pending`; the reviewer request answering 422 must not fail the job."""
+
+    class Fake:
+        def __init__(self, request_code):
+            self.request_code, self.posts = request_code, []
+
+        def get(self, path, raw=False):
+            if path.endswith(".diff"):
+                return DIFF
+            return {"head": {"sha": "h"}, "base": {"sha": "b", "ref": "main"}, "user": {"login": "dev"}, "requested_reviewers": []}
+
+        def pages(self, path):
+            return [{"filename": "src/x.rs", "status": "modified"}] if path.endswith("/files") else []
+
+        def file(self, repo, path, ref):
+            if path.endswith("pipeline.json"):
+                return '{"reviewers": ["r1"], "need": 1}'
+            return "src/**\n" if path.endswith("security-paths") else ""
+
+        def call(self, method, path, body=None, raw=False):
+            if path.endswith("/statuses/h"):
+                self.posts.append(body)
+                return 201, {}
+            if path.endswith("/requested_reviewers"):
+                return self.request_code, {}
+            return 200, {}
+
+    def run_sec(self, code):
+        fake, old = self.Fake(code), pipeline.Api
+        pipeline.Api = lambda *a: fake
+        try:
+            pipeline.cmd_security({"API": "x", "TOKEN": "t", "REPO": "o/r", "PR": "1"})
+        finally:
+            pipeline.Api = old
+        return fake.posts
+
+    def test_request_refused_keeps_the_job_green(self):
+        for code in (201, 422, 500):
+            posts = self.run_sec(code)  # must not raise SystemExit
+            self.assertEqual(posts[0]["state"], "pending")
+
+
 if __name__ == "__main__":
     unittest.main()
