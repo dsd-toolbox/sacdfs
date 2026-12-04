@@ -1,0 +1,19 @@
+# Reviewed list of unit tests that fail under Miri for a reason that is not a memory error (issue #35, run 990).
+# Columns (tab separated): test name (a trailing * matches a prefix), signature, reason.
+# The signature is a fixed string that must appear in the test's log, or TIMEOUT for a test that hit the per-test time limit.
+# miri.sh reports a listed test as KNOWN only while it fails with its signature. Undefined behaviour is never
+# listed: it always fails the leg. A listed test that passes is reported as FIXED so that its line gets removed.
+upsample::cache::tests::*	must be a directory owned by the user sacdfs runs as	Miri's geteuid shim reports a fixed uid, so the folder owner check never matches (inference, to confirm by running the job as the reported uid)
+upsample::cachefs::tests::*	must be a directory owned by the user sacdfs runs as	same as upsample::cache::tests
+pcm::tests::a_failed_conversion_leaves_zeros	TIMEOUT	compute-heavy under the interpreter
+pcm::tests::short_inputs_do_not_panic	TIMEOUT	compute-heavy under the interpreter
+pcm::tests::short_output_gets_whole_sample_frames	TIMEOUT	compute-heavy under the interpreter
+pcm::tests::silence_is_zero	TIMEOUT	compute-heavy under the interpreter
+printable::tests::nothing_unescaped_is_left	TIMEOUT	compute-heavy under the interpreter
+verify::container::tests::truncated_and_garbage_files_are_errors_not_panics	TIMEOUT	compute-heavy under the interpreter
+errlog::tests::a_cap_on_all_keys_together	errlog.rs:227	the test depends on a 300 ms real-time window that 20 calls outlast under Miri
+vfs::image_reads::tests::an_image_with_reads_hung_past_the_timeout_refuses_new_ones	image_reads.rs:132	the test depends on a 100 ms real-time timeout
+platform::tests::a_plain_file_is_all_data	platform/mod.rs:475	SEEK_DATA is not supported by Miri's file emulation (EINVAL)
+vfs::sidecar_slots::tests::slots_are_bounded_and_given_back	leaked	the test leaks a Box on purpose (sidecar_slots.rs:109) and Miri reports the leak
+watchdog::tests::a_request_left_unanswered_fails_with_eio_and_logs	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
+vfs::volume::up_pool_tests::a_failed_thread_start_takes_back_its_own_job_and_the_pool_goes_on	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
