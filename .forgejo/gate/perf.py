@@ -108,12 +108,26 @@ def attempts_rule(measure, sample, fmax, attempts, wait, now=time.time, log=prin
     return done[-1], done
 
 
+def perf_cores():
+    """CPUs to pin the measurement to: PERF_CPUS if set, else the performance cores of a hybrid CPU (the kernel
+    lists them in /sys/devices/cpu_core/cpus), else None (no pinning)."""
+    v = os.environ.get("PERF_CPUS")
+    if v is None:
+        try:
+            v = open("/sys/devices/cpu_core/cpus").read().strip()
+        except OSError:
+            v = ""
+    return v or None
+
+
 def measure_once(prev, cand, rounds, start):
     res = {"loadavg_start": open("/proc/loadavg").read().split()[:3], "thermal_start": thermal(), "idle_cpus_start": start,
            "own_cpu_from": container_cpu_file() or "getrusage(RUSAGE_CHILDREN): daemons not counted"}
     j0, o0, t0 = jiffies(), own(), time.time()
+    cpus = perf_cores()
+    res["pinned_cpus"] = cpus
     p = subprocess.run([sys.executable, "-I", "scripts/bench_compare.py", "--base", prev, "--head", cand, "--rounds", rounds,
-                        "--measure", "python3 -I scripts/bench_workload.py", "dst-stereo", "dst-multichannel", "plain-dsd"],
+                        *(["--cpus", cpus] if cpus else []), "--measure", "python3 -I scripts/bench_workload.py", "dst-stereo", "dst-multichannel", "plain-dsd"],
                        capture_output=True, text=True)
     wall = time.time() - t0
     hz = os.sysconf("SC_CLK_TCK")
