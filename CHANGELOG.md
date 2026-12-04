@@ -10,6 +10,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - Every workflow, the Containerfile and the deploy scripts use the same, newest UBI 10 and Fedora 44 base image digests (the Containerfile keeps the 2026-11-23 UBI 10 bump; the CI workflows and release matrices move up to it, and Fedora 44 to the 2026-11-17 digest), and `.github/scripts/check-copies.sh` now fails when they differ again.
 
+### Documentation
+
+- The install guide now answers clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) up front: on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB on 445; other platforms keep the port route. Closes #11.
+
 ### Fixed
 
 - A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.

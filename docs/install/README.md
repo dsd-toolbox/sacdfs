@@ -103,6 +103,13 @@ sacdfs runs next to your SACD images (`.iso` files), normally on the NAS that ho
 | Unraid | [unraid.md](unraid.md) |
 | OpenMediaVault | [openmediavault.md](openmediavault.md) |
 
+**A client that cannot name a port (Windows drive mapping, Roon's "Add network share", Plex's SMB storage)?**
+On a NAS whose own SMB holds port 445, sacdfs's share is on 10445. On TrueNAS SCALE you need no
+network change: let TrueNAS share sacdfs's files on 445
+([truenas-scale.md](truenas-scale.md#share-through-truenass-own-smb-port-445), tested on 25.10.8). On the
+other NAS platforms the shortest route is still the port or a second address for the container
+([linux-client.md](linux-client.md#on-other-ports)); the same host-mount route has not been tested there.
+
 **Not on the list, but the computer runs Linux and has Docker or Podman?**
 Use [docker-podman.md](docker-podman.md). It is the simplest route, and it shares the
 discs over SMB and NFS for you.
