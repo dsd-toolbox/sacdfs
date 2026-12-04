@@ -5,9 +5,9 @@ lab-perf-fuse runner): scripts/bench_compare.py (reads of DST stereo, DST multic
 the corpus, 11 alternating rounds, medians, builds swapped each round), then the verdict:
   exit 0  valid and no workload more than 10 % slower
   exit 1  valid and a workload more than 10 % slower (explain it or fix it: docs/test-plan.md exit criteria)
-  exit 2  INVALID: the host was busy (CPU used by other processes, read from /proc/stat minus our own
-          children's, over 1.0 CPU on average during the run or in a 10 s sample before or after) in
-          every attempt
+  exit 2  INVALID: the host was busy (CPU used by other processes, read from /proc/stat minus the job
+          container's own (its control group, so the mounted daemons count as ours), over 1.0 CPU on
+          average during the run or in a 10 s sample before or after) in every attempt
 The host has other runners. A measurement takes about two minutes, so the gate does not give up at the
 first busy sample (4 Dec 2026: three runs INVALID, each with the candidate within 1.5 % of the release):
 it waits for a quiet sample before it measures (up to QUIET_WAIT seconds per attempt) and measures again
@@ -30,7 +30,29 @@ def jiffies():
     return sum(v[:3]) + sum(v[5:8])  # user nice system irq softirq steal
 
 
+def container_cpu_file():
+    """The cpu.stat of this job container's own control group, or None when that cannot be told for sure: only
+    inside a container (podman or docker marker file) whose control-group namespace is its own (/proc/self/cgroup
+    says `0::/`), so the file counts this container and nothing else. Anywhere else the root file would be the
+    whole host, and all load would look like ours."""
+    try:
+        inside = os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv")
+        if inside and open("/proc/self/cgroup").read().strip() == "0::/" and "usage_usec" in open("/sys/fs/cgroup/cpu.stat").read():
+            return "/sys/fs/cgroup/cpu.stat"
+    except OSError:
+        pass
+    return None
+
+
 def own():
+    """CPU time of the measurement itself, in clock ticks. The mounts under test are daemons: they leave the
+    process tree of this script, so getrusage(RUSAGE_CHILDREN) never sees their CPU time and it was counted as
+    load by others (4 Dec 2026: 3.1 to 4.1 "foreign" CPUs in every run, on an idle host too, so the gate was
+    INVALID every time). The job container's control group counts every process of the job, daemons included."""
+    f = container_cpu_file()
+    if f:
+        usec = int(next(l.split()[1] for l in open(f) if l.startswith("usage_usec")))
+        return usec / 1e6 * os.sysconf("SC_CLK_TCK")
     r = resource.getrusage(resource.RUSAGE_CHILDREN)
     return (r.ru_utime + r.ru_stime) * os.sysconf("SC_CLK_TCK")
 
@@ -74,7 +96,8 @@ def attempts_rule(measure, sample, fmax, attempts, wait, now=time.time, log=prin
 
 
 def measure_once(prev, cand, rounds, start):
-    res = {"loadavg_start": open("/proc/loadavg").read().split()[:3], "thermal_start": thermal(), "idle_cpus_start": start}
+    res = {"loadavg_start": open("/proc/loadavg").read().split()[:3], "thermal_start": thermal(), "idle_cpus_start": start,
+           "own_cpu_from": container_cpu_file() or "getrusage(RUSAGE_CHILDREN): daemons not counted"}
     j0, o0, t0 = jiffies(), own(), time.time()
     p = subprocess.run([sys.executable, "-I", "scripts/bench_compare.py", "--base", prev, "--head", cand, "--rounds", rounds,
                         "--measure", "python3 -I scripts/bench_workload.py", "dst-stereo", "dst-multichannel", "plain-dsd"],
@@ -124,6 +147,7 @@ def main():
     prev, cand, out = sys.argv[1:4]
     rounds = os.environ.get("ROUNDS", "11")
     fmax = float(os.environ.get("FOREIGN_MAX_CPUS", "1.0"))
+    sys.stdout.reconfigure(line_buffering=True)  # the log shows each attempt when it happens, not at the end
     res, done = attempts_rule(lambda s0: measure_once(prev, cand, rounds, s0), idle, fmax,
                               int(os.environ.get("ATTEMPTS", "5")), float(os.environ.get("QUIET_WAIT", "1200")))
     res = dict(res, nproc=os.cpu_count(),
