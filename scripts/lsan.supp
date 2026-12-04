@@ -1,0 +1,11 @@
+# LeakSanitizer suppressions (#94). Use: LSAN_OPTIONS=suppressions=scripts/lsan.supp
+# The twin of the valgrind entry in scripts/leak-check.supp.
+#
+# The mount of the binary's FUSE session: 55 bytes in three blocks (15 + 16 + 24), once per
+# process, allocated by CString::new in fuser's Mount::new (fuser 0.18.0, src/mnt/mod.rs),
+# reached from Session::new in sacdfs::run. `serve` keeps the mount in a ManuallyDrop on
+# purpose, because its drop would unmount by path, and the path may hold a newer sacdfs's
+# mount by then (#51). So it is not a fuser bug to report. Once per mount, not per read: no
+# growth (the soak run's rss stays flat).
+leak:fuser::mnt::Mount::new
+leak:<fuser::mnt::Mount>::new
