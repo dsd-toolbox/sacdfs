@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
+
 ### Documentation
 
 - A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
