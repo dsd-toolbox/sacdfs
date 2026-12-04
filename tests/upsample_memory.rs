@@ -291,6 +291,10 @@ fn flat(series: &[u64]) -> bool {
 /// `Traffic::heads` is 1120 bytes in all, plus a thread name): 70 conversions of a 4 KiB leak add 280 KiB.
 const COVERAGE_BAND: u64 = 4096;
 
+/// How long a thread count above the baseline is read again before it is taken as a sample (an exiting render
+/// thread goes within this on a loaded host; a kept one does not).
+const SETTLE: Duration = Duration::from_secs(5);
+
 /// The least time between two conversions of the series in one open cache (see `conversions_in_one_cache`).
 const PACE: Duration = Duration::from_millis(100);
 
@@ -390,7 +394,19 @@ fn conversions_in_one_cache(
         // away from it. The baseline is taken at WARMUP - 2, before the flat window (from WARMUP - 1): a String
         // pushed later would be live in every later sample but not in the one it was pushed at. Any other sample
         // keeps an empty String (no allocation) unless its count differs from the baseline sample WARMUP.
-        let count = proc_status("Threads:");
+        // `finished` advances while the render thread is still on its way out (it publishes, then returns), and
+        // on a loaded host the exit can come tens of ms later: a count read in between sees one thread more
+        // that is gone a moment after (candidate-gate run 990). So, from the baseline on, a count above the
+        // baseline is read again for up to SETTLE; a thread that is held (accumulation) never goes away, so the
+        // check still fails with the count and the names of the sample.
+        let mut count = proc_status("Threads:");
+        if k > WARMUP {
+            let t = std::time::Instant::now();
+            while count > threads[WARMUP] && t.elapsed() < SETTLE {
+                std::thread::sleep(Duration::from_millis(5));
+                count = proc_status("Threads:");
+            }
+        }
         threads.push(count);
         names.push(if k == WARMUP - 2 || (k > WARMUP && count != threads[WARMUP]) {
             thread_names()

@@ -938,7 +938,7 @@ carry a control that must fail; a gate that cannot fail proves nothing.
 **In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the lab's hosts).** The referee is
 `dhat`, which counts every live byte of the process.
 
-- The gate file is fixed by its hash: sha256 `5e85b386784aba28f9ef9d7764b34ee755d0d7708a4a6f02dee3e441d49e1043`.
+- The gate file is fixed by its hash: sha256 `3c39ceaf8a9b83ba77781cd0cc848f3ef54528579502b029961f07d79f4c4fb8`.
   A release candidate records the hash of the file it ran; a changed hash is a changed gate and is reviewed
   again. The gate of 0.10.0-rc.1 (sha256 `66fdb4a1…`) failed once in about 100 lab runs and in both glibc 2.17
   build jobs of the rc.1 tag run, on one cycle that was 2,304 bytes lower than the rest; the file above is the
