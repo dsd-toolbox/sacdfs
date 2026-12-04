@@ -131,8 +131,8 @@ sudo podman start sacdfs
 
 To upgrade, stop and remove the container (`sudo podman rm sacdfs`; the cache and your discs stay),
 then run step 2 with the new version tag. For about 5 to 8 seconds SMB and NFS stop answering.
-Linux and Windows clients carry on by themselves. **A macOS client loses the share and must mount it
-again.**
+Linux and Windows clients carry on by themselves. **A macOS client may drop the share and must mount it
+again** (Finder: Go, Connect to Server; or `mount_smbfs`); a read right after a restart may return no data once.
 
 ## Details
 

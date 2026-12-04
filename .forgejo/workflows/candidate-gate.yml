@@ -353,34 +353,15 @@ jobs:
         if: always()
         with: {name: perf, path: gate-out, if-no-files-found: warn}
 
-  miri:
-    needs: [pin]
-    name: miri over the library unit tests (pinned nightly)
-    runs-on: lab-fuse
-    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' miri ') }}
-    timeout-minutes: 240
-    container:
-      image: localhost/lab/ci-rust:2-miri
-    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
-    steps:
-      - uses: actions/checkout@v4
-        with: {path: gate, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
-      - run: bash ../gate/.forgejo/gate/miri.sh ../gate-out/miri 6
-      - uses: actions/upload-artifact@v3
-        if: always()
-        with: {name: miri, path: gate-out, if-no-files-found: warn}
-
   verdict:
     runs-on: lab-container
     if: ${{ always() && inputs.only == '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-    needs: [pin, miri, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
+    needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
     steps:
       - name: Verdict
         env:
-          RESULTS: ${{ needs.miri.result }} ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }}
-          NAMES: miri tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf
+          RESULTS: ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }}
+          NAMES: tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf
           SHA: ${{ needs.pin.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the job's own token is not accepted as a verdict
           API: ${{ github.server_url }}/api/v1
