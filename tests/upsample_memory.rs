@@ -379,8 +379,11 @@ fn conversions_in_one_cache(
             low = low.min(dhat::HeapStats::get().curr_bytes as u64);
         }
         heap.push(low);
-        threads.push(proc_status("Threads:"));
-        names.push(thread_names());
+        // Only when the count moved (the message of the thread check needs it then): a name list kept for
+        // every sample is 66 bytes of live heap per conversion, the harness's own record in the measured series.
+        let count = proc_status("Threads:");
+        threads.push(count);
+        names.push(if count == threads[0] { String::new() } else { thread_names() });
         mapped.push(proc_status("VmSize:"));
         max_held = max_held.max(cache.stats().threads_held);
         if let Some(left) = next.checked_duration_since(std::time::Instant::now()) {
