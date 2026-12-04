@@ -204,6 +204,7 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    #[cfg_attr(miri, ignore = "real-time timeout; no stable result under the interpreter")]
     fn a_pool_grows_past_a_stalled_job_and_shrinks_back() {
         let pool = Workers::with_max(2, 4, "test-pool").unwrap();
         assert_eq!(pool.threads(), 2);
