@@ -214,7 +214,7 @@ fn a_tags_file_wins_and_verify_and_import_keep_what_the_extract_holds() {
         if p == path {
             assert_eq!(
                 ident::kernel_generation(&f, 0),
-                ident::generation(&first, 0),
+                ident::kernel_generation(&first, 0),
                 "{p}: same as untagged"
             );
         }

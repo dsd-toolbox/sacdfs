@@ -504,6 +504,9 @@ pub fn kernel_generation(file: &TrackFile, flavour: u64) -> u64 {
 fn generation_of(file: &TrackFile, flavour: u64, with_tags: bool) -> u64 {
     let mtime = file.disc.mtime.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
     let version = file_version(file);
+    // The kernel's number leaves the tag out, and the tag is the trailer, so its length is not
+    // in the size either.
+    let size = if with_tags { file.size } else { file.data_end() };
     let flavour = match file.format() {
         Format::Dsf => 0,
         Format::Wav => flavour,
@@ -519,7 +522,7 @@ fn generation_of(file: &TrackFile, flavour: u64, with_tags: bool) -> u64 {
         &mtime.subsec_nanos().to_be_bytes(),
         &[fmt],
         &version.to_be_bytes(),
-        &file.size.to_be_bytes(),
+        &size.to_be_bytes(),
         &flavour.to_be_bytes(),
     ]);
     // A tags file's change (#81) gives the file another generation; without one, the hash
