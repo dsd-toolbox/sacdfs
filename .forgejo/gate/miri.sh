@@ -5,7 +5,10 @@
 # reason line is printed and recorded, nothing is silenced), FAIL-UB (undefined behaviour: a finding) or FAIL-OTHER
 # (a panic Miri's emulation or the test causes, or a timeout: to triage). A FAIL-OTHER that is listed in
 # miri-known.tsv (name, signature, reason: reviewed) with a matching signature is KNOWN, with its reason; a test listed by its own name
-# that passes is FIXED (remove its line). Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
+# that passes is FIXED (remove its line), except a TIMEOUT entry, which depends on the runner's load and is counted as PASS-LISTED. Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
+# Tests that run under Tree Borrows instead of Stacked Borrows (-Zmiri-tree-borrows), listed in miri-tree-borrows.txt with
+# the reason (#84): crossbeam-epoch 0.9.21 (rayon's queues) is rejected by Stacked Borrows at internal.rs:567
+# (upstream crossbeam-rs/crossbeam#545, fixed in #871, not in a 0.9.x release). Every other test stays on Stacked Borrows.
 set -u
 out=$1 jobs=${2:-4}; tc=${MIRI_TOOLCHAIN:-nightly-2026-11-01}; mkdir -p "$out/logs"
 export MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}"
@@ -19,13 +22,17 @@ set +o pipefail
 echo "${#tests[@]} unit tests"
 one() {
     t=$1; log=$OUT/logs/$(echo "$t" | tr ':/' '__').log
-    timeout "${MIRI_TIMEOUT:-900}" cargo "+$TC" miri test --locked --lib -- --exact "$t" > "$log" 2>&1; rc=$?
+    flags=$MIRIFLAGS; grep -qxF -- "$t" <(grep -v '^#' "$TB" | cut -f1) && flags="$flags -Zmiri-tree-borrows"
+    MIRIFLAGS=$flags timeout "${MIRI_TIMEOUT:-900}" cargo "+$TC" miri test --locked --lib -- --exact "$t" > "$log" 2>&1; rc=$?
     if [[ $rc == 0 ]]; then r=PASS; elif [[ $rc == 124 ]]; then r="FAIL timeout"
     elif grep -q "error: unsupported operation" "$log"; then r="UNSUPPORTED $(grep -m1 'error: unsupported operation' "$log" | sed 's/.*unsupported operation: //')"
     elif grep -q "Undefined Behavior" "$log"; then r="FAIL-UB $(grep -m1 -A1 'Undefined Behavior' "$log" | grep -m1 -- '-->' | sed 's/ *--> //')"
     else r="FAIL-OTHER $(sed -n '/panicked at/{n;p;q}' "$log" | cut -c1-100)"; fi
     case $r in FAIL-UB*) ;; FAIL*) r=$(known "$t" "$r" "$log") ;; esac
-    [[ $rc == 0 && $(known_line "$t") != *'*'* && -n $(known_line "$t") ]] && r="FIXED (listed in miri-known.tsv, now passes: remove the line)"
+    if [[ $rc == 0 ]]; then kl=$(known_line "$t"); if [[ -n $kl && $kl != *'*'* ]]; then
+        # a TIMEOUT entry depends on the runner's load: passing is not a finding, it is counted on its own line
+        if [[ $(cut -f2 <<< "$kl") == TIMEOUT ]]; then r="PASS-LISTED (listed as TIMEOUT, passed on this runner)"
+        else r="FIXED (listed in miri-known.tsv, now passes: remove the line)"; fi; fi; fi
     printf '%s\t%s\n' "$r" "$t"
 }
 known_line() { # first line of the list that matches the test name
@@ -41,10 +48,11 @@ known() { # test, result, log: KNOWN if listed and the signature matches, else t
     IFS=$'\t' read -r _ s rs <<< "$l"
     if { [[ $s == TIMEOUT && $2 == "FAIL timeout" ]]; } || { [[ $s != TIMEOUT ]] && grep -qF -- "$s" "$3"; }; then echo "KNOWN $rs"; else echo "$2 (listed, but not with its reviewed signature)"; fi
 }
-export -f one known known_line; export OUT=$out TC=$tc KNOWN=${MIRI_KNOWN:-$(dirname "$0")/miri-known.tsv}
+export -f one known known_line; export OUT=$out TC=$tc KNOWN=${MIRI_KNOWN:-$(dirname "$0")/miri-known.tsv} TB=${MIRI_TB:-$(dirname "$0")/miri-tree-borrows.tsv}
 printf '%s\n' "${tests[@]}" | xargs -P "$jobs" -I{} bash -c 'one "$@"' _ {} | sort > "$out/results.tsv"
 cut -f1 "$out/results.tsv" | sed 's/ .*//' | sort | uniq -c
 echo "UNSUPPORTED by reason:"; grep '^UNSUPPORTED' "$out/results.tsv" | cut -f1 | sort | uniq -c | sort -rn
+echo "PASS-LISTED (TIMEOUT entries that passed here; not an error):"; grep '^PASS-LISTED' "$out/results.tsv" | cut -f2
 echo "KNOWN (reviewed, not memory errors):"; grep '^KNOWN' "$out/results.tsv" | cut -f1 | sort | uniq -c | sort -rn
 grep -E '^(FAIL|FIXED)' "$out/results.tsv" && { echo "miri: findings above"; exit 1; }
 echo "miri: no undefined behaviour in the tests it can run"

@@ -923,8 +923,10 @@ carry a control that must fail; a gate that cannot fail proves nothing.
   again. The gate of 0.10.0-rc.1 (sha256 `66fdb4a1…`) failed once in about 100 lab runs and in both glibc 2.17
   build jobs of the rc.1 tag run, on one cycle that was 2,304 bytes lower than the rest; the file above is the
   gate after that finding, read and approved as a changed gate.
-  Change since: the one-cache series collects epoch garbage before each sample (it frees only deferred memory),
-  the thread-name record is kept off the heap it measures, and the baseline thread names (taken before the flat window) stay in the thread-count failure message.
+  The hash changed again (from `2e2cf1a5…`): the harness no longer keeps a 66-byte thread-name string per
+  sample in the measured heap; names are recorded only for samples whose thread count moved. Read and approved as a changed gate.
+  The one-cache series also collects epoch garbage before each sample (it frees only deferred memory).
+  The baseline thread names (taken before the flat window) now stay in the thread-count failure message; the hash changed again. Read and approved as a changed gate.
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing
   renderer, a cancelled render, a refused oversize file and four malformed corpus images. The live heap
   must be exactly equal after cycle 2, the thread count equal, and the peak at most 48,000,000 bytes.

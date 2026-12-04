@@ -220,7 +220,10 @@ pub(crate) mod tests {
         assert!(later[0].contains("and 10 more like it"), "{later:?}");
     }
 
+    // Not under Miri: the 20 calls must fall inside one 300 ms real-time window, which the interpreter
+    // sometimes outlasts and sometimes does not, so the test has no stable result there (#80).
     #[test]
+    #[cfg_attr(miri, ignore = "real-time window; no stable result under the interpreter")]
     fn a_cap_on_all_keys_together() {
         let l = Limiter::new(Duration::from_millis(300), 3);
         let logged = (0..20).filter(|i| l.failed(&format!("cap-{i}"), format_args!("cap-test {i}"))).count();
