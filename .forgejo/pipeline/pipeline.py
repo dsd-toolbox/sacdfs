@@ -7,12 +7,14 @@
 Environment: TOKEN (status/issue/tag rights), API (http://host/api/v1), REPO (owner/name), PR (security), ACTOR (major).
 Config on the base branch: .forgejo/pipeline.json
 {"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict",
-"verdict_account":"gate-verdict"}.
+"verdict_account":"gate-verdict","rc_quiet_minutes":30}.
+`rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off).
 `github-checks` counts only when the account `mirror_account` (default github-mirror) posted it.
 The gate verdict counts only when the account `verdict_account` posted it (not a job's own token).
 Everything is read through the API; no code of a pull request is run."""
 
 import base64
+import datetime
 import json
 import os
 import re
@@ -274,9 +276,11 @@ def changelog_names(text, version):
     return bool(text) and re.search(rf"^#{{1,3}}\s*\[?v?{re.escape(version)}\]?(\s|$)", text, re.MULTILINE) is not None
 
 
-def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None):
+def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, quiet=0, age=None):
     """-> (action, detail).
-    action: none | issue-major | issue-prep | rc | wait | issue-ghred | issue-failed | tag. detail = version or text."""
+    action: none | issue-major | issue-prep | rc | wait | issue-ghred | issue-failed | tag. detail = version or text.
+    quiet: minutes the tip must be old before a candidate is tagged (a newer candidate cancels the running gate, so
+    tagging during a stream of merges throws every gate away); age: minutes since the tip was committed, None = unknown."""
     if any(STABLE.match(t) for t in tip_tags):
         return "none", "the tip already carries a release tag"
     last = last_stable(tags)
@@ -312,6 +316,8 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
         return "issue-failed", version
     if any(re.match(rf"^v{re.escape(version)}-rc\.?\d+$", t) for t in tip_tags):
         return "wait", f"candidate gate for v{version} running"
+    if quiet and age is not None and age < quiet:
+        return "wait", f"quiet time for v{version}: the tip is {age:.0f} of {quiet} minutes old"
     return "rc", version
 
 
@@ -480,7 +486,14 @@ def cmd_tag(env, major=False):
     branch = api.get(f"/repos/{repo}")["default_branch"]
     cfg = json.loads(api.file(repo, ".forgejo/pipeline.json", branch) or "{}")
     gate = cfg.get("gate", GATE_DEFAULT)
-    tip = api.get(f"/repos/{repo}/branches/{branch}")["commit"]["id"]
+    tip_info = api.get(f"/repos/{repo}/branches/{branch}")["commit"]
+    tip = tip_info["id"]
+    age = None
+    try:
+        when = datetime.datetime.fromisoformat(tip_info["timestamp"].replace("Z", "+00:00"))
+        age = max(0.0, (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() / 60)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        pass  # unknown age: no quiet time (a candidate is tagged as before)
     tags = {t["name"]: (t.get("commit") or {}).get("sha") for t in api.pages(f"/repos/{repo}/tags")}
     tip_tags = [n for n, s in tags.items() if s == tip]
     last = last_stable(tags)
@@ -493,7 +506,10 @@ def cmd_tag(env, major=False):
     st = api.get(f"/repos/{repo}/commits/{tip}/statuses?limit=100")
     verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
     gh = github_from_status(st, cfg.get("mirror_account", MIRROR_ACCOUNT_DEFAULT)) if cfg.get("public") else None
-    action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh)
+    quiet = 0 if major else int(cfg.get("rc_quiet_minutes", 0))
+    action, detail = decide(
+        commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, quiet, age
+    )
     print(action, detail, f"(tip {tip[:8]})")
     if env.get("DRY"):
         return
