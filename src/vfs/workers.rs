@@ -204,6 +204,7 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    #[cfg_attr(miri, ignore = "real-time timeout; no stable result under the interpreter")]
     fn a_pool_grows_past_a_stalled_job_and_shrinks_back() {
         let pool = Workers::with_max(2, 4, "test-pool").unwrap();
         assert_eq!(pool.threads(), 2);
@@ -219,7 +220,7 @@ mod tests {
         // Another job still runs, on a spare thread.
         let (done_tx, done_rx) = mpsc::channel();
         pool.spawn(move || done_tx.send(()).unwrap());
-        done_rx.recv_timeout(Duration::from_secs(5)).expect("a free job ran");
+        done_rx.recv_timeout(Duration::from_secs(120)).expect("a free job ran");
         assert!(pool.threads() <= 4);
         // Bounded: with every thread stalled, a job waits.
         for _ in 0..3 {

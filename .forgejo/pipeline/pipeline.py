@@ -163,6 +163,7 @@ def classify(commits):
     """commits: [(subject, body)] -> 'breaking' | 'minor' | 'patch' | None"""
     kinds = set()
     for subj, body in commits:
+        subj = re.sub(r"^[\w.-]+: PR#\d+\s+", "", subj)      # the merge commit wraps the title: "<repo>: PR#N fix: ..."
         m = re.match(r"^(\w+)(\([^)]*\))?(!)?:\s", subj)
         if (m and m.group(3)) or re.search(r"^BREAKING[ -]CHANGE:", body, re.MULTILINE):
             return "breaking"
@@ -171,6 +172,21 @@ def classify(commits):
         elif m and m.group(1) == "fix":
             kinds.add("patch")
     return "minor" if "minor" in kinds else "patch" if "patch" in kinds else None
+
+
+WRAPPED = re.compile(r"^[\w.-]+: PR#\d+\s")
+
+
+def release_commits(compare_commits):
+    """[(subject, message)] for the release rule: single-parent commits, plus merge commits whose
+    subject is the PR-wrapped form "<repo>: PR#N <title>" (plain "Merge branch ..." merges are skipped)."""
+    out = []
+    for c in compare_commits:
+        msg = c["commit"]["message"]
+        subj = msg.split("\n", 1)[0]
+        if len(c.get("parents") or []) <= 1 or WRAPPED.match(subj):
+            out.append((subj, msg))
+    return out
 
 
 def bump(last, kind):
@@ -329,10 +345,7 @@ def cmd_tag(env, major=False):
     commits = []
     if last:
         cmp_ = api.get("/repos/{}/compare/v{}.{}.{}...{}".format(repo, *last, tip))
-        for c in cmp_.get("commits", []):
-            if len(c.get("parents") or []) <= 1:
-                msg = c["commit"]["message"]
-                commits.append((msg.split("\n", 1)[0], msg))
+        commits = release_commits(cmp_.get("commits", []))
     texts = {p: api.file(repo, p, tip) for p in ("Cargo.toml", "pyproject.toml")}
     changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
     st = api.get(f"/repos/{repo}/commits/{tip}/statuses?limit=100")

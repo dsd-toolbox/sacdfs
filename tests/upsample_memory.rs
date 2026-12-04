@@ -376,14 +376,23 @@ fn conversions_in_one_cache(
         let mut low = u64::MAX;
         for _ in 0..3 {
             std::thread::sleep(Duration::from_millis(10));
+            // As in `settled_bytes`: the engine's rayon threads live through the whole series, and each
+            // conversion leaves deferred garbage in crossbeam-epoch that is freed only by a later collect.
+            collect_epoch_garbage();
             low = low.min(dhat::HeapStats::get().curr_bytes as u64);
         }
         heap.push(low);
-        // Only when the count moved (the message of the thread check needs it then): a name list kept for
-        // every sample is 66 bytes of live heap per conversion, the harness's own record in the measured series.
+        // The message of the thread check needs the names of the baseline and of the samples whose count moved
+        // away from it. The baseline is taken at WARMUP - 2, before the flat window (from WARMUP - 1): a String
+        // pushed later would be live in every later sample but not in the one it was pushed at. Any other sample
+        // keeps an empty String (no allocation) unless its count differs from the baseline sample WARMUP.
         let count = proc_status("Threads:");
         threads.push(count);
-        names.push(if count == threads[0] { String::new() } else { thread_names() });
+        names.push(if k == WARMUP - 2 || (k > WARMUP && count != threads[WARMUP]) {
+            thread_names()
+        } else {
+            String::new()
+        });
         mapped.push(proc_status("VmSize:"));
         max_held = max_held.max(cache.stats().threads_held);
         if let Some(left) = next.checked_duration_since(std::time::Instant::now()) {
@@ -431,9 +440,10 @@ fn series_in_one_cache(root: &std::path::Path, images: &[(String, std::path::Pat
     );
     assert!(
         threads[WARMUP..].iter().all(|&t| t == threads[WARMUP]),
-        "render threads accumulate in one open cache: {threads:?}; thread names at the samples that differ from sample {WARMUP}: {:?}; at sample {WARMUP}: {}",
+        "render threads accumulate in one open cache: {threads:?}; thread names at the samples that differ from sample {WARMUP}: {:?}; baseline names (sample {}): {}",
         (WARMUP..N).filter(|&k| threads[k] != threads[WARMUP]).map(|k| (k, &names[k])).collect::<Vec<_>>(),
-        names[WARMUP]
+        WARMUP - 2,
+        names[WARMUP - 2]
     );
     // The cache's own count of render threads it holds (running ones and finished ones not yet joined).
     assert!(held <= 2, "the cache holds {held} render threads after {N} conversions: they are not joined");
