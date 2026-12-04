@@ -267,6 +267,28 @@ There are two: the mount that `serve` keeps on purpose (55 bytes in three blocks
 process), and a read of uninitialised memory inside the `nix` crate's `recvmsg` when fuser
 reads fusermount's reply (once per mount, the value is discarded).
 
+**Programs that fail under valgrind (overnight run of 3 to 4 Dec 2026, #100).** In every log
+read, memcheck found no invalid read or write, no use of uninitialised memory and no invalid
+free. Seven test programs were marked failed. None fails in the plain suite. The classification
+below is from reading the tests, not from a fix; "assumed" means nobody has yet confirmed it
+in a log.
+
+| Program | Class | Reason |
+|---|---|---|
+| `deny_list` | test under valgrind (assumed) | The cases install a seccomp filter in a child process and panic when the install or an assertion fails; valgrind runs the program on its own synthetic CPU and does not support seccomp filters. A child that panics exits without freeing its panic message and thread state (24 bytes definite, 128 indirect each), which is not a leak of the product. Not a sacdfs defect. |
+| `wav` | test under valgrind (assumed) | `rf64_file` writes a 25-minute, six-channel RF64 file and checks it with `python3` and `ffprobe`; under valgrind the run took 1672 s. A tool output or a timing, not the product. |
+| `probes` | test under valgrind (assumed) | `probes_are_answered_once` counts FUSE requests during `stat`, `open` and `ls -l`, with a mount that is some 30 times slower than the kernel's timeouts expect. |
+| `upsample` | test under valgrind (assumed) | Threads read the cache against the engine's conversion; the panic is the `unwrap` of a read, which the time limit of a slow mount can fail. To read first: the panic text of the log. |
+| `mount` | test under valgrind (assumed) | `a_restart_on_the_same_path_survives_the_old_sacdfs` waits on the old and the new sacdfs by time (30 s `wait_exit`, 200 ms sleeps). |
+| `concurrent` | not classified | Marked failed; the failing test was not read. Read `target/leak-check/concurrent-*.out` first. |
+| `acoustid` | system tool | The tests pass. The one report (32 + 510 bytes) is inside `/usr/bin/bash`, a system tool the test starts; `scripts/leak-check.supp` covers it. |
+
+A program that is "test under valgrind" is not a leak: the verdict of the run is the logs' leak
+and error summaries, and those programs' logs are read for `sacdfs` frames. If one of them shows
+a definite or indirect loss with a `sacdfs` frame, it is a product bug and is filed on its own.
+The run also has to fit a night: `stall`, `open_files` and `listing_budget` each ran for hours
+serially, so the lanes (`ONLY=` in parallel, #32) are the way to finish it.
+
 *Why memcheck rather than LeakSanitizer:* sacdfs and scarletbook are pure Rust; the only C
 code in the dependency graph is `ring`'s cryptography, under rustls for `sacdfs tags fetch`. Rust's LeakSanitizer needs a nightly compiler
 (`-Zsanitizer=leak`). clang's runtime trick for C (`-shared-libasan` with `LD_PRELOAD`) does

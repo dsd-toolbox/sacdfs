@@ -36,3 +36,17 @@
    ...
    fun:*receive_fusermount_message
 }
+
+# A leak report inside /usr/bin/bash (command_connect: 32 + 510 bytes), seen in the acoustid
+# test's log (#100). bash is a system tool that the test starts, not sacdfs; the run follows it
+# where the skip list by path does not catch it. Matched by the object, so that no sacdfs frame
+# is hidden.
+{
+   system-bash-command-connect
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect
+   ...
+   fun:command_connect
+   ...
+   obj:*/bash
+}

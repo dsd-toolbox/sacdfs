@@ -388,7 +388,7 @@ hardware, and QTS or UGOS Pro themselves.
 
 ### Release files
 
-The latest release is <!-- facts:release repo=dsd-toolbox/sacdfs fmt='{version}, published {date}' -->0.9.1, published 2026-11-27<!-- /facts -->. These are its files. Each archive and package also has a `.sha256` file and an `.intoto.jsonl` attestation bundle beside it.
+The latest release is <!-- facts:release repo=dsd-toolbox/sacdfs fmt='{version}, published {date}' -->0.10.0, published 2026-11-30<!-- /facts -->. These are its files. Each archive and package also has a `.sha256` file and an `.intoto.jsonl` attestation bundle beside it.
 
 | File | Platform |
 |---|---|
