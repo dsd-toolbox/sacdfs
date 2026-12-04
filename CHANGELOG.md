@@ -10,6 +10,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72.
 
+### Documentation
+
+- The install guide now answers clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) up front: on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB on 445; other platforms keep the port route. Closes #11.
+
 ### Fixed
 
 - A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.
