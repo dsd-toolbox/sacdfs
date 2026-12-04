@@ -19,7 +19,9 @@
 # Output goes to $OUT (default target/leak-check). ONLY=REGEX (memcheck) runs only the test
 # binaries whose path matches, for example ONLY='/(mount|stall)-'; EXCEPT=REGEX leaves out those
 # that match. BIN_TIMEOUT=SECONDS (default 5400, 0: none) ends one binary that runs longer: it
-# becomes a named FAIL line (a hang or a binary too slow for valgrind) and the run goes on.
+# becomes a named FAIL line (a hang or a binary too slow for valgrind) and the run goes on; the tail of
+# its .out file (the last test started) is printed with it. SHARD=K/N (K from 0) runs in each binary only
+# the tests whose position in `--list` is K modulo N, so one binary can be split over several jobs.
 set -euo pipefail
 
 OUT=${OUT:-target/leak-check}
@@ -65,9 +67,21 @@ for l in sys.stdin:
         # A test may fail under valgrind for its timing (it runs some 30 times slower): noted,
         # but the verdict is valgrind's.
         rc=0
-        timeout -k 60 "${BIN_TIMEOUT:-5400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" --test-threads=1 >"$OUT/$name.out" 2>&1 || rc=$?
+        local args=(--test-threads=1)
+        if [ -n "${SHARD:-}" ]; then
+            local picked
+            picked=$("$bin" --list 2>/dev/null | sed -n 's/: test$//p' \
+                | awk -v k="${SHARD%/*}" -v n="${SHARD#*/}" '(NR - 1) % n == k')
+            if [ -z "$picked" ]; then echo "   (no test of this binary in shard $SHARD)"; continue; fi
+            echo "   shard $SHARD:" "${picked//$'\n'/ }"
+            mapfile -t names <<<"$picked"
+            args+=(--exact "${names[@]}")
+        fi
+        timeout -k 60 "${BIN_TIMEOUT:-5400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" "${args[@]}" >"$OUT/$name.out" 2>&1 || rc=$?
         if [ $rc = 124 ] || [ $rc = 137 ]; then
             echo "   FAIL: $name did not finish in ${BIN_TIMEOUT:-5400} s under valgrind (hang or too slow), see $OUT/$name.out"
+            echo "   last lines of $name.out (the last test started is the one that hangs or is slow):"
+            tail -n 15 "$OUT/$name.out" | sed 's/^/   | /'
             fail=1
         elif [ $rc != 0 ]; then
             echo "   (some tests failed under valgrind, see $OUT/$name.out)"

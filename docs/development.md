@@ -258,8 +258,10 @@ any memory error, in sacdfs or a test fails the run. The logs go to
 `target/leak-check/`, one per process, and suppressions to `scripts/leak-check.supp`, each
 with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, for example
 `ONLY='/(mount|stall)-' scripts/leak-check.sh memcheck`; `EXCEPT=REGEX` leaves binaries out, and
-`BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line.
-The candidate gate runs the leg as four parallel jobs (`upsample`, `stall`, `open_files`, the rest).
+`BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line with the
+tail of its `.out` file (the last test started). `SHARD=K/N` runs in each binary only the tests at
+position K modulo N of its `--list`. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
+four shards, `stall` and `open_files` in three, and the other binaries in three.
 
 The suppressions match demangled names (`fun:*fuser*mnt*Mount*new`), not `_ZN...` symbols, so
 they hold under both symbol manglings: the container's Rust used the legacy scheme up to 1.92;
