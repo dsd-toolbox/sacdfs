@@ -10,6 +10,7 @@ Config on the base branch: .forgejo/pipeline.json
 "verdict_account":"gate-verdict"}.
 The gate verdict counts only when the account `verdict_account` posted it (not a job's own token).
 Everything is read through the API; no code of a pull request is run."""
+
 import base64
 import json
 import os
@@ -61,10 +62,23 @@ def path_hits(files, patterns):
 
 # ---- new dependency detector ----------------------------------------------------------------------
 LOCK_NAMES = re.compile(
-    r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
+    r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/"
+)
 MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml)$")
-NOT_DEPS = {"classifiers", "keywords", "authors", "maintainers", "license-files", "requires-python", "readme",
-            "description", "urls", "scripts", "gui-scripts", "entry-points"}
+NOT_DEPS = {
+    "classifiers",
+    "keywords",
+    "authors",
+    "maintainers",
+    "license-files",
+    "requires-python",
+    "readme",
+    "description",
+    "urls",
+    "scripts",
+    "gui-scripts",
+    "entry-points",
+}
 
 
 def lock_additions(diff):
@@ -125,10 +139,16 @@ def manifest_deps(text, path):
             key = mm.group(1)
         elif re.match(r"^[A-Za-z0-9_\-\"]+\s*=", s):
             key = None
-        is_dep_array = (sec in ("project", "build-system", "dependency-groups")
-                        or sec.startswith(("project.optional-dependencies", "dependency-groups")))
-        if (key and key not in NOT_DEPS and is_dep_array and (sec != "project" or key == "dependencies")
-                and (sec != "build-system" or key == "requires")):
+        is_dep_array = sec in ("project", "build-system", "dependency-groups") or sec.startswith(
+            ("project.optional-dependencies", "dependency-groups")
+        )
+        if (
+            key
+            and key not in NOT_DEPS
+            and is_dep_array
+            and (sec != "project" or key == "dependencies")
+            and (sec != "build-system" or key == "requires")
+        ):
             for q in re.findall(r'"([^"]+)"', s):
                 dm = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*(\[[^\]]*\])?\s*(?:[<>=!~;@ ,(]|$)", q)
                 if dm and (q == s.strip('",') or s.startswith('"') or "= [" in s or "=[" in s):
@@ -160,8 +180,11 @@ def latest_reviews(reviews):
 
 def approvers(latest, head, author, reviewers):
     """Configured reviewers (not the author) whose latest review is an approval of exactly this head."""
-    return sorted(u for u, r in latest.items()
-                  if r["state"] == "APPROVED" and u in reviewers and u != author and r.get("commit_id") == head)
+    return sorted(
+        u
+        for u, r in latest.items()
+        if r["state"] == "APPROVED" and u in reviewers and u != author and r.get("commit_id") == head
+    )
 
 
 def evaluate(touched, deps, reviews, head, author, reviewers, need):
@@ -261,8 +284,11 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
             return "tag", version
         if gh[0] == "red":
             return "issue-ghred", f"GitHub checks red on the tip: {', '.join(gh[1])}"
-        late = ("not started: the commit is not on public main yet (the mirror is off or behind)"
-                if gh[0] == "absent" else "still running")
+        late = (
+            "not started: the commit is not on public main yet (the mirror is off or behind)"
+            if gh[0] == "absent"
+            else "still running"
+        )
         return "wait", f"GitHub checks {late} for v{version}"
     if verdict in ("failure", "error"):
         return "issue-failed", version
@@ -335,7 +361,9 @@ class Api:
         out, n = [], 1
         while True:
             chunk = self.get(f"{path}{'&' if '?' in path else '?'}limit=50&page={n}")
-            chunk = chunk if isinstance(chunk, list) else ((chunk or {}).get("commits") or [])  # a null body (empty page) is an empty list
+            chunk = (
+                chunk if isinstance(chunk, list) else ((chunk or {}).get("commits") or [])
+            )  # a null body (empty page) is an empty list
             out += chunk
             if len(chunk) < 50:
                 return out
@@ -372,8 +400,11 @@ def cmd_security(env):
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
     except Exception as e:  # noqa: BLE001  red status, never a pass
         desc = "check could not run: " + (str(e) if isinstance(e, ValueError) else type(e).__name__)
-    c, _ = api.call("POST", f"/repos/{repo}/statuses/{head}",
-                    {"context": "security-approvals", "state": state, "description": desc[:140]})
+    c, _ = api.call(
+        "POST",
+        f"/repos/{repo}/statuses/{head}",
+        {"context": "security-approvals", "state": state, "description": desc[:140]},
+    )
     print("security-approvals", state, desc, f"(status post {c})")
     try:
         if state == "pending":
@@ -409,7 +440,7 @@ def issue_once(api, repo, title, body, labels):
     for i in api.pages(f"/repos/{repo}/issues?state=open&type=issues"):
         if i["title"] == title:
             return
-        if prefix and i["title"].startswith(prefix):    # an older issue for another version or commit
+        if prefix and i["title"].startswith(prefix):  # an older issue for another version or commit
             api.call("PATCH", f"/repos/{repo}/issues/{i['number']}", {"state": "closed"})
     ids = [x for x in (label_id(api, repo, name) for name in labels) if x]
     api.call("POST", f"/repos/{repo}/issues", {"title": title, "body": body + FOOT, "labels": ids})
@@ -451,31 +482,53 @@ def cmd_tag(env, major=False):
     if env.get("DRY"):
         return
     if action == "issue-major":
-        issue_once(api, repo, "Major release needs the owner",
-                   detail + ". The owner runs the workflow release-major.", ["owner"])
+        issue_once(
+            api,
+            repo,
+            "Major release needs the owner",
+            detail + ". The owner runs the workflow release-major.",
+            ["owner"],
+        )
     elif action == "issue-prep":
-        issue_once(api, repo, "Release preparation: " + detail.split(":")[0],
-                   detail + ". Prepare the manifest version and the changelog entry, then merge.", ["agent: go"])
+        issue_once(
+            api,
+            repo,
+            "Release preparation: " + detail.split(":")[0],
+            detail + ". Prepare the manifest version and the changelog entry, then merge.",
+            ["agent: go"],
+        )
     elif action == "issue-ghred":
-        issue_once(api, repo, f"GitHub checks red on {tip[:8]}: {', '.join(gh[1])[:120]}",
-                   detail + ". The commit is public; fix it with an internal pull request. "
-                   "No tag is made for a commit with red GitHub checks.", ["agent: go"])
+        issue_once(
+            api,
+            repo,
+            f"GitHub checks red on {tip[:8]}: {', '.join(gh[1])[:120]}",
+            detail + ". The commit is public; fix it with an internal pull request. "
+            "No tag is made for a commit with red GitHub checks.",
+            ["agent: go"],
+        )
     elif action == "issue-failed":
-        issue_once(api, repo, f"Candidate gate failed for v{detail} on {tip[:8]}",
-                   f"The candidate gate verdict is red for the tip of {branch}. Find the cause, fix it, merge.",
-                   ["agent: go"])
+        issue_once(
+            api,
+            repo,
+            f"Candidate gate failed for v{detail} on {tip[:8]}",
+            f"The candidate gate verdict is red for the tip of {branch}. Find the cause, fix it, merge.",
+            ["agent: go"],
+        )
     elif action == "rc":
         found = [int(m.group(1)) for t in tags for m in [re.match(rf"^v{re.escape(detail)}-rc\.?(\d+)$", t)] if m]
         n = 1 + max(found or [0])
-        c, _ = api.call("POST", f"/repos/{repo}/tags",
-                        {"tag_name": f"v{detail}-rc{n}", "target": tip,
-                         "message": f"release candidate v{detail}-rc{n}"})
+        c, _ = api.call(
+            "POST",
+            f"/repos/{repo}/tags",
+            {"tag_name": f"v{detail}-rc{n}", "target": tip, "message": f"release candidate v{detail}-rc{n}"},
+        )
         print(f"rc tag v{detail}-rc{n} http {c}")
         if c not in (201, 409):
             sys.exit(1)
     elif action == "tag":
-        c, _ = api.call("POST", f"/repos/{repo}/tags",
-                        {"tag_name": "v" + detail, "target": tip, "message": f"release v{detail}"})
+        c, _ = api.call(
+            "POST", f"/repos/{repo}/tags", {"tag_name": "v" + detail, "target": tip, "message": f"release v{detail}"}
+        )
         print(f"tag v{detail} http {c}")
         if c not in (201, 409):
             sys.exit(1)
