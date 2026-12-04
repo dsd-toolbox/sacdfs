@@ -6,6 +6,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-04
+
 ### Documentation
 
 - The install guide now answers clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) up front: on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB on 445; other platforms keep the port route. Closes #11.
@@ -2420,7 +2422,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0
 [0.10.0-rc.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.2
 [0.9.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.0...v0.9.1
