@@ -76,7 +76,7 @@ Since 0.6.2, [the installer](README.md#the-installer-one-line) does these steps 
    /share/CACHEDEV1_DATA/.sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.9.1`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.0`<!-- /facts -->.
 7. **Write the settings file.** Change the first line to your images folder. Keep each path in single quotes.
 
    <!-- docs-run: skip="writes into QNAP's own volume path, which the docs-run container does not have" -->
@@ -156,7 +156,7 @@ ls /share/CACHEDEV1_DATA/sacd
 
 ## If something goes wrong
 
-- **You see:** `` weak version `GLIBC_2.28' not found ``. **Do this:** that is sacdfs 0.4.1 or older, which needs a newer system library than QNAP has. Use 0.5.0 or newer (this page uses <!-- facts:release repo=dsd-toolbox/sacdfs fmt='{version}' -->0.9.1<!-- /facts -->).
+- **You see:** `` weak version `GLIBC_2.28' not found ``. **Do this:** that is sacdfs 0.4.1 or older, which needs a newer system library than QNAP has. Use 0.5.0 or newer (this page uses <!-- facts:release repo=dsd-toolbox/sacdfs fmt='{version}' -->0.10.0<!-- /facts -->).
 - **You see:** `sha256sum: ... no properly formatted SHA256 checksum lines found`, or `gzip: stdin: not in gzip format`. **Do this:** the download saved an error page. Delete the two downloaded files and run step 4 again later.
 - **You see:** `Permission denied` when a share or an app opens the folder. **Do this:** you started sacdfs without being root. Run `id -u` (it must print `0`), stop sacdfs (see above) and start it again.
 

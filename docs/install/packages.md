@@ -95,7 +95,7 @@ sudo curl -fsSL -o /etc/yum.repos.d/aclater-sacdfs.repo https://copr.fedorainfra
 sudo dnf install sacdfs
 ```
 
-*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.9.1`<!-- /facts -->. On RHEL,
+*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.0`<!-- /facts -->. On RHEL,
 `sudo dnf copr enable aclater/sacdfs` alone looks for an EPEL build, which this project
 doesn't have; with `dnf-plugins-core` installed, `sudo dnf copr enable aclater/sacdfs
 rhel-9-x86_64` works too. Then go on with step 3 above (settings, then start).
