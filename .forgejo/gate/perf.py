@@ -124,6 +124,14 @@ def measure_once(prev, cand, rounds, start):
     return res
 
 
+def slower_rows(report):
+    """The table rows of bench_compare's report that are marked slower. Only rows: the report's own legend
+    ("**SLOWER** means head is more than 10% slower than base") also carries the word, and counting it made
+    every valid result a regression with nothing to show (4 Dec 2026, rc16 gate, job 14411: three rows ok,
+    exit 1)."""
+    return [l for l in (report or "").splitlines() if l.lstrip().startswith("|") and l.rstrip().endswith("**SLOWER** |")]
+
+
 def selftest():
     def run(samples, runs, attempts=3, wait=100, extra=0.0):
         clock, it, rs, said = [0], iter(samples), iter(runs), []
@@ -151,6 +159,15 @@ def selftest():
         ("host mount handling: real load on top is still INVALID", run([0.1] * 3, [(2.3, 0.1, 0)] * 3, extra=1.25), (False, 3, ["during"], 0)),
         ("a failed bench is not repeated", run([0.2] * 3, [(3.0, 0.2, 1)] * 3), (False, 1, ["during"], 1)),
     ]
+    legend = "Medians of 11, builds alternated, measured in 77 s. **SLOWER** means head is more than 10% slower than base."
+    head = "| Workload | Base median (range) | Head median (range) | Head / base | |\n|---|---|---|---|---|"
+    ok_row = "| dst-stereo | 0.767 s (0.535 to 0.957) | 0.716 s (0.517 to 0.944) | 0.934 | ok |"
+    slow_row = "| dst-stereo | 0.717 s (0.552 to 1.016) | 0.810 s (0.725 to 1.107) | 1.130 | **SLOWER** |"
+    cases += [
+        ("report: all rows ok, the legend is not a regression", slower_rows(f"{head}\n{ok_row}\n\n{legend}"), []),
+        ("report: a slower row is found, and only the row", slower_rows(f"{head}\n{ok_row}\n{slow_row}\n\n{legend}"), [slow_row]),
+        ("report: empty or missing", (slower_rows(""), slower_rows(None)), ([], [])),
+    ]
     bad = [(n, got, want) for n, got, want in cases if got != want]
     for n, got, want in bad:
         print("FAIL", n, "got", got, "want", want)
@@ -171,7 +188,7 @@ def main():
     res = dict(res, nproc=os.cpu_count(),
                attempts=[{k: v for k, v in d.items() if k != "report"} for d in done])
     bad = res["busy_at"]
-    slower = [l for l in res["report"].splitlines() if "**SLOWER**" in l]
+    slower = slower_rows(res["report"])
     res["slower"] = slower
     json.dump(res, open(out, "w"), indent=1)
     print(json.dumps({k: v for k, v in res.items() if k != "report"}, indent=1))
