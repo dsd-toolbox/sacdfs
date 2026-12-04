@@ -1986,12 +1986,15 @@ impl Tree {
     }
 
     /// The generation the kernel is told for `node` (FUSE entries): the real one ([`Tree::generation`]), except
-    /// for a view file, whose number is stable by name while its bytes follow the track's tag and image: the
-    /// kernel marks an inode bad when its number returns with another generation (#641), so it gets one fixed
-    /// value (1) and the real generation stays in NFS handles, which `ESTALE` on a change as they should.
+    /// that a view file gets one fixed value (1), as its number is stable by name while its bytes follow the
+    /// track's tag and image, and a track file's leaves out its tags layer ([`ident::kernel_generation`]). The
+    /// kernel marks an inode bad when its number returns with another generation (#641), and every reader
+    /// holding it gets `EIO`. A changed tag changes the file's size or time, which makes the kernel drop its
+    /// cached bytes. The real generation stays in NFS handles, which `ESTALE` on a change as they should.
     pub fn kernel_generation(&self, node: &Node) -> u64 {
         match node {
             Node::Up(_) => 1,
+            Node::File(f) => ident::kernel_generation(f, self.wav_flavour),
             _ => self.generation(node),
         }
     }

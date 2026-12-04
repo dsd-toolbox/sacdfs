@@ -209,6 +209,15 @@ fn a_tags_file_wins_and_verify_and_import_keep_what_the_extract_holds() {
             n => assert_eq!(text(&f, "TIT2"), Some(format!("Track {n:02}")), "{p}"),
         }
         assert!(f.tags.is_some(), "{p}");
+        // #641: the kernel is not told the tags layer, so a tag change keeps its generation.
+        assert_ne!(ident::generation(&f, 0), ident::kernel_generation(&f, 0), "{p}");
+        if p == path {
+            assert_eq!(
+                ident::kernel_generation(&f, 0),
+                ident::kernel_generation(&first, 0),
+                "{p}: same as untagged"
+            );
+        }
         seen += 1;
     }
     tags::install(None);

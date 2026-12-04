@@ -489,8 +489,24 @@ pub fn file(image: u64, slot: Slot, number: u8, format: Format, flavour: u64) ->
 /// The generation of a track file: see the module documentation. `flavour` is the PCM
 /// flavour (WAV only) mixed with the output's samples per frame.
 pub fn generation(file: &TrackFile, flavour: u64) -> u64 {
+    generation_of(file, flavour, true)
+}
+
+/// The generation the kernel is told for a track file (#641): [`generation`] without the tags
+/// layer. A tags file's change keeps the number and moves only this file's size and time, and a
+/// number that comes back with another generation makes the kernel fail its open readers with
+/// `EIO`. A change of the image itself (its time, size, output version) still moves it, so a
+/// kernel network export's handle to other bytes goes stale.
+pub fn kernel_generation(file: &TrackFile, flavour: u64) -> u64 {
+    generation_of(file, flavour, false)
+}
+
+fn generation_of(file: &TrackFile, flavour: u64, with_tags: bool) -> u64 {
     let mtime = file.disc.mtime.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
     let version = file_version(file);
+    // The kernel's number leaves the tag out, and the tag is the trailer, so its length is not
+    // in the size either.
+    let size = if with_tags { file.size } else { file.data_end() };
     let flavour = match file.format() {
         Format::Dsf => 0,
         Format::Wav => flavour,
@@ -506,12 +522,12 @@ pub fn generation(file: &TrackFile, flavour: u64) -> u64 {
         &mtime.subsec_nanos().to_be_bytes(),
         &[fmt],
         &version.to_be_bytes(),
-        &file.size.to_be_bytes(),
+        &size.to_be_bytes(),
         &flavour.to_be_bytes(),
     ]);
     // A tags file's change (#81) gives the file another generation; without one, the hash
     // is the same as before the tag layer.
-    let h = match file.tags {
+    let h = match file.tags.filter(|_| with_tags) {
         Some(t) => sha64(&[b"sacdfs gen tags v1\0", &h.to_be_bytes(), &t.hash.to_be_bytes()]),
         None => h,
     };
