@@ -15,8 +15,8 @@ package manager installs with it). About 5 minutes.
 
 The `.deb` files are for Debian 12 and 13 and Ubuntu 22.04 and 24.04 (each tested in a container
 of that release, on x86_64 and aarch64); they need `fuse3` and glibc 2.17 or later, which all four
-have. The upsampled view (`--upsample`) is in the x86_64 package only. An apt repository, so that
-`apt upgrade` brings new releases, is not offered yet.
+have. The upsampled view (`--upsample`) is in the x86_64 package only. For `apt upgrade` to bring
+new releases, use the [apt repository](#debian-and-ubuntu-apt-repository-updates-through-apt).
 
 The packages are not signed with a package key. Check each download against its `.sha256`
 file, and, on a computer with the GitHub CLI, against its attestation, which shows that
