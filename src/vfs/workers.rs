@@ -219,7 +219,7 @@ mod tests {
         // Another job still runs, on a spare thread.
         let (done_tx, done_rx) = mpsc::channel();
         pool.spawn(move || done_tx.send(()).unwrap());
-        done_rx.recv_timeout(Duration::from_secs(5)).expect("a free job ran");
+        done_rx.recv_timeout(Duration::from_secs(120)).expect("a free job ran");
         assert!(pool.threads() <= 4);
         // Bounded: with every thread stalled, a job waits.
         for _ in 0..3 {

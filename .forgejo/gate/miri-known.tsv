@@ -6,7 +6,6 @@
 upsample::cache::tests::*	must be a directory owned by the user sacdfs runs as	Miri's geteuid shim reports a fixed uid, so the folder owner check never matches (inference, to confirm by running the job as the reported uid)
 upsample::cachefs::tests::*	must be a directory owned by the user sacdfs runs as	same as upsample::cache::tests
 pcm::tests::a_failed_conversion_leaves_zeros	TIMEOUT	compute-heavy under the interpreter
-pcm::tests::short_inputs_do_not_panic	TIMEOUT	compute-heavy under the interpreter
 pcm::tests::short_output_gets_whole_sample_frames	TIMEOUT	compute-heavy under the interpreter
 pcm::tests::silence_is_zero	TIMEOUT	compute-heavy under the interpreter
 printable::tests::nothing_unescaped_is_left	TIMEOUT	compute-heavy under the interpreter
@@ -18,9 +17,3 @@ vfs::sidecar_slots::tests::slots_are_bounded_and_given_back	leaked	the test leak
 watchdog::tests::a_request_left_unanswered_fails_with_eio_and_logs	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 vfs::volume::up_pool_tests::a_failed_thread_start_takes_back_its_own_job_and_the_pool_goes_on	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 engine::tests::a_failed_conversion_is_an_error_not_a_frame	crossbeam-epoch-0.9.21/src/atomic.rs:200	crossbeam-epoch never frees its global collector records (five allocations, 152 and 384 bytes); a leak report at exit, not a memory error (#84)
-ident::tests::mtime_offsets	TIMEOUT	compute-heavy under the interpreter
-index_cache::tests::encode_decode_round_trip	TIMEOUT	compute-heavy under the interpreter
-lookup::fingerprint::tests::the_decimator_passes_low_tones_and_stops_high_ones	TIMEOUT	compute-heavy under the interpreter
-verify::container::tests::dsf_round_trips_any_block_and_channels	TIMEOUT	compute-heavy under the interpreter
-wav::tests::riff_header_fields	TIMEOUT	compute-heavy under the interpreter
-track::tests::traffic_yields_to_players_for_a_bounded_time	woken when the player is done	the test depends on a real-time window that the interpreter outlasts
