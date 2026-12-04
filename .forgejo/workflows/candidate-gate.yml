@@ -368,6 +368,10 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
       - run: bash ../gate/.forgejo/gate/miri.sh ../gate-out/miri 6
+        env:
+          # Release evidence: no test may go unchecked without a reviewed line. A time-out that is not a TIMEOUT
+          # entry of miri-known.tsv fails the gate here (the per-change job allows up to 8, see miri.sh).
+          MIRI_MAX_TIMEOUTS: "0"
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: miri, path: gate-out, if-no-files-found: warn}
