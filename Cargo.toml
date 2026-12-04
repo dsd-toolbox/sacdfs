@@ -28,7 +28,7 @@ scarletbook = "=1.1.1"
 # reader (default feature `flac`), which sacdfs does not use.
 dsd2pcm = { version = "=0.2.0", default-features = false }
 clap = { version = "4.5", features = ["derive"] }
-clap_mangen = { version = "0.2", optional = true }
+clap_mangen = { version = "0.3", optional = true }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 libc = "0.2"
 log = "0.4"
@@ -55,7 +55,7 @@ num-traits = { version = "0.2", optional = true }
 [target.'cfg(unix)'.dependencies]
 # statvfs of SOURCE for statfs (#62), `openat` for sidecars, without `unsafe` in sacdfs.
 # Already in the graph through fuser, with the same feature.
-nix = { version = "0.31", default-features = false, features = ["fs", "resource"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "resource"] }
 signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
 
 # Linux: the FUSE front end (src/fuse.rs, src/linux_main.rs). fuser on macOS needs libfuse at
