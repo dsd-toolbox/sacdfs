@@ -17,7 +17,9 @@
 #                       snapshot after the warm-up and the last.
 #
 # Output goes to $OUT (default target/leak-check). ONLY=REGEX (memcheck) runs only the test
-# binaries whose path matches, for example ONLY='/(mount|stall)-'.
+# binaries whose path matches, for example ONLY='/(mount|stall)-'; EXCEPT=REGEX leaves out those
+# that match. BIN_TIMEOUT=SECONDS (default 5400, 0: none) ends one binary that runs longer: it
+# becomes a named FAIL line (a hang or a binary too slow for valgrind) and the run goes on.
 set -euo pipefail
 
 OUT=${OUT:-target/leak-check}
@@ -32,7 +34,7 @@ memcheck() {
 for l in sys.stdin:
     m = json.loads(l)
     if m.get("reason") == "compiler-artifact" and m.get("executable") and m["profile"]["test"]:
-        print(m["executable"])' | grep -Ev '/(no_growth|upsample_memory)-' | grep -E "${ONLY:-.}" >"$OUT/tests.txt"
+        print(m["executable"])' | grep -Ev '/(no_growth|upsample_memory)-' | grep -E "${ONLY:-.}" | { grep -Ev "${EXCEPT:-^\$}" || true; } >"$OUT/tests.txt"
     # tests/no_growth.rs is left out: dhat replaces the allocator there (memcheck would see
     # nothing), and its in-process mount hangs under valgrind. So is tests/upsample_memory.rs
     # (the upsampled view's exact heap gate): it is dhat as well, and timed in real time (a
@@ -62,10 +64,16 @@ for l in sys.stdin:
         # mount must not wait behind another test's decoding.
         # A test may fail under valgrind for its timing (it runs some 30 times slower): noted,
         # but the verdict is valgrind's.
-        if ! "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" --test-threads=1 >"$OUT/$name.out" 2>&1; then
+        rc=0
+        timeout -k 60 "${BIN_TIMEOUT:-5400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" --test-threads=1 >"$OUT/$name.out" 2>&1 || rc=$?
+        if [ $rc = 124 ] || [ $rc = 137 ]; then
+            echo "   FAIL: $name did not finish in ${BIN_TIMEOUT:-5400} s under valgrind (hang or too slow), see $OUT/$name.out"
+            fail=1
+        elif [ $rc != 0 ]; then
             echo "   (some tests failed under valgrind, see $OUT/$name.out)"
         fi
-        if grep -l "definitely lost: [1-9]\|indirectly lost: [1-9]\|ERROR SUMMARY: [1-9]" "$OUT/$name".*.log; then
+        if compgen -G "$OUT/$name.*.log" >/dev/null \
+            && grep -l "definitely lost: [1-9]\|indirectly lost: [1-9]\|ERROR SUMMARY: [1-9]" "$OUT/$name".*.log; then
             echo "   FAIL: leaks or memory errors in the logs above"
             fail=1
         fi

@@ -918,7 +918,7 @@ carry a control that must fail; a gate that cannot fail proves nothing.
 **In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the lab's hosts).** The referee is
 `dhat`, which counts every live byte of the process.
 
-- The gate file is fixed by its hash: sha256 `624e6b73f7ff0b876cee483b82ef0370905885654cb69d9aa503967d3977c7dd`.
+- The gate file is fixed by its hash: sha256 `5e85b386784aba28f9ef9d7764b34ee755d0d7708a4a6f02dee3e441d49e1043`.
   A release candidate records the hash of the file it ran; a changed hash is a changed gate and is reviewed
   again. The gate of 0.10.0-rc.1 (sha256 `66fdb4a1…`) failed once in about 100 lab runs and in both glibc 2.17
   build jobs of the rc.1 tag run, on one cycle that was 2,304 bytes lower than the rest; the file above is the
@@ -927,6 +927,7 @@ carry a control that must fail; a gate that cannot fail proves nothing.
   sample in the measured heap; names are recorded only for samples whose thread count moved. Read and approved as a changed gate.
   The one-cache series also collects epoch garbage before each sample (it frees only deferred memory).
   The baseline thread names (taken before the flat window) now stay in the thread-count failure message; the hash changed again. Read and approved as a changed gate.
+  The hash changed again (pull request 137): the exact flat check of the heap series is kept for the `tests` job and the candidate gate; only when `CARGO_LLVM_COV` is set (the coverage run, instrumented and slower) the series may range over a 4096-byte band, far below the 280 KiB that a 4 KiB leak per conversion adds, and the leaking control still has to fail the exact check. The candidate gate does not set that variable, so its check is unchanged. To be read and approved as a changed gate.
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing
   renderer, a cancelled render, a refused oversize file and four malformed corpus images. The live heap
   must be exactly equal after cycle 2, the thread count equal, and the peak at most 48,000,000 bytes.

@@ -287,6 +287,10 @@ fn flat(series: &[u64]) -> bool {
     series[1..].iter().all(|&b| b == series[1])
 }
 
+/// Bytes the live heap may range over the measured part of the series under coverage only (the doubling of
+/// `Traffic::heads` is 1120 bytes in all, plus a thread name): 70 conversions of a 4 KiB leak add 280 KiB.
+const COVERAGE_BAND: u64 = 4096;
+
 /// The least time between two conversions of the series in one open cache (see `conversions_in_one_cache`).
 const PACE: Duration = Duration::from_millis(100);
 
@@ -434,10 +438,23 @@ fn series_in_one_cache(root: &std::path::Path, images: &[(String, std::path::Pat
         "the control does not leak what it should: {leaky:?}"
     );
     // The real series: exactly flat from the warm-up on, the thread count and the mapped stacks equal.
-    assert!(
-        flat(&heap[WARMUP - 1..]),
-        "the heap is not exactly flat across {N} conversions in one cache (from conversion {WARMUP}): {heap:?}"
-    );
+    // Exact in the `tests` job and the candidate gate. Under cargo-llvm-cov (instrumented, slower, often on a
+    // loaded runner) the one-time steps (the capacity of `Traffic::heads` doubling, a spare thread's name
+    // String at a sample) can arrive after WARMUP: there the series must stay inside a bounded band, far
+    // below what a leak of 4 KiB per conversion adds (the control above still has to fail the exact check).
+    if std::env::var_os("CARGO_LLVM_COV").is_some() {
+        let tail = &heap[WARMUP - 1..];
+        let spread = tail.iter().max().unwrap() - tail.iter().min().unwrap();
+        assert!(
+            spread <= COVERAGE_BAND,
+            "under coverage the heap ranges {spread} bytes across {N} conversions (allowed {COVERAGE_BAND}): {heap:?}"
+        );
+    } else {
+        assert!(
+            flat(&heap[WARMUP - 1..]),
+            "the heap is not exactly flat across {N} conversions in one cache (from conversion {WARMUP}): {heap:?}"
+        );
+    }
     assert!(
         threads[WARMUP..].iter().all(|&t| t == threads[WARMUP]),
         "render threads accumulate in one open cache: {threads:?}; thread names at the samples that differ from sample {WARMUP}: {:?}; baseline names (sample {}): {}",

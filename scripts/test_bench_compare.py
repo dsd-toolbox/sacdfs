@@ -24,6 +24,13 @@ class Report(unittest.TestCase):
         # One slow round does not move the median.
         self.assertFalse(bench_compare.is_flagged(base, [1.0, 9.0, 1.0], 1.10))
 
+    def test_overlapping_spreads_give_no_verdict_not_slower(self):
+        base = [0.55, 0.70, 0.72, 0.80, 1.0]
+        head = [0.72, 0.78, 0.81, 0.90, 1.1]  # median ratio 1.125, but the middle halves overlap
+        self.assertEqual(bench_compare.verdict(base, head, 1.10), "no verdict")
+        self.assertEqual(bench_compare.verdict([1.0, 1.0, 1.01], [1.3, 1.3, 1.31], 1.10), "**SLOWER**")
+        self.assertEqual(bench_compare.verdict(base, base, 1.10), "ok")
+
     def test_report(self):
         results = {
             "plain-dsd": {"base": [2.0, 2.2, 2.1], "head": [2.0, 2.1, 2.2]},

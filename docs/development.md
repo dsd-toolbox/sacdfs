@@ -257,7 +257,9 @@ definitely plus indirectly lost), and they are not sacdfs. Any definite or indir
 any memory error, in sacdfs or a test fails the run. The logs go to
 `target/leak-check/`, one per process, and suppressions to `scripts/leak-check.supp`, each
 with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, for example
-`ONLY='/(mount|stall)-' scripts/leak-check.sh memcheck`.
+`ONLY='/(mount|stall)-' scripts/leak-check.sh memcheck`; `EXCEPT=REGEX` leaves binaries out, and
+`BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line.
+The candidate gate runs the leg as four parallel jobs (`upsample`, `stall`, `open_files`, the rest).
 
 The suppressions match demangled names (`fun:*fuser*mnt*Mount*new`), not `_ZN...` symbols, so
 they hold under both symbol manglings: the container's Rust used the legacy scheme up to 1.92;
@@ -286,7 +288,7 @@ in a log.
 | `probes` | test under valgrind (assumed) | `probes_are_answered_once` counts FUSE requests during `stat`, `open` and `ls -l`, with a mount that is some 30 times slower than the kernel's timeouts expect. |
 | `upsample` | test under valgrind (assumed) | Threads read the cache against the engine's conversion; the panic is the `unwrap` of a read, which the time limit of a slow mount can fail. To read first: the panic text of the log. |
 | `mount` | test under valgrind (assumed) | `a_restart_on_the_same_path_survives_the_old_sacdfs` waits on the old and the new sacdfs by time (30 s `wait_exit`, 200 ms sleeps). |
-| `concurrent` | not classified (not timing) | Marked failed; the log was not read. The source has no wait, sleep or time limit: `readers_of_one_disc_on_several_threads` compares four reader threads per disc with a one-thread reference, and the other two tests are arithmetic on the read-ahead sizes. So slowness alone does not explain a failure; that case is the one to read first (`target/leak-check/concurrent-*.out`). It shares the process-wide handle table (`handles::global().configure(2, ..)`), so a failure of one test run after another in the same process is a candidate. |
+| `concurrent` | not classified (not timing) | Marked failed; the log was not read. The source has no mount, child process, wait, sleep or time limit: `readers_of_one_disc_on_several_threads` compares four reader threads per disc (every file of every disc, no frame cache) with a one-thread reference, and the other two tests are arithmetic on the read-ahead sizes. Valgrind runs the threads one at a time, so the test is far slower than the plain suite, but slowness alone does not explain a failure. Read `target/leak-check/concurrent-*.out` first: a `differs at` message is a product bug and is filed on its own; a kill or a harness timeout is the slowness. The tests share the process-wide handle table (`handles::global().configure(2, ..)`), so a failure of one test run after another in the same process is a candidate. |
 | `acoustid` | system tool | The tests pass. The one report (32 + 510 bytes) is inside `/usr/bin/bash`, a system tool the test starts; `scripts/leak-check.supp` covers it. |
 
 A program that is "test under valgrind" is not a leak: the verdict of the run is the logs' leak

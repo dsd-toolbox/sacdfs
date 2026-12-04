@@ -6,6 +6,14 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
+
+### Changed
+
+- The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133.
+
 ## [0.10.1] - 2026-12-04
 
 ### Added
@@ -15,7 +23,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Changed
 
 - `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94.
-- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72.
+- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64 and aarch64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72.
 - Every workflow, the Containerfile and the deploy scripts use the same, newest UBI 10 and Fedora 44 base image digests (the Containerfile keeps the 2026-11-23 UBI 10 bump; the CI workflows and release matrices move up to it, and Fedora 44 to the 2026-11-17 digest), and `.github/scripts/check-copies.sh` now fails when they differ again.
 
 ### Documentation
@@ -66,7 +74,7 @@ exact; and the version string.
 
 ### Changed
 
-- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (their findings are printed, not gated) until a release's packages pass them. Refs #72.
+- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64 and aarch64; both are advisory (their findings are printed, not gated) until a release's packages pass them. Refs #72.
 - **sacdfs drops CAP_SYS_ADMIN once it has mounted.** With the unmount helper armed, the daemon cuts every thread
   to `CAP_DAC_OVERRIDE` (or `CAP_DAC_READ_SEARCH`, only where `CAP_DAC_OVERRIDE` is not held), sets `no_new_privs`
   and the securebits `NOROOT`: it can no longer mount, unmount, `ptrace` its helper or regain a capability through
