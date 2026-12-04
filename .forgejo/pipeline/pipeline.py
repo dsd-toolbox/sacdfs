@@ -434,8 +434,10 @@ def cmd_security(env):
             done = approvers(latest_reviews(reviews), head, author, cfg.get("reviewers", []))
             want = [u for u in cfg.get("reviewers", []) if u != author and u not in asked and u not in done]
             if want:
-                c, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
-                print("reviewers requested:", ", ".join(want), f"(http {c})")
+                # its own name for the answer: `c` is the answer of the status post and decides the exit code below. With one name for both, a 422 here
+                # ("already requested") failed the job, and the red `(pull_request)` check outlived the approval (pull requests 128 and 140).
+                rc, _ = api.call("POST", f"/repos/{repo}/pulls/{pr_no}/requested_reviewers", {"reviewers": want})
+                print("reviewers requested:", ", ".join(want), f"(http {rc})")
     except Exception as e:  # noqa: BLE001  the status is already posted; only log
         print("reviewer request failed:", type(e).__name__)
     if c != 201 or desc.startswith("check could not run"):
