@@ -47,7 +47,7 @@ jobs:
         include:
           - name: fuzz
             # UBI 10 (ubi10/ubi 10.3), pinned by digest. See .github/scripts/ci-container-setup.sh.
-            image: registry.access.redhat.com/ubi10/ubi@sha256:1e9193f051ac70582821c8a941325c5053488c54c75cd0c31b577d871ac29dba
+            image: registry.access.redhat.com/ubi10/ubi@sha256:87ceab8634a53a36c75a8ba7282f09f11c46ab3e8906db6c6d2b3cd2a7dc4f4e
             triple: ""
             packages: ""
             cache: v0-rust-ubi10
@@ -55,7 +55,7 @@ jobs:
             options: ""
           - name: fuzz (i686)
             # Fedora 44, pinned by digest: UBI 10 has no 32-bit C and C++ libraries.
-            image: registry.fedoraproject.org/fedora@sha256:b414c09be79dd1f32529b55b096b6bb30435d82ee16fbdbbabf8985eb5f86db0
+            image: registry.fedoraproject.org/fedora@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26
             triple: i686-unknown-linux-gnu
             # libstdc++-devel for x86_64 too: g++ -m32 reads its 32/ headers, and the .i686 one
             # alone satisfies gcc-c++.

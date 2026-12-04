@@ -42,7 +42,7 @@ url=http://127.0.0.1:$port/dsd-toolbox/sacdfs/releases
 # Pinned by digest. Red Hat-built bases only: Hummingbird (Fedora-derived, hardened) for the
 # BusyBox images, Fedora, and UBI 7 for glibc 2.17.
 HUMMINGBIRD_BUILDER=registry.access.redhat.com/hi/core-runtime@sha256:f82d57a594aea1f6763b25224286bcd85b1fbf5bc22f4f1a5b04b8b91864ef92
-FEDORA=registry.fedoraproject.org/fedora@sha256:b414c09be79dd1f32529b55b096b6bb30435d82ee16fbdbbabf8985eb5f86db0
+FEDORA=registry.fedoraproject.org/fedora@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26
 UBI7=registry.access.redhat.com/ubi7/ubi@sha256:046e525722f14702c360dc6092324af7c21656e76b0c254b067871f1d4d3df68
 
 work=$(mktemp -d)

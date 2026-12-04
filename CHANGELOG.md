@@ -16,6 +16,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94.
 - The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72.
+- Every workflow, the Containerfile and the deploy scripts use the same, newest UBI 10 and Fedora 44 base image digests (the Containerfile keeps the 2026-11-23 UBI 10 bump; the CI workflows and release matrices move up to it, and Fedora 44 to the 2026-11-17 digest), and `.github/scripts/check-copies.sh` now fails when they differ again.
 
 ### Documentation
 
