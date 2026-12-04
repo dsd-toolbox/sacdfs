@@ -5,7 +5,7 @@
 # reason line is printed and recorded, nothing is silenced), FAIL-UB (undefined behaviour: a finding) or FAIL-OTHER
 # (a panic Miri's emulation or the test causes, or a timeout: to triage). A FAIL-OTHER that is listed in
 # miri-known.tsv (name, signature, reason: reviewed) with a matching signature is KNOWN, with its reason; a listed test
-# that passes is FIXED (remove its line). Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
+# that passes is FIXED (remove its line; not for a prefix line ending in *, which covers tests that may pass). Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
 # Tests that run under Tree Borrows instead of Stacked Borrows (-Zmiri-tree-borrows), listed in miri-tree-borrows.txt with
 # the reason (#84): crossbeam-epoch 0.9.21 (rayon's queues) is rejected by Stacked Borrows at internal.rs:567
 # (upstream crossbeam-rs/crossbeam#545, fixed in #871, not in a 0.9.x release). Every other test stays on Stacked Borrows.
@@ -29,7 +29,7 @@ one() {
     elif grep -q "Undefined Behavior" "$log"; then r="FAIL-UB $(grep -m1 -A1 'Undefined Behavior' "$log" | grep -m1 -- '-->' | sed 's/ *--> //')"
     else r="FAIL-OTHER $(sed -n '/panicked at/{n;p;q}' "$log" | cut -c1-100)"; fi
     case $r in FAIL-UB*) ;; FAIL*) r=$(known "$t" "$r" "$log") ;; esac
-    [[ $rc == 0 && -n $(known_line "$t") ]] && r="FIXED (listed in miri-known.tsv, now passes: remove the line)"
+    [[ $rc == 0 && -n $(known_line "$t") && $(known_line "$t" | cut -f1) != *'*' ]] && r="FIXED (listed in miri-known.tsv, now passes: remove the line)"
     printf '%s\t%s\n' "$r" "$t"
 }
 known_line() { # first line of the list that matches the test name
