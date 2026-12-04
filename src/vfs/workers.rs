@@ -211,21 +211,29 @@ mod tests {
         // Three jobs that stall until released: more than the core threads.
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let release_rx = Arc::new(Mutex::new(release_rx));
+        // Each one is waited for until it runs: the pool grows by the idle count at the time of
+        // a spawn, which is stale until a thread has taken its job (slow under Miri).
+        let (started_tx, started_rx) = mpsc::channel::<()>();
         for _ in 0..3 {
             let r = release_rx.clone();
+            let s = started_tx.clone();
             pool.spawn(move || {
+                s.send(()).unwrap();
                 let _ = r.lock().unwrap().recv();
             });
+            started_rx.recv_timeout(Duration::from_secs(60)).expect("a stalled job started");
         }
         // Another job still runs, on a spare thread.
         let (done_tx, done_rx) = mpsc::channel();
         pool.spawn(move || done_tx.send(()).unwrap());
-        done_rx.recv_timeout(Duration::from_secs(5)).expect("a free job ran");
+        done_rx.recv_timeout(Duration::from_secs(120)).expect("a free job ran");
         assert!(pool.threads() <= 4);
         // Bounded: with every thread stalled, a job waits.
         for _ in 0..3 {
             let r = release_rx.clone();
+            let s = started_tx.clone();
             pool.spawn(move || {
+                let _ = s.send(());
                 let _ = r.lock().unwrap().recv();
             });
         }

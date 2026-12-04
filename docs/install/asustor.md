@@ -72,7 +72,7 @@ Since 0.6.2, [the installer](README.md#the-installer-one-line) does these steps 
    /volume1/sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.9.1`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.0`<!-- /facts -->.
 7. **Write the settings file.** Change the first line to your images folder.
 
    <!-- docs-run: -->

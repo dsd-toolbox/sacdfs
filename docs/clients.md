@@ -197,7 +197,7 @@ Run on the v0.6.0-rc.1 release binary and the published `0.6.0-rc.1` image; 0.5.
   | Check | Result |
   |---|---|
   | Mount (`mount_smbfs`, password) | Works; read-only, listing at once |
-  | Restart of the container | The client drops the mount by itself within seconds; `ls` fails or is empty until a remount, and a remount works at once. This is the documented answer on #204 (macOS needs a remount after a restart or upgrade). Nothing hung. |
+  | Restart of the container | The client drops the mount by itself within seconds; `ls` fails or is empty until a remount, and a remount works at once. This is the documented answer on #204 (macOS needs a remount after a restart or upgrade). Nothing hung. Again on 0.8.0 and 0.7.2 (macOS 27.2 and 15.7.7): the mount was dropped and a new `mount_smbfs` read the same bytes; on 0.7.2 one run kept the share and the first read of one DSF file returned no data, then was correct 3 s later ([#624](https://github.com/dsd-toolbox/sacdfs/issues/624), [SMB and restarts](deployment.md#smb-and-restarts)). |
   | Browse (`ls -lR`, `stat`, `df`, `find`) | 16,883 lines in 6 s; sizes right; no hangs |
   | `._` files and `.DS_Store` | None served; probes for them return "No such file" |
   | Spotlight | Indexing is disabled on the SMB mount (as on 0.4.0); `mdls`, `mdimport` read both formats; `mdfind` finds nothing on the share |
