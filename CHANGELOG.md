@@ -15,6 +15,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Changed
 
 - `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94.
+- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72.
 
 ### Documentation
 
@@ -64,6 +65,7 @@ exact; and the version string.
 
 ### Changed
 
+- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64; both are advisory (their findings are printed, not gated) until a release's packages pass them. Refs #72.
 - **sacdfs drops CAP_SYS_ADMIN once it has mounted.** With the unmount helper armed, the daemon cuts every thread
   to `CAP_DAC_OVERRIDE` (or `CAP_DAC_READ_SEARCH`, only where `CAP_DAC_OVERRIDE` is not held), sets `no_new_privs`
   and the securebits `NOROOT`: it can no longer mount, unmount, `ptrace` its helper or regain a capability through

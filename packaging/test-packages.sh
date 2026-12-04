@@ -89,6 +89,17 @@ grep -q '^ExecStart=/usr/bin/sacdfs ' /usr/lib/systemd/system/sacdfs.service || 
 ! grep -rn /usr/local/bin/sacdfs /usr/bin/sacdfs-ctl /usr/lib/systemd/system/sacdfs.service "$conf" ||
     fail "/usr/local/bin/sacdfs still named"
 [[ $(systemctl is-enabled sacdfs.service 2>/dev/null) == disabled ]] || fail "enabled on install"
+# Advisory for now (#72): lintian on the .deb. Its errors are printed and counted, and do not fail
+# the test; the step becomes a gate once a release's packages pass it.
+if [[ $fmt == deb ]]; then
+    step "lintian (advisory)"
+    if apt-get install -y -q --no-install-recommends lintian >/dev/null 2>&1; then
+        lintian --display-level ">=error" "${cur[0]}" 2>&1 | tee /tmp/lintian.log || :
+        echo "lintian errors: $(grep -c '^E:' /tmp/lintian.log || :) (advisory)"
+    else
+        echo "lintian not installable here; skipped (advisory)"
+    fi
+fi
 step "systemd-analyze verify"
 systemd-analyze verify /usr/lib/systemd/system/sacdfs.service 2>&1 | tee /tmp/verify.log
 grep -v -e 'PermissionsStartOnly= is deprecated' -e '^$' /tmp/verify.log | grep . &&
@@ -99,6 +110,24 @@ step "the package's binary serves the same files"
 hashes /mnt/pkg > /tmp/pkg.sha256
 umount /mnt/pkg
 cmp /tmp/ref.sha256 /tmp/pkg.sha256 || fail "hashes differ from the tarball's binary"
+
+# Advisory for now (#72): the upsampled view in the package (x86_64 only, as documented): the
+# listing of a mount made with --upsample must have a "[DSD128]" folder, or the problem is printed.
+if [[ $(uname -m) == x86_64 ]]; then
+    step "upsampled view (advisory)"
+    mkdir -p /mnt/ups
+    if /usr/bin/sacdfs --upsample dsd128 --upsample-cache /tmp/ups-cache "$images" /mnt/ups 2>/tmp/ups.log; then
+        if find /mnt/ups -maxdepth 3 -name '*\[DSD128\]*' | grep -q .; then
+            echo "upsampled view: a [DSD128] folder is listed"
+        else
+            echo "ADVISORY: no [DSD128] folder in the corpus listing"
+        fi
+        umount /mnt/ups
+    else
+        echo "ADVISORY: mount with --upsample failed:"; cat /tmp/ups.log
+    fi
+    rm -rf /tmp/ups-cache
+fi
 
 step "sacdfs-ctl with the package's settings file"
 cp -p "$conf" /tmp/conf.orig
