@@ -1,0 +1,4 @@
+# Unit tests that run under Miri with -Zmiri-tree-borrows (#84). Columns (tab separated): test name (exact), reason.
+# Only for a report whose whole cause is a pointer pattern inside a dependency that Stacked Borrows (experimental) rejects and Tree Borrows accepts.
+engine::tests::a_failed_conversion_is_an_error_not_a_frame	crossbeam-epoch 0.9.21 element_of (internal.rs:567) fails Stacked Borrows; upstream crossbeam-rs/crossbeam#545 (fix in #871, unreleased on 0.9.x)
+engine::tests::an_idle_engine_drops_its_pools	same as above; under Tree Borrows it then stops at malloc_trim (unsupported operation, listed as such)
