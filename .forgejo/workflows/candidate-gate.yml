@@ -372,17 +372,42 @@ jobs:
         if: always()
         with: {name: perf, path: gate-out, if-no-files-found: warn}
 
+  quality:
+    needs: [pin]
+    name: WAV quality page against the previous release (docs/quality/README.md)
+    runs-on: lab-container
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' quality ') }}
+    timeout-minutes: 20
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: Converter unchanged, or a measured page for this version
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
+          printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
+          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          mkdir -p ../gate-out; sh ../gate/.forgejo/gate/quality.sh "$prev" 2>&1 | tee ../gate-out/quality.txt
+          ! grep -q '^FAIL' ../gate-out/quality.txt
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: quality, path: gate-out, if-no-files-found: warn}
+
   verdict:
     # Own runner pool (needs only sh and curl): in run 990 no `lab-container` runner took this job for 26 h while the
     # long legs were running, so no verdict was posted for a red run. `always()` itself is fine (probe runs 3542, 3544).
     runs-on: pipeline-small
     if: ${{ always() && inputs.only == '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-    needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
+    needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf, quality]
     steps:
       - name: Verdict
         env:
-          RESULTS: ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }}
-          NAMES: tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf
+          RESULTS: ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }} ${{ needs.quality.result }}
+          NAMES: tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf quality
           SHA: ${{ needs.pin.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the job's own token is not accepted as a verdict
           API: ${{ github.server_url }}/api/v1
