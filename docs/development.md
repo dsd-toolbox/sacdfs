@@ -286,7 +286,7 @@ in a log.
 | `probes` | test under valgrind (assumed) | `probes_are_answered_once` counts FUSE requests during `stat`, `open` and `ls -l`, with a mount that is some 30 times slower than the kernel's timeouts expect. |
 | `upsample` | test under valgrind (assumed) | Threads read the cache against the engine's conversion; the panic is the `unwrap` of a read, which the time limit of a slow mount can fail. To read first: the panic text of the log. |
 | `mount` | test under valgrind (assumed) | `a_restart_on_the_same_path_survives_the_old_sacdfs` waits on the old and the new sacdfs by time (30 s `wait_exit`, 200 ms sleeps). |
-| `concurrent` | not classified | Marked failed; the failing test was not read. Read `target/leak-check/concurrent-*.out` first. |
+| `concurrent` | test under valgrind (assumed) | Read: no mount, no child process and no time limit in the three tests. `readers_of_one_disc_on_several_threads` reads every file of every disc on four threads per disc, with no frame cache, and valgrind runs the threads one at a time, so it is far slower than the plain suite; the other two only check arithmetic. Nothing in the source says which assertion failed (a byte mismatch would be a product bug), so read the `concurrent-*.out` of the next run: a `differs at` message is a bug and is filed on its own; a kill or a harness timeout is the slowness. |
 | `acoustid` | system tool | The tests pass. The one report (32 + 510 bytes) is inside `/usr/bin/bash`, a system tool the test starts; `scripts/leak-check.supp` covers it. |
 
 A program that is "test under valgrind" is not a leak: the verdict of the run is the logs' leak
