@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check (no linking, no running) the code a Linux runner cannot run: Windows and macOS.
-#   cross-check.sh windows   core library + the WinFsp front end, x86_64-pc-windows-gnullvm
+#   cross-check.sh windows   core library (not the WinFsp front end, see below), x86_64-pc-windows-gnullvm
 #   cross-check.sh macos     the library, sacdfs, sacdfs-nfs and the tests, both Apple targets
 # C code in dependencies (ring) is compiled with `zig cc`, which carries its own headers for these
 # targets, so no Apple SDK and no MinGW are needed. What this cannot show: that anything links or runs
@@ -28,8 +28,9 @@ windows)
     rustup target add --toolchain 1.99.1 "$t"
     cargo clippy --lib --locked --target "$t" -- -D warnings
     cargo clippy --lib --profile test --locked --target "$t" -- -D warnings
-    # The front end has its own lock file; winfsp-sys' bindings come from bindgen (libclang in the image).
-    (cd winfsp && cargo clippy --locked --all-targets --target "$t" -- -D warnings)
+    # Not here: the WinFsp front end (winfsp/). winfsp-sys and winfsp accept only msvc targets, and a
+    # cross check for msvc needs a clang-cl compatible C compiler for ring, which this image lacks (zig has
+    # none). The GitHub Windows job builds and lints the front end natively (.github/workflows/windows.yml).
     ;;
 macos)
     zigcc aarch64-apple-darwin aarch64-macos
