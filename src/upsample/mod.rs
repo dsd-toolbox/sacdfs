@@ -17,9 +17,9 @@ use std::sync::Arc;
 
 pub mod cache;
 pub mod cachefs;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 mod engine;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use engine::{EngineRenderer, options, render};
 
 use crate::track::TrackFile;
@@ -403,7 +403,7 @@ impl Config {
 /// reason, if its cache cannot be set up (folder not ours or not private, not enough free space), or on
 /// a platform without the engine.
 pub fn setup(cfg: &Config, engine: &Arc<crate::engine::Engine>) -> std::io::Result<Arc<Setup>> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     {
         let renderer = Arc::new(EngineRenderer { engine: engine.clone() });
         let limits = cache::Limits::new(cfg.cap, cfg.keep_free);
@@ -430,7 +430,7 @@ pub fn setup(cfg: &Config, engine: &Arc<crate::engine::Engine>) -> std::io::Resu
         );
         Ok(Arc::new(Setup { mults: cfg.mults.clone(), cache: c }))
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (cfg, engine);
         Err(std::io::Error::new(

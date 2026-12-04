@@ -19,7 +19,7 @@
 //! - what is not ours (another owner, not a regular file, a symlink, another name) is listed as
 //!   foreign and left alone: it is logged by the caller and never removed.
 //!
-//! **Windows (next release, designed here so that nothing else changes):** the same interface
+//! **Windows (`cachefs_windows.rs`):** the same interface
 //! over a directory handle opened once (`CreateFileW` with `FILE_FLAG_BACKUP_SEMANTICS`, then its
 //! final path checked and the owner compared with the process's token); entries opened relative to
 //! that handle with `NtCreateFile` (`RootDirectory` set) and `FILE_OPEN_REPARSE_POINT`, refusing any
@@ -408,7 +408,11 @@ mod imp {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+#[path = "cachefs_windows.rs"]
+mod imp;
+
+#[cfg(not(any(unix, windows)))]
 mod imp {
     use super::*;
 
