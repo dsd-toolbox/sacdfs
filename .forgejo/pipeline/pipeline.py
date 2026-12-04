@@ -163,6 +163,7 @@ def classify(commits):
     """commits: [(subject, body)] -> 'breaking' | 'minor' | 'patch' | None"""
     kinds = set()
     for subj, body in commits:
+        subj = re.sub(r"^[\w.-]+: PR#\d+\s+", "", subj)      # the merge commit wraps the title: "<repo>: PR#N fix: ..."
         m = re.match(r"^(\w+)(\([^)]*\))?(!)?:\s", subj)
         if (m and m.group(3)) or re.search(r"^BREAKING[ -]CHANGE:", body, re.MULTILINE):
             return "breaking"
