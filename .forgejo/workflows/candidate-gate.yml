@@ -19,6 +19,14 @@ on:
       previous:
         description: 'Previous release tag for the comparisons (empty: the highest final release below this version)'
         required: false
+# One gate at a time. While a release is prepared every merge to main gets a new release-candidate tag
+# (tag.yml), and only the tip can become the release: a gate for an older candidate proves nothing and holds
+# the lab-fuse runners for hours (4 Dec 2026: rc1, rc2 and rc3 within 25 minutes, 33 long jobs queued). A newer
+# candidate cancels the older gate. A re-run of single jobs by hand (`only`) has a group of its own, so it does
+# not cancel a full gate.
+concurrency:
+  group: candidate-gate-${{ github.repository }}-${{ inputs.only && 'only' || 'full' }}
+  cancel-in-progress: true
 env:
   NOCAP: "setpriv --inh-caps=-all --ambient-caps=-all"
   CARGO_TERM_COLOR: never
