@@ -54,6 +54,13 @@ jobs:
           # lines would end the step red. The result comes from the exit code only.
           $ErrorActionPreference = 'Continue'
           $global:LASTEXITCODE = 0
-          Invoke-Expression $c 2>&1 | Out-Host
-          if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }
-          exit $LASTEXITCODE
+          $bad = 0
+          # every line, stdout and stderr, goes to the job log as text; an error that is not a native command's stderr (a failed cmdlet) counts as a failure
+          try {
+            Invoke-Expression $c 2>&1 | ForEach-Object {
+              if ($_ -is [System.Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -notlike 'NativeCommandError*') { $bad = 1 }
+              Write-Output "$_"
+            }
+          } catch { Write-Output "$_"; $bad = 1 }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          exit $bad
