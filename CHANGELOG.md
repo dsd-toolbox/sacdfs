@@ -9,10 +9,12 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Documentation
 
 - A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
+- `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
 - `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
 
 ### Changed
 
+- `sacdfs-win` takes `--allow-other[=yes|no]` as `sacdfs` and `sacdfs-nfs` do, and its `--help` leaves out the tuning options and names docs/options.md instead. `--no-allow-other` still works, hidden, and logs one line naming `--allow-other=no`. (#560)
 - The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133.
 
 ## [0.10.1] - 2026-12-04

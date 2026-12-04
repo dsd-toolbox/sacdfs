@@ -3,6 +3,10 @@
 # `forge try REPO REF -- CMD...`. Same label, image, capability handling and checkout style as the
 # `tests` job in ci.yml. It is a scratch check, not a replacement for the CI; it holds no secrets.
 # The command reaches the shell through an environment variable, never through the script text.
+# Windows: a command that starts with `windows:` runs on the lab's Windows 11 laptop instead (runner label lab-windows, a host runner:
+# no container, standard user, Rust, MSVC build tools, Git and WinFsp installed), in PowerShell, from the checkout. Example:
+#   forge try REPO REF -- "windows: cargo test --locked -p sacdfs-win"
+# One job either way, so `forge try` reads it unchanged. That machine is a mid-range laptop with one job at a time: 40 minutes at most.
 name: try
 on:
   workflow_dispatch:
@@ -11,7 +15,7 @@ on:
         description: Branch or commit to test
         required: true
       cmd:
-        description: One shell command line, e.g. cargo test --locked --test upsample_memory
+        description: One shell command line, e.g. cargo test --locked --test upsample_memory; prefix `windows:` to run it on the Windows laptop
         required: true
 env:
   CARGO_TERM_COLOR: never
@@ -19,19 +23,47 @@ env:
 jobs:
   try:
     name: try
-    runs-on: lab-fuse
-    timeout-minutes: 20
+    runs-on: ${{ startsWith(inputs.cmd, 'windows:') && 'lab-windows' || 'lab-fuse' }}
+    timeout-minutes: ${{ startsWith(inputs.cmd, 'windows:') && 40 || 20 }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Commit under test
+        if: ${{ !startsWith(inputs.cmd, 'windows:') }}
         run: git log -1 --format='commit %H %s'
       - name: Run the command (FUSE tests enabled)
+        if: ${{ !startsWith(inputs.cmd, 'windows:') }}
         env:
           SACDFS_FUSE_TESTS: "1"
           TRY_CMD: ${{ inputs.cmd }}
         run: |
           set -o pipefail
           $NOCAP bash -c "$TRY_CMD" 2>&1
+      - name: Run the command on Windows (PowerShell)
+        if: ${{ startsWith(inputs.cmd, 'windows:') }}
+        shell: powershell
+        env:
+          TRY_CMD: ${{ inputs.cmd }}
+        run: |
+          git log -1 --format="commit %H %s"
+          $c = $env:TRY_CMD.Substring(8).Trim()
+          if (-not $c) { Write-Output "no command after windows:"; exit 2 }
+          # Windows PowerShell 5.1 turns a native command's stderr into error records, and the runner sets 'stop': cargo's normal progress
+          # lines would end the step red. The result comes from the exit code only.
+          $ErrorActionPreference = 'Continue'
+          $global:LASTEXITCODE = 0
+          $script:bad = 0
+          # Every line, stdout and stderr, goes to the job log as text (the redirect has to be inside the expression, or 5.1 drops the error
+          # stream). A native command's stderr line is printed plain and never decides the result; a failed cmdlet is printed in full and counts as a failure.
+          try {
+            Invoke-Expression "& { $c } 2>&1" | ForEach-Object {
+              if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                if ($_.FullyQualifiedErrorId -like 'NativeCommandError*') { [Console]::Out.WriteLine("$_") }
+                else { $script:bad = 1; [Console]::Out.WriteLine(($_ | Out-String).TrimEnd()) }
+              } else { [Console]::Out.WriteLine("$_") }
+            }
+          } catch { [Console]::Out.WriteLine("$_"); $script:bad = 1 }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          exit $script:bad
