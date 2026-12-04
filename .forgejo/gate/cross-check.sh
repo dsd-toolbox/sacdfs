@@ -23,6 +23,7 @@ case "$what" in
 windows)
     t=x86_64-pc-windows-gnu
     zigcc "$t" x86_64-windows-gnu
+    rustup target add --toolchain 1.99.1 "$t"
     cargo clippy --lib --locked --target "$t" -- -D warnings
     cargo clippy --lib --profile test --locked --target "$t" -- -D warnings
     # The front end has its own lock file; winfsp-sys' bindings come from bindgen (libclang in the image).
@@ -32,6 +33,7 @@ macos)
     zigcc aarch64-apple-darwin aarch64-macos
     zigcc x86_64-apple-darwin x86_64-macos
     export MACOSX_DEPLOYMENT_TARGET=11.0
+    rustup target add --toolchain 1.99.1 aarch64-apple-darwin x86_64-apple-darwin
     for t in aarch64-apple-darwin x86_64-apple-darwin; do
         cargo clippy --all-targets --locked --features nfs --target "$t" -- -D warnings
     done
