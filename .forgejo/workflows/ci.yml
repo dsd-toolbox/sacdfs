@@ -116,7 +116,9 @@ jobs:
       - run: cargo +1.85.0 check --all-targets --locked --features nfs
 
   deny:
-    name: cargo-deny (licenses, bans, sources; advisories run nightly)
+    # The name is a required check of the main branch ("ci / cargo-deny (pull_request)"): renaming it makes the server
+    # refuse every merge. Here: licenses, bans, sources; the advisories run nightly (nightly.yml).
+    name: cargo-deny
     runs-on: lab-fuse
     timeout-minutes: 20
     steps:
