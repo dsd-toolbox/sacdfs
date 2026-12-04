@@ -5,7 +5,11 @@
 # reason line is printed and recorded, nothing is silenced), FAIL-UB (undefined behaviour: a finding) or FAIL-OTHER
 # (a panic Miri's emulation or the test causes, or a timeout: to triage). A FAIL-OTHER that is listed in
 # miri-known.tsv (name, signature, reason: reviewed) with a matching signature is KNOWN, with its reason; a test listed by its own name
-# that passes is FIXED (remove its line), except a TIMEOUT entry, which depends on the runner's load and is counted as PASS-LISTED. Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
+# that passes is FIXED (remove its line), except a TIMEOUT entry, which depends on the runner's load and is counted as PASS-LISTED. A test that is
+# not listed and hits the per-test time limit is TIMEOUT: it was not checked on this runner, which is printed and is not a finding, as long as
+# no more than $MIRI_MAX_TIMEOUTS tests do (default 8, for a run by hand; more: the runner was too loaded for a verdict, exit 1).
+# The nightly job on main, which is the Miri evidence of a release, sets MIRI_MAX_TIMEOUTS=0: there every time-out must be a
+# reviewed TIMEOUT line of miri-known.tsv, so no test goes unchecked unseen. Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
 # Tests that run under Tree Borrows instead of Stacked Borrows (-Zmiri-tree-borrows), listed in miri-tree-borrows.txt with
 # the reason (#84): crossbeam-epoch 0.9.21 (rayon's queues) is rejected by Stacked Borrows at internal.rs:567
 # (upstream crossbeam-rs/crossbeam#545, fixed in #871, not in a 0.9.x release). Every other test stays on Stacked Borrows.
@@ -29,6 +33,8 @@ one() {
     elif grep -q "Undefined Behavior" "$log"; then r="FAIL-UB $(grep -m1 -A1 'Undefined Behavior' "$log" | grep -m1 -- '-->' | sed 's/ *--> //')"
     else r="FAIL-OTHER $(sed -n '/panicked at/{n;p;q}' "$log" | cut -c1-100)"; fi
     case $r in FAIL-UB*) ;; FAIL*) r=$(known "$t" "$r" "$log") ;; esac
+    # a test that is not listed and hit the time limit was not checked; that depends on the runner's load and is not a finding
+    [[ $r == "FAIL timeout" ]] && r="TIMEOUT (not checked: over ${MIRI_TIMEOUT:-900} s on this runner)"
     if [[ $rc == 0 ]]; then kl=$(known_line "$t"); if [[ -n $kl && $kl != *'*'* ]]; then
         # a TIMEOUT entry depends on the runner's load: passing is not a finding, it is counted on its own line
         if [[ $(cut -f2 <<< "$kl") == TIMEOUT ]]; then r="PASS-LISTED (listed as TIMEOUT, passed on this runner)"
@@ -54,5 +60,9 @@ cut -f1 "$out/results.tsv" | sed 's/ .*//' | sort | uniq -c
 echo "UNSUPPORTED by reason:"; grep '^UNSUPPORTED' "$out/results.tsv" | cut -f1 | sort | uniq -c | sort -rn
 echo "PASS-LISTED (TIMEOUT entries that passed here; not an error):"; grep '^PASS-LISTED' "$out/results.tsv" | cut -f2
 echo "KNOWN (reviewed, not memory errors):"; grep '^KNOWN' "$out/results.tsv" | cut -f1 | sort | uniq -c | sort -rn
+echo "TIMEOUT (not listed, not checked on this runner; not an error up to ${MIRI_MAX_TIMEOUTS:-8}):"; grep '^TIMEOUT' "$out/results.tsv" | cut -f2
 grep -E '^(FAIL|FIXED)' "$out/results.tsv" && { echo "miri: findings above"; exit 1; }
+nt=$(grep -c '^TIMEOUT' "$out/results.tsv")
+[[ $nt -gt ${MIRI_MAX_TIMEOUTS:-8} ]] && { echo "miri: $nt tests hit the time limit and were not checked (allowed: ${MIRI_MAX_TIMEOUTS:-8}): the runner was too loaded for a verdict, or a test needs a reviewed TIMEOUT line"; exit 1; }
+[[ $nt -gt 0 ]] && echo "::warning::miri: $nt tests hit the time limit and were not checked on this run: $(grep '^TIMEOUT' "$out/results.tsv" | cut -f2 | tr '\n' ' ')"
 echo "miri: no undefined behaviour in the tests it can run"

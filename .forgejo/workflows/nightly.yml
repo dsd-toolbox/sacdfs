@@ -26,6 +26,11 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: main, persist-credentials: false}
       - name: cargo miri test --lib, one process per test (pinned nightly); unsupported operations are listed, not silenced
+        env:
+          # This run is the Miri evidence of main and of a release (the candidate gate no longer runs Miri): no test
+          # may go unchecked without a reviewed line. A time-out that is not a TIMEOUT entry of miri-known.tsv fails
+          # it; a run by hand keeps miri.sh's default of 8.
+          MIRI_MAX_TIMEOUTS: "0"
         run: |
           set -o pipefail
           bash .forgejo/gate/miri.sh "$HOME/miri-out" 6 2>&1 | tee "$HOME/miri.log"
