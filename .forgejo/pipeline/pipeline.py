@@ -490,8 +490,8 @@ def cmd_tag(env, major=False):
     tip = tip_info["id"]
     age = None
     try:
-        when = datetime.datetime.fromisoformat(tip_info["timestamp"].replace("Z", "+00:00"))
-        age = max(0.0, (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() / 60)
+        when = datetime.datetime.fromisoformat(tip_info["timestamp"])
+        age = max(0.0, (datetime.datetime.now(datetime.UTC) - when).total_seconds() / 60)
     except (KeyError, ValueError, TypeError, AttributeError):
         pass  # unknown age: no quiet time (a candidate is tagged as before)
     tags = {t["name"]: (t.get("commit") or {}).get("sha") for t in api.pages(f"/repos/{repo}/tags")}
