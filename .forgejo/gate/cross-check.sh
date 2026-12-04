@@ -13,6 +13,7 @@ wrap_dir=$(mktemp -d)
 trap 'rm -rf "$wrap_dir"' EXIT
 zigcc() { # <rust target> <zig target>
     local env=${1//-/_}
+    # shellcheck disable=SC2016  # the wrapper's own $-expressions are meant to stay literal
     # cc-rs adds --target=arm64-apple-macosx, a name zig does not know: drop it, the -target here decides.
     printf '#!/bin/sh\nfor a; do shift; case "$a" in --target=*) ;; *) set -- "$@" "$a" ;; esac; done\nexec zig cc -target %s "$@"\n' "$2" > "$wrap_dir/cc-$1"
     printf '#!/bin/sh\nexec zig ar "$@"\n' > "$wrap_dir/ar-$1"
