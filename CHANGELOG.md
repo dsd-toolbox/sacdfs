@@ -8,6 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Documentation
 
+- A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
 - `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
 - `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
 

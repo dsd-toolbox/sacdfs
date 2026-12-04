@@ -110,13 +110,32 @@ otherwise stated as untested.
 | foobar2000 | 2 | SMB 3 | Windows VM | 0.4.1-rc.1 | Carried over from rc.1 (see [results](#results-041-rc2-gate-2026-11-06)) | Not run on 0.5.0 |
 | JRiver Media Center | 2 | SMB 3 | Windows VM, trial | 0.4.1-rc.1, partial | Carried over from rc.1 (see [results](#results-041-rc2-gate-2026-11-06)) | Not run on 0.5.0 |
 | Kodi, Gerbera (DLNA), Strawberry | 2 | Mount and shares | Containers or VMs | Kodi 21.3 on main (November 2026), Windows WinFsp and SMB; Gerbera and Strawberry **never** | Never run | Not run on 0.5.0 |
-| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder and players **never** | A baseline exists on 0.4.0 (restart and listing counts, `mount_smbfs`, in [#204](https://github.com/dsd-toolbox/sacdfs/issues/204) and [#205](https://github.com/dsd-toolbox/sacdfs/issues/205)); not run on rc.2. Those two issues also record an rc.1 re-run of the same two checks | Not run on 0.5.0 |
+| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder **never**; players scripted ([macOS players](#macos-players)), not yet run | A baseline exists on 0.4.0 (restart and listing counts, `mount_smbfs`, in [#204](https://github.com/dsd-toolbox/sacdfs/issues/204) and [#205](https://github.com/dsd-toolbox/sacdfs/issues/205)); not run on rc.2. Those two issues also record an rc.1 re-run of the same two checks | Not run on 0.5.0 |
 | macOS, native: `sacdfs-nfs` mounted by the Mac's own NFS client (#420). Still to check by hand: the Finder, Quick Look, "Connect to Server" (`nfs://localhost:PORT/`), players (Audirvana, Roon Bridge, Swinsian), sleep and wake, a real login and logout with the launch agent, the Intel archive on a Mac, macOS older than 15, speed against Linux on real discs | 2 | Local NFSv3 on 127.0.0.1 | `tests/macos-nfs.sh` in the release run on GitHub's macOS 26 (Apple Silicon) and macOS 15 (Intel) runners; the rest needs a Mac with a screen (a VM with graphics or a test Mac) | 0.7.0-rc.1: 910 of 910 corpus files identical to Linux, NFC and NFD lookups, writes refused, a read across a restart ([macos.md](install/macos.md)); hand checks above **never** | — | — |
 | Sonos, using the music-library share | 3 | SMB | Needs the maintainer; record its format and protocol limits | **Never** | Never run | Not run on 0.5.0 |
 | Phones and hardware streamers (WiiM, Bluesound, others) | 3 | SMB, NFS, UPnP | No hardware to automate | **Never** | Never run | Not run on 0.5.0 |
 
 Client versions are recorded each run. Tier 1 images are refreshed to current at each candidate;
 a result that changes after a client update is reported as such.
+
+## macOS players
+
+The library import of a free player on macOS is scripted (#625), so that a gate runs it in the
+macOS VM and never by hand: `tests/macos-player-import.sh OUT`, run from a Linux test host, with
+`VM` (ssh target of the VM), `SHARE` (`//user@host/share`) and `SERVER_LOG` (a command that prints
+the server's log, which runs with `RUST_LOG=info,fuser::request=debug`). It mounts the share with
+`mount_smbfs`, mutes the output, imports the WAV files into Music (it comes with macOS and imports
+no DSF) through Music's scripting interface, dismisses first-run sheets through accessibility, and
+compares the track count, titles, artists, albums and embedded pictures with the files' own tags
+(`scripts/player_import.py`). The report adds the macOS and Music versions and the FUSE requests
+of the import per kind (`scripts/fuse_requests.py`). It fails when the library differs from the
+share.
+
+The VM is prepared once: automatic login to the desktop (Music needs a window server), the
+share's password in the login keychain, and Automation (Music, System Events) and Accessibility
+granted to `sshd-keygen-wrapper`. Run it on macOS 27.2 and on macOS 15, and write the result into
+the macOS row of the release's [clients](#clients) table. A second player can be added as one
+function in `player_import.py`; a player that imports DSF is the useful next one.
 
 ## Behaviour: every client
 
