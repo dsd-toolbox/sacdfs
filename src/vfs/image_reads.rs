@@ -123,7 +123,9 @@ mod tests {
     /// An image's new reads fail at once only once [`HUNG_READS_PER_IMAGE`] of its reads are
     /// unfinished past the timeout; reads younger than that, however many, and other images'
     /// reads go on, and the image reads again once one finishes (#241).
+    // Not under Miri: it races a 100 ms real-time timeout, which has no stable result under the interpreter (#80).
     #[test]
+    #[cfg_attr(miri, ignore = "real-time timeout; no stable result under the interpreter")]
     fn an_image_with_reads_hung_past_the_timeout_refuses_new_ones() {
         let path = std::path::Path::new("hung.iso");
         let reads = ImageReads::new(Some(Duration::from_millis(100)));

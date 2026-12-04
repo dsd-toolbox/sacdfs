@@ -6,6 +6,7 @@ Every release from 0.9.0 on publishes `docs/quality/<version>.md`, which measure
 of that release against the previous one.
 
 - [0.9.0](0.9.0.md): `precise` becomes the default filter
+- [0.10.0](0.10.0.md): converter unchanged; not measured
 
 The WAV view is measured with [dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.2
 (commit 3eaec2d, pinned in [suites/sacdfs.toml](../../suites/sacdfs.toml)): the same synthetic
@@ -20,6 +21,16 @@ test suite checks. The figures are what the suite reads; they make no claim abou
 A change of 0.01 dB or more, or a null that is no longer identical, is flagged, and a
 regression blocks the release unless it is accepted and recorded in that version's page and its
 CHANGELOG entry.
+
+## When the converter did not change
+
+If the converter's path is byte for byte the same as in the previous release's tag, the page may
+say so instead of carrying a table: the page names the two tags and shows the empty result of
+`git diff --stat <previous tag> <tag> -- src/pcm.rs examples/dsf_to_wav.rs`, and lists any change
+of a dependency that the converter uses (`cargo tree -p dsd2pcm`). The same synthetic signals through
+identical code give identical output, so a measurement would only repeat the previous page. If the
+converter or one of its dependencies did change, the measurement above is required; a release
+that cannot be measured in the lab is not published until it is, or until the owner changes this rule.
 
 ## See also
 
