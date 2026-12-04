@@ -363,7 +363,9 @@ jobs:
         with: {name: perf, path: gate-out, if-no-files-found: warn}
 
   verdict:
-    runs-on: lab-container
+    # Own runner pool (needs only sh and curl): in run 990 no `lab-container` runner took this job for 26 h while the
+    # long legs were running, so no verdict was posted for a red run. `always()` itself is fine (probe runs 3542, 3544).
+    runs-on: pipeline-small
     if: ${{ always() && inputs.only == '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity, perf]
     steps:
