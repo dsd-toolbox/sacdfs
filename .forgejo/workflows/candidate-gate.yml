@@ -356,7 +356,7 @@ jobs:
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
           { echo "previous $prev $(git rev-parse "$prev^{commit}")"; echo "candidate $(git rev-parse HEAD)"; sha256sum "$HOME/prev/target/release/sacdfs" target/release/sacdfs; uname -r; grep -m1 'model name' /proc/cpuinfo; } | tee ../gate-out/builds.txt
-      - name: Reads, 11 alternating rounds, medians, host load recorded; INVALID when the host was busy
+      - name: Reads, 11 alternating rounds, medians, host load recorded; waits for a quiet host and measures again when it turned busy; INVALID when no attempt was quiet
         run: python3 -I ../gate/.forgejo/gate/perf.py "$HOME/prev/target/release/sacdfs" target/release/sacdfs ../gate-out/perf.json 2>&1 | tee ../gate-out/perf.log
       - uses: actions/upload-artifact@v3
         if: always()
