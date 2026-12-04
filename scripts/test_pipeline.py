@@ -14,6 +14,22 @@ spec.loader.exec_module(pipeline)
 DIFF = "diff --git a/src/x.rs b/src/x.rs\n--- a/src/x.rs\n+++ b/src/x.rs\n@@ -1 +1 @@\n-a\n+b\n"
 
 
+class QuietTime(unittest.TestCase):
+    def rc(self, **kw):
+        commits = [("fix: a", "fix: a")]
+        return pipeline.decide(commits, ["v1.0.0"], [], "1.0.1", "## 1.0.1\n", None, **kw)
+
+    def test_young_tip_waits(self):
+        self.assertEqual(self.rc(quiet=30, age=5)[0], "wait")
+
+    def test_old_tip_tags(self):
+        self.assertEqual(self.rc(quiet=30, age=31), ("rc", "1.0.1"))
+
+    def test_off_or_unknown_age_tags(self):
+        self.assertEqual(self.rc(quiet=0, age=1)[0], "rc")
+        self.assertEqual(self.rc(quiet=30, age=None)[0], "rc")
+
+
 class Classify(unittest.TestCase):
     def test_plain_and_wrapped_subjects(self):
         self.assertEqual(pipeline.classify([("fix: a", "")]), "patch")
