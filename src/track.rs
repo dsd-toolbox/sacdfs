@@ -2525,7 +2525,9 @@ mod tests {
     }
 
     /// Readers not playing wait for a player's decoding, but not for long if it never ends.
+    // Not under Miri: it compares real-time waits with a 50 ms bound, which has no stable result under the interpreter (#80).
     #[test]
+    #[cfg_attr(miri, ignore = "real-time bound; no stable result under the interpreter")]
     fn traffic_yields_to_players_for_a_bounded_time() {
         let t = Arc::new(Traffic::default());
         let start = std::time::Instant::now();
