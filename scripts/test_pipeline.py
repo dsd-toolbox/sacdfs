@@ -89,5 +89,66 @@ class GateTest(unittest.TestCase):
         self.assertNotEqual(self.gate([{"filename": "src/x.rs"}], DIFF), "success")
 
 
+class VerdictTest(unittest.TestCase):
+    GATE, ACCT = "candidate-gate / verdict", "gate-verdict"
+
+    def st(self, i, who, state, ctx=GATE):
+        return {"id": i, "context": ctx, "status": state, "creator": {"login": who}}
+
+    def test_verdict_counts_only_from_the_verdict_account(self):
+        g, a = self.GATE, self.ACCT
+        self.assertIsNone(pipeline.gate_verdict([self.st(1, "gitea-actions", "success")], g, a))
+        self.assertIsNone(pipeline.gate_verdict([{"id": 1, "context": g, "status": "success"}], g, a))
+        mixed = [self.st(1, a, "failure"), self.st(2, "gitea-actions", "success")]
+        self.assertEqual(pipeline.gate_verdict(mixed, g, a), "failure")
+        self.assertEqual(pipeline.gate_verdict([self.st(2, a, "success"), self.st(1, a, "failure")], g, a), "success")
+        self.assertIsNone(pipeline.gate_verdict([self.st(1, a, "success", "other")], g, a))
+
+    def run_tag(self, statuses):
+        """cmd_tag on a stub server where only the verdict statuses vary -> list of POSTed tag names."""
+        posted = []
+        tip = "c" * 40
+
+        class Srv(pipeline.Api):
+            def __init__(self, base, token):
+                pass
+
+            def get(self, path, raw=False):
+                if path.endswith("/statuses?limit=100"):
+                    return statuses
+                if "/compare/" in path:
+                    return {"commits": [{"parents": [1], "commit": {"message": "fix: x"}}]}
+                if "/branches/" in path:
+                    return {"commit": {"id": tip}}
+                return {"default_branch": "main"}
+
+            def pages(self, path):
+                return [{"name": "v1.0.0", "commit": {"sha": "d" * 40}}, {"name": "v1.0.1-rc1", "commit": {"sha": tip}}]
+
+            def file(self, repo, path, ref):
+                if path == "Cargo.toml":
+                    return '[package]\nversion = "1.0.1"\n'
+                if path == "CHANGELOG.md":
+                    return "## 1.0.1\n"
+                return "{}"
+
+            def call(self, method, path, body=None, raw=False):
+                posted.append((body or {}).get("tag_name"))
+                return 201, {}
+
+        old, pipeline.Api = pipeline.Api, Srv
+        try:
+            pipeline.cmd_tag({"API": "x", "TOKEN": "t", "REPO": "o/r"})
+        finally:
+            pipeline.Api = old
+        return posted
+
+    def test_success_from_another_account_makes_no_tag(self):
+        self.assertEqual(self.run_tag([self.st(1, "gitea-actions", "success")]), [])
+
+    def test_success_from_the_verdict_account_makes_the_tag(self):
+        self.assertEqual(self.run_tag([self.st(1, self.ACCT, "success")]), ["v1.0.1"])
+
+
 if __name__ == "__main__":
     unittest.main()
