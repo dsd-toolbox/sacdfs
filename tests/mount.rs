@@ -813,7 +813,13 @@ fn a_restart_on_the_same_path_survives_the_old_sacdfs() {
             drop(f);
             assert!(wait_exit(&mut old_child, "the old sacdfs"));
         }
-        // The old one has exited; the new mount is still there and serving.
+        // The old one has exited. The wait above can be satisfied by the old mount while it has
+        // not yet acted on the signal, so the new one may only now see the path free: wait for
+        // its mount instead of assuming it within a fixed time (0 mounts seen in the lab's
+        // `tests` job under load). Then: the new mount is still there and serving.
+        wait_for("the new mount after the old sacdfs exited", || {
+            fuse_mounts_on(&at) == 1 && std::fs::read(&file).is_ok_and(|d| d == whole)
+        });
         std::thread::sleep(Duration::from_millis(200));
         assert!(new.try_wait().unwrap().is_none(), "the new sacdfs stopped (busy: {busy}): {}", log());
         assert_eq!(fuse_mounts_on(&at), 1, "busy: {busy}");
