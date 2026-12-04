@@ -267,6 +267,12 @@ There are two: the mount that `serve` keeps on purpose (55 bytes in three blocks
 process), and a read of uninitialised memory inside the `nix` crate's `recvmsg` when fuser
 reads fusermount's reply (once per mount, the value is discarded).
 
+The address-sanitizer gate of the lab (LeakSanitizer) reports the first of these as well:
+15 + 16 + 24 bytes allocated in `fuser` 0.18.0 `Mount::new`, in every test that mounts. It is
+the same block, kept on purpose, so nothing is reported upstream and no newer fuser is waited
+for. A gate that runs LeakSanitizer sets `LSAN_OPTIONS=suppressions=scripts/lsan.supp`; the
+file names the one entry and its reason. A leak that is not this block still fails the gate.
+
 **Programs that fail under valgrind (overnight run of 3 to 4 Dec 2026, #100).** In every log
 read, memcheck found no invalid read or write, no use of uninitialised memory and no invalid
 free. Seven test programs were marked failed. None fails in the plain suite. The classification

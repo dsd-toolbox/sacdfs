@@ -12,6 +12,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository (its fingerprint is pinned in the workflow and stated in the guide), every version kept in the repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74.
 
+### Changed
+
+- `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94.
+
 ### Documentation
 
 - The install guide now answers clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) up front: on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB on 445; other platforms keep the port route. Closes #11.
