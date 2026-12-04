@@ -222,10 +222,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_cap_on_all_keys_together() {
-        let l = Limiter::new(Duration::from_millis(300), 3);
+        // Miri runs the 20 calls so slowly that a 300 ms window can end among them.
+        let window = Duration::from_millis(if cfg!(miri) { 5_000 } else { 300 });
+        let l = Limiter::new(window, 3);
         let logged = (0..20).filter(|i| l.failed(&format!("cap-{i}"), format_args!("cap-test {i}"))).count();
         assert_eq!(logged, 3);
-        std::thread::sleep(Duration::from_millis(350));
+        std::thread::sleep(window + Duration::from_millis(50));
         assert!(l.failed("cap-new", format_args!("cap-test after")));
         let after = lines_with("cap-test after");
         assert!(after[0].contains("17 other failed requests"), "{after:?}");
