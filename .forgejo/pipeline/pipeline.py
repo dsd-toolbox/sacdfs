@@ -8,6 +8,7 @@ Environment: TOKEN (status/issue/tag rights), API (http://host/api/v1), REPO (ow
 Config on the base branch: .forgejo/pipeline.json
 {"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict",
 "verdict_account":"gate-verdict"}.
+`github-checks` counts only when the account `mirror_account` (default github-mirror) posted it.
 The gate verdict counts only when the account `verdict_account` posted it (not a job's own token).
 Everything is read through the API; no code of a pull request is run."""
 
@@ -23,6 +24,7 @@ import urllib.request
 FOOT = "\n\n(pipeline step, no agent involved)"
 GATE_DEFAULT = "candidate-gate / verdict"
 VERDICT_ACCOUNT_DEFAULT = "gate-verdict"
+MIRROR_ACCOUNT_DEFAULT = "github-mirror"
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -315,13 +317,14 @@ def github_state(runs, combined):
     return ("running" if running or not runs else "ok"), []
 
 
-def github_from_status(statuses):
+def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
     """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the
     commit status `github-checks` here (the lab's runners share one address and the unauthenticated GitHub limit is
-    60 an hour for all of it). -> (state, names)"""
+    60 an hour for all of it). Only statuses that `account` posted count; any other creator is ignored, so a job's own
+    token cannot release a tag. -> (state, names)"""
     cur = None
     for s in sorted(statuses, key=lambda x: x["id"]):
-        if s["context"] == "github-checks":
+        if s["context"] == "github-checks" and (s.get("creator") or {}).get("login") == account:
             cur = s
     if cur is None:
         return "absent", []
@@ -476,7 +479,7 @@ def cmd_tag(env, major=False):
     changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
     st = api.get(f"/repos/{repo}/commits/{tip}/statuses?limit=100")
     verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-    gh = github_from_status(st) if cfg.get("public") else None
+    gh = github_from_status(st, cfg.get("mirror_account", MIRROR_ACCOUNT_DEFAULT)) if cfg.get("public") else None
     action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh)
     print(action, detail, f"(tip {tip[:8]})")
     if env.get("DRY"):

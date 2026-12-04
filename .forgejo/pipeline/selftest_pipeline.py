@@ -53,6 +53,26 @@ class Selftest(unittest.TestCase):
         self.assertEqual(pl.gate_verdict([st(2, acct, "success"), st(1, acct, "failure")], gate, acct), "success")
         self.assertIsNone(pl.gate_verdict([st(1, acct, "success", "other")], gate, acct))
 
+    def test_github_checks_count_only_from_the_mirror_account(self):
+        def st(i, who, state):
+            return {
+                "id": i,
+                "context": "github-checks",
+                "status": state,
+                "creator": {"login": who},
+                "description": "red: a",
+            }
+
+        m = "github-mirror"
+        self.assertEqual(pl.github_from_status([st(1, "gitea-actions", "success")], m), ("absent", []))
+        self.assertEqual(
+            pl.github_from_status([st(1, m, "failure"), st(2, "gitea-actions", "success")], m), ("red", ["a"])
+        )
+        self.assertEqual(pl.github_from_status([st(1, m, "success")], m), ("ok", []))
+        self.assertEqual(
+            pl.github_from_status([{"id": 1, "context": "github-checks", "status": "success"}], m)[0], "absent"
+        )
+
 
 class StubApi:
     """Records POSTs; `boom` names a call that raises, `get_exc` the exception type of GETs."""
