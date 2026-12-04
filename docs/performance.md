@@ -1881,7 +1881,10 @@ a required check, so it may be path-filtered, and it never fails over a slowdown
   timed: `dst-stereo` and `dst-multichannel` (DST with every optional feature), and `plain-dsd`. Base and head
   alternate, and the order swaps every round; 5 rounds give each build's median and their ratio.
 - **What you see:** a table in the job summary with the medians, their ranges and head / base. A
-  ratio over 1.10 is marked **SLOWER** and adds a warning to the pull request's checks. The
+  ratio over 1.10 is marked **SLOWER**, and adds a warning to the pull request's checks, only when the
+  builds' middle halves (quartiles) do not overlap; over 1.10 with overlap reads *no verdict*. `--cpus LIST`
+  pins the mount and the reader with `taskset`; the candidate gate pins to the performance cores of a hybrid
+  CPU (`PERF_CPUS` overrides). The
   corpus discs are tiny, so reads are dominated by opening each track and the first frames.
 - **How to read it:** an unchanged build gave ratios of 0.92 to 1.03 over 5 runs. So treat a flag as a
   reason to look, not as a measurement: re-run the job, then measure under the benchmark lock.
