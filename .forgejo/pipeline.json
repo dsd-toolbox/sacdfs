@@ -5,7 +5,7 @@
  "need": 1,
  "paths_file": ".forgejo/security-paths",
  "gate": "candidate-gate / verdict",
- "rc_quiet_minutes": 30,
+ "rc_quiet_minutes": 20,
  "changelog": "CHANGELOG.md",
  "public": "dsd-toolbox/sacdfs"
 }
