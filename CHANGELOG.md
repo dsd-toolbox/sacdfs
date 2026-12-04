@@ -8,6 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Documentation
 
+- `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
 - `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
 
 ### Changed
