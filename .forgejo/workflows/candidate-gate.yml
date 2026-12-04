@@ -167,20 +167,30 @@ jobs:
 
   memcheck:
     needs: [pin]
-    name: valgrind memcheck of every test binary, with its positive control
+    name: valgrind memcheck of every test binary (${{ matrix.part }}), with its positive control
     runs-on: lab-fuse
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' memcheck ') }}
-    timeout-minutes: 330
+    # The server ends a task after 3 hours whatever this says, and keeps nothing of it: each part
+    # stays well under that, and each binary has its own timeout inside leak-check.sh.
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: upsample, only: '/upsample-', except: '^$'}
+          - {part: stall, only: '/stall-', except: '^$'}
+          - {part: open_files, only: '/open_files-', except: '^$'}
+          - {part: rest, only: '.', except: '/(upsample|stall|open_files)-'}
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
         with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
-      - run: bash ../gate/.forgejo/gate/memcheck.sh ../gate-out/memcheck
+      - run: bash ../gate/.forgejo/gate/memcheck.sh ../gate-out/memcheck '${{ matrix.only }}' '${{ matrix.except }}'
       - uses: actions/upload-artifact@v3
         if: always()
-        with: {name: memcheck, path: gate-out, if-no-files-found: warn}
+        with: {name: 'memcheck-${{ matrix.part }}', path: gate-out, if-no-files-found: warn}
 
   soak:
     needs: [pin]
