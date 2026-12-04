@@ -24,3 +24,4 @@ index_cache::tests::encode_decode_round_trip	TIMEOUT	compute-heavy under the int
 lookup::fingerprint::tests::the_decimator_passes_low_tones_and_stops_high_ones	TIMEOUT	compute-heavy under the interpreter
 verify::container::tests::dsf_round_trips_any_block_and_channels	TIMEOUT	compute-heavy under the interpreter
 wav::tests::riff_header_fields	TIMEOUT	compute-heavy under the interpreter
+engine::tests::a_failed_conversion_is_an_error_not_a_frame	crossbeam-epoch-0.9.21/src/atomic.rs:200	crossbeam-epoch never frees its global collector records (five allocations, 152 and 384 bytes); a leak report at exit, not a memory error (#84)
