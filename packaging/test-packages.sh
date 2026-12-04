@@ -111,9 +111,10 @@ hashes /mnt/pkg > /tmp/pkg.sha256
 umount /mnt/pkg
 cmp /tmp/ref.sha256 /tmp/pkg.sha256 || fail "hashes differ from the tarball's binary"
 
-# Advisory for now (#72): the upsampled view in the package (x86_64 only, as documented): the
+# Advisory for now (#72): the upsampled view in the package, on every architecture the package
+# is built for (x86_64 and aarch64): the
 # listing of a mount made with --upsample must have a "[DSD128]" folder, or the problem is printed.
-if [[ $(uname -m) == x86_64 ]]; then
+{
     step "upsampled view (advisory)"
     mkdir -p /mnt/ups
     if /usr/bin/sacdfs --upsample dsd128 --upsample-cache /tmp/ups-cache "$images" /mnt/ups 2>/tmp/ups.log; then
@@ -127,7 +128,7 @@ if [[ $(uname -m) == x86_64 ]]; then
         echo "ADVISORY: mount with --upsample failed:"; cat /tmp/ups.log
     fi
     rm -rf /tmp/ups-cache
-fi
+}
 
 step "sacdfs-ctl with the package's settings file"
 cp -p "$conf" /tmp/conf.orig
