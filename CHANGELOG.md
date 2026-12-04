@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
+
 ### Changed
 
 - The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133.
