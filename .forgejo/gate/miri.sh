@@ -7,9 +7,9 @@
 # miri-known.tsv (name, signature, reason: reviewed) with a matching signature is KNOWN, with its reason; a test listed by its own name
 # that passes is FIXED (remove its line), except a TIMEOUT entry, which depends on the runner's load and is counted as PASS-LISTED. A test that is
 # not listed and hits the per-test time limit is TIMEOUT: it was not checked on this runner, which is printed and is not a finding, as long as
-# no more than $MIRI_MAX_TIMEOUTS tests do (default 8, for the per-change and nightly job; more: the runner was too loaded for a verdict,
-# exit 1). The candidate gate sets MIRI_MAX_TIMEOUTS=0: for a release every time-out must be a reviewed TIMEOUT line of
-# miri-known.tsv, so no test goes unchecked unseen. Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
+# no more than $MIRI_MAX_TIMEOUTS tests do (default 8, for a run by hand; more: the runner was too loaded for a verdict, exit 1).
+# The nightly job on main, which is the Miri evidence of a release, sets MIRI_MAX_TIMEOUTS=0: there every time-out must be a
+# reviewed TIMEOUT line of miri-known.tsv, so no test goes unchecked unseen. Exit 1 on any FAIL or FIXED (UB, a new failure, or a listed test failing differently). Pinned nightly: $MIRI_TOOLCHAIN. usage: miri.sh OUTDIR [JOBS]
 # Tests that run under Tree Borrows instead of Stacked Borrows (-Zmiri-tree-borrows), listed in miri-tree-borrows.txt with
 # the reason (#84): crossbeam-epoch 0.9.21 (rayon's queues) is rejected by Stacked Borrows at internal.rs:567
 # (upstream crossbeam-rs/crossbeam#545, fixed in #871, not in a 0.9.x release). Every other test stays on Stacked Borrows.

@@ -6,9 +6,15 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-04
+
 ### Added
 
 - A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository (its fingerprint is pinned in the workflow and stated in the guide), every version kept in the repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74.
+
+### Changed
+
+- `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94.
 
 ### Documentation
 
@@ -19,9 +25,6 @@ All notable changes to sacdfs are recorded here. The format follows
 - A mount that watches its source no longer keeps a record for every image path it has seen: a sweep drops the look and the `EIO` count kept for images that are gone from the folders it reads again, and finds a folder's known subdirectories from one index instead of one scan per changed folder. Closes #556.
 - A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.
 - `sacdfs-win`: the last `sacdfs-win: ...` line of a failed mount now escapes a newline in SOURCE (as `\x0a`), so the message stays on one line, as the log line does (#487).
-
-### Fixed
-
 - **Pre-release checksums name the published files.** GitHub turns `~` into `.` in asset names, so the packages of a pre-release were published as `0.7.0.rc.1` while `SHA256SUMS`, the `.sha256` files and the notes said `0.7.0~rc.1`, and `sha256sum -c` found no file. The release workflow now names the package files with `.` before it writes them. The package metadata is unchanged.
 
 ## [0.10.0] - 2026-11-30
@@ -2424,7 +2427,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0
 [0.10.0-rc.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.2
 [0.9.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.0...v0.9.1
