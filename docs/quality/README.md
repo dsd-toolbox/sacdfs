@@ -7,6 +7,7 @@ of that release against the previous one.
 
 - [0.9.0](0.9.0.md): `precise` becomes the default filter
 - [0.10.0](0.10.0.md): converter unchanged; not measured
+- [0.10.1](0.10.1.md): converter unchanged; not measured
 
 The WAV view is measured with [dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.2
 (commit 3eaec2d, pinned in [suites/sacdfs.toml](../../suites/sacdfs.toml)): the same synthetic

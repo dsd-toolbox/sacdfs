@@ -118,11 +118,16 @@ pub fn set_open_flags(o: &mut OpenOptions, flags: OpenFlags) -> &mut OpenOptions
     if flags.has(OpenFlags::NO_FOLLOW) {
         f |= libc::O_NOFOLLOW;
     }
-    if flags.has(OpenFlags::NON_BLOCK) {
-        f |= libc::O_NONBLOCK;
-    }
-    if flags.has(OpenFlags::NO_CTTY) {
-        f |= libc::O_NOCTTY;
+    // Miri's `open` shim refuses O_NONBLOCK and O_NOCTTY; under the checker the two flags are left off
+    // (they only matter for FIFOs and terminals, which the unit tests do not open).
+    #[cfg(not(miri))]
+    {
+        if flags.has(OpenFlags::NON_BLOCK) {
+            f |= libc::O_NONBLOCK;
+        }
+        if flags.has(OpenFlags::NO_CTTY) {
+            f |= libc::O_NOCTTY;
+        }
     }
     o.custom_flags(f)
 }
