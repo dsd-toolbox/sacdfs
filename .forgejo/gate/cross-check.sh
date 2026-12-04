@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check (no linking, no running) the code a Linux runner cannot run: Windows and macOS.
-#   cross-check.sh windows   core library + the WinFsp front end, x86_64-pc-windows-gnu
+#   cross-check.sh windows   core library + the WinFsp front end, x86_64-pc-windows-gnullvm
 #   cross-check.sh macos     the library, sacdfs, sacdfs-nfs and the tests, both Apple targets
 # C code in dependencies (ring) is compiled with `zig cc`, which carries its own headers for these
 # targets, so no Apple SDK and no MinGW are needed. What this cannot show: that anything links or runs
@@ -23,7 +23,7 @@ zigcc() { # <rust target> <zig target>
 
 case "$what" in
 windows)
-    t=x86_64-pc-windows-gnu
+    t=x86_64-pc-windows-gnullvm
     zigcc "$t" x86_64-windows-gnu
     rustup target add --toolchain 1.99.1 "$t"
     cargo clippy --lib --locked --target "$t" -- -D warnings
