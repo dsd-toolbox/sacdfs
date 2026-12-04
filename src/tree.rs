@@ -27,7 +27,7 @@
 //! first. Their names are found by the walk at mount time; they are looked at (`fstatat`)
 //! when their directory is first listed, and opened when they are.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
@@ -484,8 +484,22 @@ type Looks = HashMap<PathBuf, (u64, Option<SystemTime>, bool)>;
 /// What a look at each image found (SACD or not), with its size and time then: a rescan of
 /// its folder reads nothing of it until one changes (#175). Without it every periodic rescan
 /// would read each image again and keep a sleeping disk awake. One small entry per image
-/// seen; a removed image's stays until the process ends.
+/// seen; a removed image's is dropped by the next sweep of its folder ([`forget_looks`]).
 static LOOKED_AT: Mutex<Option<Looks>> = Mutex::new(None);
+
+/// Whether `p` is directly in one of `dirs` and no longer there.
+fn gone_from(dirs: &HashSet<PathBuf>, p: &Path) -> bool {
+    p.parent().is_some_and(|d| dirs.contains(d)) && fs::symlink_metadata(p).is_err()
+}
+
+/// Drops the look kept at each image directly in one of `dirs` that is gone now, so that a
+/// library whose images come and go does not grow the table for ever.
+fn forget_looks(dirs: &HashSet<PathBuf>) {
+    let mut guard = LOOKED_AT.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(m) = guard.as_mut() {
+        m.retain(|p, _| !gone_from(dirs, p));
+    }
+}
 
 #[cfg(test)]
 thread_local! {
@@ -2152,6 +2166,14 @@ impl Tree {
         }
         let exclude = self.exclude_abs();
         let src = self.source().to_owned();
+        // The known directories by parent: indexed once, not scanned once per changed one.
+        let mut by_parent: HashMap<PathBuf, Vec<(PathBuf, bool)>> = HashMap::new();
+        for (p, (_, f)) in &st.dirs {
+            if let Some(parent) = p.parent() {
+                by_parent.entry(parent.to_owned()).or_default().push((p.clone(), *f));
+            }
+        }
+        let mut reread: HashSet<PathBuf> = HashSet::new();
         for (path, folder) in changed {
             let Some(now) = mtime_of(&path) else {
                 st.dirs.retain(|p, _| !p.starts_with(&path));
@@ -2167,9 +2189,10 @@ impl Tree {
                 rejected: None,
                 stamp: Box::default(),
             };
-            for (p, (_, f)) in &st.dirs {
-                let (Some(parent), Some(name)) = (p.parent(), p.file_name()) else { continue };
-                if parent != path {
+            reread.insert(path.clone());
+            for (p, f) in by_parent.get(&path).map_or(&[][..], Vec::as_slice) {
+                let Some(name) = p.file_name() else { continue };
+                if !st.dirs.contains_key(p) {
                     continue;
                 }
                 let stub = SourceDir {
@@ -2209,6 +2232,10 @@ impl Tree {
                 Err(e) => log::warn!("{}: {e}: not looked at", path.display()),
             }
         }
+        // What was kept for images that are gone from the directories read again.
+        forget_looks(&reread);
+        let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
+        m.retain(|p, _| !gone_from(&reread, p));
     }
 
     /// Total size in bytes of the image files of the source: see [`SourceDir::image_bytes`].
@@ -3547,6 +3574,24 @@ mod tests {
         assert_eq!(names(&t, "Artist/Other"), ["y", "cover.jpg"]);
         assert_eq!(PROBES.with(std::cell::Cell::get), scanned, "the rejected image was read again");
         drop(path);
+    }
+
+    #[test]
+    fn the_look_at_a_removed_image_is_dropped() {
+        // Prune: a sweep of a folder drops what was kept for an image no longer in it.
+        let dir = source(&["Artist/Other/y.iso"]);
+        other_iso(dir.path(), "Artist/Zeros/z.iso");
+        let path = dir.path().join("Artist/Zeros/z.iso");
+        let folder = path.parent().unwrap().to_owned();
+        assert!(!may_be_sacd(&path));
+        let kept = |p: &Path| LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(p));
+        assert!(kept(&path));
+        let dirs: HashSet<PathBuf> = [folder].into_iter().collect();
+        forget_looks(&dirs);
+        assert!(kept(&path), "an image still there was dropped");
+        fs::remove_file(&path).unwrap();
+        forget_looks(&dirs);
+        assert!(!kept(&path), "the look at a removed image was kept");
     }
 
     #[test]
