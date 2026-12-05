@@ -39,6 +39,16 @@ largest single step is set aside (see `step_trend`), threads (by their median an
 short spike may pass `--thread-spike`, never twice that) and open files do not climb, and the
 cache directory plateaus. Exit status 0 on PASS, 1 on FAIL.
 
+`--acoustid-every S` (#296) also runs `sacdfs tags fetch --acoustid` over all the images, out
+of process, every S seconds after the last run ended, against `scripts/mock-lookup.py` on
+loopback (the binary must be built with `--features mock-endpoints`; never the real service),
+with a stand-in for `fpcalc` (it hashes the PCM it is given) unless `--fpcalc` names a real one.
+Each run uses a new tags directory, so every disc is fingerprinted again. Columns `aid_*` count
+the runs, the discs and the run's peak RSS and CPU seconds; the seek reads' time is kept apart
+while a run is going (`seek_*_aid`) and while none is (`seek_*_idle`). FAIL also if a run fails,
+if a run's peak RSS passes `--acoustid-max-rss-mb`, or if the mean seek read while fingerprinting
+is over `--acoustid-slowdown` times the idle one (plus 1 ms).
+
 `--wrap 'heaptrack -o OUT'` (or valgrind massif) runs the main sacdfs under a profiler.
 """
 import argparse
@@ -60,7 +70,10 @@ STOP = threading.Event()
 LOCK = threading.Lock()
 COUNTS = {"bytes": 0, "reads": 0, "read_errors": 0, "err_churn": 0, "err_stall": 0, "err_tags": 0, "err_sidecar": 0,
           "err_unexpected": 0, "churn": 0, "stalls": 0, "stall_fails": 0, "stall_missed": 0,
-          "remounts": 0, "remount_fails": 0}
+          "remounts": 0, "remount_fails": 0,
+          "seek_n_idle": 0, "seek_us_idle": 0, "seek_n_aid": 0, "seek_us_aid": 0,
+          "aid_runs": 0, "aid_fails": 0, "aid_discs": 0, "aid_rss_kb": 0, "aid_cpu_ms": 0}
+AID_ACTIVE = threading.Event()
 
 
 def count(key, n=1):
@@ -278,7 +291,14 @@ def reader(seed, args, state):
                 elif kind < 0.7:  # seeks
                     for _ in range(rnd.randrange(5, 30)):
                         f.seek(rnd.randrange(max(size, 1)))
+                        aid = AID_ACTIVE.is_set()
+                        t = time.monotonic()
                         count("bytes", len(f.read(rnd.choice((4096, 65536, 131072)))))
+                        us = int((time.monotonic() - t) * 1e6)
+                        if aid == AID_ACTIVE.is_set():  # not counted if a run began or ended meanwhile
+                            with LOCK:
+                                COUNTS["seek_n_aid" if aid else "seek_n_idle"] += 1
+                                COUNTS["seek_us_aid" if aid else "seek_us_idle"] += us
                 else:  # a library scan's reads
                     for off, n in ((0, 768 << 10), (size // 2, 36 << 10), (max(size - (33 << 10), 0), 33 << 10)):
                         f.seek(off)
@@ -470,6 +490,88 @@ def stall_once(args, sfs, names):
     else:
         count("stall_fails")
         log(f"stall: not failed by the watchdog: errno {err}, after {took:.1f} s, {held} requests held")
+
+
+FAKE_FPCALC = """#!/bin/sh
+[ "$1" = -version ] && { echo soak-stand-in; exit 0; }
+h=$(cksum | tr ' ' _)
+printf '{"duration": 1.0, "fingerprint": "AQAA%s_%s"}\\n' "${SOAK_AID_ROUND:-0}" "$h"
+"""
+
+
+def acoustid_runner(args, images):
+    """`tags fetch --acoustid` over all the images, again and again, against the mock (#296)."""
+    mock = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve().parent / "mock-lookup.py"),
+                             "--fail-every", str(args.mock_fail_every), "--miss-every", str(args.mock_miss_every)],
+                            stdout=subprocess.PIPE, text=True)
+    try:
+        port = int(mock.stdout.readline().split()[1])
+        fpcalc = args.fpcalc
+        if not fpcalc:
+            fpcalc = args.work / "fpcalc"
+            fpcalc.write_text(FAKE_FPCALC)
+            fpcalc.chmod(0o755)
+        env = dict(os.environ, ACOUSTID_API_KEY="soak-mock-key",
+                   SACDFS_MOCK_ACOUSTID=f"http://127.0.0.1:{port}/v2/lookup",
+                   SACDFS_MOCK_MUSICBRAINZ=f"http://127.0.0.1:{port}/ws/2")
+        n = 0
+        while not STOP.wait(args.acoustid_every):
+            n += 1
+            tags = args.work / f"aid-tags-{n}"
+            tags.mkdir()
+            env["SOAK_AID_ROUND"] = str(n)
+            cmd = [args.sacdfs, "tags", "fetch", "--tags", str(tags), "--acoustid", "--acoustid-budget", "1000000",
+                   "--max-load", "100000", "--fpcalc", str(fpcalc)] + [str(i) for i in images]
+            with open(args.work / f"acoustid-{n}.log", "w") as logf:
+                AID_ACTIVE.set()
+                p = subprocess.Popen(cmd, env=env, stdout=logf, stderr=subprocess.STDOUT)
+                try:
+                    while True:
+                        pid, status, ru = os.wait4(p.pid, os.WNOHANG)
+                        if pid:
+                            break
+                        if STOP.wait(1):
+                            p.send_signal(signal.SIGTERM)
+                            pid, status, ru = os.wait4(p.pid, 0)
+                            break
+                finally:
+                    AID_ACTIVE.clear()
+            p.returncode = os.waitstatus_to_exitcode(status)
+            stopped = STOP.is_set()
+            with LOCK:
+                COUNTS["aid_runs"] += 1
+                COUNTS["aid_fails"] += int(p.returncode != 0 and not stopped)
+                COUNTS["aid_discs"] += 0 if stopped else len(images)
+                COUNTS["aid_rss_kb"] = max(COUNTS["aid_rss_kb"], ru.ru_maxrss)
+                COUNTS["aid_cpu_ms"] += int((ru.ru_utime + ru.ru_stime) * 1000)
+            tail = (args.work / f"acoustid-{n}.log").read_text(errors="replace").strip().splitlines()[-1:]
+            log(f"acoustid run {n}: exit {p.returncode}, peak RSS {ru.ru_maxrss // 1024} MiB, "
+                f"{ru.ru_utime + ru.ru_stime:.0f} CPU s; {' '.join(tail)}")
+            subprocess.run(["rm", "-rf", "--", str(tags)], check=False)
+        with contextlib.suppress(OSError, ValueError):
+            from urllib.request import urlopen
+            with urlopen(f"http://127.0.0.1:{port}/stats", timeout=10) as r:
+                log(f"acoustid mock: {r.read().decode()}")
+    finally:
+        mock.terminate()
+        mock.wait(timeout=30)
+
+
+def acoustid_verdict(last, args):
+    """The lines that fail the run for the `--acoustid-every` part, and one that says how it went."""
+    bad = []
+    if last["aid_fails"]:
+        bad.append(f"acoustid: {last['aid_fails']} of {last['aid_runs']} runs failed (see acoustid-N.log)")
+    if last["aid_rss_kb"] > args.acoustid_max_rss_mb * 1024:
+        bad.append(f"acoustid: peak RSS {last['aid_rss_kb'] // 1024} MiB is over {args.acoustid_max_rss_mb} MiB")
+    idle = last["seek_us_idle"] / last["seek_n_idle"] / 1000 if last["seek_n_idle"] else 0.0
+    aid = last["seek_us_aid"] / last["seek_n_aid"] / 1000 if last["seek_n_aid"] else 0.0
+    if last["seek_n_aid"] and last["seek_n_idle"] and aid > idle * args.acoustid_slowdown + 1:
+        bad.append(f"acoustid: a seek read took {aid:.2f} ms while fingerprinting, {idle:.2f} ms otherwise")
+    note = (f"acoustid: {last['aid_runs']} runs, {last['aid_discs']} discs, peak RSS {last['aid_rss_kb'] // 1024} MiB, "
+            f"{last['aid_cpu_ms'] / 1000:.0f} CPU s; seek read {aid:.2f} ms while fingerprinting "
+            f"({last['seek_n_aid']} reads), {idle:.2f} ms otherwise ({last['seek_n_idle']})")
+    return bad, note
 
 
 def remounter(args):
@@ -736,6 +838,17 @@ def main():
     ap.add_argument("--log-level", default="warn",
                     help="sacdfs's log level (RUST_LOG), in mount.log and remount.log of the work "
                          "directory: warn has every failed request (#339); info or debug say more")
+    ap.add_argument("--acoustid-every", type=float, default=0,
+                    help="seconds between runs of `tags fetch --acoustid` against the mock (0: none); "
+                         "needs a sacdfs built with --features mock-endpoints")
+    ap.add_argument("--fpcalc", type=Path, help="a real fpcalc (default: a stand-in that hashes the PCM)")
+    ap.add_argument("--mock-fail-every", type=int, default=50, help="the mock answers every Nth request with 503")
+    ap.add_argument("--mock-miss-every", type=int, default=0, help="the mock knows no recording for every Nth lookup")
+    ap.add_argument("--acoustid-max-rss-mb", type=float, default=64,
+                    help="most peak RSS of one run, whole process (the decode's heap bound, 32 MiB, is "
+                         "tests/acoustid_memory.rs's)")
+    ap.add_argument("--acoustid-slowdown", type=float, default=2,
+                    help="most ratio of the mean seek read while fingerprinting to the idle one")
     args = ap.parse_args()
     args.sacdfs = str(Path(args.sacdfs).resolve())
     args.stallfs = str(Path(args.stallfs or Path(args.sacdfs).parent / "examples" / "stallfs").resolve())
@@ -774,6 +887,8 @@ def main():
     threads += [threading.Thread(target=f, args=a, daemon=True) for f, a in (
         (refresher, (args, state)), (churner, (args, images, keys)), (staller, (args, stallfs)),
         (remounter, (args,)))]
+    if args.acoustid_every:
+        threads.append(threading.Thread(target=acoustid_runner, args=(args, images), daemon=True))
     for t in threads:
         t.start()
 
@@ -790,6 +905,10 @@ def main():
         main_mount.stop(300)
         stallfs.stop()
     ok, lines = verdict(rows, args)
+    if args.acoustid_every and rows:
+        bad, note = acoustid_verdict(rows[-1], args)
+        lines += bad + [note]
+        ok = ok and not bad
     if not alive:
         ok = False
         lines.append("the main sacdfs exited before the end")

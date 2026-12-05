@@ -14,6 +14,26 @@ use serde_json::Value;
 /// The service. *Why fixed:* a mirror is not asked for, and this keeps what is sent, and to
 /// whom, a single documented answer.
 pub const API: &str = "https://musicbrainz.org/ws/2";
+/// The variable naming a loopback stand-in for [`API`], read only by a build with the
+/// `mock-endpoints` feature ([`endpoint`]).
+pub const MOCK_VAR: &str = "SACDFS_MOCK_MUSICBRAINZ";
+
+/// The address of a service: `fixed`, or in a build with the `mock-endpoints` feature (the soak's,
+/// #296; never a release's) the loopback address in the variable `var`, as
+/// `http://127.0.0.1:PORT`. *Why loopback only:* the stand-in is `scripts/mock-lookup.py` on the
+/// same host; anything else is ignored and the real service is used.
+pub fn endpoint(fixed: &'static str, var: &str) -> std::borrow::Cow<'static, str> {
+    #[cfg(feature = "mock-endpoints")]
+    if let Some(u) = std::env::var(var)
+        .ok()
+        .filter(|u| u.starts_with("http://127.0.0.1:") || u.starts_with("http://[::1]:"))
+    {
+        return std::borrow::Cow::Owned(u.trim_end_matches('/').to_owned());
+    }
+    #[cfg(not(feature = "mock-endpoints"))]
+    let _ = var;
+    std::borrow::Cow::Borrowed(fixed)
+}
 /// Time between two requests, retries included: MusicBrainz asks for one per second at most, and
 /// a request's start is what it counts. As pysacd's client, 10 % over, for a clock's jitter.
 pub const MIN_INTERVAL: Duration = Duration::from_millis(1100);
@@ -69,7 +89,8 @@ impl Http {
     /// A new client. No connection is made until a request is.
     pub fn new() -> Http {
         let config = ureq::Agent::config_builder()
-            .https_only(true)
+            // Plain HTTP only reaches the loopback stand-in of a `mock-endpoints` build ([`endpoint`]).
+            .https_only(!cfg!(feature = "mock-endpoints"))
             .http_status_as_error(false)
             .max_redirects(0)
             .user_agent(user_agent())
@@ -261,7 +282,8 @@ impl<T: Transport> Client<T> {
     }
 
     fn search(&mut self, query: &str) -> Result<Vec<Hit>, Error> {
-        let url = format!("{API}/release?query={}&limit={SEARCH_LIMIT}&fmt=json", encode(query));
+        let api = endpoint(API, MOCK_VAR);
+        let url = format!("{api}/release?query={}&limit={SEARCH_LIMIT}&fmt=json", encode(query));
         match self.json(&url) {
             Ok(v) => Ok(release_hits(&v)),
             Err(Error::NotFound) => Ok(Vec::new()),
@@ -273,7 +295,8 @@ impl<T: Transport> Client<T> {
     /// (`first+last+lead-out+offsets...`). *Why `media-format=all`:* by default it leaves out
     /// formats other than CD, SACD among them.
     pub fn by_toc(&mut self, toc: &str) -> Result<Vec<Hit>, Error> {
-        let url = format!("{API}/discid/-?toc={toc}&media-format=all&cdstubs=no&fmt=json");
+        let api = endpoint(API, MOCK_VAR);
+        let url = format!("{api}/discid/-?toc={toc}&media-format=all&cdstubs=no&fmt=json");
         match self.json(&url) {
             Ok(v) => Ok(release_hits(&v)),
             Err(Error::NotFound) => Ok(Vec::new()),
@@ -286,7 +309,8 @@ impl<T: Transport> Client<T> {
         if !is_mbid(id) {
             return Err(Error::Failed(format!("{id:?} is no release id")));
         }
-        let url = format!("{API}/release/{id}?inc={RELEASE_INC}&fmt=json");
+        let api = endpoint(API, MOCK_VAR);
+        let url = format!("{api}/release/{id}?inc={RELEASE_INC}&fmt=json");
         let v = self.json(&url)?;
         parse_release(&v).ok_or_else(|| Error::Failed(format!("release {id}: malformed response")))
     }

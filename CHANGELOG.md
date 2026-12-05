@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The soak can fingerprint while it serves: `scripts/soak.py --acoustid-every S` runs `tags fetch --acoustid` over its images again and again against a loopback mock of AcoustID and MusicBrainz (`scripts/mock-lookup.py`), and fails on a failed run, a peak resident size over a limit, or seek reads slowed by fingerprinting. It needs a build with the new `mock-endpoints` feature, which no release has. This is the pipeline's soak for `--acoustid`; no run against the real service or over real discs has been made. Refs #296.
+
 ### Fixed
 
 - The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.

@@ -91,6 +91,10 @@ tempfile = "3"
 crossbeam-epoch = "=0.9.21"
 
 [features]
+# The soak's build only (#296), never a release's: SACDFS_MOCK_ACOUSTID and SACDFS_MOCK_MUSICBRAINZ
+# may point the lookups at a loopback stand-in (scripts/mock-lookup.py), over plain HTTP.
+mock-endpoints = []
+
 # `sacdfs-nfs` and `sacdfs::nfs`, the NFS front end (#420): macOS's, and NFS clients' without FUSE.
 nfs = ["dep:tokio", "dep:async-trait", "dep:byteorder", "dep:num-derive", "dep:num-traits"]
 

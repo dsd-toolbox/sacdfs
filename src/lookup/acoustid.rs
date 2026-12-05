@@ -31,6 +31,9 @@ use crate::disc::Disc;
 
 /// The service. Fixed, as MusicBrainz's is: what is sent, and to whom, has one documented answer.
 pub const API: &str = "https://api.acoustid.org/v2/lookup";
+/// The variable naming a loopback stand-in for [`API`] (the whole lookup address), read only by a
+/// build with the `mock-endpoints` feature ([`mb::endpoint`]).
+pub const MOCK_VAR: &str = "SACDFS_MOCK_ACOUSTID";
 /// Time between two requests, retries included. AcoustID allows 3 a second; this keeps under it
 /// with room for a clock's jitter.
 pub const MIN_INTERVAL: Duration = Duration::from_millis(400);
@@ -453,8 +456,9 @@ impl Session {
         if let Some(v) = self.cache.get(&cache_key) {
             return Ok(v.clone());
         }
+        let api = mb::endpoint(API, MOCK_VAR);
         let url = format!(
-            "{API}?client={}&meta={META}&duration={seconds}&fingerprint={}&format=json",
+            "{api}?client={}&meta={META}&duration={seconds}&fingerprint={}&format=json",
             encode(&self.config.key),
             encode(fp)
         );
