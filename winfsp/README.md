@@ -23,7 +23,7 @@ package are unchanged.
 
 | File | What it does |
 |---|---|
-| `src/options.rs` | The command line: the core's shared options (`sacdfs::serve`) plus `--no-kernel-cache`, `--allow-other`, `--no-allow-other`, `--log-file` and `-v`. |
+| `src/options.rs` | The command line: the core's shared options (`sacdfs::serve`) plus `--no-kernel-cache`, `--allow-other[=yes|no]` (`--no-allow-other` still accepted), `--log-file` and `-v`. |
 | `src/names.rs` | Windows names for the core's names: the SFM private-use mapping, bare reserved names, the 255 UTF-16 unit limit, case folding. |
 | `src/paths.rs` | Paths to inodes: each folder's listing kept with its Windows names, lookups in any case, re-listing of folders the core re-reads and the changes found. |
 | `src/ahead.rs` | Read-ahead for small sequential reads, per open file: Windows passes a program's 4 KiB reads through as they are. |

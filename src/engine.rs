@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lru::LruCache;
-use rayon::prelude::*;
 use scarletbook::{DstDecoder, FrameContent, FrameStatus, TrackFrame};
 
+use crate::decode_pool::DecodePool;
 use crate::disc::{Cursor, Disc, ReadError};
 use crate::dsf::{FRAMES_PER_SECOND, MAX_CHANNELS};
 use crate::pcm::{Converter, PcmConfig, SAMPLE_BYTES};
@@ -1063,7 +1063,7 @@ pub struct Engine {
     rates: DecodeRates,
     burst: StartBurst,
     traffic: Arc<crate::track::Traffic>,
-    pool: rayon::ThreadPool,
+    pool: DecodePool,
     pcm: PcmConfig,
     id: u64,
 }
@@ -1110,12 +1110,8 @@ impl Engine {
 
     /// An engine that converts to PCM with `pcm`.
     pub fn with_pcm(threads: usize, cache_bytes: usize, pcm: PcmConfig) -> io::Result<Engine> {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .thread_name(|i| format!("sacdfs-dst-{i}"))
-            .panic_handler(|_| log::error!("a decoder thread panicked"))
-            .build()
-            .map_err(io::Error::other)?;
+        // Idle decoder threads sleep rather than spin (#493): see `decode_pool`.
+        let pool = DecodePool::new(threads, |i| format!("sacdfs-dst-{i}"))?;
         let id = NEXT_ENGINE.fetch_add(1, Ordering::Relaxed);
         Ok(Engine {
             cache: FrameCache::new(cache_bytes),
@@ -1323,14 +1319,14 @@ impl Engine {
         // decodes them, and each PCM frame is converted on the pool as soon as its next
         // neighbour is decoded, so that demultiplexing (serial) and conversion overlap.
         //
-        // *Why `in_place_scope`, not `scope`:* demultiplexing reads the image, which can block
+        // *Why the scope runs on this thread:* demultiplexing reads the image, which can block
         // for as long as the source hangs, and no pool thread may ever wait on the source. With
-        // `scope` this closure ran on a pool thread: it was lost for the hang, and when every
-        // thread was lost, no read of any image could decode. Worse, a pool thread waiting for
+        // rayon's `scope` (before #493) this closure ran on a pool thread: it was lost for the
+        // hang, and when every thread was lost, no read of any image could decode. Worse, a pool thread waiting for
         // its own decoding runs other queued jobs meanwhile, so one could take up a read of the
         // stalled image on top of a healthy read, which then could not return until the source
         // answered: a healthy disc's read failed with `EIO` while another image was hung.
-        self.pool.in_place_scope(|s| -> Result<(), ReadError> {
+        self.pool.scope(|s| -> Result<(), ReadError> {
             let mut dsd: Vec<Arc<Dsd>> = Vec::with_capacity((d1 - d0) as usize);
             let mut next_job = t0;
             let spawn_ready = |dsd: &Vec<Arc<Dsd>>, next_job: &mut u32, run: u32| {
@@ -1354,7 +1350,7 @@ impl Engine {
                     let next = if u < area_end { at(u) } else { None };
                     let cur: Option<Vec<Arc<Dsd>>> = (t..u).map(at).collect();
                     let converted = &converted;
-                    s.spawn(move |_| {
+                    s.spawn(move || {
                         let r = match &cur {
                             Some(cur) => {
                                 self.convert_run(channels, frame_bytes, prev.as_deref(), cur, next.as_deref())
@@ -1541,17 +1537,18 @@ impl Engine {
                     if jobs.iter().any(|j| matches!(j.content, FrameContent::Dst(_))) {
                         let size = group_size(jobs.len(), self.threads(), channels);
                         let groups = in_groups(jobs.into_iter().map(|j| (j, None)).collect(), size);
-                        // `install`: this is the request thread, so a bare `into_par_iter` would
-                        // run on rayon's global pool, with the wrong threads and thread count.
-                        let mut decoded: Vec<Result<(u32, Frame), ReadError>> = self.pool.install(|| {
-                            groups
-                                .into_par_iter()
-                                .flat_map_iter(|g| {
+                        let decoded: Mutex<Vec<Result<(u32, Frame), ReadError>>> = Mutex::default();
+                        self.pool.scope(|s| {
+                            for g in groups {
+                                let decoded = &decoded;
+                                s.spawn(move || {
                                     debug_assert!(self.pool.current_thread_index().is_some());
-                                    decode_group(g, channels)
-                                })
-                                .collect()
+                                    let r = decode_group(g, channels);
+                                    decoded.lock().unwrap_or_else(|p| p.into_inner()).extend(r);
+                                });
+                            }
                         });
+                        let mut decoded = decoded.into_inner().unwrap_or_else(|p| p.into_inner());
                         // A group gives its frames back with those not DST first.
                         decoded.sort_by_key(|r| r.as_ref().map_or(0, |(n, _)| *n));
                         decoded
@@ -1621,7 +1618,7 @@ impl Engine {
         // has until the scope's end, so the open file's cursor stays held (see `Reader`) and
         // a read of these frames waits instead of decoding them twice. *Why not demultiplex
         // first (#210):* the decoder threads then stood idle for it, once per batch.
-        self.pool.in_place_scope(|s| {
+        self.pool.scope(|s| {
             let add = &add;
             let mut spare: Vec<FrameBuf> = Vec::new();
             let mut group = Vec::with_capacity(size);
@@ -1651,14 +1648,14 @@ impl Engine {
                 group.push((job, buf));
                 if group.len() >= size {
                     let g = std::mem::replace(&mut group, Vec::with_capacity(size));
-                    s.spawn(move |_| {
+                    s.spawn(move || {
                         debug_assert!(self.pool.current_thread_index().is_some());
                         add(decode_group(g, channels));
                     });
                 }
             }
             if !group.is_empty() {
-                s.spawn(move |_| {
+                s.spawn(move || {
                     debug_assert!(self.pool.current_thread_index().is_some());
                     add(decode_group(group, channels));
                 });
@@ -1966,6 +1963,26 @@ mod tests {
         }
         assert!(cache.get(&key(0)).is_some(), "the frame nobody gave up is still there");
         assert!(cache.bytes() <= 7 * len);
+    }
+
+    /// A disc whose image now holds another disc loses its cached frames and kept heads; the
+    /// frames of other discs stay, and the byte counts follow (#588).
+    #[test]
+    fn purge_disc_drops_only_that_discs_frames() {
+        let len = 1000;
+        let c = FrameCache::new(40 * len);
+        let other = |i| Key { disc: 2, ..key(i) };
+        for i in 0..6 {
+            c.insert(key(i), frame(len));
+            c.insert(other(i), frame(len));
+        }
+        c.keep((0..2).map(key));
+        c.keep(std::iter::once(other(0)));
+        assert_eq!(c.purge_disc(1), 6);
+        assert!((0..6).all(|i| c.get(&key(i)).is_none()), "a frame of the old disc stayed");
+        assert!((0..6).all(|i| c.get(&other(i)).is_some()), "another disc lost a frame");
+        assert_eq!((c.bytes(), c.lock().head_bytes), (6 * len, len));
+        assert_eq!(c.purge_disc(1), 0);
     }
 
     /// Kept heads outlive a stream of new frames, within half the cap (#456), and count in

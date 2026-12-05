@@ -25,7 +25,15 @@ run() { # LABEL BINARY
     for ((i = 1; i <= N; i++)); do
         s=$(date +%s); "$2" --nocapture > "$out/$1-$i.log" 2>&1; rc=$?; e=$(date +%s)
         printf '%s\t%s\t%s\t%ss\tload %s\n' "$1" "$i" "$([[ $rc == 0 ]] && echo pass || echo FAIL)" "$((e - s))" "$(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "$out/runs.tsv"
-        [[ $rc == 0 ]] || fail=$((fail + 1))
+        if [[ $rc != 0 ]]; then
+            fail=$((fail + 1))
+            # The job log must carry the reason of a failed run (the panic and the thread names), not only the
+            # pass/FAIL line: the artifact is not always read, and a rerun of this gate takes hours.
+            echo "::group::failed run $1 $i (exit $rc): panic lines and the last 60 lines of its log"
+            grep -n -A3 'panicked at' "$out/$1-$i.log" | cut -c1-2000 | head -n 40
+            tail -n 60 "$out/$1-$i.log" | cut -c1-2000
+            echo "::endgroup::"
+        fi
     done
 }
 run quiet "$std"

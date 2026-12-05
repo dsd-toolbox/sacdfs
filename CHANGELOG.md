@@ -6,12 +6,25 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The soak can fingerprint while it serves: `scripts/soak.py --acoustid-every S` runs `tags fetch --acoustid` over its images again and again against a loopback mock of AcoustID and MusicBrainz (`scripts/mock-lookup.py`), and fails on a failed run, a peak resident size over a limit, or seek reads slowed by fingerprinting. It needs a build with the new `mock-endpoints` feature, which no release has. It is run by hand (no workflow passes `--acoustid-every` yet). A build without the feature refuses the mock's variables instead of reaching the real services, and the soak fails when no fingerprinting run finished. No run against the real service or over real discs has been made. Refs #296.
+- The upsampled view (`--upsample`) is compiled in for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86_64: same options and cache. Not yet tested on a Mac: the converter-equality test (`tests/upsample.rs`) now builds there, and the Mac runs and the per-platform memory and cache measurements are still to do. Windows (`sacdfs-win.exe`) still refuses `--upsample`: its cache layer is not written. Refs #23.
+
+### Fixed
+
+- The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
+
 ### Documentation
 
+- A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
+- `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
 - `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
 
 ### Changed
 
+- The DST decoder threads no longer spin while they wait for frames: their pool (`src/decode_pool.rs`, was rayon's) puts an idle thread to sleep at once. On a 20-thread hybrid CPU, spinning idle rayon workers made 6-channel DST reads retire about 3.3T instructions for 1.8T of decoding, and took cycles from the SMT siblings doing the work. Output bytes are unchanged. Refs #493.
+- `sacdfs-win` takes `--allow-other[=yes|no]` as `sacdfs` and `sacdfs-nfs` do, and its `--help` leaves out the tuning options and names docs/options.md instead. `--no-allow-other` still works, hidden, and logs one line naming `--allow-other=no`. (#560)
 - The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133.
 
 ## [0.10.1] - 2026-12-04

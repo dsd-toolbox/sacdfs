@@ -195,6 +195,32 @@ The verdict looks only at what follows the 10-minute warm-up. **PASS** needs all
 
 The exit status is 0 on PASS and 1 on FAIL. `--help` lists the knobs.
 
+**Fingerprinting while serving (`--acoustid-every`, #296).** With `--acoustid-every S` the soak
+also runs `sacdfs tags fetch --acoustid` over all its images, out of process, every S seconds
+after the last run ended, each time into a new tags directory so every disc is fingerprinted
+again. It is meant never to reach AcoustID or MusicBrainz: the binary must be built with
+`cargo build --release --features mock-endpoints`, a feature no release has, which lets
+`SACDFS_MOCK_ACOUSTID` and `SACDFS_MOCK_MUSICBRAINZ` point the lookups at a loopback address,
+and the soak starts `scripts/mock-lookup.py` there. A build without the feature that finds
+either variable set refuses the lookup before any connection (the address it uses is not
+HTTPS), so the wrong binary makes every run fail at once and sends nothing to the real
+services. The soak also fails if no run finished or its fingerprinting thread died. The mock makes each disc whose tracks are
+all fingerprinted a matching release, answers every 50th request with 503
+(`--mock-fail-every`), and can leave lookups unanswered (`--mock-miss-every`). `fpcalc` is a
+stand-in that hashes the PCM it is given, unless `--fpcalc` names Chromaprint's. The run fails
+if a fingerprinting run fails, if its peak resident size passes `--acoustid-max-rss-mb`
+(default 64, the whole process; the decode's own heap bound, 32 MiB, is
+`tests/acoustid_memory.rs`), or if the mean seek read of the mount while fingerprinting is
+over `--acoustid-slowdown` (default 2) times the idle one plus 1 ms. What this does **not**
+cover: the real service, a real application key, and real discs; the corpus's synthetic
+images stand in for them.
+
+```
+cargo build --release --features mock-endpoints --bins --example stallfs
+python3 scripts/soak.py --sacdfs target/release/sacdfs --images tests/corpus/images \
+  --hours 1 --acoustid-every 5 --out soak.tsv
+```
+
 **What the steps are ([#247](https://github.com/dsd-toolbox/sacdfs/issues/247)).** In four
 2.5-hour soaks run side by side on one busy host (three of the same build and one 0.4.1-rc.2),
 the resident size fell in two steps of about 4.5 and 9 MiB at the same two samples in all four,
@@ -258,8 +284,10 @@ any memory error, in sacdfs or a test fails the run. The logs go to
 `target/leak-check/`, one per process, and suppressions to `scripts/leak-check.supp`, each
 with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, for example
 `ONLY='/(mount|stall)-' scripts/leak-check.sh memcheck`; `EXCEPT=REGEX` leaves binaries out, and
-`BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line.
-The candidate gate runs the leg as four parallel jobs (`upsample`, `stall`, `open_files`, the rest).
+`BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line with the
+tail of its `.out` file (the last test started). `SHARD=K/N` runs in each binary only the tests at
+position K modulo N of its `--list`. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
+four shards, `stall` and `open_files` in three, and the other binaries in three.
 
 The suppressions match demangled names (`fun:*fuser*mnt*Mount*new`), not `_ZN...` symbols, so
 they hold under both symbol manglings: the container's Rust used the legacy scheme up to 1.92;

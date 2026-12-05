@@ -59,6 +59,7 @@ jobs:
           sed 's|/usr/local/bin/sacdfs|/bin/true|' deploy/systemd/sacdfs.service > /tmp/sacdfs.service
           systemd-analyze verify /tmp/sacdfs.service
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy --all-targets --locked --features mock-endpoints -- -D warnings
       - run: cargo doc --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
@@ -76,6 +77,7 @@ jobs:
         run: |
           set -o pipefail
           $NOCAP cargo test --locked --features nfs 2>&1 | tee "$HOME/test-output.txt"
+          $NOCAP cargo test --locked --lib --features mock-endpoints lookup:: 2>&1 | tail -n 5
       - name: Only the expected tests skipped
         run: |
           python3 -I scripts/test_check_skips.py
@@ -132,7 +134,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - run: cargo +1.85.0 check --all-targets --locked
-      - run: cargo +1.85.0 check --all-targets --locked --features nfs
+      - run: cargo +1.85.0 check --all-targets --locked --features nfs,mock-endpoints
 
   deny:
     # The name is a required check of the main branch ("ci / cargo-deny (pull_request)"): renaming it makes the server
