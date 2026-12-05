@@ -76,7 +76,7 @@ Directory of tags files (#81), one per disc, named by its disc key (`sacdfs tags
 \fB\-\-musicbrainz\fR[=\fI<LOOKUPS>\fR]
 Look up, on MusicBrainz, discs without a track title, album or artist, in the background, and write what matches to the \-\-tags directory (which must be writable), as `sacdfs tags fetch` does: by barcode or catalogue number, confirmed by track count, durations and ISRCs. Off by default; nothing else in a mount uses the network. At most 1 request per second, once per disc; no client request waits for it.
 
-Takes `=LOOKUPS`, `name`, `durations` or both (`name,durations`), to try more when that finds nothing: `name` also searches by album and artist, from the disc\*(Aqs text or the image\*(Aqs path (sends those names); `durations` also asks by the tracks\*(Aq start times (a disc of 4 tracks or more; sends the times).
+Takes `=LOOKUPS`, `name`, `durations` or both (`name,durations`), to try more when that finds nothing: `name` also searches by album and artist, from the disc\*(Aqs text or the image\*(Aqs path (sends those names); `durations` also asks by the tracks\*(Aq start times (a disc of 4 tracks or more; sends the times); `acoustid` last fingerprints the discs nothing else identifies and asks AcoustID (needs ACOUSTID_API_KEY and Chromaprint\*(Aqs `fpcalc`; sends the fingerprints; at most 20 discs a day, waiting while a client reads audio). Any of them, comma\-separated.
 .TP
 \fB\-\-flatten\fR
 Collapse each chain of folders below the top level that holds a single image into its outermost folder, which then holds the image\*(Aqs Stereo/Multichannel folders

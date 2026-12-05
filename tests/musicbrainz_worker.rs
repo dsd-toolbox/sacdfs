@@ -174,7 +174,7 @@ fn serving_never_waits_for_the_worker() {
     let mut r = Recorded::new(Some(release_for(&image("no-text"))));
     r.gate = Some(Arc::new(Mutex::new(gate)));
     let images = vec![lib.join("disc.iso")];
-    let w = Worker::start(config(&tagsdir, None), client(&r), move || images.clone()).unwrap();
+    let w = Worker::start(config(&tagsdir, None), client(&r), None, move || images.clone()).unwrap();
 
     // The worker is held in its first request from here on.
     common::wait_for("the worker's first request", || r.waiting.load(Ordering::SeqCst));

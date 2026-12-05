@@ -3371,6 +3371,19 @@ through the mount's images and calls the same code as `tags fetch` for each disc
   nothing: it reads TOCs and makes at most 1 request per second. *Alternative:* wait for phase 3.
   *Trade-off:* the in-process AcoustID switch still waits for its soak, and the worker will gain it
   only then.
+- **The in-process AcoustID switch (`--musicbrainz=acoustid`, step 2 of #296).** The worker takes
+  an optional `acoustid::Session` and calls the same `fetch_one` as `tags fetch --acoustid`, so
+  the bounds are that command's: one disc and one `fpcalc` at a time, 120 s of PCM per track, the
+  daily budget and its state in the tags directory (shared with the command), the request pace
+  and retries. Added for the mount: before each track it waits until no client has read audio
+  for 10 s (`Reader::read_traced` notes each read: one monotonic clock read and at most one
+  relaxed store per 100 ms), and a disc the budget leaves out is kept as `deferred` in the
+  worker's state and looked at again after a day rather than 30. *Why per track, not per second
+  of audio:* a track's decode is bounded (120 s of audio, seconds of CPU at nice 19 and idle I/O)
+  and stopping it midway would throw its fingerprint away. *Basis:* the owner accepted the mock
+  soak (`scripts/soak.py --acoustid-every`) as step 1's soak for the pipeline; the real service,
+  an application key and real discs remain unmeasured and are written as such in the user guide
+  and the changelog. *Undo:* drop `acoustid` from `parse_musicbrainz`; nothing else is reached.
 - **AcoustID fingerprinting is not part of 0.6.0 (#185 closed; the rest is #296, milestone Later).**
   The maintainer delegated the split. *Why:* it needs two things that are not code: an AcoustID API key
   (an external account), and a Chromaprint source. The choices are the C library (a new native

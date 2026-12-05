@@ -12,13 +12,16 @@
 //! discs, kept with what became of each disc in the tags directory, so that a restart or the next
 //! day's run goes on where it was; at most 3 requests a second to AcoustID; timeouts on every
 //! request and on `fpcalc`; bounded retries; a stop (Ctrl-C, SIGTERM) between seconds of audio
-//! that writes nothing half done and keeps the state.
+//! that writes nothing half done and keeps the state. In a mount (`--musicbrainz=acoustid`, step
+//! 2 of #296) the worker also waits, before each track, until no client has read audio for
+//! [`QUIET_AFTER_READ`] ([`note_audio_read`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -73,6 +76,56 @@ pub enum Error {
     Stop(String),
 }
 
+/// In a mount: how long after a client's last read of audio fingerprinting may go on.
+pub const QUIET_AFTER_READ: Duration = Duration::from_secs(10);
+
+/// The process's clock base for [`AUDIO_READ_MS`].
+static BASE: OnceLock<Instant> = OnceLock::new();
+/// When a client last read audio, in ms after [`BASE`] plus 1; 0: never.
+static AUDIO_READ_MS: AtomicU64 = AtomicU64::new(0);
+
+fn since_base_ms() -> u64 {
+    BASE.get_or_init(Instant::now).elapsed().as_millis().try_into().unwrap_or(u64::MAX)
+}
+
+/// Notes that a client read audio now: the serving side calls this on every read of a track
+/// file, so it is one clock read and, at most once in 100 ms, one relaxed store.
+pub fn note_audio_read() {
+    let now = since_base_ms().saturating_add(1);
+    let last = AUDIO_READ_MS.load(Ordering::Relaxed);
+    if last == 0 || now.saturating_sub(last) >= 100 {
+        AUDIO_READ_MS.store(now, Ordering::Relaxed);
+    }
+}
+
+/// How long ago a client last read audio; `None`: never in this process.
+pub fn since_audio_read() -> Option<Duration> {
+    match AUDIO_READ_MS.load(Ordering::Relaxed) {
+        0 => None,
+        at => Some(Duration::from_millis((since_base_ms() + 1).saturating_sub(at))),
+    }
+}
+
+/// The key as given, trimmed, if it has the form of an AcoustID key: letters and digits only.
+pub fn checked_key(key: &str) -> Result<String, String> {
+    let key = key.trim();
+    if key.is_empty() || key.len() > 64 || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("the AcoustID key must be letters and digits only".to_owned());
+    }
+    Ok(key.to_owned())
+}
+
+/// Whether `fpcalc` runs (`fpcalc -version`).
+pub fn fpcalc_runs(fpcalc: &Path) -> bool {
+    std::process::Command::new(fpcalc)
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// What the run is given.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -90,6 +143,9 @@ pub struct Config {
     pub backoff: Duration,
     /// Tracks shorter than this, in seconds, are not fingerprinted.
     pub min_seconds: u32,
+    /// In a mount: fingerprinting waits until no client has read audio for this long; `None`
+    /// (`tags fetch`): never waits for that.
+    pub quiet_after_read: Option<Duration>,
 }
 
 impl Config {
@@ -104,6 +160,7 @@ impl Config {
             interval: MIN_INTERVAL,
             backoff: BACKOFF,
             min_seconds: MIN_SECONDS,
+            quiet_after_read: None,
         }
     }
 }
@@ -293,6 +350,11 @@ impl Session {
         }
     }
 
+    /// The flag that stops this session: set, it ends a fingerprint at the next second of audio.
+    pub fn stop_flag(&self) -> Arc<AtomicBool> {
+        self.stop.clone()
+    }
+
     /// Whether the run was told to stop.
     pub fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
@@ -339,23 +401,40 @@ impl Session {
         }
     }
 
-    /// Waits while the load average is over the limit; whether stopped meanwhile.
+    /// Waits while the load average is over the limit, or (in a mount) while a client reads
+    /// audio; whether stopped meanwhile.
     fn wait_for_load(&self, say: &mut dyn FnMut(String)) -> bool {
-        let Some(max) = self.config.max_load else { return self.stopped() };
-        let mut said = false;
+        let (mut said_load, mut said_read) = (false, false);
         loop {
             if self.stopped() {
                 return true;
             }
-            let load = crate::platform::load_average().unwrap_or(0.0);
-            if load <= max {
-                return false;
-            }
-            if !said {
-                say(format!("load average {load:.1} is over {max:.1}: waiting"));
-                said = true;
-            }
-            let until = Instant::now() + LOAD_POLL;
+            let reading = self
+                .config
+                .quiet_after_read
+                .and_then(|q| since_audio_read().filter(|&ago| ago < q).map(|ago| q - ago));
+            let load = self.config.max_load.and_then(|max| {
+                let load = crate::platform::load_average().unwrap_or(0.0);
+                (load > max).then_some((load, max))
+            });
+            let poll = match (reading, load) {
+                (None, None) => return false,
+                (Some(left), _) => {
+                    if !said_read {
+                        say("a client reads audio: waiting".to_owned());
+                        said_read = true;
+                    }
+                    left.max(Duration::from_millis(200))
+                }
+                (None, Some((load, max))) => {
+                    if !said_load {
+                        say(format!("load average {load:.1} is over {max:.1}: waiting"));
+                        said_load = true;
+                    }
+                    LOAD_POLL
+                }
+            };
+            let until = Instant::now() + poll;
             while Instant::now() < until {
                 if self.stopped() {
                     return true;
@@ -568,6 +647,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_audio_read_is_noted() {
+        note_audio_read();
+        assert!(since_audio_read().is_some_and(|ago| ago < Duration::from_secs(5)));
+    }
 
     const REC: &str = "00000000-0000-4000-8000-000000000001";
     const REL: &str = "00000000-0000-4000-8000-0000000000aa";

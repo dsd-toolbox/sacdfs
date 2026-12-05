@@ -1311,6 +1311,8 @@ impl Reader {
         len: u64,
         trace: Option<&mut crate::trace::ReadTrace>,
     ) -> Result<(Vec<u8>, Option<ReadAhead>), ReadError> {
+        // The mount's fingerprinting waits while clients read (#296).
+        crate::lookup::acoustid::note_audio_read();
         let f = &self.file;
         // The image file may hold another disc since this file was listed: then nothing is
         // served, from the cache or the file, so that a read never mixes old and new bytes. A

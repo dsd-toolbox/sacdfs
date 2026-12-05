@@ -17,6 +17,13 @@
 //! image whose size or mtime changes is looked at anew, and a disc without a match is asked again
 //! after [`RETRY_REFUSED`], since MusicBrainz grows. Without a cache directory that is only kept
 //! for the mount's lifetime.
+//!
+//! **Fingerprints, last (`--musicbrainz=acoustid`, step 2 of #296).** With an AcoustID session,
+//! a disc that no other step identifies is fingerprinted on this same thread, with the bounds of
+//! `tags fetch --acoustid` ([`super::acoustid`]): the daily budget and the state in the tags
+//! directory, shared with that command, and a wait before each track while the load average is
+//! over the limit or a client reads audio. A disc left for another day by the budget is asked
+//! again after [`RETRY_DEFERRED`].
 
 use std::collections::HashMap;
 use std::fs;
@@ -27,8 +34,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use super::{
-    Client, Failure, MAX_FAILED_IN_A_ROW, Options, Outcome, Transport, WRITING, fetch_image, now_secs,
-    path_hash, stamp,
+    Client, Failure, MAX_FAILED_IN_A_ROW, Options, Outcome, Transport, WRITING, acoustid, fetch_image_with,
+    now_secs, path_hash, stamp,
 };
 
 /// Wait after the mount before the first pass, so that a scanner's first look at a new mount
@@ -40,6 +47,8 @@ pub const PASS_EVERY: Duration = Duration::from_secs(3600);
 pub const AFTER_STOP: Duration = Duration::from_secs(24 * 3600);
 /// A disc without a confident match is asked again after this long.
 pub const RETRY_REFUSED: Duration = Duration::from_secs(30 * 24 * 3600);
+/// A disc the day's fingerprint budget left out is asked again after this long.
+pub const RETRY_DEFERRED: Duration = Duration::from_secs(24 * 3600);
 /// The first line of the state file.
 const STATE_HEADER: &str = "sacdfs musicbrainz 1";
 
@@ -71,6 +80,8 @@ pub struct PassSummary {
     pub matched: usize,
     /// Images without a confident match.
     pub refused: usize,
+    /// Images left for another day: the fingerprint budget was spent.
+    pub deferred: usize,
     /// Images already looked up (a tags file says so).
     pub done: usize,
     /// Images that failed: unreadable, no answer, or a tags file that doesn't parse.
@@ -87,6 +98,7 @@ enum Settled {
     Complete,
     Matched,
     Refused,
+    Deferred,
 }
 
 impl Settled {
@@ -95,6 +107,7 @@ impl Settled {
             Settled::Complete => "complete",
             Settled::Matched => "matched",
             Settled::Refused => "refused",
+            Settled::Deferred => "deferred",
         }
     }
 
@@ -103,6 +116,7 @@ impl Settled {
             "complete" => Some(Settled::Complete),
             "matched" => Some(Settled::Matched),
             "refused" => Some(Settled::Refused),
+            "deferred" => Some(Settled::Deferred),
             _ => None,
         }
     }
@@ -150,11 +164,16 @@ impl State {
     }
 
     /// Whether `image`, now at `stamp`, needs no look: settled at this size and mtime, and not a
-    /// refusal old enough to ask again.
+    /// refusal (or a disc the budget left out) old enough to ask again.
     fn settled(&self, image: &Path, stamp: (u64, u64), retry: Duration) -> bool {
         self.entries.get(&path_hash(image)).is_some_and(|e| {
+            let age = now_secs().saturating_sub(e.at);
             (e.len, e.mtime) == stamp
-                && (e.how != Settled::Refused || now_secs().saturating_sub(e.at) < retry.as_secs())
+                && match e.how {
+                    Settled::Refused => age < retry.as_secs(),
+                    Settled::Deferred => age < RETRY_DEFERRED.as_secs().min(retry.as_secs()),
+                    Settled::Complete | Settled::Matched => true,
+                }
         })
     }
 
@@ -215,31 +234,47 @@ impl Stop {
 #[derive(Debug)]
 pub struct Worker {
     stop: Arc<Stop>,
+    /// The AcoustID session's stop, if any: it ends a fingerprint at the next second of audio.
+    acoustid_stop: Option<Arc<AtomicBool>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Worker {
     /// Starts the worker on its own thread: it goes through `images()` (called at each pass, so
-    /// that it sees what the mount sees) with `client`.
-    pub fn start<T, F>(config: Config, client: Client<T>, images: F) -> std::io::Result<Worker>
+    /// that it sees what the mount sees) with `client`, and with `acoustid`, if given, fingerprints
+    /// the discs nothing else identifies.
+    pub fn start<T, F>(
+        config: Config,
+        client: Client<T>,
+        acoustid: Option<acoustid::Session>,
+        images: F,
+    ) -> std::io::Result<Worker>
     where
         T: Transport + Send + 'static,
         F: Fn() -> Vec<PathBuf> + Send + 'static,
     {
         let stop = Arc::new(Stop::default());
+        let acoustid_stop = acoustid.as_ref().map(acoustid::Session::stop_flag);
         let s = stop.clone();
         let thread = thread::Builder::new().name("sacdfs-lookup".to_owned()).spawn(move || {
             lower_priority();
-            run(&config, client, images, &s);
+            run(&config, client, acoustid, images, &s);
         })?;
-        Ok(Worker { stop, thread: Some(thread) })
+        Ok(Worker { stop, acoustid_stop, thread: Some(thread) })
+    }
+
+    fn set_stop(&self) {
+        self.stop.set();
+        if let Some(a) = &self.acoustid_stop {
+            a.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Stops the worker at its next wait or disc, after a tags file write under way: nothing half
     /// written is left. A request under way isn't waited for (it may take a minute); the thread
     /// ends with the process.
     pub fn stop(&mut self) {
-        self.stop.set();
+        self.set_stop();
         let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
         super::STOPPING.store(true, Ordering::Relaxed);
         drop(_writing);
@@ -252,7 +287,7 @@ impl Worker {
 
     /// Stops the worker and waits for it: for tests, whose transport never waits.
     pub fn stop_and_join(mut self) {
-        self.stop.set();
+        self.set_stop();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -267,26 +302,47 @@ pub(crate) fn lower_priority() {
     }
 }
 
-fn run<T: Transport>(config: &Config, mut client: Client<T>, images: impl Fn() -> Vec<PathBuf>, stop: &Stop) {
+fn run<T: Transport>(
+    config: &Config,
+    mut client: Client<T>,
+    mut acoustid: Option<acoustid::Session>,
+    images: impl Fn() -> Vec<PathBuf>,
+    stop: &Stop,
+) {
     let mut state = State::load(config.state.clone());
     if stop.wait(config.first_delay) {
         return;
     }
     loop {
-        let (sum, stopped_by_service) = pass(config, &mut client, &images(), &mut state, stop);
+        let (sum, stopped_by_service) =
+            pass(config, &mut client, acoustid.as_mut(), &images(), &mut state, stop);
         state.save();
         log::info!(
-            "musicbrainz: pass done: {} images looked at, {} settled before; {} complete, {} matched, {} without a match, {} looked up before, {} failed; {} requests{}",
+            "musicbrainz: pass done: {} images looked at, {} settled before; {} complete, {} matched, {} without a match, {} left for the fingerprint budget, {} looked up before, {} failed; {} requests{}",
             sum.looked_at,
             sum.settled,
             sum.complete,
             sum.matched,
             sum.refused,
+            sum.deferred,
             sum.done,
             sum.failed,
             sum.requests,
             if sum.cut_short { "; cut short" } else { "" },
         );
+        if let Some(a) = &acoustid {
+            let c = a.counters;
+            log::info!(
+                "acoustid: so far in this mount: {} queued, {} done, {} skipped, {} left for another day; {} tracks, {} requests; {:.1} CPU seconds",
+                c.queued,
+                c.done,
+                c.skipped,
+                c.deferred,
+                c.tracks,
+                c.requests,
+                acoustid::cpu_seconds()
+            );
+        }
         let wait = if stopped_by_service { AFTER_STOP } else { config.pass_every };
         if stop.wait(wait) {
             return;
@@ -298,6 +354,7 @@ fn run<T: Transport>(config: &Config, mut client: Client<T>, images: impl Fn() -
 fn pass<T: Transport>(
     config: &Config,
     client: &mut Client<T>,
+    mut acoustid: Option<&mut acoustid::Session>,
     images: &[PathBuf],
     state: &mut State,
     stop: &Stop,
@@ -322,9 +379,11 @@ fn pass<T: Transport>(
         }
         sum.looked_at += 1;
         let asked = client.requests();
-        let r = fetch_image(&config.tags, image, options, client, |line| {
+        let deferred_before = acoustid.as_ref().map_or(0, |a| a.counters.deferred);
+        let r = fetch_image_with(&config.tags, image, options, client, acoustid.as_deref_mut(), |line| {
             log::info!("musicbrainz: {}", crate::safe_file::printable(&line));
         });
+        let deferred = acoustid.as_ref().is_some_and(|a| a.counters.deferred > deferred_before);
         match r {
             Ok(o) => {
                 failed_in_a_row = 0;
@@ -340,6 +399,10 @@ fn pass<T: Transport>(
                     Outcome::Matched => {
                         sum.matched += 1;
                         Settled::Matched
+                    }
+                    Outcome::Refused if deferred => {
+                        sum.deferred += 1;
+                        Settled::Deferred
                     }
                     Outcome::Refused => {
                         sum.refused += 1;
@@ -403,7 +466,7 @@ fn pass<T: Transport>(
 /// Runs one pass in the calling thread, for tests: what [`Worker`] does at each pass.
 pub fn pass_once<T: Transport>(config: &Config, client: &mut Client<T>, images: &[PathBuf]) -> PassSummary {
     let mut state = State::load(config.state.clone());
-    let (sum, _) = pass(config, client, images, &mut state, &Stop::default());
+    let (sum, _) = pass(config, client, None, images, &mut state, &Stop::default());
     state.save();
     sum
 }
@@ -427,6 +490,22 @@ mod tests {
         assert!(s.settled(Path::new("/images/b.iso"), (1, 2), RETRY_REFUSED));
         assert!(!s.settled(Path::new("/images/b.iso"), (1, 2), Duration::ZERO), "a refusal is retried");
         assert!(!s.settled(Path::new("/images/c.iso"), (1, 2), RETRY_REFUSED));
+    }
+
+    #[test]
+    fn a_disc_the_budget_left_out_is_asked_again_after_a_day() {
+        let d = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let file = d.path().join("musicbrainz");
+        let image = Path::new("/images/a.iso");
+        let mut s = State::load(Some(file.clone()));
+        s.note(image, (10, 20), Settled::Deferred);
+        s.save();
+        let mut s = State::load(Some(file));
+        assert!(s.settled(image, (10, 20), RETRY_REFUSED), "kept across a restart");
+        if let Some(e) = s.entries.get_mut(&path_hash(image)) {
+            e.at -= RETRY_DEFERRED.as_secs();
+        }
+        assert!(!s.settled(image, (10, 20), RETRY_REFUSED), "asked again the next day");
     }
 
     #[test]

@@ -93,7 +93,10 @@ pub struct Options {
     /// Takes `=LOOKUPS`, `name`, `durations` or both (`name,durations`), to try more when that
     /// finds nothing: `name` also searches by album and artist, from the disc's text or the
     /// image's path (sends those names); `durations` also asks by the tracks' start times (a
-    /// disc of 4 tracks or more; sends the times).
+    /// disc of 4 tracks or more; sends the times); `acoustid` last fingerprints the discs
+    /// nothing else identifies and asks AcoustID (needs ACOUSTID_API_KEY and Chromaprint's
+    /// `fpcalc`; sends the fingerprints; at most 20 discs a day, waiting while a client reads
+    /// audio). Any of them, comma-separated.
     #[arg(long, requires = "tags", value_name = "LOOKUPS", num_args = 0..=1, require_equals = true,
           default_missing_value = "", value_parser = parse_musicbrainz)]
     pub musicbrainz: Option<Musicbrainz>,
@@ -190,16 +193,23 @@ pub struct Musicbrainz {
     pub name: bool,
     /// Also ask by the tracks' start times.
     pub durations: bool,
+    /// Last, fingerprint the discs nothing else identifies, with AcoustID (#296).
+    pub acoustid: bool,
 }
 
-/// `--musicbrainz`'s value: empty, `name`, `durations`, or both, comma-separated.
+/// `--musicbrainz`'s value: empty, or any of `name`, `durations` and `acoustid`, comma-separated.
 fn parse_musicbrainz(s: &str) -> Result<Musicbrainz, String> {
     let mut m = Musicbrainz::default();
     for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
         match part.to_ascii_lowercase().as_str() {
             "name" => m.name = true,
             "durations" => m.durations = true,
-            other => return Err(format!("unknown lookup {other:?}: use name, durations or name,durations")),
+            "acoustid" => m.acoustid = true,
+            other => {
+                return Err(format!(
+                    "unknown lookup {other:?}: use any of name, durations and acoustid, comma-separated"
+                ));
+            }
         }
     }
     Ok(m)
@@ -441,6 +451,7 @@ impl Options {
         self.musicbrainz.map(|m| Musicbrainz {
             name: m.name || self.lookup_name,
             durations: m.durations || self.lookup_durations,
+            acoustid: m.acoustid,
         })
     }
 
@@ -649,18 +660,43 @@ pub fn start_background(
                 pass_every: crate::lookup::worker::PASS_EVERY,
             };
             let client = crate::lookup::Client::new(crate::lookup::Http::new());
+            let acoustid = if mb.acoustid { Some(acoustid_session(&config.tags)?) } else { None };
             let images = tree.clone();
             log::info!(
-                "musicbrainz: background lookups on, by number{}{}, from {} s after the mount",
+                "musicbrainz: background lookups on, by number{}{}{}, from {} s after the mount",
                 if mb.name { ", name" } else { "" },
                 if mb.durations { ", durations" } else { "" },
+                if mb.acoustid { ", audio fingerprint (AcoustID)" } else { "" },
                 config.first_delay.as_secs()
             );
-            Some(crate::lookup::worker::Worker::start(config, client, move || images.images())?)
+            Some(crate::lookup::worker::Worker::start(config, client, acoustid, move || images.images())?)
         }
         None => None,
     };
     Ok(Background { tree: tree.clone(), lookups })
+}
+
+/// The mount's AcoustID side (`--musicbrainz=acoustid`, #296): the user's key from
+/// `ACOUSTID_API_KEY` and `fpcalc` from `PATH`, or the mount is refused, as `tags fetch --acoustid`
+/// refuses to run without them. It waits while a client reads audio.
+fn acoustid_session(tags: &Path) -> io::Result<crate::lookup::acoustid::Session> {
+    use crate::lookup::acoustid;
+    let refuse = |m: String| io::Error::new(io::ErrorKind::InvalidInput, m);
+    let key = std::env::var("ACOUSTID_API_KEY").map_err(|_| {
+        refuse("--musicbrainz=acoustid needs an AcoustID application key in ACOUSTID_API_KEY (see docs/user-guide.md, \"Looking tags up\")".to_owned())
+    })?;
+    let key = acoustid::checked_key(&key).map_err(refuse)?;
+    let fpcalc = PathBuf::from("fpcalc");
+    if !acoustid::fpcalc_runs(&fpcalc) {
+        return Err(refuse(
+            "--musicbrainz=acoustid needs Chromaprint's fpcalc on the PATH (Fedora: chromaprint-tools)"
+                .to_owned(),
+        ));
+    }
+    let mut config = acoustid::Config::new(key, fpcalc);
+    config.quiet_after_read = Some(acoustid::QUIET_AFTER_READ);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    Ok(acoustid::Session::new(config, Box::new(crate::lookup::Http::new()), tags, stop))
 }
 
 impl Background {
@@ -771,10 +807,17 @@ mod option_tests {
         assert_eq!(parse(&[]).unwrap().options.musicbrainz_lookups(), None);
         let on = |args: &[&str]| parse(args).unwrap().options.musicbrainz_lookups().unwrap();
         assert_eq!(on(&["--tags=/t", "--musicbrainz"]), Musicbrainz::default());
-        assert_eq!(on(&["--tags=/t", "--musicbrainz=name"]), Musicbrainz { name: true, durations: false });
+        assert_eq!(
+            on(&["--tags=/t", "--musicbrainz=name"]),
+            Musicbrainz { name: true, ..Musicbrainz::default() }
+        );
         assert_eq!(
             on(&["--tags=/t", "--musicbrainz=name,durations"]),
-            Musicbrainz { name: true, durations: true }
+            Musicbrainz { name: true, durations: true, acoustid: false }
+        );
+        assert_eq!(
+            on(&["--tags=/t", "--musicbrainz=durations,acoustid"]),
+            Musicbrainz { durations: true, acoustid: true, ..Musicbrainz::default() }
         );
         assert!(parse(&["--tags=/t", "--musicbrainz=bogus"]).is_err());
         assert!(parse(&["--musicbrainz"]).is_err(), "needs --tags");
@@ -784,7 +827,10 @@ mod option_tests {
     fn the_deprecated_lookup_flags_still_work() {
         let o =
             parse(&["--tags=/t", "--musicbrainz", "--lookup-name", "--lookup-durations"]).unwrap().options;
-        assert_eq!(o.musicbrainz_lookups(), Some(Musicbrainz { name: true, durations: true }));
+        assert_eq!(
+            o.musicbrainz_lookups(),
+            Some(Musicbrainz { name: true, durations: true, acoustid: false })
+        );
         assert!(parse(&["--lookup-name"]).is_err(), "still needs --musicbrainz");
     }
 
