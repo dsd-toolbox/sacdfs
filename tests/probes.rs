@@ -157,7 +157,7 @@ fn probes_are_answered_once() {
             "getfattr -n {name}: {err}"
         );
     };
-    let have_getfattr = Command::new("getfattr").arg("--version").output().is_ok();
+    let have_getfattr = have_tool("getfattr");
     if have_getfattr {
         mount.requests("GETXATTR", || {
             for _ in 0..2 {
