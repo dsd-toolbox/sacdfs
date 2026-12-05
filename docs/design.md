@@ -336,7 +336,7 @@ under 64 MiB at the smallest, on the import replay, with straight reads and seek
   fine for scans and players, not for parallel fast readers); 64 (no faster than 32 anywhere).
   *Trade-off:* a client that re-reads parts of files the kernel has dropped decodes them again
   sooner.
-- *Not changed:* the decoder threads (idle rayon threads cost only their touched stack, a few
+- *Not changed:* the decoder threads (idle decoder threads cost only their touched stack, a few
   KiB each) and the FUSE receive buffers (virtual, not resident). There is no read-ahead
   buffer of its own to drop: read-ahead decodes into the cache.
 
@@ -2443,8 +2443,18 @@ of request threads. Reads go to one pool (`sacdfs-read`, as many threads as deco
 at least 4 and at most 16, growing when busy), lookups, listings, opens and the root's
 attributes to another (`sacdfs-meta`, 4, growing too). A worker decodes, copies or loads, and
 replies, so a slow read or listing never blocks the others. DST frames are decoded, and frames
-converted to PCM, on a separate rayon pool (`--threads`), with `DstDecoder`s and
+converted to PCM, on a separate pool (`--threads`, `src/decode_pool.rs`), with `DstDecoder`s and
 `Converter`s (one per channel count) taken from pools shared by its threads (#150).
+
+- *Why the decoder pool is not a rayon pool (#493):* an idle rayon worker goes on looking for
+  jobs, stealing from the other workers and yielding, for about 32 rounds before it sleeps. The
+  request thread hands the pool frames as it demultiplexes them, so the decoder threads kept
+  running dry: on a 20-thread hybrid CPU, 6-channel DST reads retired about 3.3T instructions for
+  about 1.8T of decoding, and the spinning took cycles from the SMT siblings doing the work. The
+  decoder pool's idle threads sleep on a condition variable at once. Jobs come from one queue in
+  order; a scope (`DecodePool::scope`) runs on the request thread and returns when its jobs
+  have run, carrying a job's panic back to it. *Trade-off:* a job waits for the kernel to wake
+  a sleeping thread, some µs against a frame's decoding of about a millisecond.
 
 - *Why the request pools are not rayon pools:* a rayon worker that waits for another pool
   runs other jobs of its own pool meanwhile, and a second read of the same file would then
@@ -2609,7 +2619,7 @@ lost reply could make endless:
 |---|---|---|
 | A request job queued for a request thread (`mpsc` receive) | a free thread | the pool was fixed: threads blocked on the source starved every later request. Now it grows, and the watchdog bounds the wait |
 | A read waiting for its file's demultiplexer (`Reader::stream`), held by an earlier read or the file's read-ahead | that holder's decode, or its source I/O | bounded unless the holder blocks on the source; the waiter is now failed by the watchdog |
-| A read waiting for the DST pool (`ThreadPool::install` / `scope`) | the decode jobs, which always complete (a panic is carried back to the caller) | no lost wakeup: rayon sets the latch when the jobs end. This audit noted that the PCM path demultiplexed inside the pool, holding a decoder thread on a stalled source, and missed that a thread waiting in the pool can take up such a job on top of another read; the PCM path now demultiplexes on the request thread, so these jobs never wait for the source |
+| A read waiting for the DST pool (`DecodePool::scope`) | the decode jobs, which always complete (a panic is carried back to the caller) | no lost wakeup: each job counts itself done under the scope's lock after it ran, and the scope waits on a condition variable for that count to reach zero. This audit noted that the PCM path demultiplexed inside the pool, holding a decoder thread on a stalled source, and missed that a thread waiting in the pool can take up such a job on top of another read; the PCM path now demultiplexes on the request thread, so these jobs never wait for the source |
 | The frame cache, its slab pool, the open-image cache (`handles`) | short critical sections | none of them is held across source I/O or another wait (the image `stat` and `open` run outside the lock) |
 | Read-ahead | nothing waits for it, except through `Reader::stream` above | |
 | The kernel's own read of a page that a failed or abandoned read-ahead held | the request for it, which the watchdog bounds | |

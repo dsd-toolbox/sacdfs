@@ -25,7 +25,7 @@
 
 use libfuzzer_sys::fuzz_target;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
 mod imp {
     use std::path::PathBuf;
     use std::sync::{Arc, OnceLock};
@@ -175,8 +175,8 @@ mod imp {
 }
 
 fuzz_target!(|data: &[u8]| {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
     imp::run(data);
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos")))]
     let _ = data;
 });

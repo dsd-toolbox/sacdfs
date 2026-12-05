@@ -662,6 +662,8 @@ to mount it.
 
 The upsampled view is in 0.10.0 and later; the 0.9.1 image does not have it.
 
+**Platforms.** Linux x86_64 (0.10.0 and later). macOS, `sacdfs-nfs`, Apple Silicon and Intel: the same options, built in since the version after 0.10.x, not yet tested on a Mac. Windows (`sacdfs-win.exe`): not available, and `--upsample` is refused at start. Linux aarch64: not available.
+
 For a DAC or a listener who prefers DSD128 or DSD256 to DSD64, sacdfs can show each disc's stereo
 area also as DSD128 and DSD256 files, made from the disc's DSD64 by the
 [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) converter (the same bytes as its
