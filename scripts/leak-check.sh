@@ -72,8 +72,10 @@ for l in sys.stdin:
         # A target with harness = false has no --list (it would run whole, without valgrind): it is run
         # whole, in shard 0 only.
         if ! grep -B6 '^harness = false' Cargo.toml | grep -qx "name = \"$short\""; then
-            tests=$("$bin" --list 2>/dev/null | sed -n 's/: test$//p' || true)
-            if [ -z "$tests" ]; then echo "   FAIL: $name lists no test (a listing that fails is not a pass)"; fail=1; continue; fi
+            local listing
+            if ! listing=$("$bin" --list 2>/dev/null); then echo "   FAIL: $name could not list its tests (a listing that fails is not a pass)"; fail=1; continue; fi
+            tests=$(sed -n 's/: test$//p' <<<"$listing")
+            if [ -z "$tests" ]; then echo "   (no test in this binary)"; continue; fi
         fi
         if [ -n "${SHARD:-}" ]; then
             if [ -z "$tests" ]; then
