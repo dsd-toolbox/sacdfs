@@ -19,6 +19,11 @@
 //! - what is not ours (another owner, not a regular file, a symlink, another name) is listed as
 //!   foreign and left alone: it is logged by the caller and never removed.
 //!
+//! **Windows: OFF by default (feature `win-cachefs`).** The code below is not enabled until a
+//! Windows run of its tests passes and the review points are met: an existing folder's DACL is checked,
+//! files are created with an owner-only descriptor, and entries are opened/renamed/removed relative to
+//! the held handle (not by path string). Without the feature Windows refuses the view, as before.
+//!
 //! **Windows (as built; the first design, kept for the record, is this):** the same interface
 //! over a directory handle opened once (`CreateFileW` with `FILE_FLAG_BACKUP_SEMANTICS`, then its
 //! final path checked and the owner compared with the process's token); entries opened relative to
@@ -408,7 +413,7 @@ mod imp {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "win-cachefs"))]
 mod imp {
     use super::*;
     use std::os::windows::ffi::OsStrExt;
@@ -759,7 +764,7 @@ mod imp {
     }
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(unix, all(windows, feature = "win-cachefs"))))]
 mod imp {
     use super::*;
 
@@ -919,7 +924,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, windows, feature = "win-cachefs"))]
 #[allow(clippy::unwrap_used)]
 mod win_tests {
     use super::*;
