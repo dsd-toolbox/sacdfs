@@ -18,10 +18,12 @@
 #
 # Output goes to $OUT (default target/leak-check). ONLY=REGEX (memcheck) runs only the test
 # binaries whose path matches, for example ONLY='/(mount|stall)-'; EXCEPT=REGEX leaves out those
-# that match. BIN_TIMEOUT=SECONDS (default 5400, 0: none) ends one binary that runs longer: it
-# becomes a named FAIL line (a hang or a binary too slow for valgrind) and the run goes on; the tail of
-# its .out file (the last test started) is printed with it. SHARD=K/N (K from 0) runs in each binary only
-# the tests whose position in `--list` is K modulo N, so one binary can be split over several jobs.
+# that match. Each test runs as its own process under valgrind with TEST_TIMEOUT=SECONDS (default 900):
+# a test that runs longer is a FAIL line that names it (a hang, or too slow for valgrind) and the run goes
+# on. Tests named in scripts/leak-check.skip (binary, test, reason; tab-separated) are not run, and say so.
+# A target with `harness = false` runs whole, with BIN_TIMEOUT=SECONDS (default 5400). SHARD=K/N (K from 0)
+# runs in each binary only the tests whose position in `--list` is K modulo N (a whole-binary target: in
+# shard 0), so one binary can be split over several jobs.
 set -euo pipefail
 
 OUT=${OUT:-target/leak-check}
@@ -66,29 +68,59 @@ for l in sys.stdin:
         # mount must not wait behind another test's decoding.
         # A test may fail under valgrind for its timing (it runs some 30 times slower): noted,
         # but the verdict is valgrind's.
-        rc=0
-        local args=(--test-threads=1)
-        if [ -n "${SHARD:-}" ]; then
-            local picked
-            picked=$("$bin" --list 2>/dev/null | sed -n 's/: test$//p' \
-                | awk -v k="${SHARD%/*}" -v n="${SHARD#*/}" '(NR - 1) % n == k')
-            if [ -z "$picked" ]; then echo "   (no test of this binary in shard $SHARD)"; continue; fi
-            echo "   shard $SHARD:" "${picked//$'\n'/ }"
-            mapfile -t names <<<"$picked"
-            args+=(--exact "${names[@]}")
+        local short=${name%-*} tests="" t reason
+        # A target with harness = false has no --list (it would run whole, without valgrind): it is run
+        # whole, in shard 0 only.
+        if ! grep -B6 '^harness = false' Cargo.toml | grep -qx "name = \"$short\""; then
+            tests=$("$bin" --list 2>/dev/null | sed -n 's/: test$//p' || true)
+            if [ -z "$tests" ]; then echo "   FAIL: $name lists no test (a listing that fails is not a pass)"; fail=1; continue; fi
         fi
-        timeout -k 60 "${BIN_TIMEOUT:-5400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" "${args[@]}" >"$OUT/$name.out" 2>&1 || rc=$?
-        if [ $rc = 124 ] || [ $rc = 137 ]; then
-            echo "   FAIL: $name did not finish in ${BIN_TIMEOUT:-5400} s under valgrind (hang or too slow), see $OUT/$name.out"
-            echo "   last lines of $name.out (the last test started is the one that hangs or is slow):"
-            tail -n 15 "$OUT/$name.out" | sed 's/^/   | /'
-            fail=1
-        elif [ $rc != 0 ]; then
-            echo "   (some tests failed under valgrind, see $OUT/$name.out)"
+        if [ -n "${SHARD:-}" ]; then
+            if [ -z "$tests" ]; then
+                if [ "${SHARD%/*}" != 0 ]; then echo "   (runs whole in shard 0, not here)"; continue; fi
+            else
+                tests=$(awk -v k="${SHARD%/*}" -v n="${SHARD#*/}" '(NR - 1) % n == k' <<<"$tests")
+                if [ -z "$tests" ]; then echo "   (no test of this binary in shard $SHARD)"; continue; fi
+            fi
+        fi
+        : >"$OUT/$name.out"
+        if [ -z "$tests" ]; then
+            rc=0
+            timeout -k 60 "${BIN_TIMEOUT:-5400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" >>"$OUT/$name.out" 2>&1 || rc=$?
+            if [ $rc = 124 ] || [ $rc = 137 ]; then
+                echo "   FAIL: $name did not finish in ${BIN_TIMEOUT:-5400} s under valgrind (hang or too slow)"
+                tail -n 15 "$OUT/$name.out" | sed 's/^/   | /'
+                fail=1
+            elif [ $rc != 0 ]; then
+                echo "   (failed under valgrind, see $OUT/$name.out)"
+            fi
+        else
+            # One process per test, each with its own limit: a test that hangs under valgrind is named
+            # and costs TEST_TIMEOUT, not the whole binary's time. scripts/leak-check.skip lists the
+            # tests that are not run here, each with its reason (binary, test, reason; tab-separated).
+            while read -r t; do
+                reason=$(awk -F'\t' -v b="$short" -v t="$t" '$1 == b && $2 == t {print $3; exit}' scripts/leak-check.skip 2>/dev/null || true)
+                if [ -n "$reason" ]; then echo "   skip $t: $reason"; continue; fi
+                rc=0; SECONDS=0
+                timeout -k 30 "${TEST_TIMEOUT:-900}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" --exact "$t" --test-threads=1 >>"$OUT/$name.out" 2>&1 || rc=$?
+                if [ $rc = 124 ] || [ $rc = 137 ]; then
+                    echo "   FAIL: test $t of $short did not finish in ${TEST_TIMEOUT:-900} s under valgrind (hang or too slow)"
+                    tail -n 8 "$OUT/$name.out" | sed 's/^/   | /'
+                    fail=1
+                elif [ $rc != 0 ]; then
+                    echo "   ($t failed under valgrind after $SECONDS s, see $OUT/$name.out)"
+                else
+                    echo "   ok $t ($SECONDS s)"
+                fi
+            done <<<"$tests"
         fi
         if compgen -G "$OUT/$name.*.log" >/dev/null \
             && grep -l "definitely lost: [1-9]\|indirectly lost: [1-9]\|ERROR SUMMARY: [1-9]" "$OUT/$name".*.log; then
             echo "   FAIL: leaks or memory errors in the logs above"
+            # the records themselves, so the job log names the cause
+            grep -l "definitely lost: [1-9]\|indirectly lost: [1-9]\|ERROR SUMMARY: [1-9]" "$OUT/$name".*.log | head -3 | while read -r lf; do
+                grep -v "^==[0-9]*== *$" "$lf" | grep -A34 -m1 "Invalid \|uninitialised\|are definitely lost\|are indirectly lost\|Syscall param" | cut -c1-220 | sed 's/^/   | /'
+            done
             fail=1
         fi
     done <"$OUT/tests.txt"
