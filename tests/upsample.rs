@@ -6,7 +6,7 @@
 //! the size, header and tag known up front must equal what the engine wrote, and no modulator
 //! may have reset.
 
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
