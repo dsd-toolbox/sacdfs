@@ -77,6 +77,7 @@ impl Info {
     }
 }
 
+#[allow(unsafe_code)]
 fn nt_err(status: i32) -> io::Error {
     // SAFETY: a pure conversion of a status code.
     let dos = unsafe { RtlNtStatusToDosError(status) };
