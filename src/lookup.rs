@@ -717,11 +717,24 @@ pub fn fetch_image<T: Transport>(
     image: &Path,
     options: Options,
     client: &mut Client<T>,
+    say: impl FnMut(String),
+) -> Result<Outcome, Failure> {
+    fetch_image_with(dir, image, options, client, None, say)
+}
+
+/// [`fetch_image`], and with `acoustid`, by audio fingerprint when nothing else identifies the
+/// disc: the mount's worker with `--musicbrainz=acoustid` (#296).
+pub fn fetch_image_with<T: Transport>(
+    dir: &Path,
+    image: &Path,
+    options: Options,
+    client: &mut Client<T>,
+    acoustid: Option<&mut acoustid::Session>,
     mut say: impl FnMut(String),
 ) -> Result<Outcome, Failure> {
     let mut sum = Summary::default();
     client.next_disc();
-    fetch_one(dir, image, options, client, None, &mut say, &mut sum)?;
+    fetch_one(dir, image, options, client, acoustid, &mut say, &mut sum)?;
     Ok(if sum.done > 0 {
         Outcome::Done
     } else if sum.complete > 0 {
