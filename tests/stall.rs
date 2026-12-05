@@ -30,12 +30,26 @@ use fuser::{
     MountOption, OpenFlags, ReplyAttr, ReplyEntry, ReplyOpen, Request, Session,
 };
 
+/// How many times longer every time limit of these tests is (see [`common::time_scale`]).
+fn scale() -> u32 {
+    common::time_scale()
+}
+
 /// The request timeout the mount is given.
-const TIMEOUT: Duration = Duration::from_secs(2);
+fn timeout() -> Duration {
+    Duration::from_secs(2) * scale()
+}
 
 /// How much later than the timeout a stalled request may fail: the watchdog checks every
 /// half second at this timeout, and a loaded CI runner is slow.
-const SLACK: Duration = Duration::from_secs(4);
+fn slack() -> Duration {
+    Duration::from_secs(4) * scale()
+}
+
+/// A fixed wait or limit of the test, scaled like the timeouts.
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n) * scale()
+}
 
 fn is_mounted(mountpoint: &Path) -> bool {
     let info = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
@@ -67,7 +81,7 @@ impl Mount {
             .unwrap();
         let start = Instant::now();
         while !is_mounted(&path) {
-            assert!(start.elapsed() < Duration::from_secs(30), "timed out waiting for the mount");
+            assert!(start.elapsed() < ms(30_000), "timed out waiting for the mount");
             std::thread::sleep(Duration::from_millis(20));
         }
         Mount { child: Some(child), path, _dir: dir, _cache: cache }
@@ -192,7 +206,7 @@ impl Stall {
         let s = Stall { state, session: Some(session), dir };
         let start = Instant::now();
         while !s.file().is_file() {
-            assert!(start.elapsed() < Duration::from_secs(30), "timed out waiting for the stall mount");
+            assert!(start.elapsed() < ms(30_000), "timed out waiting for the stall mount");
             std::thread::sleep(Duration::from_millis(20));
         }
         s
@@ -265,7 +279,7 @@ fn a_stalled_image_fails_its_requests_and_holds_up_no_other() {
         std::os::unix::fs::symlink(corpus.join(format!("{id}.iso")), &outer).unwrap();
         std::os::unix::fs::symlink(&outer, src.join(dir).join(format!("{id}.iso"))).unwrap();
     }
-    let secs = TIMEOUT.as_secs().to_string();
+    let secs = timeout().as_secs().to_string();
     let m = Mount::new(&src, &["--request-timeout", &secs, "--index-cache", "off"]);
     let mnt = m.path.clone();
 
@@ -276,13 +290,13 @@ fn a_stalled_image_fails_its_requests_and_holds_up_no_other() {
     let stall = Stall::new();
     stall.stall(&links.join("Unlisted.iso"));
     let dir = mnt.join("Unlisted");
-    let listing = timed(TIMEOUT + SLACK + Duration::from_secs(5), move || {
+    let listing = timed(timeout() + slack() + ms(5000), move || {
         std::fs::read_dir(&dir).and_then(|d| d.collect::<Result<Vec<_>, _>>()).map(|v| v.len())
     });
     let (r, took) = listing.expect("the listing of a stalled image hangs");
     let e = r.expect_err("the listing of a stalled image succeeded");
     assert_eq!(e.raw_os_error(), Some(libc::EIO), "{e}");
-    assert!(took >= TIMEOUT - Duration::from_millis(100) && took < TIMEOUT + SLACK, "failed after {took:?}");
+    assert!(took >= timeout() - ms(100) && took < timeout() + slack(), "failed after {took:?}");
 
     // 2. ... and while its thread is still blocked, the other images answer: a listing
     // and a whole file of one listed already, and the first listing of another.
@@ -291,16 +305,19 @@ fn a_stalled_image_fails_its_requests_and_holds_up_no_other() {
     assert!(data.len() > 92 && &data[..4] == b"DSD ");
     let other = first_dsf(&mnt.join("Other"));
     assert!(std::fs::read(&other).unwrap().len() > 92);
-    assert!(start.elapsed() < TIMEOUT, "other images waited for the stalled one: {:?}", start.elapsed());
+    assert!(start.elapsed() < timeout(), "other images waited for the stalled one: {:?}", start.elapsed());
 
     // 3. A read of a file whose image stalls after it was opened (#72) fails within the
     // timeout too. The image is opened again once its handle is checked against its path
     // (at most once a second), which is what then blocks.
-    stall.stall(&links.join("Listed.iso"));
-    std::thread::sleep(Duration::from_millis(1500));
+    // The file is found before the image stalls: a listing after it may open the image again
+    // (the folder is scanned again once its listing is old enough, which it is when the mount is
+    // slow, as under valgrind), and would then fail like the listing of step 1.
     let file = first_dsf(&mnt.join("Listed"));
     let file = file.parent().unwrap().read_dir().unwrap().map(|e| e.unwrap().path()).max().unwrap_or(file);
-    let read = timed(TIMEOUT + SLACK + Duration::from_secs(5), move || {
+    stall.stall(&links.join("Listed.iso"));
+    std::thread::sleep(ms(1500));
+    let read = timed(timeout() + slack() + ms(5000), move || {
         // Its first frames may be cached from the reads above: read on to the stall.
         std::fs::read(&file)
     });
@@ -310,7 +327,7 @@ fn a_stalled_image_fails_its_requests_and_holds_up_no_other() {
     // Each request fails on its own timeout, but one read by a program can be several
     // requests: the kernel's read-ahead, then the page itself, then the program's retry
     // at the same offset (`read` reads on after a short read).
-    assert!(took < 3 * TIMEOUT + SLACK, "failed after {took:?}");
+    assert!(took < 3 * timeout() + slack(), "failed after {took:?}");
 
     // 4. The other image still reads, start to end, while both stalled threads wait.
     let start = Instant::now();
@@ -319,7 +336,7 @@ fn a_stalled_image_fails_its_requests_and_holds_up_no_other() {
         seen += std::fs::read(e.unwrap().path()).unwrap().len();
     }
     assert!(seen > 0);
-    assert!(start.elapsed() < TIMEOUT + SLACK, "the other image waited: {:?}", start.elapsed());
+    assert!(start.elapsed() < timeout() + slack(), "the other image waited: {:?}", start.elapsed());
 
     stall.release();
     drop(m);
@@ -344,7 +361,7 @@ fn stalled_wav_reads_hold_no_decoder_thread() {
         std::os::unix::fs::symlink(&outer, src.join(dir).join(format!("{id}.iso"))).unwrap();
     }
     // Two decoder threads, as a small NAS has: two stalled reads were enough to take them.
-    let secs = TIMEOUT.as_secs().to_string();
+    let secs = timeout().as_secs().to_string();
     let m = Mount::new(&src, &["--threads", "2", "--request-timeout", &secs, "--index-cache", "off"]);
     let stalled = files_below(&m.path.join("Stalled"), "wav");
     let other_dsf = files_below(&m.path.join("Other"), "dsf");
@@ -354,7 +371,7 @@ fn stalled_wav_reads_hold_no_decoder_thread() {
     let stall = Stall::new();
     stall.stall(&links.join("Stalled.iso"));
     // The image's open handle is checked against its path at most once a second.
-    std::thread::sleep(Duration::from_millis(1500));
+    std::thread::sleep(ms(1500));
 
     // Reads of the stalled image, each on a thread of its own, wait or fail.
     let wedged: Vec<_> = stalled
@@ -366,7 +383,7 @@ fn stalled_wav_reads_hold_no_decoder_thread() {
             })
         })
         .collect();
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(ms(500));
     assert!(wedged.iter().all(|t| !t.is_finished()), "the stalled image's reads did not stall");
 
     // The other image reads on, in both formats, DST decoding included.
@@ -374,10 +391,10 @@ fn stalled_wav_reads_hold_no_decoder_thread() {
     for f in other_wav.iter().take(2).chain(other_dsf.iter().take(2)) {
         let f = f.clone();
         let shown = f.display().to_string();
-        let (r, took) = timed(TIMEOUT + SLACK, move || std::fs::read(f)).expect("a healthy read hangs");
+        let (r, took) = timed(timeout() + slack(), move || std::fs::read(f)).expect("a healthy read hangs");
         assert!(r.is_ok_and(|d| d.len() > 92), "{shown}: a healthy read failed, after {took:?}");
     }
-    assert!(start.elapsed() < TIMEOUT, "the other image waited: {:?}", start.elapsed());
+    assert!(start.elapsed() < timeout(), "the other image waited: {:?}", start.elapsed());
 
     stall.release();
     for t in wedged {
@@ -431,7 +448,7 @@ fn retrying_clients_of_a_stalled_image_leave_threads_to_the_others() {
         std::os::unix::fs::symlink(corpus.join(format!("{id}.iso")), &outer).unwrap();
         std::os::unix::fs::symlink(&outer, src.join(dir).join(format!("{id}.iso"))).unwrap();
     }
-    let secs = TIMEOUT.as_secs().to_string();
+    let secs = timeout().as_secs().to_string();
     let m = Mount::new(&src, &["--threads", "2", "--request-timeout", &secs, "--index-cache", "off"]);
     let pid = m.child.as_ref().unwrap().id();
     let stalled = files_below(&m.path.join("Stalled"), "wav");
@@ -446,7 +463,7 @@ fn retrying_clients_of_a_stalled_image_leave_threads_to_the_others() {
     let stall = Stall::new();
     stall.stall(&links.join("Stalled.iso"));
     // The image's open handle is checked against its path at most once a second.
-    std::thread::sleep(Duration::from_millis(1500));
+    std::thread::sleep(ms(1500));
 
     // Clients read the stalled image's files on, again at once after each error. (On, as a
     // page read once comes from the kernel's cache.)
@@ -464,7 +481,7 @@ fn retrying_clients_of_a_stalled_image_leave_threads_to_the_others() {
                     let t = Instant::now();
                     let r = f.read_at(&mut buf, at);
                     at = (at + buf.len() as u64) % len;
-                    if r.is_err() && t.elapsed() < Duration::from_millis(500) {
+                    if r.is_err() && t.elapsed() < ms(500) {
                         fast_eio.fetch_add(1, Ordering::Relaxed);
                         std::thread::sleep(Duration::from_millis(5));
                     }
@@ -475,22 +492,22 @@ fn retrying_clients_of_a_stalled_image_leave_threads_to_the_others() {
     // Long enough for the clients to have taken more than half of the 64 threads, had nothing
     // stopped them.
     let start = Instant::now();
-    let until = start + 7 * TIMEOUT;
+    let until = start + 7 * timeout();
     // The cap holds once a read fails at once; a second later, any read the kernel sent before
     // that has its thread. Without the cap, no read fails at once: then counted from when it
     // should have held by, the timeout and the watchdog's slack.
-    while fast_eio.load(Ordering::Relaxed) == 0 && start.elapsed() < TIMEOUT + SLACK {
+    while fast_eio.load(Ordering::Relaxed) == 0 && start.elapsed() < timeout() + slack() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let capped = fast_eio.load(Ordering::Relaxed) > 0;
     if capped {
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(ms(1000));
     }
     let at_cap = read_threads(pid);
     let mut most = at_cap;
     while Instant::now() < until {
         most = most.max(read_threads(pid));
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(ms(100));
     }
     // Not one more thread while the clients retry: spare threads only end.
     assert!(
@@ -503,10 +520,10 @@ fn retrying_clients_of_a_stalled_image_leave_threads_to_the_others() {
     let start = Instant::now();
     for f in other {
         let shown = f.display().to_string();
-        let (r, took) = timed(TIMEOUT + SLACK, move || std::fs::read(f)).expect("a healthy read hangs");
+        let (r, took) = timed(timeout() + slack(), move || std::fs::read(f)).expect("a healthy read hangs");
         assert!(r.is_ok_and(|d| d.len() > 92), "{shown}: a healthy read failed, after {took:?}");
     }
-    assert!(start.elapsed() < TIMEOUT, "the other image waited: {:?}", start.elapsed());
+    assert!(start.elapsed() < timeout(), "the other image waited: {:?}", start.elapsed());
 
     stop.store(true, Ordering::Relaxed);
     stall.release();

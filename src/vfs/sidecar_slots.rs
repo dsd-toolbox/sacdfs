@@ -106,7 +106,9 @@ mod tests {
 
     #[test]
     fn slots_are_bounded_and_given_back() {
-        let slots: &'static Slots = Box::leak(Box::new(Slots::new(3)));
+        // A static, not a leaked box: valgrind reports a leaked box as definitely lost.
+        static SLOTS: std::sync::LazyLock<Slots> = std::sync::LazyLock::new(|| Slots::new(3));
+        let slots: &'static Slots = &SLOTS;
         let held: Vec<Slot> = (0..3).map(|_| slots.take().unwrap()).collect();
         assert!(slots.take().is_none());
         drop(held);

@@ -286,14 +286,37 @@ with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, fo
 `ONLY='/(mount|stall)-' scripts/leak-check.sh memcheck`; `EXCEPT=REGEX` leaves binaries out, and
 `BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line with the
 tail of its `.out` file (the last test started). `SHARD=K/N` runs in each binary only the tests at
-position K modulo N of its `--list`. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
+position K modulo N of its `--list`. Each test runs as a process of its own with
+`TEST_TIMEOUT=SECONDS` (default 2400): a test that runs longer is a FAIL line that names it, and the run
+goes on with the next test (`readers_of_one_disc_on_several_threads` of `concurrent` needs about 25 minutes).
+A test that fails under valgrind is a FAIL too, with the end of its output, and so is a valgrind that ends
+on an error of its own: either stops before the end of the test, and the memory after that point was never
+looked at. `scripts/leak-check.skip` lists the tests that are not run under valgrind (binary, test and
+reason, tab-separated); the run prints a `skip` line with the reason for each. There are three, all for
+their speed. `tests/deny_list.rs` is left out whole (valgrind has no seccomp filters).
+
+Four things make the tests run under valgrind as they do without it (found on 5 Dec 2026, #157):
+
+- `--sim-hints=fuse-compatible`. A test that serves a FUSE mount of its own from the test process (the
+  stand-ins for a stalled or failing disk in `stall`, `open_files` and `listing_budget`) and reads it from
+  another thread never finished: valgrind runs one thread at a time and kept its lock during the `statx`
+  of that mount, so the serving thread never ran.
+- `--fair-sched=try` and `SACDFS_TEST_TIME_SCALE` (default 10 in the script; `common::time_scale()` in the
+  tests). sacdfs runs some 30 times slower: with the 2 s request timeout of `stall` the watchdog failed
+  healthy requests, as it must. The tests that set short limits multiply them by the scale.
+- `--max-threads=4000`: `concurrent` starts four threads per disc of the corpus, more than valgrind's 500.
+- A tool that is not installed starts "successfully" under valgrind (the failed exec is not reported to
+  the caller). Tests ask with `common::have_tool`, which looks the tool up and does not start it.
+
+`fpcalc` and `smbd` are not followed: the first is a shell script standing in for Chromaprint's tool (valgrind
+reported the shell's own blocks), the second a copy of `sleep` that must keep its process name. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
 four shards, `stall` and `open_files` in three, and the other binaries in three.
 
 The suppressions match demangled names (`fun:*fuser*mnt*Mount*new`), not `_ZN...` symbols, so
 they hold under both symbol manglings: the container's Rust used the legacy scheme up to 1.92;
 RHEL 10.3's 1.97 and the 1.99 toolchain of the weekly CI run use v0. A suppression written against the mangled name
 stops matching after a toolchain change and fails the run on a block that was never a leak.
-There are two: the mount that `serve` keeps on purpose (55 bytes in three blocks, once per
+There are three: a leak report inside the system's `bash`, the mount that `serve` keeps on purpose (55 bytes in three blocks, once per
 process), and a read of uninitialised memory inside the `nix` crate's `recvmsg` when fuser
 reads fusermount's reply (once per mount, the value is discarded).
 
@@ -302,6 +325,11 @@ The address-sanitizer gate of the lab (LeakSanitizer) reports the first of these
 the same block, kept on purpose, so nothing is reported upstream and no newer fuser is waited
 for. A gate that runs LeakSanitizer sets `LSAN_OPTIONS=suppressions=scripts/lsan.supp`; the
 file names the one entry and its reason. A leak that is not this block still fails the gate.
+
+*The table below is the reading of 3 to 4 Dec 2026, kept for the record. On 5 Dec each program was run and
+its cause found (the list above): `wav` and `probes` asked for a tool that is not installed, `upsample` and
+`mount` were speed, `concurrent` was valgrind's thread limit, and none was a fault of sacdfs. A failed test
+no longer passes the run.*
 
 **Programs that fail under valgrind (overnight run of 3 to 4 Dec 2026, #100).** In every log
 read, memcheck found no invalid read or write, no use of uninitialised memory and no invalid
