@@ -18,7 +18,7 @@
 #
 # Output goes to $OUT (default target/leak-check). ONLY=REGEX (memcheck) runs only the test
 # binaries whose path matches, for example ONLY='/(mount|stall)-'; EXCEPT=REGEX leaves out those
-# that match. Each test runs as its own process under valgrind with TEST_TIMEOUT=SECONDS (default 900):
+# that match. Each test runs as its own process under valgrind with TEST_TIMEOUT=SECONDS (default 2400):
 # a test that runs longer is a FAIL line that names it (a hang, or too slow for valgrind) and the run goes
 # on. Tests named in scripts/leak-check.skip (binary, test, reason; tab-separated) are not run, and say so.
 # A target with `harness = false` runs whole, with BIN_TIMEOUT=SECONDS (default 5400). SHARD=K/N (K from 0)
@@ -49,6 +49,11 @@ for l in sys.stdin:
     # (/usr/local/bin is fine). The tests run the sacdfs that cargo builds under target/, never
     # an installed one; the check below refuses a build directory under those two, where the
     # test binaries and sacdfs would be skipped and the run would pass without looking.
+    # fpcalc is skipped by name: the stand-in of tests/acoustid.rs is a `#!/bin/sh` script in a
+    # temporary folder, so the path that is started is the script's and none of the patterns for the
+    # shell matched it; valgrind followed the shell and reported the shell's own blocks (gate run 7323,
+    # rest-0: 16 to 48 bytes in make_group_command and make_simple_command of /usr/bin/bash). The real
+    # fpcalc is Chromaprint's, not ours either.
     if grep -qE '^/(usr/)?bin/' "$OUT/tests.txt"; then
         echo "memcheck: the test binaries are under /usr/bin or /bin, which valgrind is told to skip" >&2
         return 2
@@ -58,7 +63,7 @@ for l in sys.stdin:
     # shellcheck disable=SC2054 # the commas are inside valgrind's own option values
     local vg=(valgrind --leak-check=full --show-leak-kinds=definite,indirect
         --errors-for-leak-kinds=definite,indirect --trace-children=yes
-        "--trace-children-skip=*fusermount3,*/kill,*/sh,*/bash,*/python3,/usr/bin/*,/bin/*"
+        "--trace-children-skip=*fusermount3,*/kill,*/sh,*/bash,*/python3,*/fpcalc,/usr/bin/*,/bin/*"
         --suppressions=scripts/leak-check.supp --num-callers=30)
     local fail=0
     while read -r bin; do
@@ -104,9 +109,9 @@ for l in sys.stdin:
                 reason=$(awk -F'\t' -v b="$short" -v t="$t" '$1 == b && $2 == t {print $3; exit}' scripts/leak-check.skip 2>/dev/null || true)
                 if [ -n "$reason" ]; then echo "   skip $t: $reason"; continue; fi
                 rc=0; SECONDS=0
-                timeout -k 30 "${TEST_TIMEOUT:-900}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" --exact "$t" --test-threads=1 >>"$OUT/$name.out" 2>&1 || rc=$?
+                timeout -k 30 "${TEST_TIMEOUT:-2400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" --exact "$t" --test-threads=1 >>"$OUT/$name.out" 2>&1 || rc=$?
                 if [ $rc = 124 ] || [ $rc = 137 ]; then
-                    echo "   FAIL: test $t of $short did not finish in ${TEST_TIMEOUT:-900} s under valgrind (hang or too slow)"
+                    echo "   FAIL: test $t of $short did not finish in ${TEST_TIMEOUT:-2400} s under valgrind (hang or too slow)"
                     tail -n 8 "$OUT/$name.out" | sed 's/^/   | /'
                     fail=1
                 elif [ $rc != 0 ]; then

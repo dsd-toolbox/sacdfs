@@ -286,14 +286,21 @@ with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, fo
 `ONLY='/(mount|stall)-' scripts/leak-check.sh memcheck`; `EXCEPT=REGEX` leaves binaries out, and
 `BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line with the
 tail of its `.out` file (the last test started). `SHARD=K/N` runs in each binary only the tests at
-position K modulo N of its `--list`. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
+position K modulo N of its `--list`. Each test runs as a process of its own with
+`TEST_TIMEOUT=SECONDS` (default 2400): a test that runs longer is a FAIL line that names it, and the run
+goes on with the next test (`readers_of_one_disc_on_several_threads` of `concurrent` needs about 15 minutes).
+`scripts/leak-check.skip` lists the tests that are not run under valgrind (binary, test and reason,
+tab-separated); the run prints a `skip` line with the reason for each. There are six: the three tests of
+`stall`, one of `open_files` and one of `listing_budget`, which do not finish under valgrind (cause not
+found, #157), and one of `upsample`, which is too slow for it. `fpcalc` is not followed: the stand-in of
+the acoustid tests is a shell script, and valgrind reported the shell's own blocks. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
 four shards, `stall` and `open_files` in three, and the other binaries in three.
 
 The suppressions match demangled names (`fun:*fuser*mnt*Mount*new`), not `_ZN...` symbols, so
 they hold under both symbol manglings: the container's Rust used the legacy scheme up to 1.92;
 RHEL 10.3's 1.97 and the 1.99 toolchain of the weekly CI run use v0. A suppression written against the mangled name
 stops matching after a toolchain change and fails the run on a block that was never a leak.
-There are two: the mount that `serve` keeps on purpose (55 bytes in three blocks, once per
+There are three: a leak report inside the system's `bash`, the mount that `serve` keeps on purpose (55 bytes in three blocks, once per
 process), and a read of uninitialised memory inside the `nix` crate's `recvmsg` when fuser
 reads fusermount's reply (once per mount, the value is discarded).
 
