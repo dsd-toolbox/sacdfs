@@ -12,6 +12,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod area_data;
+pub mod decode_pool;
 pub mod disc;
 pub mod dsf;
 pub mod engine;

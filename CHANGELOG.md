@@ -18,6 +18,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Changed
 
+- The DST decoder threads no longer spin while they wait for frames: their pool (`src/decode_pool.rs`, was rayon's) puts an idle thread to sleep at once. On a 20-thread hybrid CPU, spinning idle rayon workers made 6-channel DST reads retire about 3.3T instructions for 1.8T of decoding, and took cycles from the SMT siblings doing the work. Output bytes are unchanged. Refs #493.
 - `sacdfs-win` takes `--allow-other[=yes|no]` as `sacdfs` and `sacdfs-nfs` do, and its `--help` leaves out the tuning options and names docs/options.md instead. `--no-allow-other` still works, hidden, and logs one line naming `--allow-other=no`. (#560)
 - The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133.
 
