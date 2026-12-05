@@ -15,7 +15,7 @@ use serde_json::Value;
 /// whom, a single documented answer.
 pub const API: &str = "https://musicbrainz.org/ws/2";
 /// The variable naming a loopback stand-in for [`API`], read only by a build with the
-/// `mock-endpoints` feature ([`endpoint`]).
+/// `mock-endpoints` feature (`endpoint`).
 pub const MOCK_VAR: &str = "SACDFS_MOCK_MUSICBRAINZ";
 
 /// The address of a service: `fixed`, or in a build with the `mock-endpoints` feature (the soak's,

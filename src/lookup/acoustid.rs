@@ -32,7 +32,7 @@ use crate::disc::Disc;
 /// The service. Fixed, as MusicBrainz's is: what is sent, and to whom, has one documented answer.
 pub const API: &str = "https://api.acoustid.org/v2/lookup";
 /// The variable naming a loopback stand-in for [`API`] (the whole lookup address), read only by a
-/// build with the `mock-endpoints` feature ([`mb::endpoint`]).
+/// build with the `mock-endpoints` feature (`mb::endpoint`).
 pub const MOCK_VAR: &str = "SACDFS_MOCK_ACOUSTID";
 /// Time between two requests, retries included. AcoustID allows 3 a second; this keeps under it
 /// with room for a clock's jitter.
