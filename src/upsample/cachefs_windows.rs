@@ -395,7 +395,7 @@ impl CacheDir {
             RootDirectory: self.root.as_raw_handle(),
             ObjectName: &raw mut us,
             Attributes: OBJ_CASE_INSENSITIVE,
-            SecurityDescriptor: sd,
+            SecurityDescriptor: sd.cast_const().cast(),
             SecurityQualityOfService: std::ptr::null_mut(),
         };
         let mut h: HANDLE = std::ptr::null_mut();
