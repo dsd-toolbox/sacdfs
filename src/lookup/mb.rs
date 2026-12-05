@@ -22,18 +22,37 @@ pub const MOCK_VAR: &str = "SACDFS_MOCK_MUSICBRAINZ";
 /// #296; never a release's) the loopback address in the variable `var`, as
 /// `http://127.0.0.1:PORT`. *Why loopback only:* the stand-in is `scripts/mock-lookup.py` on the
 /// same host; anything else is ignored and the real service is used.
+///
+/// *Fails closed:* a build without the feature that finds `var` set returns an address no client
+/// can reach (a scheme that is not HTTPS, refused before any connection), so a soak run with the
+/// wrong binary sends nothing to the real service.
 pub fn endpoint(fixed: &'static str, var: &str) -> std::borrow::Cow<'static, str> {
     #[cfg(feature = "mock-endpoints")]
-    if let Some(u) = std::env::var(var)
-        .ok()
-        .filter(|u| u.starts_with("http://127.0.0.1:") || u.starts_with("http://[::1]:"))
-    {
+    if let Some(u) = std::env::var(var).ok().filter(|u| is_loopback_base(u)) {
         return std::borrow::Cow::Owned(u.trim_end_matches('/').to_owned());
     }
     #[cfg(not(feature = "mock-endpoints"))]
-    let _ = var;
+    if std::env::var_os(var).is_some() {
+        return std::borrow::Cow::Borrowed(REFUSED);
+    }
     std::borrow::Cow::Borrowed(fixed)
 }
+
+/// What [`endpoint`] returns in a build without `mock-endpoints` when the stand-in's variable is set.
+#[cfg(not(feature = "mock-endpoints"))]
+const REFUSED: &str = "refused://this-build-has-no-mock-endpoints";
+
+/// `http://127.0.0.1:PORT` or `http://[::1]:PORT`, then nothing or a path: the host is the one
+/// before the port, with no user information (`@`) that would make it another.
+#[cfg(any(feature = "mock-endpoints", test))]
+fn is_loopback_base(u: &str) -> bool {
+    let Some(rest) = u.strip_prefix("http://127.0.0.1:").or_else(|| u.strip_prefix("http://[::1]:")) else {
+        return false;
+    };
+    let (port, path) = rest.split_once('/').unwrap_or((rest, ""));
+    !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit()) && !path.contains('@')
+}
+
 /// Time between two requests, retries included: MusicBrainz asks for one per second at most, and
 /// a request's start is what it counts. As pysacd's client, 10 % over, for a clock's jitter.
 pub const MIN_INTERVAL: Duration = Duration::from_millis(1100);
@@ -512,6 +531,19 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
+
+    #[test]
+    fn loopback_base_accepts_only_a_loopback_host_and_port() {
+        assert!(is_loopback_base("http://127.0.0.1:8080"));
+        assert!(is_loopback_base("http://127.0.0.1:8080/ws/2"));
+        assert!(is_loopback_base("http://[::1]:9/v2/lookup"));
+        assert!(!is_loopback_base("http://127.0.0.1:1@other.host/"));
+        assert!(!is_loopback_base("http://127.0.0.1:1@other.host"));
+        assert!(!is_loopback_base("http://127.0.0.1:80x/"));
+        assert!(!is_loopback_base("http://127.0.0.1:/"));
+        assert!(!is_loopback_base("http://127.0.0.1.evil.host:80/"));
+        assert!(!is_loopback_base("https://127.0.0.1:80/"));
+    }
 
     const ID: &str = "cc39cc1a-b2e4-4bb9-b094-718a4d8253e6";
 

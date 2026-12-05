@@ -245,5 +245,49 @@ class Swapped(unittest.TestCase):
         self.assertFalse(run(rows)[0])
 
 
+class AcoustidVerdict(unittest.TestCase):
+    """A fingerprinting part that never ran, or whose runner died, must not read as a pass (#296)."""
+
+    def row(self, **kw):
+        r = {"aid_runs": 3, "aid_fails": 0, "aid_discs": 12, "aid_rss_kb": 20 * MIB, "aid_cpu_ms": 1000,
+             "seek_n_idle": 10, "seek_us_idle": 1000, "seek_n_aid": 10, "seek_us_aid": 1000}
+        r.update(kw)
+        return r
+
+    def a(self):
+        return args(acoustid_max_rss_mb=64, acoustid_slowdown=2)
+
+    def setUp(self):
+        soak.AID_ERRORS.clear()
+        self.addCleanup(soak.AID_ERRORS.clear)
+
+    def test_good_run_passes(self):
+        self.assertEqual(soak.acoustid_verdict(self.row(), self.a())[0], [])
+
+    def test_no_run_finished_fails(self):
+        bad, _ = soak.acoustid_verdict(self.row(aid_runs=0, aid_discs=0), self.a())
+        self.assertTrue(any("no run finished" in b for b in bad), bad)
+
+    def test_only_a_stopped_run_fails(self):
+        bad, _ = soak.acoustid_verdict(self.row(aid_runs=1, aid_discs=0), self.a())
+        self.assertTrue(bad)
+
+    def test_recorded_runner_error_fails(self):
+        soak.AID_ERRORS.append("IndexError: list index out of range")
+        bad, _ = soak.acoustid_verdict(self.row(), self.a())
+        self.assertTrue(any("runner failed" in b for b in bad), bad)
+
+    def test_runner_records_an_exception(self):
+        def boom(*_):
+            raise OSError("no mock")
+        orig = soak.acoustid_run
+        soak.acoustid_run = boom
+        try:
+            soak.acoustid_runner(None, [])
+        finally:
+            soak.acoustid_run = orig
+        self.assertEqual(len(soak.AID_ERRORS), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

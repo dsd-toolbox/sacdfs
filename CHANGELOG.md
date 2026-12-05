@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
-- The soak can fingerprint while it serves: `scripts/soak.py --acoustid-every S` runs `tags fetch --acoustid` over its images again and again against a loopback mock of AcoustID and MusicBrainz (`scripts/mock-lookup.py`), and fails on a failed run, a peak resident size over a limit, or seek reads slowed by fingerprinting. It needs a build with the new `mock-endpoints` feature, which no release has. This is the pipeline's soak for `--acoustid`; no run against the real service or over real discs has been made. Refs #296.
+- The soak can fingerprint while it serves: `scripts/soak.py --acoustid-every S` runs `tags fetch --acoustid` over its images again and again against a loopback mock of AcoustID and MusicBrainz (`scripts/mock-lookup.py`), and fails on a failed run, a peak resident size over a limit, or seek reads slowed by fingerprinting. It needs a build with the new `mock-endpoints` feature, which no release has. It is run by hand (no workflow passes `--acoustid-every` yet). A build without the feature refuses the mock's variables instead of reaching the real services, and the soak fails when no fingerprinting run finished. No run against the real service or over real discs has been made. Refs #296.
 
 ### Fixed
 

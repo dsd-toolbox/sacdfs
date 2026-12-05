@@ -41,7 +41,8 @@ cache directory plateaus. Exit status 0 on PASS, 1 on FAIL.
 
 `--acoustid-every S` (#296) also runs `sacdfs tags fetch --acoustid` over all the images, out
 of process, every S seconds after the last run ended, against `scripts/mock-lookup.py` on
-loopback (the binary must be built with `--features mock-endpoints`; never the real service),
+loopback (the binary must be built with `--features mock-endpoints`; a build without it refuses the mock's
+variables, so its runs fail without a request to the real service),
 with a stand-in for `fpcalc` (it hashes the PCM it is given) unless `--fpcalc` names a real one.
 Each run uses a new tags directory, so every disc is fingerprinted again. Columns `aid_*` count
 the runs, the discs and the run's peak RSS and CPU seconds; the seek reads' time is kept apart
@@ -499,7 +500,19 @@ printf '{"duration": 1.0, "fingerprint": "AQAA%s_%s"}\\n' "${SOAK_AID_ROUND:-0}"
 """
 
 
+AID_ERRORS = []  # what ended `acoustid_runner` early; the verdict fails on it
+
+
 def acoustid_runner(args, images):
+    """`acoustid_run`, with any exception recorded for the verdict instead of lost with the thread."""
+    try:
+        acoustid_run(args, images)
+    except BaseException as e:  # noqa: BLE001 - a dead thread must not read as a pass
+        AID_ERRORS.append(f"{type(e).__name__}: {e}")
+        log(f"acoustid runner failed: {AID_ERRORS[-1]}")
+
+
+def acoustid_run(args, images):
     """`tags fetch --acoustid` over all the images, again and again, against the mock (#296)."""
     mock = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve().parent / "mock-lookup.py"),
                              "--fail-every", str(args.mock_fail_every), "--miss-every", str(args.mock_miss_every)],
@@ -559,7 +572,11 @@ def acoustid_runner(args, images):
 
 def acoustid_verdict(last, args):
     """The lines that fail the run for the `--acoustid-every` part, and one that says how it went."""
-    bad = []
+    bad = [f"acoustid: the runner failed: {e}" for e in AID_ERRORS]
+    if not last["aid_discs"]:
+        # `aid_discs` counts only the runs that were not cut short by the end of the soak.
+        bad.append("acoustid: no run finished, so nothing was checked (is --hours shorter than "
+                   "--acoustid-every plus a run?)")
     if last["aid_fails"]:
         bad.append(f"acoustid: {last['aid_fails']} of {last['aid_runs']} runs failed (see acoustid-N.log)")
     if last["aid_rss_kb"] > args.acoustid_max_rss_mb * 1024:

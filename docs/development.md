@@ -198,10 +198,13 @@ The exit status is 0 on PASS and 1 on FAIL. `--help` lists the knobs.
 **Fingerprinting while serving (`--acoustid-every`, #296).** With `--acoustid-every S` the soak
 also runs `sacdfs tags fetch --acoustid` over all its images, out of process, every S seconds
 after the last run ended, each time into a new tags directory so every disc is fingerprinted
-again. It never reaches AcoustID or MusicBrainz: the binary must be built with
+again. It is meant never to reach AcoustID or MusicBrainz: the binary must be built with
 `cargo build --release --features mock-endpoints`, a feature no release has, which lets
 `SACDFS_MOCK_ACOUSTID` and `SACDFS_MOCK_MUSICBRAINZ` point the lookups at a loopback address,
-and the soak starts `scripts/mock-lookup.py` there. The mock makes each disc whose tracks are
+and the soak starts `scripts/mock-lookup.py` there. A build without the feature that finds
+either variable set refuses the lookup before any connection (the address it uses is not
+HTTPS), so the wrong binary makes every run fail at once and sends nothing to the real
+services. The soak also fails if no run finished or its fingerprinting thread died. The mock makes each disc whose tracks are
 all fingerprinted a matching release, answers every 50th request with 503
 (`--mock-fail-every`), and can leave lookups unanswered (`--mock-miss-every`). `fpcalc` is a
 stand-in that hashes the PCM it is given, unless `--fpcalc` names Chromaprint's. The run fails
