@@ -17,9 +17,9 @@ use std::sync::Arc;
 
 pub mod cache;
 pub mod cachefs;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
 mod engine;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
 pub use engine::{EngineRenderer, options, render};
 
 use crate::track::TrackFile;
@@ -403,7 +403,7 @@ impl Config {
 /// reason, if its cache cannot be set up (folder not ours or not private, not enough free space), or on
 /// a platform without the engine.
 pub fn setup(cfg: &Config, engine: &Arc<crate::engine::Engine>) -> std::io::Result<Arc<Setup>> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
     {
         let renderer = Arc::new(EngineRenderer { engine: engine.clone() });
         let limits = cache::Limits::new(cfg.cap, cfg.keep_free);
@@ -430,12 +430,12 @@ pub fn setup(cfg: &Config, engine: &Arc<crate::engine::Engine>) -> std::io::Resu
         );
         Ok(Arc::new(Setup { mults: cfg.mults.clone(), cache: c }))
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos")))]
     {
         let _ = (cfg, engine);
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
-            "--upsample is only available on Linux x86_64 in this version",
+            "--upsample is only available on Linux x86_64 and macOS in this version",
         ))
     }
 }

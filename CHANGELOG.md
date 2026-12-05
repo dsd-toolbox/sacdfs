@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The upsampled view (`--upsample`) is compiled in for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86_64: same options and cache. Not yet tested on a Mac: the converter-equality test (`tests/upsample.rs`) now builds there, and the Mac runs and the per-platform memory and cache measurements are still to do. Windows (`sacdfs-win.exe`) still refuses `--upsample`: its cache layer is not written. Refs #23.
+
 ### Fixed
 
 - The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
