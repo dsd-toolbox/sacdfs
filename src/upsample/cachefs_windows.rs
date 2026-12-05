@@ -6,11 +6,16 @@
 //! seen as itself and refused. What is not ours (another owner, a folder, a reparse point, another
 //! name) is listed as foreign and never removed.
 //!
-//! Differences from the Unix code, stated in the user guide: the folder's access list is set (owner
-//! only, inherited by its files) when sacdfs creates the folder, and for a folder that exists only
-//! its type and owner are checked, not its access list; folder entries are not flushed (NTFS makes
-//! them durable with the file's own flush); removal and rename use POSIX semantics, so a file that a
-//! reader still has open can be removed or replaced.
+//! The folder must be closed to others, as on Unix: its owner is ours and its access list (which must
+//! exist) allows only this process's user and default owner, Owner Rights, SYSTEM and the
+//! Administrators group; any other allow entry (Users, Authenticated Users, Everyone, another
+//! account) refuses it. A folder sacdfs creates gets the list `D:P(A;OICI;FA;;;OW)`, and each file is
+//! created with the explicit private list `D:P(A;;FA;;;OW)` (owner only), not an inherited one.
+//!
+//! Differences from the Unix code, stated in the user guide: folder entries are not flushed (NTFS
+//! makes them durable with the file's own flush); removal and rename use POSIX semantics, so a file
+//! that a reader still has open can be removed or replaced; with an elevated token the default owner
+//! is the Administrators group, so then any administrator's folder and files count as ours.
 
 use super::*;
 use std::os::windows::ffi::OsStrExt;
@@ -27,7 +32,8 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SE_FILE_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    EqualSid, GetLengthSid, GetTokenInformation, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES,
+    ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
+    GetAclInformation, GetLengthSid, GetTokenInformation, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES,
     TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
@@ -52,6 +58,13 @@ const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 /// `FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`.
 const REPLACE_POSIX: u32 = 0x3;
 const DELETE_POSIX: u32 = 0x3;
+/// Owner Rights (S-1-3-4), SYSTEM (S-1-5-18) and Administrators (S-1-5-32-544): allowed in the folder's
+/// access list besides this process's own SIDs.
+const OWNER_RIGHTS: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0];
+const SYSTEM_SID: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+const ADMINS_SID: [u8; 16] = [1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x20, 0x02, 0, 0];
+/// The list of each cache file: full access for its owner and nobody else, nothing inherited.
+const FILE_SDDL: &str = "D:P(A;;FA;;;OW)";
 /// Ticks (100 ns) from 1601 to 1970.
 const EPOCH_DIFF: u64 = 116_444_736_000_000_000;
 
@@ -158,6 +171,99 @@ fn owned_by(h: HANDLE, sids: &[Vec<u8>]) -> io::Result<bool> {
     Ok(ours)
 }
 
+/// The SIDs of the allow entries in the access list of the object open as `h`; `None` for a null list
+/// (everyone has access). An allow entry of a kind this code does not read gives an empty SID, which
+/// matches nothing and so is refused.
+#[allow(unsafe_code)]
+fn dacl_allowed(h: HANDLE) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let mut acl: *mut ACL = std::ptr::null_mut();
+    let mut sd = std::ptr::null_mut();
+    // SAFETY: a valid handle with READ_CONTROL; the list points into `sd`, which is freed below.
+    let rc = unsafe {
+        GetSecurityInfo(
+            h,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &raw mut acl,
+            std::ptr::null_mut(),
+            &raw mut sd,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::from_raw_os_error(rc as i32));
+    }
+    let r = (|| {
+        if acl.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: an all-zero ACL_SIZE_INFORMATION is valid: it holds integers only.
+        let mut size: ACL_SIZE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: a valid list and a structure of the size given.
+        if unsafe {
+            GetAclInformation(
+                acl,
+                (&raw mut size).cast(),
+                size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut sids = Vec::new();
+        for n in 0..size.AceCount {
+            let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+            // SAFETY: an index below the count; the entry points into the list, alive here.
+            if unsafe { GetAce(acl, n, &raw mut ace) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: every entry starts with an ACE_HEADER.
+            let kind = unsafe { (*ace.cast::<ACE_HEADER>()).AceType };
+            match kind {
+                // ACCESS_ALLOWED_ACE: header, mask (u32), then the SID.
+                0 => {
+                    // SAFETY: the SID of this entry is valid and inside the list.
+                    let sid = unsafe { ace.cast::<u8>().add(8) };
+                    // SAFETY: as above, its length is read from the SID itself.
+                    let len = unsafe { GetLengthSid(sid.cast()) } as usize;
+                    // SAFETY: `len` bytes of the SID, inside the entry.
+                    sids.push(unsafe { std::slice::from_raw_parts(sid, len) }.to_vec());
+                }
+                // The deny entries (plain, object, callback, callback object) take rights away.
+                1 | 6 | 10 | 12 => {}
+                // Allow entries of another kind (object, callback): not read, so not accepted.
+                _ => sids.push(Vec::new()),
+            }
+        }
+        Ok(Some(sids))
+    })();
+    // SAFETY: `sd` was allocated by GetSecurityInfo for us to free.
+    unsafe { LocalFree(sd) };
+    r
+}
+
+/// A security descriptor from SDDL text, to be freed with `LocalFree`.
+#[allow(unsafe_code)]
+fn sd_from(sddl: &str) -> io::Result<*mut core::ffi::c_void> {
+    let wide: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+    let mut sd = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated string and a place for the descriptor.
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide.as_ptr(),
+            1,
+            &raw mut sd,
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(sd)
+}
+
 #[allow(unsafe_code)]
 fn info(h: HANDLE, sids: &[Vec<u8>]) -> io::Result<Info> {
     // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is valid: it holds integers only.
@@ -216,21 +322,8 @@ impl CacheDir {
             Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
                 let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
                 // Protected list: full access for the owner (OW, "owner rights") and nobody else; the
-                // files made inside inherit it (OI, CI).
-                let sddl: Vec<u16> = "D:P(A;OICI;FA;;;OW)".encode_utf16().chain([0]).collect();
-                let mut sd = std::ptr::null_mut();
-                // SAFETY: a NUL-terminated string and a place for the descriptor, freed below.
-                if unsafe {
-                    ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                        sddl.as_ptr(),
-                        1,
-                        &raw mut sd,
-                        std::ptr::null_mut(),
-                    )
-                } == 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
+                // files made inside get their own explicit list.
+                let sd = sd_from("D:P(A;OICI;FA;;;OW)")?;
                 let sa = SECURITY_ATTRIBUTES {
                     nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
                     lpSecurityDescriptor: sd,
@@ -259,22 +352,50 @@ impl CacheDir {
                 ),
             ));
         }
+        // Closed to others: a list that exists and allows only us (and the system's own accounts).
+        let closed = dacl_allowed(root.as_raw_handle())?.is_some_and(|allowed| {
+            allowed.iter().all(|a| {
+                !a.is_empty()
+                    && sids
+                        .iter()
+                        .map(Vec::as_slice)
+                        .chain([&OWNER_RIGHTS[..], &SYSTEM_SID, &ADMINS_SID])
+                        .any(|s| a == s)
+            })
+        });
+        if !closed {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "{}: the cache folder must be closed to others (its access list may allow only the user sacdfs runs as, SYSTEM and Administrators)",
+                    path.display()
+                ),
+            ));
+        }
         Ok(CacheDir { root, sids })
     }
 
     /// Opens `name` relative to the folder, as itself (a link is not followed).
     #[allow(unsafe_code)]
-    fn nt_open(&self, name: &str, access: u32, disposition: u32, options: u32) -> io::Result<File> {
+    fn nt_open(
+        &self,
+        name: &str,
+        access: u32,
+        disposition: u32,
+        options: u32,
+        private: bool,
+    ) -> io::Result<File> {
         let mut wide = cname(name)?;
         let bytes =
             u16::try_from(wide.len() * 2).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         let mut us = UNICODE_STRING { Length: bytes, MaximumLength: bytes, Buffer: wide.as_mut_ptr() };
+        let sd = if private { sd_from(FILE_SDDL)? } else { std::ptr::null_mut() };
         let oa = OBJECT_ATTRIBUTES {
             Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
             RootDirectory: self.root.as_raw_handle(),
             ObjectName: &raw mut us,
             Attributes: OBJ_CASE_INSENSITIVE,
-            SecurityDescriptor: std::ptr::null_mut(),
+            SecurityDescriptor: sd,
             SecurityQualityOfService: std::ptr::null_mut(),
         };
         let mut h: HANDLE = std::ptr::null_mut();
@@ -296,6 +417,10 @@ impl CacheDir {
                 0,
             )
         };
+        if !sd.is_null() {
+            // SAFETY: `sd` was allocated by the conversion for us to free; the call is over.
+            unsafe { LocalFree(sd) };
+        }
         if st < 0 {
             return Err(nt_err(st));
         }
@@ -305,7 +430,7 @@ impl CacheDir {
 
     /// Opens `name` to be examined (and used with `access`): any kind of entry, never through a link.
     fn probe(&self, name: &str, access: u32) -> io::Result<(File, Info)> {
-        let f = self.nt_open(name, access | READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_OPEN, 0)?;
+        let f = self.nt_open(name, access | READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_OPEN, 0, false)?;
         let i = info(f.as_raw_handle(), &self.sids)?;
         Ok((f, i))
     }
@@ -345,7 +470,7 @@ impl CacheDir {
     /// Creates the unfinished file `name` (exclusively, never through a link), and opens a second
     /// handle on the same file for reading. Fails if the name exists.
     pub fn create(&self, name: &str) -> io::Result<(File, File)> {
-        let writer = self.nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE)?;
+        let writer = self.nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true)?;
         let reader = self.open_read(name)?;
         // The same file: nothing was swapped in between (the folder is ours alone, but the check is cheap).
         let (a, b) = (info(writer.as_raw_handle(), &self.sids)?, info(reader.as_raw_handle(), &self.sids)?);
@@ -447,5 +572,137 @@ impl CacheDir {
             return Err(io::Error::last_os_error());
         }
         Ok(avail)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::process::Command;
+
+    fn key(c: char) -> String {
+        c.to_string().repeat(64)
+    }
+
+    /// A new folder under the temporary folder (the user's own, closed to others).
+    fn scratch() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    fn icacls(path: &Path, args: &[&str]) {
+        let st = Command::new("icacls").arg(path).args(args).output().unwrap();
+        assert!(st.status.success(), "icacls {args:?}: {}", String::from_utf8_lossy(&st.stdout));
+    }
+
+    fn junction(link: &Path, target: &Path) {
+        let st =
+            Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+        assert!(st.status.success(), "mklink: {}", String::from_utf8_lossy(&st.stdout));
+    }
+
+    #[test]
+    fn only_hash_names_pass() {
+        assert!(name(&key('a'), "dsf").is_ok() && name(&key('0'), "part").is_ok());
+        for bad in ["", "../x", "A".repeat(64).as_str(), "a.dsf:stream"] {
+            assert!(name(bad, "dsf").is_err(), "{bad}");
+        }
+        assert!(name(&key('a'), "dsf:x").is_err() && name(&key('a'), "txt").is_err());
+    }
+
+    #[test]
+    fn the_root_must_be_ours_closed_and_not_a_link() {
+        let d = scratch();
+        let root = d.path().join("c");
+        CacheDir::open(&root, true).unwrap();
+        // Made by open(create): accepted again, and its list is the owner's alone.
+        let dir = CacheDir::open(&root, false).unwrap();
+        let acl = dacl_allowed(dir.root.as_raw_handle()).unwrap().unwrap();
+        assert_eq!(acl, [OWNER_RIGHTS.to_vec()]);
+        drop(dir);
+        // Open to others: refused, whoever the other is.
+        for sid in ["*S-1-1-0", "*S-1-5-11", "*S-1-5-32-545"] {
+            icacls(&root, &["/grant", &format!("{sid}:(OI)(CI)R")]);
+            assert_eq!(
+                CacheDir::open(&root, false).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied,
+                "{sid}"
+            );
+            icacls(&root, &["/remove:g", sid]);
+            CacheDir::open(&root, false).unwrap();
+        }
+        // A junction as the root: not followed.
+        let link = d.path().join("link");
+        junction(&link, &root);
+        assert!(CacheDir::open(&link, false).is_err());
+        // Nothing is created when not asked.
+        assert!(CacheDir::open(&d.path().join("absent"), false).is_err());
+        assert!(!d.path().join("absent").exists());
+    }
+
+    #[test]
+    fn a_created_file_has_the_owner_alone_in_its_list() {
+        let d = scratch();
+        let dir = CacheDir::open(&d.path().join("c"), true).unwrap();
+        let (w, r) = dir.create(&format!("{}.part", key('a'))).unwrap();
+        assert_eq!(dacl_allowed(w.as_raw_handle()).unwrap().unwrap(), [OWNER_RIGHTS.to_vec()]);
+        drop((w, r));
+    }
+
+    #[test]
+    fn nothing_is_followed_replaced_or_removed_through_a_link_or_a_folder() {
+        let d = scratch();
+        let root = d.path().join("c");
+        let dir = CacheDir::open(&root, true).unwrap();
+        let victim = d.path().join("victim");
+        std::fs::create_dir(&victim).unwrap();
+        std::fs::write(victim.join("f"), b"precious").unwrap();
+        let (b, c) = (format!("{}.dsf", key('b')), format!("{}.sum", key('d')));
+        // A junction in a file's place: not opened, replaced or removed, and its target is untouched.
+        junction(&root.join(&b), &victim);
+        assert!(dir.open_read(&b).is_err());
+        assert_eq!(dir.remove(&b).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(dir.replaceable(&b).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            dir.rename(&b, &format!("{}.dsf", key('9'))).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(dir.create(&b).is_err());
+        assert_eq!(std::fs::read(victim.join("f")).unwrap(), b"precious");
+        // A folder in a file's place.
+        std::fs::create_dir(root.join(&c)).unwrap();
+        assert!(dir.open_read(&c).is_err() && dir.remove(&c).is_err());
+        // A stream name or a separator never reaches the file system.
+        let own = format!("{}.dsf", key('e'));
+        for bad in [format!("{own}:s"), format!("..\\{own}"), format!("sub/{own}"), "..".to_owned()] {
+            assert!(dir.create(&bad).is_err() && dir.open_read(&bad).is_err(), "{bad}");
+        }
+        // An existing name is not created again.
+        let (mut w, r) = dir.create(&own).unwrap();
+        w.write_all(b"12345").unwrap();
+        drop((w, r));
+        assert_eq!(dir.create(&own).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        // The listing counts only what is ours.
+        let (found, foreign) = dir.list().unwrap();
+        assert_eq!(
+            found.iter().map(|f| (f.key.clone(), f.suffix, f.size)).collect::<Vec<_>>(),
+            [(key('e'), "dsf", 5)]
+        );
+        assert_eq!(foreign.len(), 2, "{foreign:?}");
+        assert!(victim.join("f").exists() && root.join(&c).is_dir());
+        // Our own file: renamed (replacing) and removed normally.
+        let to = format!("{}.dsf", key('f'));
+        dir.rename(&own, &to).unwrap();
+        assert_eq!(std::fs::read(root.join(&to)).unwrap(), b"12345");
+        dir.remove(&to).unwrap();
+        assert!(!root.join(&to).exists());
+    }
+
+    #[test]
+    fn free_space_and_sync_work() {
+        let d = scratch();
+        let dir = CacheDir::open(&d.path().join("c"), true).unwrap();
+        assert!(dir.free_bytes().unwrap() > 0);
+        dir.sync().unwrap();
     }
 }

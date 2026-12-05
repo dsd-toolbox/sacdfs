@@ -19,15 +19,17 @@
 //! - what is not ours (another owner, not a regular file, a symlink, another name) is listed as
 //!   foreign and left alone: it is logged by the caller and never removed.
 //!
-//! **Windows (`cachefs_windows.rs`):** the same interface
-//! over a directory handle opened once (`CreateFileW` with `FILE_FLAG_BACKUP_SEMANTICS`, then its
-//! final path checked and the owner compared with the process's token); entries opened relative to
-//! that handle with `NtCreateFile` (`RootDirectory` set) and `FILE_OPEN_REPARSE_POINT`, refusing any
+//! **Windows (`cachefs_windows.rs`):** the same interface over a directory handle opened once
+//! (`CreateFileW` semantics with `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`; the
+//! owner compared with the process's token, and the folder's access list read: it must exist and
+//! allow only this user, Owner Rights, SYSTEM and Administrators); entries opened relative to that
+//! handle with `NtCreateFile` (`RootDirectory` set) and `FILE_OPEN_REPARSE_POINT`, refusing any
 //! file whose attributes carry `FILE_ATTRIBUTE_REPARSE_POINT` (symlinks, junctions, mount points),
-//! the unfinished file created with `FILE_CREATE` (`CREATE_NEW`) and a security descriptor
-//! granting the user only; rename by `FileRenameInfoEx` with the same root handle; removal by
+//! the unfinished file created with `FILE_CREATE` and an explicit owner-only security descriptor;
+//! rename by `FileRenameInfoEx` with the same root handle; removal by
 //! `FILE_DISPOSITION_FLAG_DELETE` on a handle opened with `FILE_OPEN_REPARSE_POINT` (never through a
-//! path); `FlushFileBuffers` for durability; free space from `GetDiskFreeSpaceExW` on the root.
+//! path); no folder flush (NTFS logs renames; the cache flushes the files); free space from
+//! `GetDiskFreeSpaceExW` on the root.
 //! macOS has `openat`, `renameat`, `unlinkat`, `fstatat`, `fsync` and `fstatfs` (use `F_FULLFSYNC`
 //! where the file system supports it): the Unix code below applies, with `fstatfs` instead of
 //! `fstatvfs` for the free space.
