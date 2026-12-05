@@ -92,7 +92,8 @@ fn since_base_ms() -> u64 {
 /// file, so it is one clock read and, at most once in 100 ms, one relaxed store.
 pub fn note_audio_read() {
     let now = since_base_ms().saturating_add(1);
-    if now.saturating_sub(AUDIO_READ_MS.load(Ordering::Relaxed)) >= 100 {
+    let last = AUDIO_READ_MS.load(Ordering::Relaxed);
+    if last == 0 || now.saturating_sub(last) >= 100 {
         AUDIO_READ_MS.store(now, Ordering::Relaxed);
     }
 }
