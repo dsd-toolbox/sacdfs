@@ -30,7 +30,7 @@ All notable changes to sacdfs are recorded here. The format follows
 - `sacdfs-win` takes `--allow-other[=yes|no]` as `sacdfs` and `sacdfs-nfs` do, and its `--help` leaves out the tuning options and names docs/options.md instead. `--no-allow-other` still works, hidden, and logs one line naming `--allow-other=no`. (#560) <!-- release-note: skip -- option listed in docs/options.md, no new section -->
 - The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133. <!-- release-note: skip -- benchmark gate, internal -->
 
-## [0.10.1] - 2026-12-04
+## [0.10.1] - not published (tagged 2026-12-04)
 
 ### Added
 
