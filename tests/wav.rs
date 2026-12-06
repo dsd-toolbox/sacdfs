@@ -603,7 +603,10 @@ fn rf64_file() {
             }
             eprintln!("ffprobe agrees");
         }
-        None => eprintln!("ffprobe is not installed: only check_rf64.py read the file"),
+        None => {
+            // Part of the test only: check_rf64.py has read the file. Reported so that it shows (#172).
+            common::report_skip(common::test_name!(), "no ffprobe: install ffmpeg (only check_rf64.py read the file)");
+        }
     }
 }
 
