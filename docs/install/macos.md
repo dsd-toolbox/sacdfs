@@ -244,6 +244,18 @@ the mount is `noexec`).
     login);
   - Gatekeeper turned on: a download without the quarantine mark (`curl`) starts; one with it
     (as a browser sets it) doesn't, until the mark is removed before unpacking.
+- **What was checked on 5 Dec 2026 from source** (commit b483377, v0.10.1-rc36; macOS 27.2, Apple
+  Silicon, in a VM with 4 CPUs and 8 GB): `cargo build --locked --release --features nfs --bins`;
+  `tests/upsample.rs` (11 passed), `tests/nfs.rs` (11 passed, 1 ignored) and `tests/macos-nfs.sh`
+  (all checks passed: 910 hashes, another user refused, restart with an open file, SIGTERM
+  unmounts). The upsampled view was mounted by the system's NFS client with
+  `--upsample dsd128,dsd256 --upsample-cache DIR`: 212 view folders over the corpus, one DSD128
+  file read twice with the same SHA-256, one DSD256 file read, server memory 30 MB. Not yet
+  checked there: the hash of a view file against a Linux mount, memory and speed with real
+  albums, `tests/upsample_memory.rs` and `tests/upsample_mount.rs` (Linux only), macOS 15, and
+  an Intel Mac. Intel stays checked only by the release's own test on GitHub's runner.
+- **Upsample cache folder:** let sacdfs make it. A folder made by hand with `mkdir` (mode 0755)
+  is refused; sacdfs creates its own with mode 0700, and the message says so.
 - **The release's own test** ran `tests/macos-nfs.sh` on each archive, on GitHub's macOS 26
   (Apple Silicon) and macOS 15 (Intel) runners: 910 files hashed, all 1,252 names found in both
   Unicode forms, another user refused, the server killed and started again mid-read with the
