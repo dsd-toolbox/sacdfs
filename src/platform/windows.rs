@@ -119,6 +119,14 @@ fn is_reparse_point(m: &Metadata) -> bool {
     m.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
+pub struct FileLock {
+    _held: File,
+}
+
+pub fn try_lock(file: File) -> Result<FileLock, File> {
+    Ok(FileLock { _held: file })
+}
+
 pub fn refuse_link(file: &File) -> io::Result<()> {
     if is_reparse_point(&file.metadata()?) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "a link (reparse point): not used"));

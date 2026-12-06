@@ -14,6 +14,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- A mount with `--musicbrainz=acoustid` and a `tags fetch --acoustid` run on the same tags directory share one daily budget: each change to `.acoustid-state` re-reads the file under a lock (`.acoustid-state.lock`), where before each run kept its own count and the last to save won, so together they could fingerprint up to twice the budget and drop each other's discs. Windows takes no lock. Refs #296.
 - The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
 
 ### Changed

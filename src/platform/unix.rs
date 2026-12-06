@@ -93,6 +93,16 @@ pub fn refuse_link(_file: &File) -> io::Result<()> {
     Ok(())
 }
 
+pub struct FileLock {
+    _held: nix::fcntl::Flock<File>,
+}
+
+pub fn try_lock(file: File) -> Result<FileLock, File> {
+    nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusiveNonblock)
+        .map(|held| FileLock { _held: held })
+        .map_err(|(file, _)| file)
+}
+
 pub fn stale() -> io::Error {
     io::Error::from_raw_os_error(libc::ESTALE)
 }

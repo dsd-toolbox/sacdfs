@@ -99,6 +99,24 @@ pub fn refuse_link(file: &File) -> io::Result<()> {
     imp::refuse_link(file)
 }
 
+/// An exclusive advisory lock on a file, held until dropped.
+pub struct FileLock {
+    _held: imp::FileLock,
+}
+
+impl std::fmt::Debug for FileLock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FileLock")
+    }
+}
+
+/// Takes an exclusive advisory lock on `file` without waiting (`flock(2)`). `Err` gives the file
+/// back when another process holds the lock or the file system refuses it. On Windows nothing is
+/// locked: always `Ok`.
+pub fn try_lock(file: File) -> Result<FileLock, File> {
+    imp::try_lock(file).map(|held| FileLock { _held: held })
+}
+
 /// The OS error code for "too many open files" (`EMFILE`; `ERROR_TOO_MANY_OPEN_FILES` on
 /// Windows), for `vfs::Error::Os`.
 pub const TOO_MANY_OPEN_FILES: i32 = imp::TOO_MANY_OPEN_FILES;

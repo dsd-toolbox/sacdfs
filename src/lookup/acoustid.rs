@@ -66,6 +66,12 @@ const MAX_RELEASES_PER_RECORDING: usize = 256;
 const STATE_HEADER: &str = "sacdfs acoustid 1";
 /// The state file, in the tags directory (hidden, so never taken for a tags file).
 pub const STATE_FILE: &str = ".acoustid-state";
+/// The lock taken while the state file is read, changed and written, so that a mount's worker and
+/// a `tags fetch --acoustid` run on the same tags directory share one budget.
+pub const STATE_LOCK: &str = ".acoustid-state.lock";
+/// Longest wait for [`STATE_LOCK`]; after it the change goes on without the lock (a stale or
+/// planted lock file can't stop the run).
+const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// Why a request gave nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -256,6 +262,22 @@ impl State {
         s
     }
 
+    /// Runs `change` on the state as it is on disk now, under [`STATE_LOCK`], saves it if
+    /// `change` says it changed something, and keeps the result. Another process (a mount's
+    /// worker, a `tags fetch --acoustid` run) may have written the file since it was last read.
+    fn update<R>(&mut self, change: impl FnOnce(&mut State) -> (R, bool)) -> (R, Result<(), String>) {
+        let Some(file) = self.file.clone() else {
+            let (r, _) = change(self);
+            return (r, Ok(()));
+        };
+        let _lock = lock_state(&file);
+        let mut fresh = State::load(Some(file));
+        let (r, changed) = change(&mut fresh);
+        let saved = if changed { fresh.save() } else { Ok(()) };
+        *self = fresh;
+        (r, saved)
+    }
+
     fn today(&mut self) -> usize {
         let d = now_secs() / 86_400;
         if d != self.day {
@@ -272,10 +294,11 @@ impl State {
         })
     }
 
-    fn note(&mut self, image: &Path, how: Settled) {
-        if let Some((len, mtime)) = stamp(image) {
-            self.entries.insert(path_hash(image), Entry { len, mtime, how, at: now_secs() });
-        }
+    /// Whether it noted anything (`image` is still there).
+    fn note(&mut self, image: &Path, how: Settled) -> bool {
+        let Some((len, mtime)) = stamp(image) else { return false };
+        self.entries.insert(path_hash(image), Entry { len, mtime, how, at: now_secs() });
+        true
     }
 
     fn save(&self) -> Result<(), String> {
@@ -291,6 +314,54 @@ impl State {
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|()| crate::tags_cli::write_atomic(file, text.as_bytes()))
             .map_err(|e| format!("{}: {e}", file.display()))
+    }
+}
+
+/// [`STATE_LOCK`] beside the state file `file`, waited for up to [`LOCK_WAIT`]; `None` (go on
+/// without it) when it can't be opened or stays held. Opened as every file in the tags directory:
+/// no link followed, and no wait on a FIFO.
+fn lock_state(file: &Path) -> Option<crate::platform::FileLock> {
+    use crate::platform::{self, OpenFlags};
+    let path = file.with_file_name(STATE_LOCK);
+    let mut o = fs::OpenOptions::new();
+    o.read(true).write(true).create(true).truncate(false);
+    platform::set_create_mode(&mut o, crate::safe_file::MODE);
+    let opened = platform::set_open_flags(&mut o, OpenFlags::NO_FOLLOW | OpenFlags::NON_BLOCK)
+        .open(&path)
+        .and_then(|f| platform::refuse_link(&f).map(|()| f))
+        .and_then(|f| {
+            if f.metadata()?.is_file() {
+                Ok(f)
+            } else {
+                Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"))
+            }
+        });
+    let mut f = match opened {
+        Ok(f) => f,
+        Err(e) => {
+            log::warn!(
+                "acoustid: {}: {e}; the budget is kept without a lock",
+                crate::safe_file::shown(&path)
+            );
+            return None;
+        }
+    };
+    let until = Instant::now() + LOCK_WAIT;
+    loop {
+        match platform::try_lock(f) {
+            Ok(held) => return Some(held),
+            Err(back) if Instant::now() < until => {
+                f = back;
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => {
+                log::warn!(
+                    "acoustid: {} stays held; the budget is kept without a lock",
+                    crate::safe_file::shown(&path)
+                );
+                return None;
+            }
+        }
     }
 }
 
@@ -362,15 +433,27 @@ impl Session {
 
     /// Notes what became of `image`, fingerprinted.
     pub fn settle(&mut self, image: &Path, how: Settled) -> Result<(), String> {
-        self.state.note(image, how);
-        self.state.save()
+        self.state.update(|s| ((), s.note(image, how))).1
     }
 
     /// Whether `image` may be fingerprinted now: not settled, and within the day's budget.
     /// Counts it against the budget if so.
     pub fn begin(&mut self, image: &Path) -> Result<(), Skip> {
         self.counters.queued += 1;
-        if let Some(e) = self.state.settled(image) {
+        let budget = self.config.budget;
+        // Looked at and counted in one go under the lock: a run beside this one on the same tags
+        // directory sees the count this one took.
+        let (verdict, saved) = self.state.update(|s| {
+            if let Some(e) = s.settled(image) {
+                (Err(Some(e)), false)
+            } else if s.today() >= budget {
+                (Err(None), false)
+            } else {
+                s.count += 1;
+                (Ok(()), true)
+            }
+        });
+        if let Err(Some(e)) = verdict {
             self.counters.skipped += 1;
             let days = now_secs().saturating_sub(e.at) / 86_400;
             return Err(Skip::Settled(match e.how {
@@ -381,12 +464,11 @@ impl Session {
                 ),
             }));
         }
-        if self.state.today() >= self.config.budget {
+        if verdict.is_err() {
             self.counters.deferred += 1;
-            return Err(Skip::Budget(self.config.budget));
+            return Err(Skip::Budget(budget));
         }
-        self.state.count += 1;
-        self.state.save().map_err(Skip::Local)?;
+        saved.map_err(Skip::Local)?;
         self.counters.done += 1;
         Ok(())
     }
@@ -394,9 +476,17 @@ impl Session {
     /// Gives back the budget of a disc [`begin`](Self::begin) counted but that was not fingerprinted
     /// to the end: stopped, no answer, or `fpcalc` failed.
     pub fn abandon(&mut self) {
-        self.state.count = self.state.count.saturating_sub(1);
         self.counters.done = self.counters.done.saturating_sub(1);
-        if let Err(e) = self.state.save() {
+        // Today's count only: a disc begun yesterday was counted on yesterday's.
+        let day = self.state.day;
+        let (_, saved) = self.state.update(|s| {
+            let back = s.day == day && s.count > 0;
+            if back {
+                s.count -= 1;
+            }
+            ((), back)
+        });
+        if let Err(e) = saved {
             log::warn!("acoustid: {e}");
         }
     }
@@ -702,6 +792,57 @@ mod tests {
         assert_eq!(s.settled(&image).map(|e| e.how), Some(Settled::Refused));
         fs::write(&image, b"xy").unwrap();
         assert!(s.settled(&image).is_none(), "a changed image is fingerprinted again");
+    }
+
+    /// Two runs on one tags directory (a mount's worker and `tags fetch --acoustid`) share the
+    /// day's count and the discs: each change starts from the file as the other left it.
+    #[test]
+    fn two_runs_share_the_budget_and_the_discs() {
+        let d = tempfile::tempdir().unwrap();
+        let image = d.path().join("a.iso");
+        fs::write(&image, b"x").unwrap();
+        let file = d.path().join(STATE_FILE);
+        let (mut a, mut b) = (State::load(Some(file.clone())), State::load(Some(file.clone())));
+        for _ in 0..2 {
+            a.update(|s| {
+                s.today();
+                s.count += 1;
+                ((), true)
+            })
+            .1
+            .unwrap();
+        }
+        b.update(|s| ((), s.note(&image, Settled::Matched))).1.unwrap();
+        let (seen, _) = b.update(|s| (s.today(), false));
+        assert_eq!(seen, 2, "b sees a's count");
+        let (kept, _) = a.update(|s| (s.settled(&image).map(|e| e.how), false));
+        assert_eq!(kept, Some(Settled::Matched), "a sees b's disc");
+        assert_eq!(State::load(Some(file)).count, 2);
+        assert!(d.path().join(STATE_LOCK).is_file());
+    }
+
+    /// A link at the lock's name is not followed: no lock, nothing written through it, and the
+    /// change is still made.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_lock_file_is_not_followed() {
+        let d = tempfile::tempdir().unwrap();
+        let outside = d.path().join("outside");
+        let tags = d.path().join("tags");
+        fs::create_dir(&tags).unwrap();
+        std::os::unix::fs::symlink(&outside, tags.join(STATE_LOCK)).unwrap();
+        let file = tags.join(STATE_FILE);
+        assert!(lock_state(&file).is_none());
+        let mut s = State::load(Some(file.clone()));
+        s.update(|s| {
+            s.today();
+            s.count += 1;
+            ((), true)
+        })
+        .1
+        .unwrap();
+        assert!(!outside.exists(), "nothing made through the link");
+        assert_eq!(State::load(Some(file)).count, 1);
     }
 
     #[test]
