@@ -128,6 +128,8 @@ cmp /tmp/ref.sha256 /tmp/pkg.sha256 || fail "hashes differ from the tarball's bi
         echo "ADVISORY: mount with --upsample failed:"; cat /tmp/ups.log
     fi
     rm -rf /tmp/ups-cache
+    # The removal check below compares the file system with the snapshot from before.
+    rmdir /mnt/ups 2>/dev/null || :
 }
 
 step "sacdfs-ctl with the package's settings file"

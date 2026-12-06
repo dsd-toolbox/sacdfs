@@ -1204,8 +1204,8 @@ jobs:
         with:
           name: pkg-linux
           path: ${{ runner.temp }}/a
-      - name: reprepro
-        run: sudo apt-get update -q && sudo apt-get install -y -q reprepro
+      - name: apt-utils
+        run: sudo apt-get update -q && sudo apt-get install -y -q apt-utils
       - name: packaging/test-apt-repo.sh
         run: |
           [[ $ARCH == x86_64 ]] && deb=amd64 || deb=arm64
@@ -2000,7 +2000,7 @@ jobs:
 
   # The apt repository (#74) on GitHub Pages (branch gh-pages), for final versions only, after
   # the GitHub release exists and the repository test passed. Every version in the pool
-  # stays (reprepro "Limit: 0"). The private-names scan (it prints file paths only) runs over
+  # stays (apt-ftparchive lists every version). The private-names scan (it prints file paths only) runs over
   # the whole tree before it is pushed. The signing key must have the fingerprint pinned in
   # packaging/apt-signing-key.fpr, which docs/install/packages.md states too. The key is the secret APT_SIGNING_KEY of the
   # environment "release", read in this job only; it fails closed without it. Never runs on a pull request or a dry run.
@@ -2043,8 +2043,8 @@ jobs:
         with:
           name: pkg-linux
           path: ${{ runner.temp }}/a
-      - name: reprepro
-        run: sudo apt-get update -q && sudo apt-get install -y -q reprepro
+      - name: apt-utils
+        run: sudo apt-get update -q && sudo apt-get install -y -q apt-utils
       - name: Build and sign the tree
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
