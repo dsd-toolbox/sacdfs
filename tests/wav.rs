@@ -605,7 +605,10 @@ fn rf64_file() {
         }
         None => {
             // Part of the test only: check_rf64.py has read the file. Reported so that it shows (#172).
-            common::report_skip(common::test_name!(), "no ffprobe: install ffmpeg (only check_rf64.py read the file)");
+            common::report_skip(
+                common::test_name!(),
+                "no ffprobe: install ffmpeg (only check_rf64.py read the file)",
+            );
         }
     }
 }
