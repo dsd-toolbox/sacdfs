@@ -48,6 +48,18 @@
       "tests": [
         "acoustid::the_real_fpcalc_fingerprints_a_track"
       ]
+    },
+    {
+      "why": "The CI image and the runners may lack `getfattr` (package attr) and `ffprobe` (ffmpeg). The rest of each test runs; only the check by that tool does not. Where the tool is installed this skip stops: remove the entry for that job. Run on Fedora (attr, ffmpeg-free), or anywhere with the tool on PATH.",
+      "reason": "no getfattr: install attr (extended-attribute probes unchecked)",
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": ["probes::probes_are_answered_once"]
+    },
+    {
+      "why": "See the getfattr entry: only the check by `ffprobe` is left out.",
+      "reason": "no ffprobe: install ffmpeg (only check_rf64.py read the file)",
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": ["wav::rf64_file"]
     }
   ]
 }

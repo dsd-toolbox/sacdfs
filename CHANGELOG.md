@@ -14,10 +14,12 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- A mount with `--musicbrainz=acoustid` and a `tags fetch --acoustid` run on the same tags directory share one daily budget: each change to `.acoustid-state` re-reads the file under a lock (`.acoustid-state.lock`), where before each run kept its own count and the last to save won, so together they could fingerprint up to twice the budget and drop each other's discs. Windows takes no lock. Refs #296.
 - The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
 
 ### Changed
 
+- The soak's memory trend sets aside a run of steps that comes right before a plateau of at least 30 minutes, not only the one largest step. A run that fails the trend with a plateau at the end (rc38) passes; a staircase that is still climbing at the end counts in full. Not yet checked by a 6-hour soak on a quiet host. Refs #189.
 - A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
 - `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
 - `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.

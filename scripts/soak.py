@@ -674,7 +674,7 @@ def slope_per_hour(rows, key):
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den if den else 0.0
 
 
-def step_trend(rows, key, windows=6):
+def step_trend(rows, key, windows=6, flat=1024, plateau=0.5):
     """Growth rate of `key` (units per hour) with the largest single step set aside.
 
     The rows are cut into `windows` runs of equal length and each run is reduced to its median,
@@ -682,7 +682,7 @@ def step_trend(rows, key, windows=6):
     in exactly one difference between neighbouring medians. The largest difference, up or down,
     is dropped with the time it spans, and what is left is the rate at which the level kept
     moving: a steady leak shows in every difference and stays, a step followed by a plateau does
-    not. (A step down is set aside too, or it would hide a leak that goes on beside it.) Returns (rate per hour, growth left, hours it spans, the step set aside, signed),
+    not. (A step down is set aside too, or it would hide a leak that goes on beside it.) So is the run of rises bigger than `flat` that ends a `plateau` hours (or more) before the end of the run. Returns (rate per hour, growth left, hours it spans, the step set aside, signed),
     or None when the rows are too few for three windows of three samples.
     """
     k = min(windows, len(rows) // 3)
@@ -695,9 +695,21 @@ def step_trend(rows, key, windows=6):
     rises = [level[i + 1] - level[i] for i in range(k - 1)]
     gaps = [when[i + 1] - when[i] for i in range(k - 1)]
     big = max(range(k - 1), key=lambda i: abs(rises[i]))
-    left = sum(r for i, r in enumerate(rises) if i != big)
-    hours = sum(g for i, g in enumerate(gaps) if i != big)
-    step = rises[big]
+    # Steps are set aside by a rule too (#189): the run of rises bigger than `flat` (all up, or
+    # all down) that comes right before a plateau, a stretch of at least `plateau` hours to
+    # the end of the run in which the level moves by at most `flat` per window.
+    aside = {big}
+    j = k - 2
+    while j >= 0 and abs(rises[j]) <= flat:
+        j -= 1
+    if j >= 0 and when[k - 1] - when[j + 1] >= plateau:
+        aside.add(j)
+        while j > 0 and abs(rises[j - 1]) > flat and (rises[j - 1] > 0) == (rises[j] > 0):
+            j -= 1
+            aside.add(j)
+    left = sum(r for i, r in enumerate(rises) if i not in aside)
+    hours = sum(g for i, g in enumerate(gaps) if i not in aside)
+    step = sum(rises[i] for i in aside)
     return (left / hours if hours else 0.0), left, hours, step
 
 
@@ -747,7 +759,7 @@ def verdict(rows, args):
         ok &= good
         lines.append(f"{key}: warm {base / 1024:.1f} MiB, peak {peak / 1024:.1f} MiB (+{(peak - base) / 1024:.1f}, "
                      f"allowed {allowed / 1024:.0f}), second-half trend {slope:+.2f} MiB/h "
-                     f"(allowed {limit:.1f}; largest step set aside {step:+.1f} MiB; resident plus swapped"
+                     f"(allowed {limit:.1f}; steps set aside {step:+.1f} MiB; resident plus swapped"
                      f"{f', up to {swapped / 1024:.1f} MiB of it swapped out' if swapped else ''}) "
                      f"{'ok' if good else 'FAIL'}")
     # Threads are judged by level, not by the maximum of a half: the staller makes sacdfs spawn
