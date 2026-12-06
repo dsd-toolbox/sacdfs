@@ -38,13 +38,14 @@
       ]
     },
     {
-      "why": "The CI image and the runners may lack `getfattr` (package attr) and `ffprobe` (ffmpeg). The rest of each test runs; only the check by that tool does not. Where the tool is installed this skip stops: remove the entry for that job. Run on Fedora (attr, ffmpeg-free), or anywhere with the tool on PATH.",
+      "why": "The lab's images (lab-fuse, the candidate gate's) lack `getfattr` (package attr); GitHub's jobs of the same names have it. The rest of the test runs; only the check by that tool does not. Optional because one job name runs in both: the skip is allowed, not required. Once the lab images carry attr (#172), remove this entry, so that a skip is a regression again. Run on Fedora (attr), or anywhere with the tool on PATH.",
       "reason": "no getfattr: install attr (extended-attribute probes unchecked)",
+      "optional": true,
       "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
       "tests": ["probes::probes_are_answered_once"]
     },
     {
-      "why": "See the getfattr entry: only the check by `ffprobe` is left out.",
+      "why": "No CI image or runner has `ffprobe` (ffmpeg). The rest of the test runs; only the check by that tool does not. Run on Fedora (ffmpeg-free), or anywhere with the tool on PATH.",
       "reason": "no ffprobe: install ffmpeg (only check_rf64.py read the file)",
       "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
       "tests": ["wav::rf64_file"]
