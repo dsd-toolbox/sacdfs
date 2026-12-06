@@ -7,5 +7,6 @@
  "gate": "candidate-gate / verdict",
  "rc_quiet_minutes": 20,
  "changelog": "CHANGELOG.md",
- "public": "dsd-toolbox/sacdfs"
+ "public": "dsd-toolbox/sacdfs",
+ "mirror_account": "merge-bot"
 }
