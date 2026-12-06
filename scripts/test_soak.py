@@ -152,6 +152,18 @@ class MemoryTrend(unittest.TestCase):
         self.assertLess(abs(rate / MIB), 3)
         self.assertGreater(hours, 0.4)
 
+    def test_steps_followed_by_a_plateau_are_all_set_aside(self):
+        # rc38 (#189): two or three steps close together, then flat. Windows of 2 samples' worth.
+        levels = [100, 100, 101, 104, 107, 108, 108, 108]
+        rows = [{"t": i * 360, "rss_kb": levels[i * len(levels) // 60] * 1024} for i in range(60)]
+        rate, _left, _hours, _step = soak.step_trend(rows, "rss_kb")
+        self.assertLess(rate / MIB, 1.5)
+
+    def test_a_staircase_that_does_not_stop_still_counts(self):
+        rows = [{"t": i * 360, "rss_kb": (100 + 3 * (i // 10)) * 1024} for i in range(60)]
+        rate, _left, _hours, _step = soak.step_trend(rows, "rss_kb")
+        self.assertGreater(rate / MIB, 2)
+
     def test_too_few_rows_for_windows_fall_back_to_the_line(self):
         self.assertIsNone(soak.step_trend(series()[:8], "rss_kb"))
         rows = series(hours=0.25, interval=30)  # the CI run: 15 minutes, 5 of warm-up
