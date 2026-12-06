@@ -1010,7 +1010,7 @@ fn refused(args: &[&Path], mountpoint: &Path) -> String {
         .unwrap();
     let start = Instant::now();
     while child.try_wait().unwrap().is_none() {
-        if start.elapsed() > Duration::from_secs(5) {
+        if start.elapsed() > Duration::from_secs(5) * common::time_scale() {
             // Mounted on its own source, sacdfs hangs as soon as anything looks inside,
             // beyond SIGKILL: abort the connection first.
             abort_connection(mountpoint);
@@ -1022,7 +1022,7 @@ fn refused(args: &[&Path], mountpoint: &Path) -> String {
     }
     let out = child.wait_with_output().unwrap();
     assert!(!out.status.success(), "sacdfs {args:?} succeeded");
-    assert!(start.elapsed() < Duration::from_secs(2), "slow refusal");
+    assert!(start.elapsed() < Duration::from_secs(2) * common::time_scale(), "slow refusal");
     assert!(!is_mounted(mountpoint));
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
@@ -1090,7 +1090,11 @@ fn a_restart_after_sigkill_clears_the_dead_mount() {
         .spawn()
         .unwrap();
     wait_for("the new mount", || std::fs::read(&file).is_ok_and(|d| d == whole));
-    assert!(start.elapsed() < Duration::from_secs(3), "the restart took {:?}", start.elapsed());
+    assert!(
+        start.elapsed() < Duration::from_secs(3) * common::time_scale(),
+        "the restart took {:?}",
+        start.elapsed()
+    );
     assert_eq!(fuse_mounts_on(&at), 1);
     unmount_retrying(&at);
     assert!(wait_exit(&mut new, "the new sacdfs"));

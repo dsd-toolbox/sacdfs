@@ -37,16 +37,16 @@
    fun:*receive_fusermount_message
 }
 
-# A leak report inside /usr/bin/bash (command_connect: 32 + 510 bytes), seen in the acoustid
-# test's log (#100). bash is a system tool that the test starts, not sacdfs; the run follows it
-# where the skip list by path does not catch it. Matched by the object, so that no sacdfs frame
-# is hidden.
+# A leak report inside /usr/bin/bash, seen in the acoustid test's log (#100: command_connect,
+# 32 + 510 bytes; gate run 7323: make_group_command and make_simple_command, 16 to 48 bytes). bash
+# is a system tool that the test starts (the stand-in for fpcalc is a shell script), not sacdfs.
+# scripts/leak-check.sh no longer follows fpcalc; this entry is for a shell that is followed all the
+# same. Matched by the object alone: a sacdfs frame is never on a stack of the bash program, so
+# nothing of sacdfs is hidden.
 {
-   system-bash-command-connect
+   system-bash
    Memcheck:Leak
    match-leak-kinds: definite,indirect
-   ...
-   fun:command_connect
    ...
    obj:*/bash
 }

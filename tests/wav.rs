@@ -591,9 +591,11 @@ fn rf64_file() {
         .args(["-v", "error", "-of", "default=nw=1", "-show_entries"])
         .arg("stream=channels,sample_rate:format=duration:format_tags=title,album")
         .arg(&path)
-        .output();
+        .output()
+        .ok()
+        .filter(|_| have_tool("ffprobe"));
     match probe {
-        Ok(o) => {
+        Some(o) => {
             let text = String::from_utf8_lossy(&o.stdout);
             assert!(o.status.success(), "ffprobe: {}", String::from_utf8_lossy(&o.stderr));
             for want in ["channels=6", "sample_rate=176400", "duration=1500.000000", "TAG:title=Long track"] {
@@ -601,7 +603,13 @@ fn rf64_file() {
             }
             eprintln!("ffprobe agrees");
         }
-        Err(_) => eprintln!("ffprobe is not installed: only check_rf64.py read the file"),
+        None => {
+            // Part of the test only: check_rf64.py has read the file. Reported so that it shows (#172).
+            common::report_skip(
+                common::test_name!(),
+                "no ffprobe: install ffmpeg (only check_rf64.py read the file)",
+            );
+        }
     }
 }
 

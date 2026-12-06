@@ -418,15 +418,14 @@ mod imp;
 mod imp {
     use super::*;
 
-    /// The cache folder: not implemented on this platform yet (see the module documentation for
-    /// the Windows design); the view is refused at mount.
+    /// The cache folder: not implemented on this platform; the view is refused at mount.
     #[derive(Debug)]
     pub struct CacheDir;
 
     fn unsupported<T>() -> io::Result<T> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "the upsampled view's cache is not available on this platform yet",
+            "the upsampled view's cache is not available on this platform",
         ))
     }
 
@@ -572,5 +571,87 @@ mod tests {
         let dir = CacheDir::open(&d.path().join("c"), true).unwrap();
         assert!(dir.free_bytes().unwrap() > 0);
         dir.sync().unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+#[allow(clippy::unwrap_used)]
+mod win_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn key(c: char) -> String {
+        c.to_string().repeat(64)
+    }
+
+    #[test]
+    fn make_list_rename_remove() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("cache");
+        let c = CacheDir::open(&root, true).unwrap();
+        let part = name(&key('a'), PART).unwrap();
+        let data = name(&key('a'), DATA).unwrap();
+        let (mut w, r) = c.create(&part).unwrap();
+        assert!(c.create(&part).is_err(), "exclusive");
+        w.write_all(b"hello").unwrap();
+        w.flush().unwrap();
+        let mut b = [0u8; 5];
+        read_exact_at(&r, &mut b, 0).unwrap();
+        assert_eq!(&b, b"hello");
+        c.replaceable(&data).unwrap();
+        c.rename(&part, &data).unwrap(); // with both handles still open
+        let (found, foreign) = c.list().unwrap();
+        assert!(foreign.is_empty(), "{foreign:?}");
+        assert_eq!((found.len(), found[0].size, found[0].suffix), (1, 5, DATA));
+        drop((w, r));
+        c.remove(&data).unwrap();
+        assert!(c.list().unwrap().0.is_empty());
+        assert!(c.free_bytes().unwrap() > 0);
+        c.sync().unwrap();
+        // The same folder opens again (a second handle in this process).
+        CacheDir::open(&root, false).unwrap();
+    }
+
+    #[test]
+    fn foreign_names_and_junctions_are_left_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("cache");
+        let c = CacheDir::open(&root, true).unwrap();
+        std::fs::write(root.join("notes.txt"), b"x").unwrap();
+        // A junction needs no privilege.
+        let victim = d.path().join("victim");
+        std::fs::create_dir(&victim).unwrap();
+        let link = root.join(name(&key('b'), DATA).unwrap());
+        let st = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&victim)
+            .output()
+            .unwrap();
+        assert!(st.status.success(), "{st:?}");
+        let (found, foreign) = c.list().unwrap();
+        assert!(found.is_empty());
+        assert_eq!(foreign.len(), 2, "{foreign:?}");
+        assert!(c.open_read(&name(&key('b'), DATA).unwrap()).is_err());
+        assert!(c.remove(&name(&key('b'), DATA).unwrap()).is_err());
+        assert!(c.replaceable(&name(&key('b'), DATA).unwrap()).is_err());
+        assert!(victim.exists() && link.exists(), "nothing was removed");
+        assert!(c.create("..").is_err() && c.create(r"a\b").is_err() && c.open_read("x:y").is_err());
+    }
+
+    #[test]
+    fn a_junction_as_the_folder_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = d.path().join("link");
+        let st = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .unwrap();
+        assert!(st.status.success(), "{st:?}");
+        assert!(CacheDir::open(&link, false).is_err());
     }
 }

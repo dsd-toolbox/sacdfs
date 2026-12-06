@@ -215,7 +215,7 @@ over `--acoustid-slowdown` (default 2) times the idle one plus 1 ms. What this d
 cover: the real service, a real application key, and real discs; the corpus's synthetic
 images stand in for them.
 
-```
+```sh
 cargo build --release --features mock-endpoints --bins --example stallfs
 python3 scripts/soak.py --sacdfs target/release/sacdfs --images tests/corpus/images \
   --hours 1 --acoustid-every 5 --out soak.tsv
@@ -286,14 +286,37 @@ with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, fo
 `ONLY='/(mount|stall)-' scripts/leak-check.sh memcheck`; `EXCEPT=REGEX` leaves binaries out, and
 `BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line with the
 tail of its `.out` file (the last test started). `SHARD=K/N` runs in each binary only the tests at
-position K modulo N of its `--list`. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
+position K modulo N of its `--list`. Each test runs as a process of its own with
+`TEST_TIMEOUT=SECONDS` (default 2400): a test that runs longer is a FAIL line that names it, and the run
+goes on with the next test (`readers_of_one_disc_on_several_threads` of `concurrent` needs about 25 minutes).
+A test that fails under valgrind is a FAIL too, with the end of its output, and so is a valgrind that ends
+on an error of its own: either stops before the end of the test, and the memory after that point was never
+looked at. `scripts/leak-check.skip` lists the tests that are not run under valgrind (binary, test and
+reason, tab-separated); the run prints a `skip` line with the reason for each. There are three, all for
+their speed. `tests/deny_list.rs` is left out whole (valgrind has no seccomp filters).
+
+Four things make the tests run under valgrind as they do without it (found on 5 Dec 2026, #157):
+
+- `--sim-hints=fuse-compatible`. A test that serves a FUSE mount of its own from the test process (the
+  stand-ins for a stalled or failing disk in `stall`, `open_files` and `listing_budget`) and reads it from
+  another thread never finished: valgrind runs one thread at a time and kept its lock during the `statx`
+  of that mount, so the serving thread never ran.
+- `--fair-sched=try` and `SACDFS_TEST_TIME_SCALE` (default 10 in the script; `common::time_scale()` in the
+  tests). sacdfs runs some 30 times slower: with the 2 s request timeout of `stall` the watchdog failed
+  healthy requests, as it must. The tests that set short limits multiply them by the scale.
+- `--max-threads=4000`: `concurrent` starts four threads per disc of the corpus, more than valgrind's 500.
+- A tool that is not installed starts "successfully" under valgrind (the failed exec is not reported to
+  the caller). Tests ask with `common::have_tool`, which looks the tool up and does not start it.
+
+`fpcalc` and `smbd` are not followed: the first is a shell script standing in for Chromaprint's tool (valgrind
+reported the shell's own blocks), the second a copy of `sleep` that must keep its process name. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
 four shards, `stall` and `open_files` in three, and the other binaries in three.
 
 The suppressions match demangled names (`fun:*fuser*mnt*Mount*new`), not `_ZN...` symbols, so
 they hold under both symbol manglings: the container's Rust used the legacy scheme up to 1.92;
 RHEL 10.3's 1.97 and the 1.99 toolchain of the weekly CI run use v0. A suppression written against the mangled name
 stops matching after a toolchain change and fails the run on a block that was never a leak.
-There are two: the mount that `serve` keeps on purpose (55 bytes in three blocks, once per
+There are three: a leak report inside the system's `bash`, the mount that `serve` keeps on purpose (55 bytes in three blocks, once per
 process), and a read of uninitialised memory inside the `nix` crate's `recvmsg` when fuser
 reads fusermount's reply (once per mount, the value is discarded).
 
@@ -303,21 +326,28 @@ the same block, kept on purpose, so nothing is reported upstream and no newer fu
 for. A gate that runs LeakSanitizer sets `LSAN_OPTIONS=suppressions=scripts/lsan.supp`; the
 file names the one entry and its reason. A leak that is not this block still fails the gate.
 
+*The table below is the reading of 3 to 4 Dec 2026, kept for the record. On 5 Dec each program was run and
+its cause found (the list above): `wav` and `probes` asked for a tool that is not installed, `upsample` and
+`mount` were speed, `concurrent` was valgrind's thread limit, and none was a fault of sacdfs. A failed test
+no longer passes the run.*
+
 **Programs that fail under valgrind (overnight run of 3 to 4 Dec 2026, #100).** In every log
 read, memcheck found no invalid read or write, no use of uninitialised memory and no invalid
 free. Seven test programs were marked failed. None fails in the plain suite. The classification
-below is from reading the tests, not from a fix; "assumed" means nobody has yet confirmed it
-in a log.
+below is from reading the tests; the causes found on 5 Dec (above) replace the guesses for `wav`, `probes`,
+`upsample`, `mount` and `concurrent`.
 
 | Program | Class | Reason |
 |---|---|---|
-| `deny_list` | test under valgrind (assumed) | The cases install a seccomp filter in a child process and panic when the install or an assertion fails; valgrind runs the program on its own synthetic CPU and does not support seccomp filters. A child that panics exits without freeing its panic message and thread state (24 bytes definite, 128 indirect each), which is not a leak of the product. Not a sacdfs defect. |
-| `wav` | test under valgrind (assumed) | `rf64_file` writes a 25-minute, six-channel RF64 file and checks it with `python3` and `ffprobe`; under valgrind the run took 1672 s. A tool output or a timing, not the product. |
-| `probes` | test under valgrind (assumed) | `probes_are_answered_once` counts FUSE requests during `stat`, `open` and `ls -l`, with a mount that is some 30 times slower than the kernel's timeouts expect. |
-| `upsample` | test under valgrind (assumed) | Threads read the cache against the engine's conversion; the panic is the `unwrap` of a read, which the time limit of a slow mount can fail. To read first: the panic text of the log. |
-| `mount` | test under valgrind (assumed) | `a_restart_on_the_same_path_survives_the_old_sacdfs` waits on the old and the new sacdfs by time (30 s `wait_exit`, 200 ms sleeps). |
-| `concurrent` | not classified (not timing) | Marked failed; the log was not read. The source has no mount, child process, wait, sleep or time limit: `readers_of_one_disc_on_several_threads` compares four reader threads per disc (every file of every disc, no frame cache) with a one-thread reference, and the other two tests are arithmetic on the read-ahead sizes. Valgrind runs the threads one at a time, so the test is far slower than the plain suite, but slowness alone does not explain a failure. Read `target/leak-check/concurrent-*.out` first: a `differs at` message is a product bug and is filed on its own; a kill or a harness timeout is the slowness. The tests share the process-wide handle table (`handles::global().configure(2, ..)`), so a failure of one test run after another in the same process is a candidate. |
+| `deny_list` | test under valgrind | The cases install a seccomp filter in a child process and panic when the install or an assertion fails; valgrind runs the program on its own synthetic CPU and does not support seccomp filters. A child that panics exits without freeing its panic message and thread state (24 bytes definite, 128 indirect each), which is not a leak of the product. Not a sacdfs defect. |
+| `wav` | test under valgrind | `rf64_file` writes a 25-minute, six-channel RF64 file and checks it with `python3` and `ffprobe`; under valgrind the run took 1672 s. A tool output or a timing, not the product. |
+| `probes` | test under valgrind | `probes_are_answered_once` counts FUSE requests during `stat`, `open` and `ls -l`, with a mount that is some 30 times slower than the kernel's timeouts expect. |
+| `upsample` | test under valgrind | Threads read the cache against the engine's conversion; the panic is the `unwrap` of a read, which the time limit of a slow mount can fail. To read first: the panic text of the log. |
+| `mount` | test under valgrind | `a_restart_on_the_same_path_survives_the_old_sacdfs` waits on the old and the new sacdfs by time (30 s `wait_exit`, 200 ms sleeps). |
+| `concurrent` | valgrind's thread limit | Marked failed in the night run (cause found on 5 Dec: `--max-threads`, see above). The source has no mount, child process, wait, sleep or time limit: `readers_of_one_disc_on_several_threads` compares four reader threads per disc (every file of every disc, no frame cache) with a one-thread reference, and the other two tests are arithmetic on the read-ahead sizes. Valgrind runs the threads one at a time, so the test is far slower than the plain suite, but slowness alone does not explain a failure. Read `target/leak-check/concurrent-*.out` first: a `differs at` message is a product bug and is filed on its own; a kill or a harness timeout is the slowness. The tests share the process-wide handle table (`handles::global().configure(2, ..)`), so a failure of one test run after another in the same process is a candidate. |
 | `acoustid` | system tool | The tests pass. The one report (32 + 510 bytes) is inside `/usr/bin/bash`, a system tool the test starts; `scripts/leak-check.supp` covers it. |
+
+Tests that stay in `scripts/leak-check.skip` are classified there, each with its reason: two of `upsample` and one unit test of `sacdfs` are too slow for valgrind's speed or depend on real time on a loaded host. None is a defect of sacdfs, and each still runs in the plain suite and the other gates.
 
 A program that is "test under valgrind" is not a leak: the verdict of the run is the logs' leak
 and error summaries, and those programs' logs are read for `sacdfs` frames. If one of them shows

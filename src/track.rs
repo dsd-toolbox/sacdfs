@@ -247,8 +247,8 @@ impl Default for Traffic {
             decoding: Mutex::default(),
             done: Condvar::default(),
             starting: std::sync::atomic::AtomicUsize::new(0),
-            started: Mutex::default(),
-            heads: Mutex::default(),
+            started: Mutex::new(Vec::with_capacity(NOTES_MAX)),
+            heads: Mutex::new(Vec::with_capacity(NOTES_MAX)),
         }
     }
 }
@@ -266,6 +266,9 @@ impl Traffic {
         let mut v = self.started.lock().unwrap_or_else(|p| p.into_inner());
         v.retain(|&(r, _)| r != id);
         if active {
+            if v.len() >= NOTES_MAX {
+                v.remove(0);
+            }
             v.push((id, std::time::Instant::now()));
         }
     }
@@ -284,6 +287,9 @@ impl Traffic {
         let mut v = self.heads.lock().unwrap_or_else(|p| p.into_inner());
         v.retain(|h| h.reader != id && h.at.elapsed() < HEADS_SEQUENCE);
         if reading {
+            if v.len() >= NOTES_MAX {
+                v.remove(0);
+            }
             v.push(HeadRead { reader: id, file, at: std::time::Instant::now(), open: true });
         }
     }
@@ -320,6 +326,12 @@ impl Traffic {
         Decoding(self)
     }
 }
+
+/// Most entries each of `Traffic::started` and `Traffic::heads` holds; the oldest is dropped past it. *Why:*
+/// both are pruned by time, so their length (and the heap they hold) followed the timing of the readers; they
+/// are allocated once at this capacity and never grow, so no timing moves the heap (#31). Far above the
+/// readers a mount sees at once.
+const NOTES_MAX: usize = 64;
 
 /// A read of a file's head ([`Traffic::note_head_reader`]).
 #[derive(Debug)]
@@ -1311,6 +1323,8 @@ impl Reader {
         len: u64,
         trace: Option<&mut crate::trace::ReadTrace>,
     ) -> Result<(Vec<u8>, Option<ReadAhead>), ReadError> {
+        // The mount's fingerprinting waits while clients read (#296).
+        crate::lookup::acoustid::note_audio_read();
         let f = &self.file;
         // The image file may hold another disc since this file was listed: then nothing is
         // served, from the cache or the file, so that a read never mixes old and new bytes. A

@@ -1,3 +1,5 @@
+[sacdfs](../../README.md) › [Documentation](../README.md) › Reconcile of the local repositories with the public one, 2 Dec 2026
+
 # Reconcile of the local repositories with the public one, 2 Dec 2026
 
 Done by the sacdfs Developer from `RECONCILE-SURVEY.md` (public main 7c27997a03, internal main d66ee8e). Nothing was deleted: no branch, tag or commit. Branches are listed, not moved: the Developer may push only `feat/`, `fix/`, `docs/` and `harden/` branches, so moving to `archive/` is left to the owner (proposal below).
@@ -119,3 +121,10 @@ Old `-dev` and the older public repository: their unpublished branches are the s
 3. Pull request 540: rebase or drop. Recommendation: rebase later.
 4. TrueNAS catalog patch: keep parked.
 5. Run the importer for the 24 unpaired GitHub issues.
+
+## See also
+
+- [Reconcile survey](RECONCILE-SURVEY.md): the machine-made survey it started from
+- [Parked work](parked-work.md): the branches left parked
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

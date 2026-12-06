@@ -32,8 +32,8 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.0/sacdfs-0.10.0-aarch64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.0/sacdfs-0.10.0-aarch64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-aarch64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
@@ -44,8 +44,8 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.0/sacdfs-0.10.0-x86_64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.0/sacdfs-0.10.0-x86_64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-macos.tar.gz.sha256
    # /facts
    ```
 
@@ -56,12 +56,12 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   shasum -a 256 -c sacdfs-0.10.0-aarch64-macos.tar.gz.sha256
+   shasum -a 256 -c sacdfs-0.10.1-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.10.0-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.0-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.10.1-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.1-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
    GitHub's release workflow built it.
 
 3. **Unpack it:**
@@ -69,8 +69,8 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-   tar -xzf sacdfs-0.10.0-aarch64-macos.tar.gz
-   ~/sacdfs/sacdfs-0.10.0-aarch64-macos/sacdfs-nfs --version
+   tar -xzf sacdfs-0.10.1-aarch64-macos.tar.gz
+   ~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs --version
    # /facts
    ```
 
@@ -83,7 +83,7 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    ```sh
    mkdir -p ~/SACD
    # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD'
-   ~/sacdfs/sacdfs-0.10.0-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
+   ~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
    # /facts
    ```
 
@@ -106,13 +106,13 @@ you unpack it**:
 ```sh
 cd ~/Downloads
 # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256\nxattr -d com.apple.quarantine sacdfs-{version}-aarch64-macos.tar.gz'
-shasum -a 256 -c sacdfs-0.10.0-aarch64-macos.tar.gz.sha256
-xattr -d com.apple.quarantine sacdfs-0.10.0-aarch64-macos.tar.gz
+shasum -a 256 -c sacdfs-0.10.1-aarch64-macos.tar.gz.sha256
+xattr -d com.apple.quarantine sacdfs-0.10.1-aarch64-macos.tar.gz
 # /facts
 mkdir -p ~/sacdfs
 # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz -C ~/sacdfs\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-tar -xzf sacdfs-0.10.0-aarch64-macos.tar.gz -C ~/sacdfs
-~/sacdfs/sacdfs-0.10.0-aarch64-macos/sacdfs-nfs --version
+tar -xzf sacdfs-0.10.1-aarch64-macos.tar.gz -C ~/sacdfs
+~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs --version
 # /facts
 ```
 
@@ -160,7 +160,7 @@ screen.
 
    *You should see* `Installed package sacdfs ...` (`executables sacdfs, sacdfs-nfs`), then
    `sacdfs-nfs` and its version. The programs are in `~/.cargo/bin`: use
-   `~/.cargo/bin/sacdfs-nfs` where this guide says <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs`' -->`~/sacdfs/sacdfs-0.10.0-aarch64-macos/sacdfs-nfs`<!-- /facts -->.
+   `~/.cargo/bin/sacdfs-nfs` where this guide says <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs`' -->`~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs`<!-- /facts -->.
 
 ## Start it at each login
 
@@ -169,7 +169,7 @@ Instead of step 4, write a launch agent with the same command and `--launch-agen
 <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD'
-~/sacdfs/sacdfs-0.10.0-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
+~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
 # /facts
 launchctl load -w ~/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist
 ```
@@ -244,6 +244,18 @@ the mount is `noexec`).
     login);
   - Gatekeeper turned on: a download without the quarantine mark (`curl`) starts; one with it
     (as a browser sets it) doesn't, until the mark is removed before unpacking.
+- **What was checked on 5 Dec 2026 from source** (commit b483377, v0.10.1-rc36; macOS 27.2, Apple
+  Silicon, in a VM with 4 CPUs and 8 GB): `cargo build --locked --release --features nfs --bins`;
+  `tests/upsample.rs` (11 passed), `tests/nfs.rs` (11 passed, 1 ignored) and `tests/macos-nfs.sh`
+  (all checks passed: 910 hashes, another user refused, restart with an open file, SIGTERM
+  unmounts). The upsampled view was mounted by the system's NFS client with
+  `--upsample dsd128,dsd256 --upsample-cache DIR`: 212 view folders over the corpus, one DSD128
+  file read twice with the same SHA-256, one DSD256 file read, server memory 30 MB. Not yet
+  checked there: the hash of a view file against a Linux mount, memory and speed with real
+  albums, `tests/upsample_memory.rs` and `tests/upsample_mount.rs` (Linux only), macOS 15, and
+  an Intel Mac. Intel stays checked only by the release's own test on GitHub's runner.
+- **Upsample cache folder:** let sacdfs make it. A folder made by hand with `mkdir` (mode 0755)
+  is refused; sacdfs creates its own with mode 0700, and the message says so.
 - **The release's own test** ran `tests/macos-nfs.sh` on each archive, on GitHub's macOS 26
   (Apple Silicon) and macOS 15 (Intel) runners: 910 files hashed, all 1,252 names found in both
   Unicode forms, another user refused, the server killed and started again mid-read with the

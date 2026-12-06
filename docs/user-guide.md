@@ -596,7 +596,10 @@ sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --ac
   modification time). A disc fingerprinted without a match isn't fingerprinted again for 30 days,
   unless its image changes; a match is also in its tags file, so it isn't asked about again at all.
   Within a run, each answer is kept, so nothing is asked twice. `--dry-run` counts against the
-  budget but keeps no verdict.
+  budget but keeps no verdict. Runs on the same tags directory (a cron job and a mount with
+  `--musicbrainz=acoustid`) share the count: each reads and writes the file under the lock
+  `.acoustid-state.lock` beside it. On Windows nothing is locked, so two runs at once there can
+  pass the budget.
 - **Stopping:** Ctrl-C or SIGTERM stops at the next second of audio or the next disc: nothing is
   written for a disc half done, its budget is given back, and the next run starts where this one
   stopped. A second Ctrl-C ends the run at once. On Windows the first Ctrl-C ends the run at once,
@@ -648,6 +651,19 @@ sacdfs --tags ~/music/sacd-tags --musicbrainz=name,durations ~/music/sacd-images
   Nothing is sent without `--musicbrainz`.
 - **Don't run `tags fetch` on the same discs while it runs:** each keeps to 1 request per second on
   its own, so the two together would exceed it.
+- **By audio fingerprint, `--musicbrainz=acoustid`** (also `=name,durations,acoustid`): a disc that
+  no other step identifies is fingerprinted and looked up in AcoustID, as `tags fetch --acoustid`
+  does ([above](#by-audio-fingerprint---acoustid)): the same key (`ACOUSTID_API_KEY` in the mount's
+  environment), `fpcalc` on the `PATH`, the same matching, what is sent, the budget of 20 discs a
+  day and the `.acoustid-state` file, which the two share. Without the key or a working `fpcalc`
+  the mount refuses to start. It runs on the lookup's one thread at the lowest priority, and before
+  each track it waits until no client has read audio for 10 s and the load average is under the
+  number of CPUs; a track under way (at most 120 s of audio) is not interrupted. A disc the day's
+  budget leaves out is asked about again the next day. A disc this mount had already found no
+  match for before you turned it on waits its 30 days. The summary after each round adds
+  `acoustid: so far in this mount: N queued, N done, ...` with the CPU seconds.
+  It has been soaked only against a local stand-in for AcoustID and MusicBrainz, on the synthetic
+  test images: never against the real service, with an application key, or on real discs.
 
 Tested on a sample of 395 real images: the first round took about 4 minutes and 111 requests. 23
 discs lacked text and were asked about; 19 matched, each tags file byte for byte what `tags fetch`

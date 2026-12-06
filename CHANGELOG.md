@@ -8,21 +8,21 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
+- `--musicbrainz=acoustid` (with `name` and `durations` or alone): the mount's background lookup fingerprints the discs no other step identifies and asks AcoustID, as `tags fetch --acoustid` does, on its one low-priority thread. It shares that command's key (`ACOUSTID_API_KEY`), budget (20 discs a day) and state; it waits before each track until no client has read audio for 10 s and the load average is under the limit, and a disc the budget leaves out is asked about again the next day. The mount refuses to start without the key or a working `fpcalc`. Off by default. Soaked only against the loopback mock on the synthetic test images: no run against the real service, with an application key, or over real discs has been made. Refs #296.
 - The soak can fingerprint while it serves: `scripts/soak.py --acoustid-every S` runs `tags fetch --acoustid` over its images again and again against a loopback mock of AcoustID and MusicBrainz (`scripts/mock-lookup.py`), and fails on a failed run, a peak resident size over a limit, or seek reads slowed by fingerprinting. It needs a build with the new `mock-endpoints` feature, which no release has. It is run by hand (no workflow passes `--acoustid-every` yet). A build without the feature refuses the mock's variables instead of reaching the real services, and the soak fails when no fingerprinting run finished. No run against the real service or over real discs has been made. Refs #296.
 - The upsampled view (`--upsample`) is compiled in for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86_64: same options and cache. Not yet tested on a Mac: the converter-equality test (`tests/upsample.rs`) now builds there, and the Mac runs and the per-platform memory and cache measurements are still to do. Windows (`sacdfs-win.exe`) still refuses `--upsample`: its cache layer is not written. Refs #23.
 
 ### Fixed
 
+- A mount with `--musicbrainz=acoustid` and a `tags fetch --acoustid` run on the same tags directory share one daily budget: each change to `.acoustid-state` re-reads the file under a lock (`.acoustid-state.lock`), where before each run kept its own count and the last to save won, so together they could fingerprint up to twice the budget and drop each other's discs. Windows takes no lock. Refs #296.
 - The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
-
-### Documentation
-
-- A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
-- `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
-- `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
 
 ### Changed
 
+- The soak's memory trend sets aside a run of steps that comes right before a plateau of at least 30 minutes, not only the one largest step. A run that fails the trend with a plateau at the end (rc38) passes; a staircase that is still climbing at the end counts in full. Not yet checked by a 6-hour soak on a quiet host. Refs #189.
+- A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
+- `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
+- `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
 - The DST decoder threads no longer spin while they wait for frames: their pool (`src/decode_pool.rs`, was rayon's) puts an idle thread to sleep at once. On a 20-thread hybrid CPU, spinning idle rayon workers made 6-channel DST reads retire about 3.3T instructions for 1.8T of decoding, and took cycles from the SMT siblings doing the work. Output bytes are unchanged. Refs #493.
 - `sacdfs-win` takes `--allow-other[=yes|no]` as `sacdfs` and `sacdfs-nfs` do, and its `--help` leaves out the tuning options and names docs/options.md instead. `--no-allow-other` still works, hidden, and logs one line naming `--allow-other=no`. (#560)
 - The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133.
@@ -31,17 +31,16 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
-- A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository (its fingerprint is pinned in the workflow and stated in the guide), every version kept in the repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74.
+- A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository (its fingerprint is pinned in the workflow and stated in the guide), every version kept in the repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74. <!-- release-note: skip -- the apt repository is described in docs/install/packages.md -->
 
 ### Changed
 
-- `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94.
-- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64 and aarch64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72.
-- Every workflow, the Containerfile and the deploy scripts use the same, newest UBI 10 and Fedora 44 base image digests (the Containerfile keeps the 2026-11-23 UBI 10 bump; the CI workflows and release matrices move up to it, and Fedora 44 to the 2026-11-17 digest), and `.github/scripts/check-copies.sh` now fails when they differ again.
+- `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94. <!-- release-note: skip -- a test-tool suppression, not a user feature -->
+- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64 and aarch64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72. <!-- release-note: skip -- an advisory step of the package test, not a user feature -->
+- Every workflow, the Containerfile and the deploy scripts use the same, newest UBI 10 and Fedora 44 base image digests (the Containerfile keeps the 2026-11-23 UBI 10 bump; the CI workflows and release matrices move up to it, and Fedora 44 to the 2026-11-17 digest), and `.github/scripts/check-copies.sh` now fails when they differ again. <!-- release-note: skip -- build and CI base images, not a user feature -->
 
-### Documentation
-
-- The install guide now answers clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) up front: on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB on 445; other platforms keep the port route. Closes #11.
+- The install guide now answers clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) up front: on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB on 445; other platforms keep the port route. Closes #11. <!-- release-note: skip -- documentation of this release, described in its own text -->
+- Known limits of this release: the upsampled view on Windows is not complete. On macOS, `sacdfs-nfs` was tested on macOS 27 on Apple Silicon with the test discs; it was not tested on Intel Macs or with full albums. Refs #177. <!-- release-note: skip -- a statement of limits, not a feature -->
 
 ### Fixed
 

@@ -1281,7 +1281,9 @@ mod up_pool_tests {
     /// A thread that cannot be started takes back the caller's own job, and the pool goes on.
     #[test]
     fn a_failed_thread_start_takes_back_its_own_job_and_the_pool_goes_on() {
-        let pool: &'static UpPool = Box::leak(Box::new(UpPool::new()));
+        // A static, not a leaked box: valgrind reports a leaked box as definitely lost.
+        static POOL: std::sync::LazyLock<UpPool> = std::sync::LazyLock::new(UpPool::new);
+        let pool: &'static UpPool = &POOL;
         let ran = Arc::new(AtomicU64::new(0));
         // Another job is already queued (no worker yet takes it: the lock is ours to hold the picture).
         pool.state.lock().unwrap().jobs.push_back(Box::new({

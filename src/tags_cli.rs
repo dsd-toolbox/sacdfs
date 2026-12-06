@@ -203,17 +203,8 @@ fn acoustid_session(
             "--acoustid needs an AcoustID application key, in ACOUSTID_API_KEY or --acoustid-key-file (see docs/user-guide.md, \"Looking tags up\")".to_owned()
         })?,
     };
-    let key = key.trim().to_owned();
-    if key.is_empty() || key.len() > 64 || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err("the AcoustID key must be letters and digits only".to_owned());
-    }
-    let works = std::process::Command::new(&fpcalc)
-        .arg("-version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    if !works {
+    let key = lookup::acoustid::checked_key(&key)?;
+    if !lookup::acoustid::fpcalc_runs(&fpcalc) {
         return Err(format!(
             "--acoustid needs Chromaprint's fpcalc, and {} doesn't run: install it (Fedora: chromaprint-tools) or give its path with --fpcalc",
             fpcalc.display()

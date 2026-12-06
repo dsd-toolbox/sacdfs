@@ -599,3 +599,18 @@ pub fn listed_tracks(case: &Value) -> std::collections::BTreeMap<(String, u32), 
     }
     want
 }
+
+/// Whether `tool` is a file in a folder of `PATH`. Looked up, not started: under valgrind a
+/// program that does not exist starts "successfully" (the failed exec is not reported back to
+/// the caller, the child just exits with 127), so a test that asked by starting the tool went on
+/// to use a tool that is not there.
+pub fn have_tool(tool: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool).is_file()))
+}
+
+/// How many times longer the time limits of the tests are: 1, or `SACDFS_TEST_TIME_SCALE`
+/// (`scripts/leak-check.sh` sets it). Under valgrind sacdfs runs some 30 times slower: a healthy
+/// request does not finish within a 2 s request timeout, and a start-up does not take 2 s.
+pub fn time_scale() -> u32 {
+    std::env::var("SACDFS_TEST_TIME_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1)
+}
