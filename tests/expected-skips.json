@@ -30,6 +30,18 @@
       ]
     },
     {
+      "why": "getfattr (package attr) is in the lab-fuse image (.forgejo/gate/Containerfile) but not in the UBI jobs on GitHub's runners, the 32-bit job or the candidate gate's image. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. Unlisted for `tests` and `tests-nfs`, which run in the lab-fuse image: a skip there is a regression.",
+      "reason": "no getfattr: install attr (the getfattr checks did not run)",
+      "jobs": ["tests-arm64", "tests-i686", "coverage"],
+      "tests": ["probes::probes_are_answered_once"]
+    },
+    {
+      "why": "ffprobe (ffmpeg) is in no CI image: its size is not worth one cross-check; check_rf64.py reads the same file and always runs. Only the ffprobe check of the test is skipped. Run on a machine with ffmpeg to cover it.",
+      "reason": "no ffprobe: install ffmpeg (the ffprobe check did not run)",
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": ["wav::rf64_file"]
+    },
+    {
       "why": "Chromaprint's fpcalc is not packaged for UBI, which these jobs run on, and the i686 job has no 32-bit build of it. The other tests of `tags fetch --acoustid` use a stand-in for fpcalc. Run on Fedora (chromaprint-tools), or anywhere with fpcalc on PATH.",
       "reason": "no fpcalc: install Chromaprint (Fedora: chromaprint-tools)",
       "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],

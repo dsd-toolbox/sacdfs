@@ -603,7 +603,10 @@ fn rf64_file() {
             }
             eprintln!("ffprobe agrees");
         }
-        None => eprintln!("ffprobe is not installed: only check_rf64.py read the file"),
+        None => {
+            // Not a skip of the whole test: check_rf64.py has read the file.
+            common::report_skip(common::test_name!(), common::NO_FFPROBE);
+        }
     }
 }
 

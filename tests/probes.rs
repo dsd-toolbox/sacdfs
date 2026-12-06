@@ -158,6 +158,10 @@ fn probes_are_answered_once() {
         );
     };
     let have_getfattr = have_tool("getfattr");
+    if !have_getfattr {
+        // Not a skip of the whole test: the getxattr(2) checks below still run.
+        common::report_skip(common::test_name!(), common::NO_GETFATTR);
+    }
     if have_getfattr {
         mount.requests("GETXATTR", || {
             for _ in 0..2 {
