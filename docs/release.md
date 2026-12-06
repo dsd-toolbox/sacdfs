@@ -21,6 +21,12 @@ never moved.
    archive, package and the image, runs the container share test, and publishes nothing; its summary
    lists the assets and checksums a tag would publish. Pull requests that change the release
    files run it too.
+   Run it for every release, on the `main` commit that will be tagged and before the final
+   tag, whoever cuts the release. The lab CI does not build or test Windows or macOS, so this
+   run is the only check of the Windows zip and of both macOS archives before the tag. Confirm
+   those jobs are green, then write the run link and result on the release item. A red Windows
+   or macOS job blocks the tag. Nothing in the lab reaches GitHub's runners for a branch, so
+   the release owner starts this run by hand.
 4. **Release pull request:** bump `version` in `Cargo.toml` (and `Cargo.lock`, with
    `cargo update -p sacdfs --offline`), and rename `## [Unreleased]` in CHANGELOG.md to
    `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. That section
