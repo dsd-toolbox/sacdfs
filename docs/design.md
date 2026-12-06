@@ -3749,7 +3749,10 @@ waits for step 1's soak.
     in-process switch;
   - 120 s of PCM per track at most, stereo area only;
   - a daily budget of discs (default 20), counted in `.acoustid-state` in the tags directory with
-    what became of each disc, so a restart or the next day goes on where it was. A refusal is
+    what became of each disc, so a restart or the next day goes on where it was. Each change
+    re-reads the file under an `flock` on `.acoustid-state.lock` (waited for 5 s at most, then
+    done without it), so a mount's worker and a `tags fetch --acoustid` run share one count;
+    Windows takes no lock. A refusal is
     asked again after 30 days, as AcoustID grows; an image whose size or mtime changes is asked
     again at once;
   - AcoustID at 1 request per 400 ms (it allows 3 a second), each with ureq's 15 s connect and 60 s

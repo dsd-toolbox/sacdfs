@@ -596,7 +596,10 @@ sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --ac
   modification time). A disc fingerprinted without a match isn't fingerprinted again for 30 days,
   unless its image changes; a match is also in its tags file, so it isn't asked about again at all.
   Within a run, each answer is kept, so nothing is asked twice. `--dry-run` counts against the
-  budget but keeps no verdict.
+  budget but keeps no verdict. Runs on the same tags directory (a cron job and a mount with
+  `--musicbrainz=acoustid`) share the count: each reads and writes the file under the lock
+  `.acoustid-state.lock` beside it. On Windows nothing is locked, so two runs at once there can
+  pass the budget.
 - **Stopping:** Ctrl-C or SIGTERM stops at the next second of audio or the next disc: nothing is
   written for a disc half done, its budget is given back, and the next run starts where this one
   stopped. A second Ctrl-C ends the run at once. On Windows the first Ctrl-C ends the run at once,
