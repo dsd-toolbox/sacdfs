@@ -6,6 +6,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-06
+
 ### Added
 
 - `--musicbrainz=acoustid` (with `name` and `durations` or alone): the mount's background lookup fingerprints the discs no other step identifies and asks AcoustID, as `tags fetch --acoustid` does, on its one low-priority thread. It shares that command's key (`ACOUSTID_API_KEY`), budget (20 discs a day) and state; it waits before each track until no client has read audio for 10 s and the load average is under the limit, and a disc the budget leaves out is asked about again the next day. The mount refuses to start without the key or a working `fpcalc`. Off by default. Soaked only against the loopback mock on the synthetic test images: no run against the real service, with an application key, or over real discs has been made. Refs #296.
@@ -2451,7 +2453,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0
 [0.10.0-rc.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.2
