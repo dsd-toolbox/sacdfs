@@ -85,6 +85,7 @@ measured in the lab on Linux x86-64 ([test plan](docs/test-plan.md#memory-of-the
 All documents: [docs/README.md](docs/README.md).
 
 - [User guide](docs/user-guide.md): tags, [MusicBrainz lookup](docs/user-guide.md#your-own-tags---tags),
+  [audio fingerprint lookup](docs/user-guide.md#by-audio-fingerprint---acoustid),
   sidecar files, mounting at boot, troubleshooting
 - [Before you delete extracts](docs/user-guide.md#before-you-delete-extracts): `sacdfs verify`
 - [Clients](docs/clients.md): players and music servers tested
