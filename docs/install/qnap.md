@@ -49,8 +49,8 @@ Since 0.6.2, [the installer](README.md#the-installer-one-line) does these steps 
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-linux.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-linux.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.2/sacdfs-0.10.2-x86_64-linux.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.2/sacdfs-0.10.2-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
@@ -60,18 +60,18 @@ Since 0.6.2, [the installer](README.md#the-installer-one-line) does these steps 
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   sha256sum -c sacdfs-0.10.1-x86_64-linux.tar.gz.sha256
+   sha256sum -c sacdfs-0.10.2-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.10.1-x86_64-linux.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.10.2-x86_64-linux.tar.gz: OK`<!-- /facts -->.
 6. **Unpack it and copy out the program and its start script.**
 
    <!-- docs-run: skip="copies into QNAP's own volume path, which the docs-run container does not have" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz\ncp sacdfs-{version}-x86_64-linux/sacdfs sacdfs-{version}-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/'
-   tar -xzf sacdfs-0.10.1-x86_64-linux.tar.gz
-   cp sacdfs-0.10.1-x86_64-linux/sacdfs sacdfs-0.10.1-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/
+   tar -xzf sacdfs-0.10.2-x86_64-linux.tar.gz
+   cp sacdfs-0.10.2-x86_64-linux/sacdfs sacdfs-0.10.2-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/
    # /facts
    /share/CACHEDEV1_DATA/.sacdfs/sacdfs --version
    ```
