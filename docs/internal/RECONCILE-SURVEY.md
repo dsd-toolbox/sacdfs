@@ -1,3 +1,5 @@
+[sacdfs](../../README.md) › [Documentation](../README.md) › Reconcile survey: sacdfs
+
 # Reconcile survey: sacdfs
 
 Machine-made on 2026-11-30T22:09:24Z by `pipeline/reconcile_survey.py` (no model). Public main 7c27997a03 of dsd-toolbox/sacdfs. Read this instead of exploring; decide per item (checklist in the issue).
@@ -129,6 +131,7 @@ UNPUBLISHED (decide: bring in / park / drop as superseded):
 
 Tags that differ from the public tag of the same name: none. Tags not public (no rc/test): none.
 
+<!-- docs-lint: ignore old-owner -- the machine-made survey names the old repository on purpose -->
 ### aclater/sacdfs (old, reference only) (default `main`)
 
 Classes: UNPUBLISHED 26, identical 1, merged 7
@@ -210,4 +213,12 @@ Internal-only issues (no GitHub counterpart; move the relevant ones to the canon
 ## Releases
 
 - latest public tag: v0.10.0; manifest on internal main: 0.10.0; agree: True
+<!-- docs-lint: ignore old-owner -- the machine-made survey names the old repository on purpose -->
 - internal release branches with unpublished work: [('aclater/sacdfs-work', 'harden/release-0.9.1-draft'), ('aclater/sacdfs-work', 'harden/release-0.9.1-draft-nofigures'), ('aclater/sacdfs-work', 'harden/release-hash'), ('aclater/sacdfs-work', 'harden/release-pages-gate'), ('aclater/sacdfs-work', 'harden/release-pages-gate2'), ('aclater/sacdfs-work', 'release/0.9.1-c2'), ('aclater/sacdfs-work', 'release/0.9.1-c4'), ('aclater/sacdfs-work', 'release/0.9.1-c5'), ('aclater/sacdfs-work', 'release/0.9.1-c6'), ('aclater/sacdfs-work', 'release/0.9.1-c7'), ('aclater/sacdfs-work', 'release/0.9.1-cand'), ('aclater/sacdfs-dev', 'release-0.2.0'), ('aclater/sacdfs-dev', 'release/0.6.4'), ('aclater/sacdfs-dev', 'release/0.8.0'), ('aclater/sacdfs-dev', 'release/0.9.1-c2'), ('aclater/sacdfs-dev', 'release/0.9.1-c3'), ('aclater/sacdfs-dev', 'release/0.9.1-c4'), ('aclater/sacdfs-dev', 'release/0.9.1-c5'), ('aclater/sacdfs-dev', 'release/0.9.1-c6'), ('aclater/sacdfs-dev', 'release/0.9.1-c7'), ('aclater/sacdfs-dev', 'release/0.9.1-cand'), ('aclater/sacdfs', 'release-0.2.0'), ('aclater/sacdfs', 'release/0.6.4'), ('aclater/sacdfs', 'release/review-sacdfs-rc2-s1'), ('aclater/sacdfs', 'release/sacdfs-0.10.0-rc1-review'), ('aclater/sacdfs', 'release/sacdfs-0.10.0-rc1-review-2'), ('aclater/sacdfs', 'release/sacdfs-copr-note-6f443ebc'), ('aclater/sacdfs', 'release/sacdfs-rc2-s1'), ('aclater/sacdfs', 'release/sacdfs-readme-9934cd08'), ('aclater/sacdfs', 'release/sacdfs-truenas-hold-a2a44b30'), ('aclater/sacdfs', 'release/sacdfs-truenas-hold-aeb6a8b0'), ('aclater/sacdfs', 'release/sacdfs-truenas-hold-d7a5b59b')]
+
+## See also
+
+- [Reconcile of 2026-12-02](reconcile-2026-12.md): what was done from this survey
+- [Parked work](parked-work.md): the branches that were neither brought in nor superseded
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

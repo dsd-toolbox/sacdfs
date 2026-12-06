@@ -215,7 +215,7 @@ over `--acoustid-slowdown` (default 2) times the idle one plus 1 ms. What this d
 cover: the real service, a real application key, and real discs; the corpus's synthetic
 images stand in for them.
 
-```
+```sh
 cargo build --release --features mock-endpoints --bins --example stallfs
 python3 scripts/soak.py --sacdfs target/release/sacdfs --images tests/corpus/images \
   --hours 1 --acoustid-every 5 --out soak.tsv
