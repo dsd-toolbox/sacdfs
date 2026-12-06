@@ -471,10 +471,15 @@ impl CacheDir {
     /// handle on the same file for reading. Fails if the name exists.
     pub fn create(&self, name: &str) -> io::Result<(File, File)> {
         let tag = |s: &'static str| move |e: io::Error| io::Error::new(e.kind(), format!("DIAG {s}: {e}"));
-        let writer = self.nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true).map_err(tag("create"))?;
+        let writer = self
+            .nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true)
+            .map_err(tag("create"))?;
         let reader = self.open_read(name).map_err(tag("reopen"))?;
         // The same file: nothing was swapped in between (the folder is ours alone, but the check is cheap).
-        let (a, b) = (info(writer.as_raw_handle(), &self.sids).map_err(tag("info-w"))?, info(reader.as_raw_handle(), &self.sids).map_err(tag("info-r"))?);
+        let (a, b) = (
+            info(writer.as_raw_handle(), &self.sids).map_err(tag("info-w"))?,
+            info(reader.as_raw_handle(), &self.sids).map_err(tag("info-r"))?,
+        );
         if a.id != b.id {
             return Err(io::Error::other("the cache file changed while it was created"));
         }
