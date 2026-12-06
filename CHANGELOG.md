@@ -14,6 +14,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- The release's package tests pass again. v0.10.1 is tagged but was never published: its release run failed in two test scripts, not in the program. `packaging/test-packages.sh` left `/mnt/ups` behind, which the removal check then reported; `packaging/apt-repo.sh` wrote a reprepro `Limit: 0` header that reprepro does not have, so the apt repository could not be built. The tree is now built with `apt-ftparchive`, which lists every version in the pool. Version 0.10.2 is the first release after the unpublished 0.10.1. Refs #201.
 - A mount with `--musicbrainz=acoustid` and a `tags fetch --acoustid` run on the same tags directory share one daily budget: each change to `.acoustid-state` re-reads the file under a lock (`.acoustid-state.lock`), where before each run kept its own count and the last to save won, so together they could fingerprint up to twice the budget and drop each other's discs. Windows takes no lock. Refs #296.
 - The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
 
