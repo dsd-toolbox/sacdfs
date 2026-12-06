@@ -42,6 +42,7 @@ user guide.
 ## Project
 
 - [Releasing](release.md) · [release test plan](test-plan.md)
+- Reconcile of the repositories, December 2026: [notes](internal/reconcile-2026-12.md) · [survey](internal/RECONCILE-SURVEY.md) · [parked work](internal/parked-work.md)
 - [Changelog](../CHANGELOG.md) · [contributing](../CONTRIBUTING.md) · [security](../SECURITY.md)
 
 ## See also
