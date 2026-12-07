@@ -11,7 +11,8 @@
   pin the image by the digest of that tag's image index in ghcr.io (`:X.Y.Z@sha256:...`), so a
   release whose pin commit is missing shows as a failing check.
 - CHANGELOG.md's "## [X.Y.Z] - DATE" headings against the published GitHub releases (date
-  in UTC), through the GitHub API; --offline skips it.
+  in UTC), through the GitHub API; --offline skips it. A heading that ends in "[YANKED]" (a
+  version that was tagged and has no release) must have none.
 
     scripts/check-version-drift.py [--offline]
 
@@ -234,10 +235,13 @@ def releases():
 def check_changelog(version, published, problems):
     path = "CHANGELOG.md"
     text = read(path)
-    for m in re.finditer(r"^## \[([^\]]+)\] - (\d{4}-\d\d-\d\d)", text, re.MULTILINE):
-        v, date = m.groups()
+    for m in re.finditer(r"^## \[([^\]]+)\] - (\d{4}-\d\d-\d\d)([ \t]+\[YANKED\])?", text, re.MULTILINE):
+        v, date, yanked = m.groups()
         n = line_of(text, m.start())
-        if v not in published:
+        if yanked:  # tagged and withdrawn or never published (0.10.1): it must have no release
+            if v in published:
+                problems.append(f"{path}:{n}: {v} is marked [YANKED] and has a published release")
+        elif v not in published:
             if v != version:  # the release pull request's own version isn't tagged yet
                 problems.append(f"{path}:{n}: {v} has no published release")
         elif published[v] != date:
