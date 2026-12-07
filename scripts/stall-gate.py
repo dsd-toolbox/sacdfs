@@ -31,7 +31,7 @@ the start that the 15 s stall total hides when the player catches up later; and 
 that opens its track after re-reading some heads (`play_after_heads`) opened it later than base's
 latest by 1.25 times and 0.5 s. *Why base's highest, not its
 median:* some scenarios' worst read is bimodal on shared runners (0.6 or 1.5 s for the same
-build), and comparing medians failed a build against itself. docs/performance.md, "The CI stall
+build), and comparing medians failed a build against itself. docs/notes/performance-measurements.md, "The CI stall
 gate", says how the margins were chosen. The table goes to standard output, and to the job
 summary in CI.
 """

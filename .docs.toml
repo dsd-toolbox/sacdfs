@@ -37,7 +37,7 @@ rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
 [[lint.ignore]]
-path = "docs/performance.md"
+path = "docs/notes/performance-measurements.md"
 rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
@@ -48,6 +48,11 @@ reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project a
 
 [[lint.ignore]]
 path = "docs/test-plan.md"
+rule = "old-owner"
+reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
+
+[[lint.ignore]]
+path = "docs/notes/test-results.md"
 rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
