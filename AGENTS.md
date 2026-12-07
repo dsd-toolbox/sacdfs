@@ -1,6 +1,6 @@
 # Agent notes: sacdfs
 
-Facts taken from this repository's own CONTRIBUTING.md and docs/development.md; read them first.
+Facts taken from this repository's own CONTRIBUTING.md, Makefile and docs/development.md; read them first.
 
 ## Build and test
 Before every push run `make check` (format, shellcheck, ruff, copies check, clippy, fast unit tests; one line per step when green). CI's lint job runs the same target. CI also runs, and `make check` does not: the FUSE tests, arm64, cargo-deny, docs checks, sanitizers, Miri, fuzzing, valgrind, soak, benchmarks and the other platforms.
@@ -13,7 +13,7 @@ cargo clippy --all-targets --locked -- -D warnings
 SACDFS_FUSE_TESTS=1 cargo test --locked
 cargo deny check advisories bans licenses sources
 ```
-Python helpers: `ruff check`, `sh .github/scripts/check-copies.sh`, `python3 scripts/check-docs.py`, `python3 scripts/check-version-drift.py`. Docs change in the same pull request as the code (README.md, docs/options.md, man pages, CHANGELOG.md under "Unreleased").
+Python helpers: `ruff check`, `sh .github/scripts/check-copies.sh`, `python3 scripts/check-docs.py`, `python3 scripts/check-version-drift.py`. Docs change in the same pull request as the code (README.md, docs/options.md, man pages, CHANGELOG.md under "Unreleased"). The changelog is for people who install and use sacdfs: an entry says what changed for them in words they would use; changes to CI, tests, soak or packaging scripts, the release job and repository tooling get no entry (the pull request text and commit message record them).
 
 ## Quality gates and where they run
 Per change: `.forgejo/workflows/ci.yml` on the lab runners (required checks on the pull request). Before a release: `.forgejo/workflows/candidate-gate.yml` on a `v*-rc*` tag (the tag job makes it); its verdict `candidate-gate / verdict` must be green for the exact commit that is tagged. Every `unsafe` block needs a `// SAFETY:` comment.
