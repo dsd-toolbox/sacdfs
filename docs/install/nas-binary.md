@@ -67,7 +67,7 @@ Steps 1 to 4 are the same on every system. After step 4, a system with systemd (
    /volume1/sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.0`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.2`<!-- /facts -->.
 6. **Write the settings file.** Change the first line to your images folder.
 
    <!-- docs-run: -->

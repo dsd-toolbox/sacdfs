@@ -63,7 +63,7 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.10.0`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.10.2`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
    (`verify` and `tags`), and the licences.
 
 4. **Make an empty folder to mount on, and start sacdfs.**

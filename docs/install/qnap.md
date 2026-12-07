@@ -50,7 +50,7 @@ Only the download is on [the shared NAS page](nas-binary.md); every other step i
    /share/CACHEDEV1_DATA/.sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.0`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.2`<!-- /facts -->.
 5. **Write the settings file.** Change the first line to your images folder. Keep each path in single quotes.
 
    <!-- docs-run: skip="writes into QNAP's own volume path, which the docs-run container does not have" -->
