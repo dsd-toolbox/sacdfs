@@ -18,11 +18,13 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 
 ## Use
 
-- [User guide](user-guide.md): options in use, sidecar files, mounting at boot, troubleshooting
+- [User guide](user-guide.md): mounting, the options in use, sidecar files, mounting at boot,
+  troubleshooting a mount
 - [Tags and MusicBrainz lookup](tags.md): your own tags, `sacdfs tags import` and `fetch`, the background lookup
 - [Before you delete extracts](verify.md): `sacdfs verify`
 - [Clients](clients.md): players and music servers, with their settings
-- [Troubleshooting the container](troubleshooting.md): what to do when the container or its unit stops or refuses clients
+- [Troubleshooting the container](troubleshooting.md): what to do when the container, or sacdfs on
+  a NAS, does not start, refuses clients or gives errors
 - [Deployment](deployment.md): containers, shares, memory limits, every setting and why
   (operators)
 

@@ -2,32 +2,31 @@
 
 # Install sacdfs
 
-sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that players read. It runs next to the images, normally on the NAS that holds them. Find your device in the table, or use the installer on a NAS or Linux computer.
+sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that players read. It runs next to the images, normally on the NAS that holds them. On a NAS or Linux computer the installer sets it up in one line; for anything else, or to do it by hand, find your device in the table.
 
 ## Pick a guide
 
 | You have | Guide |
 |---|---|
-| A NAS or Linux computer you reach over SSH | [The installer](#the-installer-one-line), below |
-| Synology DSM | [synology.md](synology.md) |
-| QNAP QTS or QuTS hero | [qnap.md](qnap.md) |
-| ASUSTOR ADM | [asustor.md](asustor.md) |
-| TerraMaster TOS | [terramaster.md](terramaster.md) |
-| UGREEN UGOS Pro (untested on UGOS Pro) | [ugreen-ugos.md](ugreen-ugos.md) |
-| Netgear ReadyNAS OS 6 | [readynas.md](readynas.md) |
+| Any NAS or Linux computer you reach over SSH, the quick way | [The installer](#the-installer-one-line), below |
+| Synology DSM, by hand | [synology.md](synology.md) |
+| QNAP QTS or QuTS hero, by hand | [qnap.md](qnap.md) |
+| ASUSTOR ADM, by hand | [asustor.md](asustor.md) |
+| TerraMaster TOS, by hand | [terramaster.md](terramaster.md) |
+| UGREEN UGOS Pro, by hand (untested on UGOS Pro) | [ugreen-ugos.md](ugreen-ugos.md) |
+| Netgear ReadyNAS OS 6, by hand | [readynas.md](readynas.md) |
+| Another NAS with SSH, by hand | [nas-binary.md](nas-binary.md) |
 | TrueNAS SCALE | [truenas-scale.md](truenas-scale.md) |
 | Unraid (untested on Unraid) | [unraid.md](unraid.md) |
 | OpenMediaVault | [openmediavault.md](openmediavault.md) |
-| Another NAS with SSH | [nas-binary.md](nas-binary.md) |
 | A Linux computer with Docker or Podman (it shares the discs over SMB and NFS) | [docker-podman.md](docker-podman.md) |
 | A Linux computer without a container (a PC, a Raspberry Pi) | [binary.md](binary.md) |
 | Fedora, RHEL, Debian or Ubuntu, as a package with a systemd service | [packages.md](packages.md) |
 | A Mac that holds the images | [macos.md](macos.md) |
 | A Windows PC that holds the images | [windows.md](windows.md) |
 | Another Linux computer that should play the discs from a sacdfs server | [linux-client.md](linux-client.md) |
-| An Unraid or TrueNAS app-store entry | [store-apps.md](store-apps.md) |
 
-The NAS-by-hand guides share their common steps in [nas-binary.md](nas-binary.md). To play the discs on a Windows PC or Mac from a sacdfs server, see [mounting the shares on clients](../deployment.md#mounting-the-shares-on-clients).
+What the TrueNAS and Unraid app-store entries hold is in [store-apps.md](store-apps.md). To play the discs on a Windows PC or Mac from a sacdfs server, see [mounting the shares on clients](../deployment.md#mounting-the-shares-on-clients).
 
 Some clients cannot name a port: Windows drive mapping, Roon's "Add network share" and Plex's SMB storage always use port 445. A NAS's own file sharing holds 445, so sacdfs's SMB share is on 10445 and those clients cannot reach it. On TrueNAS SCALE, let TrueNAS share sacdfs's files on 445 ([truenas-scale.md](truenas-scale.md#share-through-truenass-own-smb-port-445); checked with a Linux SMB client and the Plex app, not with Windows or Roon). No other NAS has a port-445 route yet; there, name the port ([linux-client.md](linux-client.md#on-other-ports)).
 
@@ -68,7 +67,8 @@ One line typed on the NAS or Linux computer finds out what it runs on and sets s
    *You should see* a line starting `Done.` It names either the folder that holds the DSF and
    WAV files (for example `/volume1/sacd`) or, with Docker or Podman, the SMB and NFS addresses
    to give a player. sacdfs then starts by itself whenever the NAS starts.
-4. **On TrueNAS or Unraid** it changes nothing and names the guide to follow instead:
+
+   On TrueNAS or Unraid the installer changes nothing and names the guide to follow instead:
    [truenas-scale.md](truenas-scale.md) or [unraid.md](unraid.md).
 
 ### Check it worked
@@ -103,6 +103,8 @@ Run the install line with `--uninstall` at the end. Your images stay.
 - **You see:** it stops with a block of system details and a link. **Do this:** sacdfs doesn't
   run on that system yet, and nothing was changed. Paste the block into the
   [unsupported system form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=unsupported-system.yml).
+- **Anything else** (the mount is empty, a player cannot connect, an error in the log): see
+  [Troubleshooting](../troubleshooting.md).
 
 ## Which player or music server
 
@@ -120,7 +122,7 @@ Run the install line with `--uninstall` at the end. Your images stay.
 
 A new image, a new binary or a restart interrupts SMB and NFS for about 5 to 8 seconds. Linux and Windows clients carry on by themselves. **A macOS client loses the SMB share and must mount it again** after every upgrade or restart. Stop sacdfs the way your guide says ([why](nas-binary.md#steps)).
 
-Upgrading from 0.4.0 with albums catalogued by beets-pysacd: follow [these steps](../user-guide.md#tagging-behaviour) ("Upgrading from 0.4.0 with beets-pysacd") before any `beet update`.
+Upgrading from 0.4.0 with albums catalogued by beets-pysacd: follow [these steps](../user-guide.md#upgrading-from-040-with-beets-pysacd) ("Upgrading from 0.4.0 with beets-pysacd") before any `beet update`.
 
 Every setting and the reasons for it: [deployment guide](../deployment.md). What each player was tested with: [clients](../clients.md). Have a NAS we have not run on? Reports from real hardware are welcome through the [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml); see [beta testing](../beta-testing.md).
 

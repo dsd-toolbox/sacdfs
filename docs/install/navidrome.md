@@ -1,6 +1,6 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Navidrome: install sacdfs
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Navidrome: play your SACD images through sacdfs
 
-# Navidrome: install sacdfs
+# Navidrome: play your SACD images through sacdfs
 
 Navidrome is a small music server for your own library. This guide lets it play your SACD images through sacdfs. About 10 minutes.
 
@@ -23,7 +23,7 @@ Navidrome is a small music server for your own library. This guide lets it play 
 
    *You should see:* your artist or disc folders.
 
-2. **Start Navidrome.** The folder that holds the mount (`/srv/media`) is shared into the container, with `ro,rslave`, as explained in the sacdfs guide above. `ND_MUSICFOLDER` points Navidrome at the music folder (its default is `/music`).
+2. **Start Navidrome.** The folder that holds the mount (`/srv/media`) is shared into the container, with `ro,rslave`, so that it still sees the discs after sacdfs restarts ([why](docker-podman.md#a-player-on-the-same-computer)). `ND_MUSICFOLDER` points Navidrome at the music folder (its default is `/music`).
 
    <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
    ```sh

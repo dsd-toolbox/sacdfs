@@ -2,7 +2,9 @@
 
 # ASUSTOR ADM: install sacdfs
 
-sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs it from the release file, starts it by itself whenever the NAS starts (with a start-up file in ADM's `init.d`), and names which step of [the shared NAS page](nas-binary.md) to do next. [The installer](README.md#the-installer-one-line) does all of it in one line; by hand it takes about 15 minutes.
+sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs it from the release file and starts it by itself whenever the NAS starts, with a start-up file in ADM's `init.d`.
+
+The steps that are the same on every NAS are on [the shared NAS page](nas-binary.md); this page says when to go there. [The installer](README.md#the-installer-one-line) does all of it in one line; by hand it takes about 15 minutes.
 
 **Tested:** 0.6.0, on ADM 5.1.4 in a VM, not on ASUSTOR hardware: every step below, including the start at boot after a restart; the container route on 0.5.0, with Docker started by hand in the VM. Not tested: the stop at shut-down, ADM's web screens, `sudo -i`, the 32-bit `i686` archive, whether `/usr/local/etc/init.d` survives an ADM update, installing ADM's Docker app from App Central. [Record](../notes/install-tests.md#asustor-adm).
 
@@ -17,13 +19,13 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 
 1. **Log in over SSH as root.** In ADM, Settings, Services, Terminal, tick "Enable SSH service". On your computer (Windows: PowerShell; macOS: Terminal) type `ssh admin@192.0.2.20` (replace `admin` with your NAS administrator's name and `192.0.2.20` with its address), then `sudo -i` and your password. Check:
 
-   <!-- docs-run: setup="dnf -y -q install sudo tar iproute wget less && echo assumeyes=True >> /etc/dnf/dnf.conf && mkdir -p /volume1/music /etc/systemd/system" -->
+   <!-- docs-run: -->
    ```sh
    id -u && uname -m
    ```
 
    *You should see* `0` and `x86_64`. If `curl` or `umount` is "not found", see the first item under [If something goes wrong](#if-something-goes-wrong).
-2. **Install and start sacdfs.** ADM has FUSE, so skip step 1 of the shared page. On [the shared NAS page](nas-binary.md#steps), do steps 2 to 7 in order, with `/volume1` and `/volume1/music` as written (change the second to your images folder): 2 make the folders, 3 download, 4 check, 5 unpack, 6 write the settings file, 7 start.
+2. **Install and start sacdfs.** Open [the shared NAS page](nas-binary.md#steps) and do its steps 2 to 7 in order: make the folders, download, check, unpack, write the settings file, start. (ADM has FUSE, so its step 1 is not needed.) ADM's paths are the ones written there, `/volume1` and `/volume1/music`; change only the images folder, in step 6, to yours. Then come back here.
 
    *You should see* `sacdfs started`, then one folder per image in `/volume1/sacd`.
 3. **Make it start and stop with the NAS.** ADM runs every `S??*` file in `/usr/local/etc/init.d` with `start` at start-up, and every `K??*` file with `stop` at shut-down (it waits up to 60 seconds). One file does both.
@@ -63,15 +65,17 @@ ls /volume1/sacd
 
 ## Update
 
-Follow [Update](nas-binary.md#update) on the shared page. The `init.d` files stay as they are.
+Follow [Update](nas-binary.md#update) on the shared page: stop sacdfs, download and unpack the new release, start it. The settings file and the `init.d` files stay as they are.
 
 ## Remove
 
-Stop sacdfs (shared step 9), delete the two start-up files, then delete the folders as in [Remove](nas-binary.md#remove) on the shared page:
+Stop sacdfs, delete the two start-up files, then delete the folders (`/volume1/sacd` is empty once sacdfs has stopped). Your images stay.
 
 <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
 ```sh
+SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl stop
 rm /usr/local/etc/init.d/S99sacdfs /usr/local/etc/init.d/K01sacdfs
+rm -r /volume1/sacdfs /volume1/sacd
 ```
 
 ## If something goes wrong

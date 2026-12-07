@@ -2,7 +2,9 @@
 
 # Any other NAS or Linux box with SSH: install sacdfs
 
-sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs the release file by hand on a NAS that has no guide of its own, or on a Linux box you reach over SSH, and holds the steps that the NAS guides ([Synology](synology.md), [QNAP](qnap.md), [ASUSTOR](asustor.md), [TerraMaster](terramaster.md), [UGREEN](ugreen-ugos.md), [ReadyNAS](readynas.md)) share. [The installer](README.md#the-installer-one-line) does all of it in one line, and with a container app instead you want [docker-podman.md](docker-podman.md); by hand it takes about 10 minutes.
+sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs the release file by hand on a NAS that has no guide of its own, or on a Linux box you reach over SSH.
+
+It also holds the steps that the NAS guides share ([Synology](synology.md), [QNAP](qnap.md), [ASUSTOR](asustor.md), [TerraMaster](terramaster.md), [UGREEN](ugreen-ugos.md), [ReadyNAS](readynas.md)): if you have one of those, start in its guide, which sends you here for the steps it needs. [The installer](README.md#the-installer-one-line) does all of it in one line, and [docker-podman.md](docker-podman.md) covers a NAS with a container app. By hand it takes about 10 minutes.
 
 **Tested:** 0.6.0, on a Linux system with UGREEN's kernel in a VM: steps 1 to 7 and 9, and the systemd lines of B1 to B4. Not tested: step 8 on this page (it is checked per system in the NAS guides), any ARM NAS, systemd 215, the vendors' settings pages. [Record](../notes/install-tests.md#any-other-nas-or-linux-box-with-ssh-shared-steps).
 
@@ -174,7 +176,7 @@ Any other system: use its start-up hook to run `SACDFS_CONF=/volume1/sacdfs/sacd
 
 ## Update
 
-Stop sacdfs (step 9, or B4), do steps 3 to 5 again with the new release (with systemd, steps 3, 4 and B1), then start it (step 7, or B3). Your settings file and the start-at-boot hook stay as they are. Copying over the program while it runs fails with `Text file busy`, which is why it is stopped first.
+Stop sacdfs (step 9, or B4), go into its folder (`cd /volume1/sacdfs`), do steps 3 to 5 again with the new release (with systemd, steps 3, 4 and B1), then start it (step 7, or `systemctl start sacdfs`). Your settings file and the start-at-boot hook stay as they are. Copying over the program while it runs fails with `Text file busy`, which is why it is stopped first.
 
 ## Remove
 

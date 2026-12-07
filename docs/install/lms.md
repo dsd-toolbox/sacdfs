@@ -1,6 +1,6 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Lyrion Music Server (Logitech Media Server): install sacdfs
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Lyrion Music Server (Logitech Media Server): play your SACD images through sacdfs
 
-# Lyrion Music Server (Logitech Media Server): install sacdfs
+# Lyrion Music Server (Logitech Media Server): play your SACD images through sacdfs
 
 Lyrion Music Server (LMS) streams your music to Squeezebox-type players. This guide lets it play your SACD images through sacdfs. About 15 minutes.
 
@@ -23,7 +23,7 @@ Lyrion Music Server (LMS) streams your music to Squeezebox-type players. This gu
 
    *You should see:* your artist or disc folders.
 
-2. **Start Lyrion.** The folder that holds the mount (`/srv/media`) is shared into the container, with `ro,rslave`, as explained in the sacdfs guide above.
+2. **Start Lyrion.** The folder that holds the mount (`/srv/media`) is shared into the container, with `ro,rslave`, so that it still sees the discs after sacdfs restarts ([why](docker-podman.md#a-player-on-the-same-computer)).
 
    <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
    ```sh

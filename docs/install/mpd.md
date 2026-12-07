@@ -1,6 +1,6 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › MPD (and moOde, Volumio): install sacdfs
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › MPD (and moOde, Volumio): play your SACD images through sacdfs
 
-# MPD (and moOde, Volumio): install sacdfs
+# MPD (and moOde, Volumio): play your SACD images through sacdfs
 
 MPD is a music player that runs in the background; moOde and Volumio are built on it. This guide lets it play your SACD images through sacdfs. About 10 minutes.
 
@@ -73,13 +73,13 @@ Set `music_directory` back to your old folder in `/etc/mpd.conf` and restart MPD
 ## If something goes wrong
 
 - **You see:** `mpc stats` shows 0 songs. **Do this:** the mount is missing, or the user MPD runs as cannot read it. Run `findmnt /srv/media/sacd`, then `sudo -u mpd ls /srv/media/sacd`. If `findmnt` shows nothing, mount it again as in [linux-client.md](linux-client.md); if only the second fails, the mount is private to another user.
-- **You see:** a very slow first update, or every track twice. **Do this:** sacdfs is serving WAV too. Start it with `SACDFS_FORMATS=dsf` ([the sacdfs guide above](docker-podman.md#a-player-on-the-same-computer)). MPD's FFmpeg probes about 5 MB of each WAV file, which sacdfs must convert: the first scan took 10 times as long with `dsf,wav`. If another client needs WAV, give it a second sacdfs container or mount with `dsf,wav`.
+- **You see:** a very slow first update, or every track twice. **Do this:** sacdfs is serving WAV too. Start it with `SACDFS_FORMATS=dsf` ([how](docker-podman.md#a-player-on-the-same-computer)). MPD's FFmpeg probes about 5 MB of each WAV file, which sacdfs must convert: the first scan took 10 times as long with `dsf,wav`. If another client needs WAV, give it a second sacdfs container or mount with `dsf,wav`.
 - **You see:** no sound but MPD says it plays. **Do this:** the `audio_output` in `mpd.conf` is not your device. Check `mpc outputs` and the ALSA section of MPD's manual.
 
 ## Details
 
 - **Art.** MPD looks only for files named `cover.*` in a track's folder. sacdfs also shows a folder's cover as `cover.jpg` or `cover.png` inside each area folder, so no renaming is needed. A cover named `Cover.PNG` (other case) counts as a cover and is not aliased; not tried with MPD.
-- **MPD in a container.** Share the folder that holds the mount, not the mount point, with `ro,rslave` (`-v /srv/media:/media:ro,rslave`, and `--security-opt label=disable` on SELinux hosts); then use `/media/sacd` as `music_directory`. See [the sacdfs guide above](docker-podman.md#a-player-on-the-same-computer).
+- **MPD in a container.** Share the folder that holds the mount, not the mount point, with `ro,rslave` (`-v /srv/media:/media:ro,rslave`, and `--security-opt label=disable` on SELinux hosts); then use `/media/sacd` as `music_directory`. More: [A player on the same computer](docker-podman.md#a-player-on-the-same-computer).
 - **DSD output.** DSF plays as DSD: DoP or native DSD to a capable output, otherwise MPD converts it.
 - **Numbers from earlier checks:** [clients.md](../clients.md#mpd-moode-volumio). After `mpc update` with nothing changed, MPD opened no files.
 

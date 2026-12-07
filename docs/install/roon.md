@@ -1,6 +1,6 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Roon: install sacdfs
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Roon: play your SACD images through sacdfs
 
-# Roon: install sacdfs
+# Roon: play your SACD images through sacdfs
 
 Roon is a music player with its own library. This guide lets Roon Server read your SACD images from sacdfs over SMB (a Windows-style network share). About 20 minutes.
 
@@ -14,7 +14,10 @@ Roon is a music player with its own library. This guide lets Roon Server read yo
 
 ## Steps
 
-1. **Put sacdfs on port 445.** Roon's "Add network share" has no port field: it needs SMB on port 445, and a NAS's own SMB service (TrueNAS) already holds 445. On TrueNAS, let TrueNAS share sacdfs's files on 445: [truenas-scale.md](truenas-scale.md#share-through-truenass-own-smb-port-445); the share is then `\\nas\sacd\sacd` with that TrueNAS user. Or give sacdfs its own address: in the sacdfs app's YAML add this, with a subnet nothing else on the NAS uses:
+1. **Put sacdfs on port 445.** Roon's "Add network share" has no port field: it needs SMB on port 445, which the NAS's own SMB service already holds. There are two ways round that.
+
+   - **On TrueNAS, let TrueNAS share sacdfs's files on 445:** follow [truenas-scale.md](truenas-scale.md#share-through-truenass-own-smb-port-445). The share is then `\\nas\sacd\sacd`, with that TrueNAS user. Go on with step 2.
+   - **Or give sacdfs its own address:** in the sacdfs app's YAML add this, with a subnet nothing else on the NAS uses:
 
    <!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
    ```yaml

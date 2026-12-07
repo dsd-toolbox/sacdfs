@@ -983,6 +983,82 @@ the maintainer asked that CI not take too long. The test
 | Debian 10 | 4.19.0-27-cloud | 3.4.1 | 2.28 | `ASYNC_READ`, `EXPORT_SUPPORT`, `BIG_WRITES` | 21/21 |
 | Ubuntu 20.04.6 | 5.4.0-216 | 3.9.0 | 2.31 | `ASYNC_READ`, `EXPORT_SUPPORT`, `BIG_WRITES`, `MAX_PAGES` | 21/21 |
 
+### From: Looking tags up in the background (the order of the AcoustID work)
+
+(whole original block; a shortened version stays in design.md)
+
+- **Why now, before the AcoustID phase.** The plan put the in-process worker after phase 3's soak
+  numbers; its MusicBrainz part was scheduled first. *Why:* that soak bounds
+  fingerprinting, which decodes audio for seconds of CPU per track. The MusicBrainz worker decodes
+  nothing: it reads TOCs and makes at most 1 request per second. *Alternative:* wait for phase 3.
+  *Trade-off:* the in-process AcoustID switch still waits for its soak, and the worker will gain it
+  only then.
+- **The in-process AcoustID switch (`--musicbrainz=acoustid`, step 2).** The worker takes
+  an optional `acoustid::Session` and calls the same `fetch_one` as `tags fetch --acoustid`, so
+  the bounds are that command's: one disc and one `fpcalc` at a time, 120 s of PCM per track, the
+  daily budget and its state in the tags directory (shared with the command), the request pace
+  and retries. Added for the mount: before each track it waits until no client has read audio
+  for 10 s (`Reader::read_traced` notes each read: one monotonic clock read and at most one
+  relaxed store per 100 ms), and a disc the budget leaves out is kept as `deferred` in the
+  worker's state and looked at again after a day rather than 30. *Why per track, not per second
+  of audio:* a track's decode is bounded (120 s of audio, seconds of CPU at nice 19 and idle I/O)
+  and stopping it midway would throw its fingerprint away. *Basis:* the project accepted the mock
+  soak (`scripts/soak.py --acoustid-every`) as step 1's soak for the pipeline; the real service,
+  an application key and real discs remain unmeasured and are written as such in the user guide
+  and the changelog. *Undo:* drop `acoustid` from `parse_musicbrainz`; nothing else is reached.
+- **AcoustID fingerprinting is a separate piece of work, not part of 0.6.0.** *Why:* it needs two things that are not code: an AcoustID API key
+  (an external account), and a Chromaprint source. The choices are the C library (a new native
+  dependency, against the glibc-2.17 baseline), `fpcalc` as a run-time program, or a Rust port. Each
+  needs a decision of its own, and a soak that proves the project's CPU, memory and thread bounds
+  before the in-process switch. The other lookups already match the discs in the real-disc sample that
+  carry no text (19 of 21, by number), so the fingerprint is a last resort for a small group.
+  *Alternatives:* ship `tags fetch --acoustid` now with `fpcalc` required on `PATH` (rejected: nobody
+  can use it without a key, and the dependency choice would be made by default); keep the lookup work open
+  (rejected: it would hold a milestone for the last 5% of discs). *Trade-off:* a disc with no number,
+  no usable name and no matching durations keeps its generated names (`Track NN`, folder-derived
+  album) until fingerprinting ships; hand tags (`tags import`, beets-pysacd) still work for it.
+
+### From: PCM conversion (why scarletbook-pcm, 0.2.0 to 0.8.0)
+
+(whole original block; a shortened version stays in design.md)
+
+**Why scarletbook-pcm.** The decision was to keep scarletbook-rs's clean converter, measure it against sacdfs's own, and switch when it is within the 15 % offload leeway and meets the targets above.
+- **0.5.2 did not:**
+  - it was 33 to 46 % slower with the default filter;
+  - its wide filter folded 88.2-96 kHz back below Nyquist at 176.4 kHz;
+  - its 30 kHz filter stopped from 38 kHz;
+  - DSD silence did not convert to exact zero.
+- **0.5.3 fixed all four** (scarletbook-rs#170 to #173), so sacdfs's own converter, about 1 600 lines, was deleted.
+- *Alternative:* keep sacdfs's converter (ported from pysacd's), which has a flatter pass band (±0.00003 against ±0.004 dB) and a 4 dB lower noise floor. Both differences are far inside the targets (a measurement, not a listening test), and the code would be maintained twice, which the project wants to avoid.
+- *Trade-off:* the WAV files' samples changed (by less than -72 dB against the signal in the audio band), so their output version moved to 3 ([identity](../design.md#file-identity-and-nfs-export)): new mtimes and generations, so copies and library scanners pick up the new bytes.
+
+### From: Memory: the defaults from the limit (the first decision, 16 MiB up to 512 MiB, and its revision)
+
+(whole original block; a shortened version stays in design.md)
+
+**The defaults from the limit.** Cache 16 up to 512 MiB (below 256 MiB, see the revision below). *Decision:* the project's
+rule after the fix for scans: with the fix, 8 no longer buys a player's safety, so the default is 16 if
+16 holds the player (real time, under 1 s behind) and a scan alone stays within 5 % of 32, otherwise 32
+everywhere. Measured with a 6-channel WAV player beside whole-file WAV scanners and a scan alone, at
+2 cores with 256 MiB and at 4 cores with 512 MiB (table in [notes/design-history.md](#from-memory-the-defaults-from-the-limit)):
+the player held real time at 16 in every case, and a scan alone ran as fast as at 32.
+
+Both conditions held, so 16. *Alternatives:* 32 everywhere (no faster alone, about 16 MiB more); 8, the
+earlier default (scans 18 to 28 % slower than 32 with the fix, 2.4 to 2.6 times slower before it, which
+it needed then: without the fix, a player held real time at 8 and fell to 0.34 to 0.96 at 16).
+*Trade-off:* beside a player, four scanners on 4 cores read 12 % less between them at 16 than at 32
+(71.5 against 81.3 MB/s). Limits above 512 MiB keep 32; they weren't measured. Threads at one per 64 MiB, at least 2: each costs about 3.7 MiB. With no limit, these
+defaults don't change.
+
+**Revised: 16 only below 256 MiB**. The scans above were local. Through Samba and the Linux
+kernel SMB client, whose concurrent reads arrive out of order, the same rule fails at both limits:
+a whole-file WAV copy alone was 15 % slower at 16 than at 32, and four copies beside a player 18 %;
+on 2 slow cores at 256 MiB beside four copies, the player's worst read was 3.4 s at 16 against
+1.0 s at 32, with 23 % more CPU, because frames were evicted before they were read. So, by the rule, 32 from 256 MiB up. *Trade-off:* about 16 MiB more
+resident (45 against 62 MiB peak in the 256 MiB runs), which the memory watch gives back above
+85 % of the limit. *Not measured:* limits below 256 MiB, which keep 16, and large libraries at
+256 MiB with the larger cache.
+
 ## See also
 
 - [Design](../design.md)

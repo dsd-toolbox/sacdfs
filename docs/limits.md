@@ -4,15 +4,17 @@
 
 What sacdfs does not do, and how it behaves at the edges.
 
-- Read-only. Runs on Linux and, since 0.6.5, Windows 10 and 11 x64
-  ([windows.md](install/windows.md)); on macOS since 0.6.5, as a release build mounted
-  through the Mac's own NFS client ([macos.md](install/macos.md)). Other systems read the files over SMB or NFS from a NAS or Linux
-  computer that runs sacdfs ([deployment](deployment.md)). [Platforms](../README.md#platforms).
+- Read-only: nothing on the mount can be written, renamed or deleted.
+- Runs on Linux, on Windows 10 and 11 x64 ([windows.md](install/windows.md)) and on macOS,
+  where it mounts through the Mac's own NFS client ([macos.md](install/macos.md)). Other
+  systems read the files over SMB or NFS from a NAS or Linux computer that runs sacdfs
+  ([deployment](deployment.md)). The builds are listed under
+  [Platforms](../README.md#platforms).
 - DSF and WAV output only: no DSDIFF (DFF), no FLAC, no DoP, no 44.1/48 kHz or 16-bit PCM.
-- The upsampled view (`--upsample`) has no WAV files and no multichannel folders, and Windows
-  refuses the option ([layout](layout.md#the-upsampled-view---upsample)).
+- The upsampled view (`--upsample`) has no WAV files and no multichannel folders, and is not
+  available on Windows or Linux aarch64 ([layout](layout.md#the-upsampled-view---upsample)).
 - No tag editing: tags come from the disc, and `--tags` overrides them from files you write or
-  fetch ([user guide](tags.md#your-own-tags---tags)).
+  fetch ([tags](tags.md)).
 - New or removed images and sidecar files show up without a remount, within a few seconds
   (a folder is read again when its modification time in `SOURCE` changes). A new image
   inside a folder that was a single image's chain under `--flatten` needs a remount.

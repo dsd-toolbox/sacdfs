@@ -16,14 +16,14 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
-- `--musicbrainz=acoustid`: the mount's background lookup can identify discs by audio fingerprint (AcoustID) when no barcode, name or track times find them, as `sacdfs tags fetch --acoustid` does. It needs your own AcoustID application key (`ACOUSTID_API_KEY`) and `fpcalc`, fingerprints at most 20 discs a day and only while nobody is playing, and the mount refuses to start without the key or `fpcalc`. Off by default. Tested so far only against a local stand-in for the service, not the real one. (#296) See [the user guide](docs/tags.md#by-audio-fingerprint---acoustid).
-- The upsampled view (`--upsample`) is now built for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86-64, with the same options. Not yet tested on a Mac. Windows still refuses `--upsample`. (#23) See [the user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample).
+- `--musicbrainz=acoustid`: the mount's background lookup can identify discs by audio fingerprint (AcoustID) when no barcode, name or track times find them, as `sacdfs tags fetch --acoustid` does. It needs your own AcoustID application key (`ACOUSTID_API_KEY`) and `fpcalc`, fingerprints at most 20 discs a day and only while nobody is playing, and the mount refuses to start without the key or `fpcalc`. Off by default. Tested so far only against a local stand-in for the service, not the real one. See [tags](docs/tags.md#by-audio-fingerprint---acoustid). (#296)
+- The upsampled view (`--upsample`) is now built for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86-64, with the same options. Not yet tested on a Mac. Windows still refuses `--upsample`. See [the user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample). (#23)
 
 ### Changed
 
 - Lower CPU use while reading multichannel DST discs on machines with many cores: idle decoder threads now sleep instead of spinning. The files' bytes are unchanged. <!-- release-note: skip -- lower CPU use, no option or documented behaviour changes -->
 - `sacdfs-win` takes `--allow-other[=yes|no]` like `sacdfs` and `sacdfs-nfs`. (#560) <!-- release-note: skip -- option listed in docs/options.md, no new section -->
-- The install guide answers up front what to do with clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage): on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB service on port 445; on other systems keep the port route. <!-- release-note: skip -- install guide text, no new section -->
+- The install guide now says what to do with clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage): on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB service on port 445; on other systems, publish the container's SMB on another port as before. <!-- release-note: skip -- install guide text, no new section -->
 - Known limits: the upsampled view is not available on Windows. `sacdfs-nfs` on macOS was tested on macOS 27 on Apple Silicon with the test discs, not on Intel Macs or with full albums. <!-- release-note: skip -- a statement of limits, not a feature -->
 
 ### Fixed
@@ -38,7 +38,7 @@ Tagged but never published. Its changes are in 0.10.2.
 
 ## [0.10.0] - 2026-11-30
 
-The upsampled view. The pre-releases 0.10.0-rc.1 (never published) and 0.10.0-rc.2 preceded it.
+This release adds the upsampled view.
 
 ### Added
 
@@ -54,53 +54,47 @@ The upsampled view. The pre-releases 0.10.0-rc.1 (never published) and 0.10.0-rc
 <!-- docs-lint: ignore changelog-format -- a release candidate sits below its release, with the same x.y.z -->
 ## [0.10.0-rc.2] - 2026-11-30
 
-A pre-release of 0.10.0, the first of its candidates that was published. What it adds is under 0.10.0.
+A pre-release of 0.10.0. What it adds is under 0.10.0.
 
 ## [0.9.1] - 2026-11-27
 
 ### Added
 
-- **A system-call filter after the mount.** Once sacdfs has mounted, it refuses itself the system
-  calls it never needs and an attacker would use to leave a container or widen rights; any other
-  system call interface ends the process. It is not installed on ARM until it has run on ARM
-  hardware. See [Privileges](docs/deployment.md#privileges).
+- **A system-call filter after the mount.** Once sacdfs has mounted, it gives up the system
+  calls it never needs and that an attacker would use to leave a container or gain rights. Not
+  on ARM yet: the filter has not run on ARM hardware. See
+  [Privileges](docs/deployment.md#privileges).
 
 ### Changed
 
 - **sacdfs drops `CAP_SYS_ADMIN` once it has mounted.** It keeps only the file-read capability it
-  needs, cannot gain privileges again, and can no longer mount, unmount or trace its helper. The
-  stop goes through a small helper process that does the unmount, also when sacdfs crashes, and
-  never waits for a stuck sacdfs. sacdfs keeps the capability where no helper can run (Linux
-  before 4.11), on ARM, and with `SACDFS_KEEP_SYS_ADMIN=1`, an escape hatch for this release. The
-  entry point and the shipped systemd unit add `CAP_SETPCAP` for this. See
-  [Capabilities](docs/deployment.md#capabilities).
-- **The repository's `install.sh` needs `--version`.** A copy from a clone or from main has no
-  release or checksums built in, and its default was an old release (0.6.0). Without `--version` it
-  now stops before downloading and names the release's own `install.sh`. A released `install.sh` is
-  unchanged.
+  needs and cannot gain privileges again. A small helper process does the unmount when sacdfs
+  stops, also when it crashes. sacdfs keeps the capability on Linux before 4.11, on ARM, and
+  with `SACDFS_KEEP_SYS_ADMIN=1`, a way back for this release if the change causes trouble. The
+  drop needs `CAP_SETPCAP`, which the documented container commands and the shipped systemd unit
+  now include. See [Capabilities](docs/deployment.md#capabilities).
+- **`install.sh` taken from the repository needs `--version`.** A copy from a clone or from main
+  has no release or checksums built in, and used to install an old release (0.6.0). Without
+  `--version` it now stops before downloading and points to the release's own `install.sh`,
+  which is unchanged.
 - **The container entry point warns about open shares.** At every start, a log line says when SMB
   lets guests in because neither `SMB_USER` nor the new `SMB_GUEST=1` is set, and when `NFS_CLIENTS`
   is unset or contains `*`. Both stay open by default in this version; a later version will not
   start SMB or NFS in those cases. `SMB_GUEST=1` keeps guest access on purpose and ends the
   warning. See "Who can reach the shares" in [docs/deployment.md](docs/deployment.md).
-- **scarletbook 1.1.1 (was 1.0.2).** Seeking in a track no longer falls back to an exact scan of
-  the area where the bit rate rises (#434), and a track's start, opened from a saved seek index,
-  begins at the track's start instead of the previous track's tail (#437). The frames are
-  unchanged.
-- **The deploy files name the image by its tag** (`0.9.1`): the Compose file, the Unraid template
-  and the TrueNAS app. A follow-up change pins them by digest, as for 0.9.0.
-- Linux aarch64 builds and the arm64 image are tested only on GitHub's own arm64 build machines,
-  not yet on ARM hardware.
+- **Faster seeks, and tracks that start where they should (scarletbook 1.1.1, was 1.0.2).** A
+  seek in a track where the bit rate rises no longer scans the whole area, and a track opened
+  from a saved seek index begins at its own start instead of the previous track's tail. The
+  audio is unchanged.
+- Known limit: the Linux aarch64 builds and the arm64 image have not been run on ARM hardware
+  yet.
 
 ### Fixed
 
-- **A reader of folder art no longer gets `EIO` while the art is replaced (#631).** A replace by
-  rename could make the kernel treat the art as another file, so every reader holding it failed.
-  The generation in network file handles is unchanged ([design](docs/design.md), "Changes while
-  mounted").
-- **A reader of folder art no longer gets `ESTALE` while the art is rewritten in place (#628).**
-  An open that met two changes in a row (a truncate, then a write) failed; it now serves the file
-  as it is. A network file handle to the old file still gets `ESTALE`.
+- **A program reading folder art no longer gets an I/O error while the art is replaced.** When
+  a new file was renamed over the old one, every program that had the art open failed. (#631)
+- **Opening folder art no longer fails with "stale file handle" while the art is rewritten in
+  place.** An NFS client that still holds the old file gets that error, as before. (#628)
 
 ## [0.9.0] - 2026-11-25
 
@@ -111,9 +105,7 @@ A pre-release of 0.10.0, the first of its candidates that was published. What it
 
 ### Changed
 
-- **Linux aarch64 builds** and the arm64 image are tested on GitHub's native arm64 build machines,
-  not under emulation, but not yet on ARM hardware.
-- **WAV conversion by dsd2pcm 0.2; `--pcm-filter precise|fast` (#599).** The conversion behind the
+- **WAV conversion by dsd2pcm 0.2; `--pcm-filter precise|fast`.** The conversion behind the
   WAV files is now the `dsd2pcm` crate, with two filters chosen by `--pcm-filter` (`-o pcm_filter=`
   as a mount option, `SACDFS_PCM_FILTER` in the container): `precise`, the new default, and `fast`,
   the filter of 0.8.x and earlier. **The default WAV output changes.** With `precise`, the 1 kHz
@@ -132,7 +124,9 @@ A pre-release of 0.10.0, the first of its candidates that was published. What it
   configuration and on eight real discs), the WAV header and channel mask, and the fingerprint of
   `tags fetch --acoustid`, which keeps the `fast` filter. With `--pcm-filter fast` the WAV files
   equal the previous release's byte for byte on the test corpus.
-  Details: [PCM quality](docs/pcm-quality.md#what-changed-in-090).
+  Details: [PCM quality](docs/pcm-quality.md#what-changed-in-090). (#599)
+- Known limit: the Linux aarch64 builds and the arm64 image have not been run on ARM hardware
+  yet.
 
 ## [0.8.0] - 2026-11-24
 

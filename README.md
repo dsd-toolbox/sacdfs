@@ -6,11 +6,13 @@
 [![crates.io](https://img.shields.io/crates/v/sacdfs)](https://crates.io/crates/sacdfs)
 [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](COPYING)
 
-sacdfs shows your Super Audio CD images (`.iso` files) as DSF and WAV tracks, with tags, to any
-player or music server, with nothing extracted: keep the ISOs, delete the extracted copies.
-It is for people who keep their SACD collection as ISO files on a NAS or a Linux computer and
-play it from other devices; install it with one command (Windows, macOS and other ways are under
-[Platforms](#platforms)):
+sacdfs shows Super Audio CD images (`.iso` files) as folders of DSF and WAV tracks, with tags,
+to any player or music server, with nothing extracted, so you keep the ISOs and can delete the
+extracted copies.
+
+It is for people who keep an SACD collection as ISO files on a NAS or a Linux computer and play
+it from other devices, and one command installs it there (for Windows, macOS and other ways to
+install, see [Platforms](#platforms)):
 
 <!-- docs-run: skip="installs sacdfs for real, which needs /dev/fuse and a mount; the docs-run container has neither" -->
 ```sh
@@ -36,10 +38,11 @@ You need a NAS or Linux computer you can log in to over SSH as an administrator,
 it that holds your `.iso` files. The commands use `/volume1/music`, a music folder on a Synology
 NAS; type your own folder instead.
 
-1. Install sacdfs and start it: run the install command at the top of this page, with your own
-   folder in place of `/volume1/music`. The installer works out what it runs on and sets sacdfs up to match. It ends with `Done.` and
-   where the tracks are: a folder, or, where Docker or Podman runs, SMB and NFS addresses to give
-   your player (then skip to step 3).
+1. Run the install command at the top of this page, with your own folder in place of
+   `/volume1/music`. The installer works out what it runs on and sets sacdfs up to match.
+
+   *You should see* `Done.` at the end, and where the tracks are: a folder, or, where Docker or
+   Podman runs, SMB and NFS addresses to give your player (then skip to step 3).
 
 2. Look at the tracks in that folder: `/srv/sacd` on a Linux computer, `/volume1/sacd` on a
    Synology NAS. On a Linux computer:
@@ -57,30 +60,33 @@ NAS; type your own folder instead.
    [guide per NAS and player](docs/install/README.md#pick-a-guide) shows how.
 
 Add `--dry-run` to the installer to see what it would change first, and `--uninstall` to remove
-sacdfs again. No `curl`, or checking the download first: see the
-[install guide](docs/install/README.md). On TrueNAS SCALE, install it from Apps, Discover Apps
-([guide](docs/install/truenas-scale.md)). Other ways in: [container](docs/install/docker-podman.md)
-· [release binary or source](docs/install/binary.md).
+sacdfs again. If you have no `curl`, or want to check the download before you run it, see the
+[install guide](docs/install/README.md). On TrueNAS SCALE, install sacdfs from Apps, Discover
+Apps ([guide](docs/install/truenas-scale.md)). Other ways to install:
+[container](docs/install/docker-podman.md) · [release binary or source](docs/install/binary.md).
 
-**Have a NAS?** Tell us how it went on real hardware: [beta testing](docs/beta-testing.md).
+If something does not work, see troubleshooting for [a mount](docs/user-guide.md#troubleshooting)
+or for [the container on a NAS](docs/troubleshooting.md).
 
-### Listening in DSD128 and DSD256
-
-From 0.10.0, `--upsample dsd128,dsd256` also shows each disc's stereo area as DSD128 and DSD256 DSF
-files, made on first read and cached. It is off unless you ask for it. How to use it, where it runs
-and its options: [user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample).
+Have a NAS? Tell us how sacdfs runs on it: [beta testing](docs/beta-testing.md).
 
 ## Documentation
 
 All documents are listed in [docs/README.md](docs/README.md). The main ones:
 
-- [User guide](docs/user-guide.md): tags, [MusicBrainz lookup](docs/tags.md#your-own-tags---tags),
-  [audio fingerprint lookup](docs/tags.md#by-audio-fingerprint---acoustid), sidecar files,
-  mounting at boot, troubleshooting
-- [Before you delete extracts](docs/verify.md): `sacdfs verify`
-- [Clients](docs/clients.md) · [options](docs/options.md) · [what the mount shows](docs/layout.md) ·
-  [limits](docs/limits.md) · [deployment](docs/deployment.md) ·
-  [small NAS sizing](docs/deployment.md#small-nas-sizing)
+- [Install guide](docs/install/README.md): a guide per NAS, system and player
+- [User guide](docs/user-guide.md): mounting, the options in use, sidecar files (art, scans,
+  playlists), mounting at boot, [troubleshooting](docs/user-guide.md#troubleshooting)
+- [Tags](docs/tags.md): your own tags, [MusicBrainz lookup](docs/tags.md#looking-tags-up-sacdfs-tags-fetch)
+  and [lookup by audio fingerprint](docs/tags.md#by-audio-fingerprint---acoustid)
+- [Before you delete extracts](docs/verify.md): `sacdfs verify` checks them against the images
+- [Listening in DSD128 and DSD256](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample):
+  `--upsample` also shows each stereo disc at those rates; off unless you ask for it
+- [Clients](docs/clients.md): players and music servers, with the settings for each
+- [Options](docs/options.md) · [what the mount shows](docs/layout.md) · [limits](docs/limits.md)
+- [Deployment](docs/deployment.md): the container and its shares ·
+  [small NAS sizing](docs/deployment.md#small-nas-sizing) ·
+  [container troubleshooting](docs/troubleshooting.md)
 - [Changelog](CHANGELOG.md) · [releases](https://github.com/dsd-toolbox/sacdfs/releases) ·
   [contributing](CONTRIBUTING.md)
 

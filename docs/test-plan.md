@@ -2,17 +2,23 @@
 
 # Release test plan
 
-CI proves that sacdfs does what its tests say. Real clients have repeatedly shown things CI could
-not: Roon sending tens of thousands of extended-attribute requests
-([#174](https://github.com/dsd-toolbox/sacdfs/issues/174)), `ls -l` failing over NFS, Plex merging
-album copies ([#138](https://github.com/dsd-toolbox/sacdfs/issues/138)), a read stalling for hours on a
-NAS ([#72](https://github.com/dsd-toolbox/sacdfs/issues/72)). So a release is not ready until the
-clients people actually use have run it.
+What is tested before a sacdfs release, on what, and when a result blocks the release.
 
-This page says what is tested, on what, and when a result blocks a release. Results go in
-[clients.md](clients.md), [performance.md](performance.md) and the release candidate's tracking
-issue, as counts and characteristics, never disc or album names. The results of releases up to 0.7.2
-are kept in [the record](notes/test-results.md).
+CI proves that sacdfs does what its tests say. Real clients have shown things CI could not: Roon
+sending tens of thousands of extended-attribute requests, `ls -l` failing over NFS, Plex merging
+album copies, a read stalling for hours on a NAS. So a release is not ready until the clients
+people use have run it.
+
+**Who runs it.** The pull-request level is CI, which anyone can read and run. The rest is run by
+the maintainers on their own hardware, because it needs real discs, NAS systems, virtual machines
+and real players. You can run parts of it yourself; the scripts are in this repository and named
+below.
+
+**Goals and results.** The tables and lists on this page say what should be tested and how. Only
+the cells headed "Last result" say what was run, and a row with no result is untested. Results go
+into [clients](clients.md), [the measurement record](notes/performance-measurements.md) and the
+release notes, as counts and characteristics, never disc or album names. The results of releases
+up to 0.7.2 are in [the record of results](notes/test-results.md).
 
 ## When each level runs
 
@@ -32,12 +38,11 @@ top of the last candidate.
 
 ## When a soak is needed
 
-The soak ([performance and endurance](#performance-and-endurance)) takes two hours of a test host
-and fails a release if it fails, so it runs when the shipped code it exercises has changed, not
-by habit.
+The soak ([performance and endurance](#performance-and-endurance)) takes two hours of a machine
+and fails a release if it fails. It runs when the shipped code it exercises has changed.
 
-**A soak is needed when shipped code changed since the last soak that passed.** Check it, don't
-judge it: compare `src/` and `Cargo.lock` between the last soaked tag and the candidate, ignoring
+**A soak is needed when shipped code changed since the last soak that passed.** Decide by the
+diff, not by judgement: compare `src/` and `Cargo.lock` between the last soaked tag and the candidate, ignoring
 the version line (`git diff <soaked-tag> <candidate> -- src Cargo.lock`). An empty diff means no
 soak. These don't need one:
 
@@ -47,8 +52,8 @@ soak. These don't need one:
 - a container base image change, which the container CI checks cover.
 
 **What the diff touches decides the rest.** Self-contained code outside the mount's read path, such
-as `verify` exit codes or the `tags` commands, may rely on its own tests; the release PR records
-that and the reason. Anything on the read path needs a soak: the read path itself, threads, the
+as `verify` exit codes or the `tags` commands, may rely on its own tests; the release pull request
+says so, with the reason. Anything on the read path needs a soak: the read path itself, threads, the
 cache, memory, the watchdog, the mount lifecycle, and the dependencies under them (scarletbook,
 rayon, the FUSE library).
 
@@ -56,20 +61,16 @@ rayon, the FUSE library).
 other) must give each build the same load. A PR that is risky for the read path may also run a
 shorter, stall-heavy soak before it merges; that run does not replace the candidate's soak.
 
-**What the soak does not cover.** It does not exercise a long hang of one image's source with
-clients that keep retrying, which could use every read thread of the mount up to 0.4.1
-([#241](https://github.com/dsd-toolbox/sacdfs/issues/241)). `tests/stall.rs` covers that case
-(`retrying_clients_of_a_stalled_image_leave_threads_to_the_others`); a soak pass says nothing
+**What the soak does not cover.** A long hang of one image's source with clients that keep
+retrying ([#241](https://github.com/dsd-toolbox/sacdfs/issues/241)). `tests/stall.rs` covers that
+case (`retrying_clients_of_a_stalled_image_leave_threads_to_the_others`); a soak pass says nothing
 about it.
-
-**Goals, not results.** The tables and lists on this page that say what is tested, on what, and how
-(libraries, tiers, behaviours, protocols, install channels) are goals. Only the cells headed "Last result" say what was run, and the
-[record of results](notes/test-results.md) holds the runs of earlier releases. A row with no result is untested.
 
 ## Test libraries
 
-All libraries use genuine discs. Synthetic discs are for CI's parsers only: coverage gaps are
-filled by real discs as the library grows, because what breaks clients comes from real pressings.
+All libraries are images of real discs, which the maintainers own and cannot publish. The
+synthetic corpus in `tests/corpus/` is for CI only: what breaks clients comes from real pressings,
+so gaps in coverage are filled by real discs as the library grows.
 
 | Library | Size | Used for |
 |---|---|---|
@@ -79,15 +80,16 @@ filled by real discs as the library grows, because what breaks clients comes fro
 | **Large file** | Multichannel discs that pass 4 GiB per track at `--pcm-rate 352800` | RF64 WAV: no disc in the library passes 4 GiB at the default rate |
 
 **What no test disc covers yet:** Japanese, Chinese or Korean disc text; plain-DSD multichannel;
-3.0 and 4.0 layouts; multichannel-only discs; single-track discs; discs over 40 tracks. These
-are stated as untested in release notes until a disc turns up. A candidate re-reads the coverage
-report for discs that have arrived since the last release.
+3.0 and 4.0 layouts; multichannel-only discs; single-track discs; discs over 40 tracks. The
+release notes state these as untested until such a disc is in the library.
 
 ## Clients
 
-**Tier 1 blocks a release** if something that worked in the previous release no longer does.
-**Tier 2 is reported** and filed but does not block. **Tier 3** is tested when someone can, and
-otherwise stated as untested.
+Each client has a tier, which says what a failure means:
+
+- **Tier 1 blocks a release** if something that worked in the previous release no longer does.
+- **Tier 2 is reported** and filed as an issue, but does not block.
+- **Tier 3** is tested when someone has the hardware, and otherwise stated as untested.
 
 | Client | Tier | Connection | How it runs | Last result recorded in [clients.md](clients.md) |
 |---|---|---|---|---|
@@ -111,13 +113,13 @@ otherwise stated as untested.
 | Sonos, using the music-library share | 3 | SMB | Needs a Sonos system; record its format and protocol limits | **Never** |
 | Phones and hardware streamers (WiiM, Bluesound, others) | 3 | SMB, NFS, UPnP | No hardware to automate | **Never** |
 
-Client versions are recorded each run. Tier 1 images are refreshed to current at each candidate;
-a result that changes after a client update is reported as such.
+The version of each client is recorded with each run. Tier 1 clients are updated to their current
+version at each candidate; a result that changes after a client update is reported as such.
 
 ## macOS players
 
-The library import of a free player on macOS is scripted, so that the release run executes it in the
-macOS VM and never by hand: `tests/macos-player-import.sh OUT`, run from a Linux test host, with
+The library import of a free player on macOS is scripted, so that it runs in a macOS VM without
+anyone at its screen: `tests/macos-player-import.sh OUT`, run from a Linux machine, with
 `VM` (ssh target of the VM), `SHARE` (`//user@host/share`) and `SERVER_LOG` (a command that prints
 the server's log, which runs with `RUST_LOG=info,fuser::request=debug`). It mounts the share with
 `mount_smbfs`, mutes the output, imports the WAV files into Music (it comes with macOS and imports
@@ -154,7 +156,7 @@ checked, never as passing.
    the documented step works.
 10. **Output version change:** an option change, such as `--pcm-cutoff` or `--pcm-filter`, is seen on the next scan (the WAV files' time and NFS generation move; the DSF files' do not).
 11. **Load on sacdfs:** peak memory, CPU seconds, bytes served, and FUSE requests per kind. A request
-    count that jumps is a failure until explained: that is how the Roon request storm was found.
+    count that jumps is a failure until explained.
 12. **Logs:** no new errors or warnings on either side.
 
 ## Protocols and file systems
@@ -210,7 +212,7 @@ scripts/real-discs.sh DIR
 ```
 
 `DIR` is the Small library's images ([Test libraries](#test-libraries)) or larger, SACDs only. The
-release report records the counts (images, tests passed of 4, skipped) and the exit status, never
+release notes record the counts (images, tests passed of 4, skipped) and the exit status, never
 disc titles. Exit 0 passes. Exit 77 (no images given) is a skip and is reported as one: the check
 was not run, which [the exit criteria](#exit-criteria) do not count as passed. Details:
 [development.md](development.md#real-disc-tests).
@@ -235,14 +237,15 @@ Run on the release they describe, following the docs as written, in a clean envi
   arm64 image for a smoke test of SMB.
 - **crates.io:** `cargo install --locked sacdfs` in a clean container; confirm the published
   version and its source. The release workflow publishes every final version.
-- **TrueNAS catalog:** the app is not submitted to the TrueNAS catalog by the release steps; its copy there is updated separately and can trail a release.
-  The catalog app is not re-run, and no page may say the catalog carries the current release.
+- **TrueNAS catalog:** the release steps do not submit the app to the TrueNAS catalog; its copy
+  there is updated separately and can trail a release. The catalog app is not re-run, and no page
+  may say the catalog carries the current release.
 - **Public pages:** the README, the DSD Toolbox listing, the organisation profile and the repository
-  description say what this release adds: the README part is checked by the check "release pages" (required once the
-  ruleset names it)
-  (`scripts/check-release-pages.py`: every Added or Changed item of the release's CHANGELOG section is
-  linked from the README or skipped with a reason, and a release pull request changes the README); the
-  other three are read by the docs audit after the release, and a release is not reported out before.
+  description say what this release adds. CI checks the README (the check "release pages",
+  `scripts/check-release-pages.py`): every Added or Changed item of the release's CHANGELOG section
+  is linked from the README or skipped with a reason, and a release pull request changes the
+  README. The other three are read in the [docs audit](release.md#after-the-release-run-the-docs-audit)
+  after the release, before it is announced.
 - **NAS guides:** TrueNAS SCALE (the YAML; the catalog app is not re-run) and
   OpenMediaVault are re-run. Each other guide says at
   its top what it was checked on, and stays that way until it is re-run: Synology (DSM 7.4.1)
@@ -266,8 +269,10 @@ On the whole library, with an existing index cache and tags directory:
 
 ## Performance and endurance
 
-Every report has a table with a column per release, flags regressions, and says when runs aren't
-comparable. Every timed run has the host to itself. Other jobs on the same host (a VM, a log follower) distort a run even so: record the load and, where the CPU has them, the thermal-throttle counters per run, alternate the builds, and repeat a round that was disturbed. Machines are separate tables.
+Every report has a table with a column per release, marks regressions, and says when runs aren't
+comparable. Each machine has its own table. A timed run has the machine to itself. Even so, record
+the load and, where the CPU has them, the thermal-throttle counters of each run, alternate the
+builds, and repeat a round that was disturbed.
 
 - Reads: DST stereo, DST multichannel, plain DSD; DSF and WAV; 11 alternating rounds, medians.
 - Whole library: mount, first listing, import-style scan.
@@ -286,8 +291,7 @@ comparable. Every timed run has the host to itself. Other jobs on the same host 
 
 ## Read counts by phase
 
-A request count that jumps is a failure until explained (the Roon request storm was found that
-way). The image reads of a whole-library scan are counted per phase with
+The image reads of a whole-library scan are counted per phase with
 `scripts/read_phases.py run --sacdfs BIN --library DIR --out RESULT.json`: the DSF-only library
 mounted with a fresh index cache for each phase, and the "image reads for audio" line the mount
 logs at unmount, for (1) listing the tree, (2) listing then 90 s idle, (3) listing then the first
@@ -300,27 +304,25 @@ failing phase on each.
 
 Base for 0.8.0, on a library of 7,519 DSF files (`scripts/read-phases-0.8.0.json`):
 listing 0 calls and 0 bytes; listing and 90 s idle 3 calls and 335,872 bytes; head and tail
-20,522 calls and 1,528,744,192 bytes (the default index cache, fresh). 0.8.0 itself failed this
-check against 0.7.2 (+7.9 % bytes; with `--index-cache off` the reads were identical in five of six runs, one first run after a pause read more, see [the record](notes/performance-measurements.md)): explained by
-scarletbook 0.7.0 and later ([performance](notes/performance-measurements.md#image-reads-by-phase-scarletbook-062-against-070-and-later-080),
-[scarletbook-rs#431](https://github.com/aclater/scarletbook-rs/issues/431)) and recorded in the
-CHANGELOG. A different library needs its own base run on the previous release.
+20,522 calls and 1,528,744,192 bytes (the default index cache, fresh). A different library needs
+its own base run on the previous release. 0.8.0 itself read 7.9 % more bytes than 0.7.2 in the
+third phase; the cause is in scarletbook 0.7.0 and later, and the CHANGELOG records it
+([record](notes/performance-measurements.md#image-reads-by-phase-scarletbook-062-against-070-and-later-080)).
 
 ## Scenarios for a release
 
 A release that changes behaviour adds its scenarios here, for the change it carries, and they run at its candidates. The scenarios of 0.4.1 (hidden folders, `cover.jpg`, fallback names, the thread check) are in [the record](notes/test-results.md#scenarios-for-041).
 
-
 ## Memory of the upsampled view
 
-The view (`--upsample`) is checked twice, with two referees that answer different questions. Both checks
-carry a control that must fail; a check that cannot fail proves nothing.
+The view (`--upsample`) is checked for leaks in two ways. Each check carries a control that must
+fail, to show that the check can fail.
 
-**In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the test hosts).** The referee is
-`dhat`, which counts every live byte of the process.
+**In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute).** It
+measures with `dhat`, which counts every live byte of the process.
 
 - The test file is pinned by its hash: sha256 `3c39ceaf8a9b83ba77781cd0cc848f3ef54528579502b029961f07d79f4c4fb8`.
-  A release candidate records the hash of the file it ran; a changed hash is a changed check and is reviewed
+  A release candidate records the hash of the file it ran; a changed hash is a changed check, to be reviewed
   again (the history of the hash is in [the record](notes/test-results.md#memory-of-the-upsampled-view-measurements)).
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing
   renderer, a cancelled render, a refused oversize file and four malformed corpus images. The live heap
@@ -342,8 +344,8 @@ carry a control that must fail; a check that cannot fail proves nothing.
 calibration of 3 runs (a warm-up of 60 cycles, then 20 measured), a margin of the larger of 3 times the largest
 spread and 64 KiB, and both the spread and the first-to-last drift within it. Its controls: a process that
 leaks 0 KiB per cycle passes, and one that leaks 64 KiB per cycle must fail. The warm-up must cover the idle
-release (about 70 MB, 40 to 75 s after the last render read). An earlier candidate passed this check
-(5.93 MB anonymous, drift 20 KiB, margins from spreads of 40, 20 and 20 KiB).
+release (about 70 MB, 40 to 75 s after the last render read). A candidate that passed measured
+5.93 MB anonymous and a drift of 20 KiB, with margins from spreads of 40, 20 and 20 KiB.
 
 Not yet in either check: the bytes-at-exit check on the released binary, LeakSanitizer and Valgrind
 cross-checks, and the `upsample_read` fuzz run under a memory limit.
@@ -362,11 +364,11 @@ A final tag needs all of:
 - the soak passes on the last candidate, or the [soak rule](#when-a-soak-is-needed) shows none is
   needed (the final carries only the version change on top of a candidate that passed);
 - [clients.md](clients.md) states the versions and results of this release, and anything not run is
-  stated as untested.
+  stated as untested;
 - the tagged commit is on `main` or on a `release/X.Y.Z` branch pushed before the tag: the release
   workflow's first job refuses any other commit (`.github/scripts/check-tag-reachable.sh`).
 
-If a check cannot be run, the release report says so; it is never counted as passed.
+If a check cannot be run, the release notes say so; it is never counted as passed.
 
 ## See also
 

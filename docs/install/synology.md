@@ -2,7 +2,9 @@
 
 # Synology DSM: install sacdfs
 
-sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs it from the release file, starts it by itself whenever the NAS starts (with DSM's Task Scheduler), and names which step of [the shared NAS page](nas-binary.md) to do next. [The installer](README.md#the-installer-one-line) does all of it in one line; by hand it takes about 15 minutes.
+sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs it from the release file and starts it by itself whenever the NAS starts, with DSM's Task Scheduler.
+
+The steps that are the same on every NAS are on [the shared NAS page](nas-binary.md); this page says when to go there. [The installer](README.md#the-installer-one-line) does all of it in one line; by hand it takes about 15 minutes.
 
 **Tested:** 0.6.0, on DSM 7.4.1 in a VM, not on Synology hardware: every step below, including the boot task after a restart. Not tested: the shut-down task on its own, DSM's web screens, SMB, Container Manager, `sudo -i`. [Record](../notes/install-tests.md#synology-dsm).
 
@@ -17,7 +19,7 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 
 1. **Log in over SSH as root.** In DSM, Control Panel, Terminal & SNMP, tick "Enable SSH service". On your computer (Windows: PowerShell; macOS: Terminal) type `ssh admin@192.0.2.20` (replace `admin` with your NAS administrator's name and `192.0.2.20` with its address), then `sudo -i` and your password. Check:
 
-   <!-- docs-run: setup="dnf -y -q install sudo tar iproute wget less && echo assumeyes=True >> /etc/dnf/dnf.conf && mkdir -p /volume1/music /etc/systemd/system" -->
+   <!-- docs-run: -->
    ```sh
    id -u && uname -m
    ```
@@ -32,7 +34,7 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
    ```
 
    *You should see* a line starting with `crw`.
-3. **Install and start sacdfs.** On [the shared NAS page](nas-binary.md#steps), do steps 2 to 7 in order, with `/volume1` and `/volume1/music` as written (change the second to your images folder): 2 make the folders, 3 download, 4 check, 5 unpack, 6 write the settings file, 7 start.
+3. **Install and start sacdfs.** Open [the shared NAS page](nas-binary.md#steps) and do its steps 2 to 7 in order: make the folders, download, check, unpack, write the settings file, start. DSM's paths are the ones written there, `/volume1` and `/volume1/music`; change only the images folder, in step 6, to yours. Then come back here.
 
    *You should see* `sacdfs started`, then one folder per image in `/volume1/sacd`.
 4. **Make it start and stop with the NAS.** These two commands make DSM's Task Scheduler run the script at start-up and at shut-down. The shut-down task matters: it stops sacdfs cleanly.
@@ -68,21 +70,23 @@ ls /volume1/sacd
 
 ## Update
 
-Follow [Update](nas-binary.md#update) on the shared page. The two Task Scheduler tasks stay as they are.
+Follow [Update](nas-binary.md#update) on the shared page: stop sacdfs, download and unpack the new release, start it. The settings file and the two Task Scheduler tasks stay as they are.
 
 ## Remove
 
-Stop sacdfs (shared step 9), delete the two tasks, then delete the folders as in [Remove](nas-binary.md#remove) on the shared page:
+Stop sacdfs, delete the two tasks, then delete the folders (`/volume1/sacd` is empty once sacdfs has stopped). Your images stay.
 
 <!-- docs-run: skip="runs on the NAS's own operating system, which is not available here" -->
 ```sh
+SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl stop
 esynoscheduler --delete task_name=sacdfs-start
 esynoscheduler --delete task_name=sacdfs-stop
+rm -r /volume1/sacdfs /volume1/sacd
 ```
 
 ## If something goes wrong
 
-- **You see:** `sacdfs: FUSE is not loaded: /dev/fuse does not exist.` **Do this:** `modprobe fuse` (step 2), then shared step 7 again. The start script does this by itself at start-up.
+- **You see:** `sacdfs: FUSE is not loaded: /dev/fuse does not exist.` **Do this:** `modprobe fuse` (step 2), then start sacdfs again ([step 7](nas-binary.md#steps) of the shared page). The start script does this by itself at start-up.
 - **You see:** `Permission denied` when a share or an app opens the folder. **Do this:** you started sacdfs without being root. Run `id -u` (it must print `0`), stop sacdfs and start it again.
 - **Anything else** (a bad download, a busy folder, `Illegal instruction`): [If something goes wrong](nas-binary.md#if-something-goes-wrong) on the shared page.
 

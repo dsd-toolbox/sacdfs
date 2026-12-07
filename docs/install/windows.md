@@ -6,7 +6,7 @@ This shows your SACD images as a drive letter of DSF and WAV files on a Windows 
 player on that PC can open. About 10 minutes. To play the discs from a NAS instead, install
 sacdfs on the NAS ([install guide](README.md)) and open its share from Windows.
 
-**Tested:** 0.10.2, on a Windows 11 laptop (build 26300, x64) over SSH, as a standard user and as an administrator, with WinFsp 2.2.26323 already installed: download, checksum, unpack and unblock, a mount on `S:` with every file read to the end and writes refused, the launcher (register, start, stop, and a standard user starting and stopping its own), `sacdfs-all` as SYSTEM, a Windows service made with `sc.exe`, a source ending in a backslash and a drive root, and the removal steps. Not tested: installing WinFsp with winget (that PC has no winget), Ctrl+C, Explorer and covers, the logon task firing at a real logon, a NAS share as the source, the administrator-window case. The logon task, the NAS steps and Windows 10 were last checked on 0.6.5. [Record](../notes/install-tests.md#windows).
+**Tested:** 0.10.2, on Windows 11 (build 26300, x64) with WinFsp 2.2, over SSH, as a standard user and as an administrator: steps 2 to 6 with every file read to the end and writes refused, the launcher (register, start, stop, and a standard user starting and stopping its own mount), `sacdfs-all` as SYSTEM, the Windows service, a source ending in a backslash and a drive root, and Remove. Not tested: installing WinFsp with winget, Ctrl+C (step 7), the drive in Explorer, a drive mounted from an administrator window, the logon task firing at a real logon, a NAS share as the source. The logon task, the NAS section and Windows 10 were last checked on 0.6.5. [Record](../notes/install-tests.md#windows).
 
 ## What you need
 
@@ -32,7 +32,7 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    then asks to allow the installer to make changes. On an account that isn't an administrator,
    it asks for an administrator's name and password instead.
 
-   Windows 10 and some Windows 11 installs do not include winget. There, and on any PC without it, download the newest `winfsp-<version>.msi` from [WinFsp's releases](https://github.com/winfsp/winfsp/releases) and open it. WinFsp 2.2 worked.
+   Windows 10 and some Windows 11 installs have no winget (PowerShell then says it does not know `winget`). There, download the newest `winfsp-<version>.msi` from [WinFsp's releases](https://github.com/winfsp/winfsp/releases) and open it.
 
 2. **Download sacdfs-win and its checksum.**
 
@@ -66,11 +66,11 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    Unblock-File $env:LOCALAPPDATA\Programs\sacdfs\sacdfs-win.exe
    ```
 
-   `Unblock-File` tells Windows the file is the one you checked, so it doesn't warn about a
-   downloaded program (see [The Windows download warning](#the-windows-download-warning)). After these steps it changes
-   nothing: `curl.exe` doesn't mark its downloads, and `Expand-Archive` doesn't pass a browser
-   download's mark on to the program. It matters if you unpacked a browser-downloaded zip with
-   Explorer (**Extract all**), which does pass the mark on.
+   *You should see* nothing: the prompt comes back. `Unblock-File` tells Windows the file is the
+   one you checked, so it doesn't warn about a downloaded program. It matters only if you
+   downloaded the zip with a browser and unpacked it with Explorer (**Extract all**); after the
+   commands above there is no mark to remove
+   ([The Windows download warning](#the-windows-download-warning)).
 
 5. **Mount your images.** Pick a free drive letter and write it with its colon; this uses `S:` (`S` alone is taken as a folder name).
 
@@ -79,7 +79,7 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    & $env:LOCALAPPDATA\Programs\sacdfs\sacdfs-win.exe D:\Music\SACD S:
    ```
 
-   *You should see* log lines, each starting with a time stamp (`[2026-12-07T09:36:18Z INFO sacdfs_win::run]`), the number of image files first and then a line ending `mounted D:\Music\SACD on S:`. Some windows also print `The service sacdfs has been started.` after it; the drive is what matters. Leave the window open: the drive stays while sacdfs-win runs.
+   *You should see* log lines, each starting with a time stamp and `INFO`: the number of image files first, then a line ending `mounted D:\Music\SACD on S:`. Some windows also print `The service sacdfs has been started.` after it. Leave the window open: the drive stays while sacdfs-win runs.
 
 6. **Open the drive.** In Explorer, open **This PC**, then the drive **S:**. *You should see* one
    folder per disc, each with `Stereo` and, for multichannel discs, `Multichannel` folders of
@@ -127,9 +127,9 @@ under their own account, and stop it cleanly.
    & "C:\Program Files (x86)\WinFsp\bin\launchctl-x64.exe" start sacdfs music D:\Music\SACD S:
    ```
 
-   *You should see* `OK`, and the drive `S:` in Explorer. No window stays open. A folder with a backslash at the end (`D:\Music\SACD\`) and a whole drive (`E:\`) work from 0.7.0. (0.6.5 and earlier print `OK` but show no drive: leave the backslash out, and for a whole drive write `E:\.`, with the dot; #466.)
+   *You should see* `OK`, and the drive `S:` in Explorer. No window stays open. A folder with a backslash at the end (`D:\Music\SACD\`) and a whole drive (`E:\`) work too.
 
-   A mount started this way is visible only in the logon session of the user who started it. For a drive every user sees, use [For every user of the PC](#for-every-user-of-the-pc).
+   Only the user who started it sees this drive. For a drive every user sees, use [For every user of the PC](#for-every-user-of-the-pc).
 
 3. **Stop it:**
 
@@ -155,7 +155,7 @@ Register-ScheduledTask -TaskName sacdfs -Action $action -Trigger $trigger
 
 *You should see* a table with the task `sacdfs` and `Ready` under State. At your next logon the
 drive comes back by itself. Stop it as in step 3 above; remove the task with
-`Unregister-ScheduledTask -TaskName sacdfs -Confirm:$false`. To try it without logging off, `Start-ScheduledTask -TaskName sacdfs` works only for a user who is logged on at the screen (it returns 267011 over SSH).
+`Unregister-ScheduledTask -TaskName sacdfs -Confirm:$false`. To try it without logging off, run `Start-ScheduledTask -TaskName sacdfs` in a window on the PC's own screen; over SSH the task does not run (its last result is 267011).
 
 ## For every user of the PC
 
@@ -225,9 +225,11 @@ on a share. The drive works again once the NAS is back.
 ## Options
 
 sacdfs-win takes the options of the Linux mount that mean the same on Windows, with the same
-defaults: `--format`, `--pauses`, `--pcm-rate`, `--pcm-cutoff`, `--pcm-filter`, `--pcm-gain`, `--flatten`,
-`--sidecars`, `--tags`, `--musicbrainz`, `--cache-mb`, `--threads`, `--index-cache` and the
-others in [options](../options.md). `sacdfs-win --help` lists them. Windows only:
+defaults: `--format`, `--pauses`, `--pcm-rate`, `--flatten`, `--sidecars`, `--tags`,
+`--musicbrainz`, `--index-cache` and the others in [options](../options.md), except `--upsample`.
+`sacdfs-win --help` lists these. The tuning options (`--threads`, `--cache-mb`, `--pcm-cutoff`,
+`--pcm-filter`, `--pcm-gain` and the rest under [Tuning](../options.md#tuning)) work too, but
+`--help` leaves them out. Windows only:
 
 - `--no-kernel-cache`: by default Windows keeps file contents and folder listings in memory
   until sacdfs-win says they changed. This turns that off; every read reaches sacdfs-win.
@@ -237,7 +239,7 @@ others in [options](../options.md). `sacdfs-win --help` lists them. Windows only
   logs one line naming `--allow-other=no`.
 - `--log-file FILE`: append the log there instead of the window. Each start writes a `---- sacdfs-win VERSION started TIME, pid N ----` line first.
 
-The seek index is kept in `%LOCALAPPDATA%\sacdfs` unless `--index-cache` names another folder.
+The seek index is kept in `%LOCALAPPDATA%\sacdfs` unless `--index-cache` names another folder; sacdfs-win makes the folder when it first has an index to keep. (`--help` names the Linux folder there; on Windows it is this one.)
 
 ## Update
 
@@ -280,8 +282,7 @@ Leave out what you did not set up: the commands below print `Cannot find path` f
 - **The launcher says `OK` but no drive appears:** sacdfs-win stopped at once, and the
   launcher keeps no output. To see why, add `--log-file` with a file you can write to the
   registration's `CommandLine` (as for `sacdfs-all` above, which logs to
-  `C:\ProgramData\sacdfs.log`), start it again and read that file. With 0.6.5 and earlier, a
-  folder ending with a backslash does this (see [Keep it running without a window](#keep-it-running-without-a-window)).
+  `C:\ProgramData\sacdfs.log`), start it again and read that file.
 - **`KO launcher: error 2`** (the exit code is still 0): `launchctl start` was given a name that is not registered, or `launchctl stop` a mount that is not running. Check the name and run the registration step again.
 - **`launchctl-x64.exe stop` says `KO launcher: error 5`** for `sacdfs-all`: only administrators may stop it.
 - **Something else:** start it with `-v` for more detail, and see
@@ -313,8 +314,10 @@ with a line in the log.
 
 ### The Windows download warning
 
-The program is not code-signed; the release notes say so for each release. `Get-AuthenticodeSignature sacdfs-win.exe` shows `Valid` for a signed one. Windows warns only about a program that carries a browser
-download's mark, which the steps above don't leave on it (see step 4):
+The program is not code-signed; the release notes say so for each release. Windows warns only
+about a program that carries a browser download's mark. The steps above don't leave one:
+`curl.exe` doesn't mark its downloads, and `Expand-Archive` doesn't pass a mark on to the
+program. Explorer's **Extract all** does. With the mark:
 
 - Opened from Explorer, SmartScreen shows "Windows protected your PC". Run `Unblock-File` on the
   program, after the checksum matched; if it still warns, sign out and back in.

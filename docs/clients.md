@@ -2,7 +2,9 @@
 
 # Clients: players and music servers
 
-Which music servers, players and file tools work with sacdfs, the setting that matters for each, and the known problems. A result is stated only where a test showed it, and "Untested" means no test was run. For the container, shares and mounting, see the [deployment guide](deployment.md); for the options, the [user guide](user-guide.md#options) and [options.md](options.md).
+Which music servers, players and file tools work with sacdfs, the settings to use with each, and the known problems. Find your player in the table and follow its link. Every result here comes from a test; what was not tested is listed as such.
+
+Settings are given as sacdfs options (`--format dsf`); in the container each has a variable (`SACDFS_FORMATS=dsf`), listed in the [deployment guide](deployment.md), which also covers the shares. The options are explained in the [user guide](user-guide.md#options).
 
 ## Summary
 
@@ -48,7 +50,8 @@ Setup:
 Known problems:
 - Roon's audio analysis reads every track in full: expect a CPU burst after adding a large library, or lower the analysis speed in Roon.
 - A sacdfs release that changes the files' output makes Roon see every track as modified once; see [restarts and rescans](#restarts-and-rescans).
-- Not tested: a restart during a scan, and Roon on a machine other than the NAS.
+
+Not tested: a restart during a scan, and Roon on a machine other than the NAS.
 
 ## Plex
 
@@ -62,8 +65,9 @@ Setup:
 
 Known problems:
 - In one library 3 albums (26 tracks) still show a blank album title in Plex although sacdfs serves one; the cause is not established. In another run 20 of 291 images were not seen in Plex, also with no cause found.
-- Folder art is used in the latest test (24 of 42 albums had a poster, the same on a plain copy). With 0.1.1 and 0.2.0-rc.4 Plex did not use the folder art.
-- Not tested: playback through a Plex client on a current release, and Plex on Windows or macOS (the unclaimed server needs a plex.tv sign-in).
+- Plex used the folder art for 24 of 42 albums, the same as on a plain copy of the files.
+
+Not tested: playback through a Plex client on a current release, and Plex on Windows or macOS (the unclaimed server needs a plex.tv sign-in).
 
 ## Jellyfin
 
@@ -126,20 +130,26 @@ Setup:
 - Another SMB port works: `net use S: \\host\sacd /user:... /TCPPORT:18445` (one port per server name).
 
 Known problems:
-- 14 of 186 names in one library contain colons or question marks, which Windows shows as private-use characters; they list and open normally but show a placeholder glyph, as documented.
-- WAV `LIST`/`INFO` text is in Windows-1252, so accented Latin text shows correctly in Explorer; a field with characters outside it (CJK, Cyrillic, Greek) is left out of INFO and Explorer shows no value. Programs that read the `id3 ` chunk show the full text. Not yet re-checked on Windows after that change.
-- A handle open during a sacdfs restart fails; the mapping works again without remounting.
-- When timing Windows copies in a virtual machine, give the VM a virtio-net card with the NetKVM driver, or turn receive-side scaling off on an emulated e1000e card. With the e1000e card and RSS on, Robocopy ran at one of two speeds 3 to 4.5 times apart, which was the emulated card, not sacdfs, Samba or Robocopy ([measurements](notes/client-tests.md#windows-explorer-powershell-and-robocopy)). Not run on a physical Windows PC.
+- A name with a colon or a question mark (14 of 186 in one library) lists and opens normally, but Windows shows a placeholder glyph in place of the character ([file names over SMB](deployment.md#file-names-over-smb)).
+- WAV `LIST`/`INFO` text is in Windows-1252, so accented Latin text shows correctly in Explorer; a field with characters outside it (CJK, Cyrillic, Greek) is left out of INFO and Explorer shows no value. Programs that read the `id3 ` chunk show the full text. Not yet checked on Windows.
+- A file open during a sacdfs restart fails; the mapped drive works again without remounting.
+- In a Windows virtual machine with an emulated e1000e network card, Robocopy ran at one of two speeds, 3 to 4.5 times apart. The cause is the emulated card: use a virtio-net card with the NetKVM driver, or turn receive-side scaling off ([measurements](notes/client-tests.md#windows-explorer-powershell-and-robocopy)).
+
+Not tested: a physical Windows PC.
 
 ## foobar2000
 
 foobar2000 with foo_input_sacd 2.0.27 added the whole share (186 files) in 4 s with title, artist, album and length on every file, shows folder art, and recognises DSD64 and 24-bit 176.4 kHz PCM and the stereo, 5-channel and 6-channel layouts. Playback starts in 0.33 to 0.38 s, a seek to 60 % works, and a track played to its end and the next began. Over WinFsp, 93 of 93 tracks were found with tags and art. The audio at the sound device was byte-identical to a local copy for full tracks of stereo DSF, 5-channel DST DSF and stereo WAV, also while foobar2000 added the whole drive and large WAV files were read.
+
+Setup: the tests used the foo_input_sacd component for DSD; sacdfs needs no particular option.
 
 Not checked: audio quality and DST multichannel output.
 
 ## JRiver Media Center
 
 JRiver Media Center (trial, no account needed) imported the share with default options (186 files in 14 s on the earlier run; 934 files and 54 albums in 28 s on the later one) with artist, album, title and track tags, and artist art for 3 of 5 artists. A DSF starts playing, converted to PCM. In a virtual machine the emulated sound device needed the output rate lowered: to 176.4 kHz (from 352.8 kHz) on the first run, and to 48 kHz in DSP Studio on the later one, which it needs for local files too.
+
+Setup: sacdfs needs no particular option.
 
 Not checked: seek, playing to the end, multichannel, and a quiet rescan.
 
@@ -212,14 +222,14 @@ Not checked: Windows and macOS builds of these tools.
 
 ## General recommendations
 
-- **Deploy server-side on the NAS.** sacdfs runs next to the images in the container and the clients see ordinary files over SMB or NFS. A cold seek costs about 5 to 6 ms over SMB on a gigabit LAN ([deployment](deployment.md)).
-- **The default cache suits a NAS.** The default `--cache-mb` is 32 (16 under a memory limit below 256 MiB). A Plex-like scan of the bench images peaks at 46 MiB RSS and a Roon-like import replay at 45 MiB. 16 still works; 32 keeps several fast readers of one image at full speed. With the old default of 256 MiB, MPD's first scan with `dsf,wav` peaked at 300 MiB against 58 MiB at 16, in the same 5.6 s. See [Memory](deployment.md#memory).
+- **Run sacdfs on the NAS, next to the images.** The clients then see ordinary files over SMB or NFS. A cold seek costs about 5 to 6 ms over SMB on a gigabit LAN ([deployment](deployment.md)).
+- **The default cache suits a NAS.** The default `--cache-mb` is 32 (16 under a memory limit below 256 MiB). With it, a library scan like Plex's or an import like Roon's peaks at about 46 MiB of memory. 16 still works; 32 keeps several fast readers of one image at full speed. A larger cache does not make a scan faster: MPD's first scan took the same time with 256 as with 16. See [Memory](deployment.md#memory).
 - **Containers on a host that mounts sacdfs:** bind the mount's *parent* directory with `rslave` (`-v /srv/sacd:/media:ro,rslave`), not the mount point. A container that bound the mount point, or the parent without `rslave`, failed every read ("Socket not connected") after sacdfs was killed and started again; after a clean stop the old process kept running to serve it, so it never saw the new one. The container with the `rslave` parent bind lost the mount while sacdfs was down and saw the new one as soon as it was up ([deployment](deployment.md#media-servers-in-containers-on-a-client-host)). On an SELinux host the bind needs no relabelling option (`:z` cannot relabel a FUSE mount); the servers' own data volumes do need one.
 - **Choose formats for the client.** `dsf` alone for servers that probe with FFmpeg (MPD, Jellyfin) and for Roon; `dsf,wav` only where a client needs WAV. Use `--flatten` so that each disc's `Stereo` and `Multichannel` folders sit under the album.
 - **Folder art:** sacdfs places a copy of the cover beside the image inside each area folder (`Stereo`, `Multichannel`). Jellyfin, Navidrome, LMS and MinimServer used it for every album area with a cover, and Roon used it. MPD uses only files named `cover.*`, so sacdfs also shows the cover under that name. For Plex see [its section](#plex).
 - **Multichannel copies:** sacdfs adds ` (Multichannel)` to the album tag by default. With it, Jellyfin, Navidrome, LMS, MPD and MinimServer showed the multichannel areas as their own albums; Plex needs "Prefer local metadata". `--no-multichannel-album-suffix` turns it off; it was not tried with any client.
-- <a id="restarts-and-rescans"></a>**Restarts and rescans.** Scanners that skip unchanged folders (Roon) decide from folder modification times. A new sidecar, a tag change or a sacdfs release that changes the files moves the times of the disc's folders and every folder above it, and new sidecars and images show up within a few seconds without a restart (tested with Roon). The one-time move of folder times that 0.4.1 made ([user guide](user-guide.md#times-sizes-and-free-space)) was not tested with Roon, Plex and the other servers. Server rescans with nothing changed read nothing: 0 opens for MPD, MinimServer and LMS, and 0 reads for Navidrome. A renamed or removed image is also freed in sacdfs, and Navidrome followed both.
-- **Hard disks and simultaneous cold starts.** Once playing, no read took over 0.5 ms in the hard-disk test. Slow reads (116 to 156 ms worst) come from several players' first seeks queueing on one physical disk when four start at once (39 to 62 ms staggered by 2 s); this is bounded by the disk and no sacdfs setting changed it ([performance](notes/performance-measurements.md#client-side-where-the-slow-reads-come-from-71)).
+- <a id="restarts-and-rescans"></a>**Restarts and rescans.** Scanners that skip unchanged folders (Roon) decide from folder modification times. A new sidecar, a tag change or a sacdfs release that changes the files moves the times of the disc's folders and every folder above it, and new sidecars and images show up within a few seconds without a restart (tested with Roon). How folder times are set is in the [user guide](user-guide.md#times-sizes-and-free-space). Server rescans with nothing changed read nothing: 0 opens for MPD, MinimServer and LMS, and 0 reads for Navidrome. A renamed or removed image is also freed in sacdfs, and Navidrome followed both.
+- **Several players starting at once on one hard disk.** Once playing, no read took over 0.5 ms in the hard-disk test. When four players start at the same moment, their first seeks queue on the disk and the slowest read took 116 to 156 ms (39 to 62 ms when they start 2 s apart). The disk sets this limit, and no sacdfs setting changes it ([performance](notes/performance-measurements.md#client-side-where-the-slow-reads-come-from-71)).
 
 ## Reported by users
 

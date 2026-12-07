@@ -2,24 +2,35 @@
 
 # PCM quality
 
-How good the DSD-to-PCM conversion behind sacdfs's WAV files is, and how that was measured.
-From 0.5.3 to 0.8.0 the converter was scarletbook-rs's `scarletbook-pcm` (0.5.3 to 0.7.0); since
-0.9.0 it is the crate `dsd2pcm` (0.2.0), whose `fast` filter gives scarletbook-pcm 0.7.0's output byte
-for byte and whose `precise` filter is the default. `sacdfs::pcm` maps sacdfs's options to it
-and feeds it the engine's frames.
+How good the DSD-to-PCM conversion behind sacdfs's WAV files is, how that was measured, and which
+of the four `--pcm-*` options to change. The DSF files are the disc's DSD, untouched by any of this.
 
-The targets and results below are those of the `fast`
-filter, which `tests/pcm.rs` asserts; the figures for both filters, measured by dsd-measure,
-are in [precise and fast](#precise-and-fast). The reasons for the output decisions (rates,
-cutoffs, gain) are in [#11](https://github.com/dsd-toolbox/sacdfs/issues/11) and [#5](https://github.com/dsd-toolbox/sacdfs/issues/5); the decision to use
-scarletbook-pcm until 0.8.0, and the measurements it rested on, are in [the record](notes/pcm-converter-history.md). Throughput is in
-[performance.md](notes/performance-measurements.md#converter-throughput), the design in
-[design.md](design.md#pcm-conversion).
+## Choosing the settings
+
+The defaults suit most systems: 176.4 kHz, a 40 kHz low-pass, the `precise` filter and no gain. The
+WAV files are always 24-bit.
+
+| Option | Default | Change it when |
+|---|---|---|
+| `--pcm-rate` | `176400` | `88200` for a player or DAC that takes no higher rate, or a slow CPU; `352800` for a DAC that takes it. The file size follows the rate, and a multichannel track at `352800` can pass 4 GiB, which makes it an RF64 file |
+| `--pcm-cutoff` | `40` (kHz) | `30` to keep more of DSD's ultrasonic noise out of the playback chain; `wide` (about 80 kHz, at `176400` and `352800` only) to let more of the ultrasonic band, and of that noise, through. See [The filters](#the-filters) |
+| `--pcm-filter` | `precise` (`fast` in the 32-bit x86 build) | `fast` on a CPU that cannot keep up, or to get the samples of 0.8.0 and earlier back. `precise` takes about 1.8 times the converter's CPU time. See [Precise and fast](#precise-and-fast) |
+| `--pcm-gain` | `0` (dB) | At 0 dB, 100 % DSD modulation is PCM full scale, so the default never clips. Raise it (up to +24) if the WAV files are too quiet beside your other music, or lower it (down to -60). With a gain, samples that would clip are clamped, and the log says once per file how many |
+
+A change to any of these changes the WAV files' bytes and modification times, never the DSF files'.
+
+The converter is the crate `dsd2pcm` (0.2.0); `sacdfs::pcm` maps sacdfs's options to it and feeds
+it the decoded frames. The [targets and results](#targets-and-results) below are those of the `fast`
+filter, which `tests/pcm.rs` asserts in CI; the figures for both filters are in
+[Precise and fast](#precise-and-fast). Throughput is in
+[the measurement record](notes/performance-measurements.md#converter-throughput), and the reasons
+for the design in [design](design.md#pcm-conversion).
 
 ## Precise and fast
 
-`--pcm-filter` selects the decimation filter: `precise` (the default since 0.9.0, except in the 32-bit x86 build, where `fast` is the default because of the CPUs it runs on) or `fast`,
-the filter of 0.8.0 and earlier. Measured with dsd-measure on the same synthetic DSD64 signals
+`--pcm-filter` selects the decimation filter: `precise` or `fast`. `precise` is the default since
+0.9.0, except in the 32-bit x86 build, where `fast` is, because of the slow CPUs that build runs
+on. `fast` is the filter of 0.8.0 and earlier. Measured with dsd-measure on the same synthetic DSD64 signals
 (1 kHz tone at 0 dB SACD, 24-bit output, cutoff 40 kHz), against 0.8.0:
 
 | Rate (kHz) | Filter | SINAD (dB) | Noise, 20 Hz-20 kHz (dBFS) | Alias rejection (dB) |
@@ -66,7 +77,7 @@ Both are deterministic: the same release, input and options give the same bytes 
 
 ## From scarletbook-pcm to dsd2pcm
 
-From 0.5.3 to 0.8.0 the converter was scarletbook-rs's `scarletbook-pcm`. It replaced sacdfs's own converter (about 1,600 lines ported from pysacd) once it was within 5 % (generic build) and 14 % (x86-64-v3 build) of its speed with the default filter, faster with the others, and met every target below. Against the old converter on the same DSD the difference is the new one's ±0.004 dB ripple in the audio band, more than 70 dB below the signal, and different transition bands above 20 kHz. The measurements and the decision are in [the record](notes/pcm-converter-history.md).
+Since 0.9.0 the converter is `dsd2pcm`, whose `fast` filter gives the output of the converter before it byte for byte. From 0.5.3 to 0.8.0 the converter was scarletbook-rs's `scarletbook-pcm`. It replaced sacdfs's own converter (about 1,600 lines ported from pysacd) once it was within 5 % (generic build) and 14 % (x86-64-v3 build) of its speed with the default filter, faster with the others, and met every target below. Against the old converter on the same DSD the difference is the new one's ±0.004 dB ripple in the audio band, more than 70 dB below the signal, and different transition bands above 20 kHz. The measurements and the decision are in [the record](notes/pcm-converter-history.md).
 
 ## Targets and results
 
@@ -102,7 +113,7 @@ The noise floor with modulated silence is -133.8 dBFS (40 and 30 kHz filters) an
   - It is in error-feedback form, so its signal transfer function is exactly 1.
   - It is a plain modulator, not a look-ahead one: THD+N -91.5 dB at -6 dBFS.
   - Impulses come from flipping one bit.
-- **Limit cycles of the test modulator** . The modulator's own bits were examined, ideally decimated, for:
+- **Limit cycles of the test modulator.** The modulator's own bits were examined, ideally decimated, for:
   - silence;
   - 13 DC values from 1e-5 to 1e-2;
   - 1 kHz tones from -80 to -6 dBFS;
@@ -136,7 +147,7 @@ At 88.2 kHz the band ends at 44.1 kHz, so the wide filter isn't offered there. T
 
 ## See also
 
-- [Performance: converter throughput](notes/performance-measurements.md#converter-throughput)
+- [Measurement record: converter throughput](notes/performance-measurements.md#converter-throughput)
 - [Design: PCM conversion](design.md#pcm-conversion)
 - [Options](options.md)
 

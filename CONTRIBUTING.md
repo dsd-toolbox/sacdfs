@@ -42,25 +42,33 @@ follows the checklist in [clients](docs/clients.md).
    `--device /dev/fuse --cap-add SYS_ADMIN`. `tests/no_growth.rs` checks that mount cycles
    leave no heap behind. For the long checks (the soak, heap profiles, memcheck), see
    [docs/development.md](docs/development.md).
-4. Update the documentation with the code: README.md, docs/options.md and docs/user-guide.md for anything a
-   user sees (the options table in docs/options.md must match `sacdfs --help`; CI checks it with
-   `.github/scripts/check-readme-options.py`; a changed option also changes the manual pages,
-   which are generated: `cargo run --features man,nfs -- --generate-man-pages man`, and CI
-   checks them with `.github/scripts/check-man.py`), docs/design.md when the design changes, with
-   the reason for each decision, docs/performance.md with new measurements, and CHANGELOG.md
-   under "Unreleased" (see [The changelog](#the-changelog)). `python3 scripts/check-docs.py` checks relative links, anchors and the
-   old repository name offline, and `python3 scripts/check-version-drift.py` checks that the
-   install guides, deploy files, scarletbook pin quotes and CHANGELOG dates match Cargo.toml
-   and the releases; CI runs both (docs-check.yml). The shared docs tools of the
-   [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/docs/docs-tooling.md) check
-   the page shape, spelling and licence files (docs lint), every link, that a code change also
-   changes the docs, that versions and release files equal the latest release, and that the
-   documented commands run (docs.yml; settings in `.docs.toml`). Each command block in the docs
-   carries a `docs-run` marker: it runs, or it is skipped with a reason.
+4. Update the documentation with the code:
+
+   - **What a user sees** goes in README.md, docs/options.md and docs/user-guide.md. The
+     options table in docs/options.md must match `sacdfs --help`, and the manual pages are
+     generated from the options, so a changed option means running
+     `cargo run --features man,nfs -- --generate-man-pages man`. CI checks both
+     (`.github/scripts/check-readme-options.py`, `.github/scripts/check-man.py`).
+   - **A design change** goes in docs/design.md, with the reason for each decision; new
+     measurements go in docs/notes/performance-measurements.md, and docs/performance.md says
+     what speed to expect.
+   - **Every change a user would notice** gets an entry in CHANGELOG.md under "Unreleased"
+     (see [The changelog](#the-changelog)).
+   - **Every command block** in the docs carries a `docs-run` marker: CI runs the block, or
+     skips it for the reason the marker gives.
+
+   Before you push, run `python3 scripts/check-docs.py` (relative links and anchors, offline)
+   and `python3 scripts/check-version-drift.py` (versions and dates in the install guides,
+   deploy files and CHANGELOG against Cargo.toml and the releases). CI runs both, and also the
+   shared docs tools of the
+   [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/docs/docs-tooling.md):
+   page shape, spelling, every link, that a code change also changes the docs, and that the
+   documented commands run (settings in `.docs.toml`).
 
 ## Code acceptance rules
 
-A pull request is merged only when it keeps these rules. Each is checked in CI.
+A pull request is merged only when it keeps these rules. CI checks each one; the second column
+names the check, so that you can run it or find it when it fails.
 
 | Rule | Check |
 |---|---|

@@ -13,8 +13,6 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
 - A folder with your SACD images (`.iso` files). The examples use `/srv/music`.
 - Ports 445 (SMB) and 2049 (NFS) not used by anything else on that computer.
 
-The image is `ghcr.io/dsd-toolbox/sacdfs` from 0.8.0. Releases up to 0.7.2 are in `ghcr.io/aclater/sacdfs`, which stays as it is for existing users; to move a running container, use the new image name below.
-
 ## Steps
 
 1. **Check that the ports are free.** Type:
@@ -102,21 +100,6 @@ sudo podman logs sacdfs 2>&1 | grep -E 'image files|mounted|NFS SERVER INITIALIZ
 
 It shows how many image files it found, `mounted`, and the NFS server starting.
 
-## If something goes wrong
-
-- **You see** `cannot bind tcp port :445: address already in use` (Docker words it a little
-  differently). **Do this:** something else uses that port. Remove the half-made container
-  (`sudo podman rm -f sacdfs`) and use [other ports](#other-ports).
-- **You see** `nil pointer evaluating *define.HealthCheckResults.Status` from `podman inspect`.
-  **Do this:** the container was started without the five `--health-*` lines. Remove it
-  (`sudo podman rm -f sacdfs`) and run step 2 again with them. (Docker needs none.)
-- **You see** `sacdfs: /images: Permission denied` in `sudo podman logs sacdfs`, or the container
-  stops at once. **Do this:** the security setting in step 2 doesn't fit your system. Use
-  `label=disable` on Fedora and RHEL, and `apparmor=unconfined` on Debian and Ubuntu. Remove the
-  container and run step 2 again.
-
-More: [Details](#more-problems).
-
 ## A player on the same computer
 
 For Jellyfin, Navidrome, Lyrion, MPD, Plex or Roon running on the same Linux computer as sacdfs. Do steps 1 to 3 above with two more options in step 2, `-e SACDFS_FORMATS=dsf -e SACDFS_FLATTEN=1`, then mount the share at `/srv/media/sacd`. The player guides start from here.
@@ -138,7 +121,7 @@ When the player runs in a container, share the folder that holds the mount (`/sr
 
 ## Update
 
-Stop and remove the container (`sudo podman rm sacdfs`; the cache and your discs stay), then run step 2 with the new version tag. For about 5 to 8 seconds SMB and NFS stop answering. Linux and Windows clients carry on by themselves. **A macOS client may drop the share and must mount it again** (Finder: Go, Connect to Server; or `mount_smbfs`); a read right after a restart may return no data once. [Why](../deployment.md#smb-and-restarts).
+Stop and remove the container (`sudo podman stop sacdfs`, then `sudo podman rm sacdfs`; the cache and your discs stay), then run step 2 with the new version tag. The image is `ghcr.io/dsd-toolbox/sacdfs` from 0.8.0; a container made from `ghcr.io/aclater/sacdfs`, which holds the releases up to 0.7.2, moves to the new name this way. For about 5 to 8 seconds SMB and NFS stop answering. Linux and Windows clients carry on by themselves. **A macOS client may drop the share and must mount it again** (Finder: Go, Connect to Server; or `mount_smbfs`); a read right after a restart may return no data once. [Why](../deployment.md#smb-and-restarts).
 
 To stop and start it without upgrading, **never use `kill -9` or `docker kill`**: that leaves a dead mount behind. Use:
 
@@ -154,11 +137,27 @@ With nothing open, stop and restart take under a second. `stop_grace_period` in 
 
 <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
 ```sh
-sudo podman rm -f sacdfs
+sudo podman stop sacdfs
+sudo podman rm sacdfs
 sudo podman volume rm sacdfs-cache
 ```
 
 Your discs stay. With Docker, write `docker` for `podman`. Unmount the share on the client first (`sudo umount /mnt/sacd`) and remove its line from `/etc/fstab` if you added one.
+
+## If something goes wrong
+
+- **You see** `cannot bind tcp port :445: address already in use` (Docker words it a little
+  differently). **Do this:** something else uses that port. Remove the half-made container
+  (`sudo podman rm sacdfs`) and use [other ports](#other-ports).
+- **You see** `nil pointer evaluating *define.HealthCheckResults.Status` from `podman inspect`.
+  **Do this:** the container was started without the five `--health-*` lines. Stop and remove it
+  (`sudo podman stop sacdfs`, then `sudo podman rm sacdfs`) and run step 2 again with them. (Docker needs none.)
+- **You see** `sacdfs: /images: Permission denied` in `sudo podman logs sacdfs`, or the container
+  stops at once. **Do this:** the security setting in step 2 doesn't fit your system. Use
+  `label=disable` on Fedora and RHEL, and `apparmor=unconfined` on Debian and Ubuntu. Remove the
+  container and run step 2 again.
+
+More: [Details](#more-problems).
 
 ## Details
 

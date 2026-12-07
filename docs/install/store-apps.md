@@ -18,7 +18,7 @@ The template is [deploy/unraid/sacdfs.xml](../../deploy/unraid/sacdfs.xml). Copy
 
 ## What both run
 
-The same published image as [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml), named by its release tag, with the FUSE device, all capabilities dropped but the seven the programs need ([why each one](../deployment.md#privileges)), no new privileges, AppArmor unconfined, SMB on port 10445 and NFS on 12049 (the NAS's own services hold 445 and 2049), the images mounted read-only at `/images`, and the index cache at `/cache`. Every setting is in the [deployment guide](../deployment.md).
+The same published image as [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml), named by its release tag, with the FUSE device, all capabilities dropped but the seven the programs need ([why each one](../deployment.md#privileges)), no new privileges, AppArmor unconfined, SMB on port 10445 and NFS on 12049 (the NAS's own services hold 445 and 2049; the listed TrueNAS app suggests 30602 and 30603 instead), the images mounted read-only at `/images`, and the index cache at `/cache`. Every setting is in the [deployment guide](../deployment.md).
 
 Reports are welcome through the [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml). The submission record, with what was checked for each release: [store submissions](../notes/store-submissions.md).
 

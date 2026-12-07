@@ -2,9 +2,11 @@
 
 # QNAP: install sacdfs
 
-sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs it from the release file, starts it by itself whenever the NAS starts (with QNAP's `autorun.sh`), and names which step of [the shared NAS page](nas-binary.md) to do next. [The installer](README.md#the-installer-one-line) does all of it in one line; by hand it takes about 15 minutes.
+sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs it from the release file and starts it by itself whenever the NAS starts, with QNAP's `autorun.sh`.
 
-**Tested:** 0.6.0 on QuTScloud 5.2.9 in a VM, not on QNAP hardware (QTS and QuTS hero may differ), with a hand-made ext4 volume: steps 1 to 11, and steps 3 to 8 and 10 again on 0.6.3. Not tested: a restart that keeps the settings (QuTScloud lost them), QNAP volumes, the QNAP web screens, SMB, QTS and QuTS hero. [Record](../notes/install-tests.md#qnap).
+Only the download is on [the shared NAS page](nas-binary.md); every other step is here, with QNAP's own paths. [The installer](README.md#the-installer-one-line) does all of it in one line; by hand it takes about 15 minutes.
+
+**Tested:** 0.6.0 on QuTScloud 5.2.9 in a VM, not on QNAP hardware (QTS and QuTS hero may differ), with a hand-made ext4 volume: every step below, and steps 2 to 6 and 8 again on 0.6.3. Not tested: a restart that keeps the settings (QuTScloud lost them), QNAP volumes, the QNAP web screens, SMB, QTS and QuTS hero. [Record](../notes/install-tests.md#qnap).
 
 ## What you need
 
@@ -15,9 +17,9 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 
 ## Steps
 
-1. **Log in over SSH as `admin`.** In QNAP's Control Panel, Network & File Services, Telnet / SSH, tick "Allow SSH connection". On your computer (Windows: PowerShell; macOS: Terminal) type `ssh admin@192.0.2.20` (replace `192.0.2.20` with your NAS's address). On QNAP `admin` is root, and QNAP has FUSE, so skip step 1 of the shared page. Check:
+1. **Log in over SSH as `admin`.** In QNAP's Control Panel, Network & File Services, Telnet / SSH, tick "Allow SSH connection". On your computer (Windows: PowerShell; macOS: Terminal) type `ssh admin@192.0.2.20` (replace `192.0.2.20` with your NAS's address). On QNAP `admin` is root, and QNAP has FUSE, so there is nothing to load. Check:
 
-   <!-- docs-run: setup="dnf -y -q install sudo tar iproute wget less && echo assumeyes=True >> /etc/dnf/dnf.conf && mkdir -p /volume1/music /etc/systemd/system" -->
+   <!-- docs-run: -->
    ```sh
    id -u && uname -m
    ```
@@ -34,7 +36,9 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
    ```
 
    *You should see* a line starting `drwxr-xr-x` with the owner `admin`. If it starts `drwxrwxrwx` or similar, other users can write there: use another folder that only `admin` can change, and the same in every step below.
-3. **Download and check the archive.** On [the shared NAS page](nas-binary.md#steps), do steps 3 and 4 (download, check) in this folder, `/share/CACHEDEV1_DATA/.sacdfs`.
+3. **Download and check the archive.** Stay in this folder, `/share/CACHEDEV1_DATA/.sacdfs`, and do steps 3 and 4 of [the shared NAS page](nas-binary.md#steps) (download, check) as written there. Then come back here.
+
+   *You should see* `OK` from the check.
 4. **Unpack it and copy out the program and its start script.**
 
    <!-- docs-run: skip="copies into QNAP's own volume path, which the docs-run container does not have" -->
@@ -121,11 +125,18 @@ ls /share/CACHEDEV1_DATA/sacd
 
 ## Update
 
-Follow [Update](nas-binary.md#update) on the shared page, in `/share/CACHEDEV1_DATA/.sacdfs` and with `SACDFS_CONF=/share/CACHEDEV1_DATA/.sacdfs/sacdfs.conf`. `autorun.sh` stays as it is.
+Stop sacdfs (the first command under [Remove](#remove)), do steps 3 and 4 above with the new release, then start it again (step 6). The settings file and `autorun.sh` stay as they are.
 
 ## Remove
 
-Stop sacdfs with `SACDFS_CONF=/share/CACHEDEV1_DATA/.sacdfs/sacdfs.conf /share/CACHEDEV1_DATA/.sacdfs/sacdfs-ctl stop`. Remove `autorun.sh` the way step 8 made it (`mount`, delete the file, `umount`; if it holds anything else, delete only the sacdfs block), switch "run user defined processes" off again if nothing else needs it (`setcfg Misc Autorun FALSE -f /etc/config/uLinux.conf`), then delete `/share/CACHEDEV1_DATA/.sacdfs` and `/share/CACHEDEV1_DATA/sacd`. Your images stay.
+Stop sacdfs:
+
+<!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
+```sh
+SACDFS_CONF=/share/CACHEDEV1_DATA/.sacdfs/sacdfs.conf /share/CACHEDEV1_DATA/.sacdfs/sacdfs-ctl stop
+```
+
+Then remove `autorun.sh` the way step 8 made it (`mount`, delete the file, `umount`; if it holds anything else, delete only the sacdfs block), switch "run user defined processes" off again if nothing else needs it (`setcfg Misc Autorun FALSE -f /etc/config/uLinux.conf`), then delete `/share/CACHEDEV1_DATA/.sacdfs` and `/share/CACHEDEV1_DATA/sacd`. Your images stay.
 
 ## If something goes wrong
 

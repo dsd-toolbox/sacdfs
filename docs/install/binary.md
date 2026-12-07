@@ -102,6 +102,14 @@ ls ~/sacd
 *You should see* one folder per disc. Each holds `Stereo` and, on multichannel discs, `Multichannel`,
 with files such as `01 - Title.dsf` and `01 - Title.wav`. Open one in your player.
 
+## Update
+
+Stop sacdfs (step 6), repeat steps 2 to 4 with the new release, and start it again (step 5).
+
+## Remove
+
+Stop sacdfs (step 6), then delete `~/.local/bin/sacdfs`, the `~/sacd` folder (empty once sacdfs has stopped) and the downloaded archive and its unpacked folder in `~`. Your images stay.
+
 ## If something goes wrong
 
 - **You see** `a user other than root needs FUSE's mount helper, fusermount3, and it isn't installed`.
@@ -111,14 +119,6 @@ with files such as `01 - Title.dsf` and `01 - Title.wav`. Open one in your playe
   the `x86_64` file names of step 2.
 
 More: [the user guide](../user-guide.md) (running it, fstab, systemd, troubleshooting).
-
-## Update
-
-Stop sacdfs (step 6), repeat steps 2 to 4 with the new release, and start it again (step 5).
-
-## Remove
-
-Stop sacdfs (step 6), then delete `~/.local/bin/sacdfs`, the `~/sacd` folder (empty once sacdfs has stopped) and the downloaded archive and its unpacked folder in `~`. Your images stay.
 
 ## Details
 

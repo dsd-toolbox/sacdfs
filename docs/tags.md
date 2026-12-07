@@ -2,14 +2,26 @@
 
 # Tags and MusicBrainz lookup
 
-How to give the files sacdfs shows your own tags: a tags directory with one TOML file per disc, filled by hand, from extracts you already have, or from MusicBrainz and AcoustID. Mounting and the tags every disc gets without any of this are in the [user guide](user-guide.md#tagging-behaviour).
+How to give the files sacdfs shows your own tags. They live in a tags directory, one TOML file
+per disc, and a mount with `--tags DIR` serves them. You can fill the directory three ways:
+
+- by hand: [the tags file](#your-own-tags---tags);
+- from extracts you already have: [`sacdfs tags import`](#from-extracts-sacdfs-tags-import);
+- from MusicBrainz, for discs with little or no text:
+  [`sacdfs tags fetch`](#looking-tags-up-sacdfs-tags-fetch), or the mount's
+  [`--musicbrainz`](#in-the-background---musicbrainz), with AcoustID
+  [audio fingerprints](#by-audio-fingerprint---acoustid) as the last resort.
+
+The tags every disc gets without any of this are in the [user guide](user-guide.md#tags).
 
 ## Your own tags (`--tags`)
 
-The tags from the disc's TOC are often thin: no genre, no MusicBrainz IDs, no art, names as
+The tags from the disc's text are often thin: no genre, no MusicBrainz IDs, no art, names as
 the label typed them. A **tags directory** holds your own, one small TOML file per disc, and a
 mount with `--tags DIR` (`SACDFS_TAGS` in the container) serves them in the DSF and WAV files.
-The mount stays read-only; the files are edited out of band.
+The mount stays read-only: you edit the tags files, not the audio files. To mount a directory
+that is itself named `tags`, write it `./tags`, since `sacdfs tags ...` is always the tags
+command.
 
 - **One file per disc, named by its disc key**, `DIR/<key>.toml`. The key is a hash of the
   disc's table of contents, not of its path, so renaming or moving the image keeps its tags,
@@ -28,10 +40,7 @@ The mount stays read-only; the files are edited out of band.
   I/O error at its next read once anything looks it up or lists its folder again, because the kernel drops the
   old version of the file. Opening it again reads the new one.
 
-Each file holds its own copy of a cover. Under a [memory limit](deployment.md#under-a-memory-limit), that
-means few images stay listed, and going through the library takes longer. A disc listed again reads its
-cover again, so a cover edited during a mount can show then; edit the tags file too, or remount, to
-make sure players see the change.
+A tags file looks like this:
 
 ```toml
 [album]                         # every file of the disc
@@ -62,12 +71,18 @@ album = "Album Name (5.1)"
 - **Art** is embedded only when the file names a picture with `art`, up to 960 KiB (the
   tag's limit is 1 MiB). The name is a plain file name, with no folder or drive, in the tags
   directory. Folder art passes through either way ([Sidecar
-  files](user-guide.md#sidecar-files-art-scans-playlists)).
+  files](user-guide.md#sidecar-files-art-scans-playlists)). Every DSF and WAV file of the disc
+  then holds its own copy of the cover, which costs memory: under a
+  [memory limit](deployment.md#under-a-memory-limit) fewer images stay listed, and going
+  through the library takes longer. A cover picture you replace while mounted is sure to show
+  only once you also edit the tags file, or remount.
 - **Album name:** an `album` the file sets gets no ` (Multichannel)` suffix: you named it. Put
   a name for the multichannel copy in `[multichannel.album]`.
 
-**From extracts: `sacdfs tags import`.** Before deleting extracts, copy what their tags have
-and sacdfs's lack into the tags directory:
+## From extracts: `sacdfs tags import`
+
+Before you delete extracts, copy what their tags have and sacdfs's lack into the tags
+directory:
 
 <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
 ```sh
@@ -105,8 +120,10 @@ summary says how many were left out. 1 when the import couldn't run or didn't fi
 
 **From beets:** the beets-pysacd plugin writes tags files from its matches.
 
-**From MusicBrainz: `sacdfs tags fetch`.** For a disc with little or no text, this looks it up and
-writes what it finds to its tags file:
+## Looking tags up: `sacdfs tags fetch`
+
+For a disc with little or no text, `sacdfs tags fetch` looks it up on MusicBrainz and writes
+what it finds to the disc's tags file:
 
 <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
 ```sh
@@ -115,18 +132,18 @@ sacdfs tags fetch --tags ~/music/sacd-tags ~/music/sacd-images/disc.iso
 sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations ~/music/sacd-images/*.iso
 ```
 
-A disc that none of the steps below identifies can be identified by its audio with `--acoustid`
-([below](#by-audio-fingerprint---acoustid)).
+This command and the mount's `--musicbrainz` ([below](#in-the-background---musicbrainz)) are
+the only parts of sacdfs that use the network, and nothing is sent unless you run the command
+or turn the option on.
 
-It and the mount's `--musicbrainz` ([below](#in-the-background---musicbrainz)) are the only parts of
-sacdfs that use the network, and nothing is sent unless you run this command or turn that option
-on. Steps run in this order, and the first one that finds a match or
-an ambiguity ends the lookup:
+The steps run in this order, and the first one that finds a match or an ambiguity ends the
+lookup. A disc that none of them identifies can be identified by its audio with `--acoustid`
+([below](#by-audio-fingerprint---acoustid)).
 
 | Step | Needs | Sent to MusicBrainz | A track may be off by, and the mean over the disc |
 |---|---|---|---|
 | Barcode or catalogue number (always) | a number in the disc's album or disc catalogue field | the numbers | 15 s, 5 s |
-| `--lookup-name` | an album and an artist, from the disc's text or the [image's path](user-guide.md#tagging-behaviour) | those names | 6 s, 3 s |
+| `--lookup-name` | an album and an artist, from the disc's text or the [image's path](user-guide.md#tags) | those names | 6 s, 3 s |
 | `--lookup-durations` | 4 tracks or more | the tracks' start times | 2.5 s, 1 s |
 
 - **What makes a match:** a release that carries the number or the names searched for, with a
@@ -148,8 +165,7 @@ an ambiguity ends the lookup:
   that text is too.
 - **ISRCs that disagree refuse a release,** even when its titles and durations fit, since it may be
   another edition. The command says so; `--lookup-name` may find a release that fits, or you can write
-  the disc's tags by hand. Expect to write about 1 disc in 10 by hand: of 60 real discs searched by
-  number, 5 were refused on ISRCs, all of them right on checking, and `--lookup-name` found nothing for them.
+  the disc's tags by hand. Expect to write about 1 disc in 10 by hand.
 - **File names don't change:** a track stays `NN - Track NN.dsf`, with the new title in its tag,
   so that a player's history of the file isn't moved a second time. Files whose tags changed get a
   new modification time, and folders move, as with any edit of a tags file.
@@ -159,12 +175,12 @@ an ambiguity ends the lookup:
   of its areas didn't fit. Remove that line to ask again.
 - **Rate:** at most 1 request per second, so a disc takes a few seconds and a popular album's name
   search up to about half a minute. Run one at a time: two at once would exceed the rate.
-- **When the service is busy:** MusicBrainz answers 503 now and then (about 1 request in 20 in the first runs). Each request gets 5 tries, at growing waits, or as long
-  as a `Retry-After` asks, up to an hour. A disc that gets no answer waits for the next one (1
+- **When the service is busy:** MusicBrainz answers 503 now and then. Each request gets 5
+  tries, at growing waits, or as long as a `Retry-After` asks, up to an hour. A disc that gets no answer waits for the next one (1
   minute, then 2, 4 and 8), and gets a second try at the end of the run. 5 discs in a row without an
   answer end the run, and so does a 403, or a request to wait over an hour. Running it again asks
   nothing about the discs already matched.
-  The User-Agent names sacdfs and its project URL, with nothing about you; MusicBrainz also sees your
+- **What MusicBrainz sees:** the User-Agent names sacdfs and its project URL, with nothing about you; MusicBrainz also sees your
   IP address, as any site does.
 
 **Exit status:** 0 when every image matched or was already looked up. 2 when any was refused or
@@ -189,8 +205,10 @@ sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --ac
 
 - **What it needs:** Chromaprint's `fpcalc` program (Fedora: `dnf install chromaprint-tools`;
   RHEL 10: `chromaprint-tools` from EPEL 10, untested; Debian and Ubuntu:
-  `libchromaprint-tools`, untested), on `PATH` or given with `--fpcalc PATH` (as root, give the full path, e.g. `--fpcalc /usr/bin/fpcalc`, rather than trust `PATH`). The container image
-  doesn't include it ([why](deployment.md#acoustid-and-the-container)). And an AcoustID **application** key of your own: sign in at acoustid.org and
+  `libchromaprint-tools`, untested), on `PATH` or given with `--fpcalc PATH` (as root, give the
+  full path, such as `--fpcalc /usr/bin/fpcalc`, rather than trust `PATH`). The container image
+  doesn't include it ([why](deployment.md#acoustid-and-the-container)).
+- **The key:** an AcoustID **application** key of your own. Sign in at acoustid.org and
   register an application ("New application"); the key it shows goes in `ACOUSTID_API_KEY`, or in
   a file named by `--acoustid-key-file FILE`. A user key (the one acoustid.org shows for
   submitting fingerprints) is refused for lookups, and the run says so. sacdfs ships no key.
@@ -209,8 +227,7 @@ sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --ac
   date or release ID, since a fingerprint finds the recordings, not the pressing.
 - **How hard it works:** one disc at a time, on one thread, at the lowest CPU priority (nice 19) and
   the idle I/O class; `fpcalc` inherits both. The audio is decoded as it is fingerprinted, a
-  second at a time, with a decoder of its own, in under 1 MiB of memory (32 MiB is the bound the
-  tests enforce). While the 1-minute load average is over `--max-load` (default: the number of
+  second at a time, with a decoder of its own, in under 1 MiB of memory. While the 1-minute load average is over `--max-load` (default: the number of
   CPUs), it waits; on macOS and Windows, which have no `/proc/loadavg`, it doesn't. At most `--acoustid-budget` discs a day are fingerprinted (default 20); the rest
   are left for the next run, which makes it suited to a daily cron job. At most 2.5 requests a
   second go to AcoustID (it allows 3), each with a timeout and up to 4 tries; a refused key ends
@@ -284,14 +301,12 @@ sacdfs --tags ~/music/sacd-tags --musicbrainz=name,durations ~/music/sacd-images
   match for before you turned it on waits its 30 days. The summary after each round adds
   `acoustid: so far in this mount: N queued, N done, ...` with the CPU seconds.
 
-As with `verify`, a directory named `tags` in the current directory must be given as `./tags`
-to mount it.
-
 ## What has been tested
 
 - **`tags fetch`, by number, name and durations:** real discs with their text hidden showed no
-  wrong match. By number: 60 discs, of which 44 got tags for at least one area. By name: 30 discs,
-  of which 15 did. 19 of 21 discs without text matched, and their folder names agreed.
+  wrong match. By number: 60 discs, of which 44 got tags for at least one area; 5 were refused
+  because their ISRCs disagreed, each of them rightly, and `--lookup-name` found nothing for
+  those. By name: 30 discs, of which 15 did. 19 of 21 discs without text matched, and their folder names agreed.
   `--lookup-durations` alone matched only 2 real discs, both right, so its limits are a judgement.
   The retries on a busy service were tested with recorded answers, not with a real outage.
 - **`--musicbrainz`:** on a sample of 395 real images the first round took about 4 minutes and 111
@@ -306,7 +321,7 @@ to mount it.
 
 - [User guide](user-guide.md)
 - [Options](options.md)
-- [Verify extracts](verify.md)
+- [Before you delete extracts](verify.md)
 - [AcoustID and the container](deployment.md#acoustid-and-the-container)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

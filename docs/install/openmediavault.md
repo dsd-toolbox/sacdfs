@@ -19,7 +19,7 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 2. **Install the Compose plugin.** System, Plugins: install `openmediavault-compose`.
 3. **Make the shared folders.** Storage, Shared Folders: make `compose` and `music` if you don't have them.
 4. **Set up Docker.** Services, Compose, Settings: choose the `compose` shared folder, Save, then **Reinstall Docker**.
-5. **Add the file.** Services, Compose, Files, Add: name it `sacdfs` and paste the contents of [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml). Change the one marked line to the absolute path of your images' shared folder (Storage, Shared Folders shows it; it looked like `/srv/music` in the test). For a password on the SMB share, uncomment the `SMB_USER` and `SMB_PASSWORD` lines. For Roon or MPD, set `SACDFS_FORMATS: dsf` in the file ([what the options do](docker-podman.md#a-player-on-the-same-computer)).
+5. **Add the file.** Services, Compose, Files, Add: name it `sacdfs` and paste the contents of [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml). Change the one marked line to the absolute path of your images' shared folder (Storage, Shared Folders shows it; for example `/srv/music`). For a password on the SMB share, uncomment the `SMB_USER` and `SMB_PASSWORD` lines. For Roon or MPD, set `SACDFS_FORMATS: dsf` in the file ([what the options do](docker-podman.md#a-player-on-the-same-computer)).
 6. **Start it.** Save, select the file and press **Up**. *You should see* the file listed as running.
 7. **Stop it** when you need to: select the file and press **Down** (or `sudo docker compose stop` in a shell). [Why not a forced kill](docker-podman.md#update).
 
@@ -40,11 +40,7 @@ Select the `sacdfs` file and press **Down**, then delete the file. Your images s
 - **You see:** the container isn't healthy, or `Up` fails. **Do this:** read its log (the Logs button of the Compose file, or `sudo docker logs sacdfs`). A wrong images path in step 5 is the usual cause.
 - **You see:** the share is empty. **Do this:** the path in step 5 isn't the folder that holds the `.iso` files; use the absolute path from Storage, Shared Folders.
 - **You see:** `Reinstall Docker` fails or the Compose menu is missing. **Do this:** check steps 1 to 4 in order: omv-extras, then the plugin, then the `compose` folder chosen in Settings.
-- **You see:** on OMV 7 (Debian 12, kernel 6.1), every NFS listing fails with "Unknown error 524". **Do this:** use sacdfs 0.6.5 or later; older images serve SMB there but not NFS ([#439](https://github.com/dsd-toolbox/sacdfs/issues/439)).
-
-## Details
-
-- **Reference:** [deployment guide](../deployment.md); the general container route is [docker-podman.md](docker-podman.md).
+- **You see:** on OMV 7 (Debian 12, kernel 6.1), every NFS listing fails with "Unknown error 524". **Do this:** use sacdfs 0.6.5 or later; older images serve SMB there but not NFS.
 
 ## See also
 

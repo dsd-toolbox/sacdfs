@@ -221,12 +221,10 @@ recover, run step 1 again, and `sudo apt update`. If the old key was exposed, ch
 fingerprint against the one above on GitHub before you trust the new file. Installed packages keep
 working throughout.
 
-**Not yet run against the published repository:** the CI test (release workflow, job "apt
-repository test") builds the repository with a throwaway key and, in a clean container of each of
-the four releases and both architectures, does steps 1 to 3 against a local copy, runs the smoke
-test (mount a test image, read files, unmount), checks that apt refuses the repository without
-its key, and that `apt upgrade` takes a higher version from a scratch copy. The published
-repository is first made by the release job on a final version's tag.
+**Tested against a local copy only.** The release workflow builds the repository with a
+throwaway key and, in a clean container of each of the four systems on both architectures, does
+steps 1 to 3, mounts a test image and reads from it, checks that apt refuses the repository
+without its key, and that `apt upgrade` takes a higher version.
 
 ## Details
 
@@ -243,9 +241,9 @@ repository is first made by the release job on a final version's tag.
   `/etc/systemd/system/sacdfs.service` and `/etc/default/sacdfs`. The package warns when it
   finds them. `/etc/systemd/system/sacdfs.service` takes precedence over the package's unit:
   remove it and run `sudo systemctl daemon-reload` to use the package's.
-  The installer's `--uninstall` of that route also deletes `/etc/default/sacdfs` (from reading
-  install.sh; not run with the package), which on Debian and Ubuntu is the package's settings
-  file: uninstall an installer setup before installing the package, not after.
+  The installer's `--uninstall` of that route also deletes `/etc/default/sacdfs`, which on
+  Debian and Ubuntu is the package's settings file: uninstall an installer setup before
+  installing the package, not after.
 
 ## See also
 

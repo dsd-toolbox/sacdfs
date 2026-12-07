@@ -460,6 +460,316 @@ Apple hardware with `mount_smbfs` against 0.8.0 and 0.7.2 (the drop is therefore
   how the SMB server container or the macOS client handles an idle connection; a monitored re-run is needed
   to tell, and none has been done.
 
+## Moved from the deployment page
+
+Test records and investigation detail that stood on the [deployment page](../deployment.md) until it was cut to what an operator needs. The text is as it stood there; links are as seen from this folder. The page keeps each conclusion.
+
+### The base image: package upgrade at build
+
+- **The runtime stage upgrades the base's packages at build time** (`dnf upgrade`), as it
+  installs Samba and the rest: the pin fixes the starting point, not the package versions, so an
+  image gets Fedora 44's updates when it is built. A scan of the 0.6.3 image, built without the
+  upgrade, found 39 known vulnerabilities with fixes in Fedora 44's updates (16 High, 23 Medium),
+  none in Samba, NFS-Ganesha or fuse3. An image built with the upgrade had none (grype, database of
+  2026-11-14). It is about 35 MB larger uncompressed, because the upgraded files are stored again on
+  top of the pinned base layer.
+
+### Privileges: the capability drop, the unmount helper and the deny-list in full
+
+The sacdfs process, which parses the disc images, runs as root. `SYS_ADMIN` is needed only to mount,
+and since 0.9.1 sacdfs **drops it once the mount exists and the unmount helper is armed** (below), in every
+thread, with every other capability but `DAC_OVERRIDE` (or `DAC_READ_SEARCH`, only where `DAC_OVERRIDE` is not held: with both it would only add `open_by_handle_at`, which sacdfs never uses):
+its permitted, effective and inheritable sets, its bounding set (an `execve` gets nothing back), and the
+securebits `NOROOT` and `NOROOT_LOCKED` (a program run as uid 0 gains nothing), and `no_new_privs` (a setuid program gains nothing either; sacdfs runs none after the mount on this path). That includes
+`CAP_SYS_PTRACE`, which a bare `sudo sacdfs` starts with: the daemon cannot `ptrace` its helper or write its
+`/proc/PID/mem` (the helper is not dumpable). The log says `dropped CAP_SYS_ADMIN ... in N threads`; every
+thread's sets can be read in `/proc/PID/task/*/status`. `DAC_OVERRIDE` is there to read images whatever
+their owner and to write the index cache and the tags folder; the plan is to stop needing it by running the
+process as a user of its own that owns those two folders, with the images readable by its group.
+Running under Landlock is being investigated ([SECURITY.md](../../SECURITY.md#privileges-of-the-mount-process)).
+
+sacdfs **keeps** `SYS_ADMIN` (and says why in the log, `keeping CAP_SYS_ADMIN: ...`) where there is no armed
+unmount helper to unmount for it (a kernel before 4.11, a helper that could not start or arm), on ARM (built and tested on GitHub's arm64 runners, but
+not yet run on ARM hardware of our own, as in the 0.9.0 notes),
+and when `SACDFS_KEEP_SYS_ADMIN=1` is set (an escape hatch for this release only: if the drop breaks
+something on your system, set it and tell us). With the capability gone, sacdfs cannot unmount by itself: a
+stop goes through the helper. If the helper is gone (the daemon's own user can kill or stop it) the log says
+so, in a line `the unmount helper ended without being asked to`, and then `cannot unmount ... from here`
+at the stop: the mount is left for the container's trap, the service's `ExecStopPost` or `umount -l`.
+A service manager's final kill takes sacdfs and its helper down together, which leaves a dead mount, as
+it does for a crash without a helper. The entry point and the shipped unit add `SETPCAP` to sacdfs's
+bounding set for this (the helper's bounding set is cut with it); without `SETPCAP` the sets are cut and
+the log says the bounding set and securebits were not.
+
+When sacdfs runs with `SYS_ADMIN`, it starts a small unmount helper before any thread exists: a
+second process that keeps `SYS_ADMIN`, can unmount only the one mount point it was started for, and
+runs under its own seccomp filter that allows eight system calls (`umount2` and `openat` among them,
+with fixed flags). It checks by itself, once the mount exists, that the mount is FUSE (from the
+mount table), and records the mount's identity (its unique mount ID on Linux 6.8 and later; on older
+kernels the mount ID and device number, which the kernel reuses, so a replacement mount of the same
+type can then not always be told apart: the log says which proof is in use). On a stop it detaches the mount
+(`MNT_DETACH`) on the daemon's word, and refuses, with both identities logged, if the path is no longer
+that mount. Nothing it does on a stop asks the daemon, so a daemon that is stuck or dead does not stop
+it from unmounting. If the daemon dies, it detaches the mount, so a crash does not leave a
+"Transport endpoint is not connected" mount. This is what lets sacdfs drop `SYS_ADMIN` itself (above). The helper's own bounding set
+is cut to `SYS_ADMIN` only where `SETPCAP` is available (the log says when it is not). Before Linux 4.11
+(no `statx`) the helper does not start, and sacdfs unmounts by itself as before.
+
+Once the mount exists, sacdfs also installs a **seccomp deny-list** on all its threads (`src/deny_list.rs`):
+the system calls that a compromised sacdfs would use to get out of a container or to widen its rights,
+and that sacdfs itself never makes after it has mounted, fail with `EPERM`. They are `open_by_handle_at`
+and `name_to_handle_at` (the "shocker" escape, which needs `DAC_READ_SEARCH`, a capability the NFS server
+keeps), `mount` and the new mount API (`fsopen`, `fsconfig`, `fsmount`, `fspick`, `move_mount`,
+`open_tree`, `mount_setattr`), `ptrace`, `bpf`, `keyctl`, `kexec_load`, `kexec_file_load`, `init_module`,
+`finit_module`, `pivot_root`, `setns`, `unshare`, `process_vm_readv` and `process_vm_writev`, `perf_event_open`,
+`userfaultfd`, `add_key` and `request_key`, `io_uring_setup`, `io_uring_enter` and `io_uring_register`, `chroot`, `swapon` and
+`swapoff`, `reboot`, `delete_module` and (x86) `iopl` and `ioperm`; `clone` with a namespace flag (`CLONE_NEWUSER` and the
+other `CLONE_NEW*`, also `EPERM`; a thread or a fork is not touched) and `clone3` (`ENOSYS`, so that the C library falls back to
+`clone`, whose flags a filter can read), since both can make a user namespace without `unshare`; and `umount2`, but only after the capability drop above
+(the helper then does every unmount, nothing else here can, and the log says so: `umount2 included`; it is
+defence in depth there, since a process without `CAP_SYS_ADMIN` cannot unmount anyway). A process that
+calls another system call ABI than its own (32-bit `int 0x80` on x86_64, the x32 ABI), which would walk
+around the list, is killed. Everything else is allowed: it is a deny-list, so that the container
+runtime's own profile underneath stays what limits the rest. The filter is inherited by the
+processes sacdfs starts, which after the mount are none. (A program of another system call ABI than sacdfs's own would be killed
+by it: the 32-bit build on a 64-bit kernel cannot start a 64-bit program. It starts none.) It needs `CAP_SYS_ADMIN` or `no_new_privs` (the capability drop sets it); where the install fails,
+sacdfs logs a warning and goes on without it. A filter that
+cannot be taken off stays for the life of the process, and the container runtime's seccomp profile
+and this one both apply. Tested on
+x86_64 and 32-bit x86 (musl). **On ARM no filter is installed** until it has run on ARM hardware of our own (a filter that does not match kills the process)
+(`tests/deny_list.rs`; the cases are listed in its header).
+
+At its start, the entry point also drops from itself every capability that none of these
+need, so a container started with the runtime's default set (an older Compose file, for
+example) holds no more than these either. With `NFS=0` nothing keeps `DAC_READ_SEARCH`, and with
+`SMB=0` nothing keeps `SETUID`, `SETGID` or `NET_BIND_SERVICE`. Without `SETPCAP` the
+container still runs, each program with the container's whole set, and the log says so in a
+warning.
+
+How the set was found: the share tests ran with each of the seven left out in turn, and every
+one is needed by the case named above (without `SETUID` or `SETGID` smbd refuses every
+connection or doesn't start; without `DAC_OVERRIDE`, `SMB_USER` fails; without
+`NET_BIND_SERVICE`, smbd can't bind port 445 on the host network). NFS-Ganesha and smbd were
+also checked to refuse writes (creating a file and a folder over NFS, a file over SMB) with
+their reduced sets.
+
+**Where this was checked** (0.6.4): the CI share test on GitHub's Ubuntu runners (Docker and
+rootful Podman, AppArmor; x86_64 and arm64), and Fedora 44 in a VM with SELinux enforcing (Docker 29
+and rootful Podman 6, `docker compose` and `podman-compose`, rootless Podman for SMB): SMB as guest
+and as a user, NFS, every DSF and WAV file of the corpus against its manifest, writes refused, a
+restart and a stop with files held open, the health check, and the Compose file brought up and
+stopped eight times.
+
+### Same-host players: restarts, and what players did
+
+**When sacdfs restarts.** What a player bound with `ro,rslave` saw, on TrueNAS SCALE 25.10.7
+(Docker, the 0.4.1 image, and 0.4.0 for the downgrade) and on Fedora 45 (rootful Podman 6.1, this
+release's entry point):
+
+| What happened to sacdfs | What the player saw | Without the tree | Player restart |
+|---|---|---|---|
+| Restart, recreate, or a new image (`podman restart`; TrueNAS redeploy, image change 0.4.1 to 0.4.0 and back) | an empty `sacd` folder, then the tree | 0.3 s (Podman); 2.2 to 2.5 s (TrueNAS) | not needed |
+| Stopped, then started (TrueNAS app stop and start) | an empty folder while stopped | while stopped (7 s) | not needed |
+| Killed (`SIGKILL` to sacdfs; the restart policy started the container again) | `Transport endpoint is not connected`, then the tree; sacdfs detached the dead mount at start | 0.4 to 2 s (Podman, 3 rounds); 2.7 s (TrueNAS) | not needed |
+| Restart while a file is open (a stream playing) | the open file reads on until the runtime's stop timeout (10 s) kills sacdfs, then fails with an I/O error; the folder is empty meanwhile | 10.3 s (Podman); 12.2 s (TrueNAS) | not needed, but the track stops and must be started again |
+
+So the tree comes back by itself every time, but an open file doesn't survive a restart: over the
+direct mount, an update while something plays cuts that track, where the
+[Linux SMB and NFS clients](../deployment.md#smb-and-restarts) read on. A Navidrome stream (raw DSF) was cut that way,
+and a stream started after the restart was byte-identical to one from before. If the container is
+removed by a kill and not started again, a dead mount stays in the host directory until sacdfs
+starts there again, or `umount -l` removes it.
+
+**What players did while sacdfs was away:**
+
+- **Navidrome 0.64.2** (TrueNAS): a scan while the folder was empty removed every track and album
+  from its lists. The next scan with sacdfs back brought all 230 back with the same ids, and a star
+  and a play count set before were kept. A scan while the mount was dead failed (`transport endpoint is
+  not connected`) and left the library as it was. Keep periodic scans off, or rare, and start
+  Navidrome after sacdfs.
+- **Jellyfin 12.4** (rootful Podman, as uid 1000): a library scan while the folder was empty kept
+  all 93 tracks and 7 albums, and so did scans after a restart. Jellyfin refuses to add a library
+  folder that doesn't exist (`400 Bad Request`); started before sacdfs's first start, it needs `sacd`
+  made in the host directory first. Started first with an empty `sacd`, it found all 93 tracks once
+  sacdfs ran and the library was scanned again.
+
+### macOS over SMB: accented names
+
+- **Accented names over SMB:** the share serves names precomposed (NFC), and macOS lists them
+  decomposed (NFD). Opening a name by the listed spelling always works. Opening it by its
+  precomposed spelling (a player's database, a playlist, a typed path) fails for a name with
+  accents while the macOS client has that folder's listing cached, and works otherwise. The
+  server is not asked, so no sacdfs or Samba setting changes it. In `~/Library/Preferences/nsmb.conf`,
+  `[default]` with `dir_cache_off=yes` turned the client's folder cache off, and every name
+  then opened by both spellings (357 of 357, on macOS 27.2 in a VM on Apple hardware, not on a physical Mac or
+  other macOS versions). Walking 13,547 entries took the same time (17 s); a second walk is no
+  longer served from the cache (5 s with it). Not run: Finder, NFS, other macOS releases.
+
+### Scans by MPD, Jellyfin and Plex (0.3.0-rc.1, 0.1.1)
+
+Run the container with `SACDFS_FORMATS=dsf` (`--format dsf`) for a library that MPD scans. MPD
+plays DSF natively, as DoP or native DSD depending on the output. MPD's first database scan
+(and any rebuild with a cold cache) opens every file through FFmpeg, which probes about 5 MB
+of each WAV file. Each WAV file must then be converted from the SACD image for those 5 MB,
+although its tags and duration are in the first bytes. In a test of 93 tracks on 0.3.0-rc.1
+the first scan took 5.6 s with `dsf,wav` and 0.55 s with `dsf`, about 10 times as long, and
+sacdfs used 19 CPU-seconds against 1.6. Incremental updates are unaffected (0 opens). If some other client needs WAV files, run
+a second container (or mount) with `dsf,wav` for it.
+
+Jellyfin behaves the same way: in its first scan on 0.3.0-rc.1 sacdfs served 17.9 MiB for 93
+DSF files and 648.5 MiB with `dsf,wav`, because its ffprobe reads about 7 MB of each WAV file
+(sacdfs used 1 CPU-second against 24 to 26). Use `dsf` unless it needs WAV files. Jellyfin's
+LUFS normalisation reads every file about twice (39.8 GiB for 22.0 GiB of DSF files in the
+same test), and Plex's nightly deep analysis reads every file once (on 0.1.1): turn them off,
+or use a 16 MiB `--cache-mb` as on a NAS ([clients](../clients.md#jellyfin)).
+
+### Read-only and free space: what clients are told
+
+The share can't be written. What clients are told about it, measured on the Linux kernel
+client and gvfs 1.62 with `smbclient` and Samba 4.24:
+
+| What | Over SMB | Over NFS |
+|---|---|---|
+| A file or folder | the read-only attribute (`R`), from its mode: `-r-xr-xr-x` on the kernel client, `access::can-write` FALSE for files in gvfs | no write bits, `-r--r--r--` |
+| The volume | `FILE_READ_ONLY_VOLUME`, because the FUSE mount is read-only | read-only export |
+| Size, used, free | size and used are the total of the image files found at mount, rounded to a block size; 0 free | the same |
+
+Limits of the clients, which the server can't change:
+
+- gvfs's `filesystem::readonly` stays FALSE: libsmbclient never sets the flag it comes from. gvfs reports
+  `access::can-write` for regular files only, so a file manager may still offer to paste into a folder;
+  the write is refused.
+- `df -i` over SMB shows 0 inodes: the kernel client reports 0 for SMB, with any server.
+- `df` shows 100 % used, as for an ISO or any read-only medium: there is no space to write to.
+
+A file copied from the kernel client with plain `cp` keeps the missing write bit (`chmod u+w` it to
+edit the copy). **Untested** on Windows and macOS, including how each shows the attribute and whether
+copies keep it, and with Roon and Plex, whichever platform they run on. To go back to no
+attribute: `SMB_EXTRA_GLOBAL=map readonly = no`.
+
+### Listings over SMB: what changed in 0.5.0, and your own Samba
+
+Samba serves the share from the FUSE mount, so every SMB request becomes one or more requests to
+sacdfs. Up to 0.4.1 a listing cost about three of them per file or folder, most of them the same
+question asked again. Counted with the kernel's `fuse:fuse_request_send` tracepoint on 95 images (284
+folders, 2,412 entries), `ls -lR` took 6,897 requests to sacdfs on 0.4.1 (2.86 per entry) and 1,765 on
+0.5.0 (0.73 per entry). Since 0.5.0:
+
+- **Access checks and a name per file:** gone. The kernel checks the modes itself, each entry's
+  attributes come with the folder's listing, and a track's name is kept for a day instead of 2 s.
+- **Free space:** the container's Samba asks sacdfs at most once a minute (`dfree cache time = 60`).
+- **Listings come from the kernel's cache** until a folder changes: sacdfs checks a re-read folder when
+  it is opened, and lets the kernel keep its copy of the listing if it is the same.
+- **No `STATFS` per folder:** the container's share sets `vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV = no`,
+  because Samba otherwise checks every folder it reopens for an automount point, and there are none.
+- **No directory leases:** the container sets `smb3 directory leases = no`. With leases, the Linux
+  kernel client and Windows keep a folder's listing for as long as they keep using that folder, and Samba
+  can't tell them it changed, because it breaks a directory lease only for a change made through Samba
+  itself, and images and art change behind its back. A new image showed 3 s after it was added without
+  leases (Linux 0.4 to 1.7 s, Windows 5 to 8 s), and not within 150 s with them, for a client that
+  listed the folder every second. No sacdfs or Samba setting can fix that: a FUSE file system can't raise
+  a kernel change notification, and Samba's `kernel change notify` never breaks a lease.
+- **What leases off costs:** the same requests to sacdfs for the Linux kernel client (about 2 % more SMB2
+  requests for a repeated `ls -lR`). Windows opens and closes a folder for each file it asks about:
+  Explorer's thumbnail pass over 1,640 files took about 13 % more requests and 0 to 10 % more time (on
+  0.6.0, with a smaller tree, it took four times the requests). The container keeps leases off.
+
+Measured with sacdfs 0.5.0-rc.1: without the first five, `ls -lR` costs 7,195 requests (2.98 per entry)
+instead of 1,765, mostly two `LISTXATTR` per entry, and `stat -f` reaches sacdfs every time. They were
+measured as a group, not one by one. Adding `vfs objects = streams_xattr` with them changed nothing (1,743). The last two were measured in the container only (Samba 4.24.7), one by one, as above;
+`vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV` is a Samba option meant for testing, and a Samba that no longer
+knows it ignores it. Measured on Linux clients only: the macOS client that showed the highest counts,
+Windows, and Roon's and Plex's own scans have not been run with these changes; the scan above is a
+script.
+
+### SMB and restarts: what was tried on the server
+
+What clients did when the container restarted (about 8 s):
+
+| Client | What happened | Run on |
+|---|---|---|
+| Linux kernel client, SMB 3.1.1 | an open file reads on, `stat` and `ls` work, without a remount | 0.4.1-rc.1, by `restart` and by recreating the container |
+| Linux gvfs 1.62 | the next listing works, without a remount | same |
+| Windows 11 build 26200 | a handle open during the restart fails; the mapped drive then works, with sizes and times unchanged | 0.4.1-rc.1, by restart |
+| Plex on a kernel CIFS mount | recovered by itself | 0.1.1, a restart mid-test ([clients](../clients.md#plex)) |
+| macOS, `mount_smbfs`, in VMs on Apple hardware | **the mount drops and doesn't come back**, with no hang. Mounting it again works | macOS 15.7 and 27.2 on 0.4.0 to 0.4.1-rc.1, again on 0.7.2 and 0.8.0, restart of about 8 s |
+
+**After an upgrade (a new image, or a restart), a macOS client has to mount the share again** (Finder:
+Go, Connect to Server; or `mount_smbfs`). That is the documented answer, not a bug that a setting is known
+to fix: the cause is in the macOS client's own reconnect, and no server setting tried here changes it.
+Whether `mount_smbfs` options change the drop was not tested. A read right after a restart can return no
+data once, and was correct 3 s later. sacdfs can't prevent it: the container's SMB service is gone for a
+few seconds during a restart. The same mount also disappeared twice without any restart ("Socket is not
+connected"), which is not explained ([record](deployment-measurements.md#smb-restarts-macos-072-and-080)).
+What's known about the shipped Samba configuration:
+
+- **Durable handles can't survive a restart, under any setting here.** Samba grants them (they're on by
+  default), and a raw SMB2 client reconnected one after dropping its connection. After a restart it gets
+  "not found", because Samba empties its table of open files when it starts afresh, even with the file
+  kept on disk. The server's log then shows `smb2srv_open_recreate_fn: ... NT_STATUS_NOT_FOUND`: this is
+  expected. `durable handles = no` and `kernel oplocks = yes` only stop them being granted, and
+  `posix locking = no` changes nothing. The Linux kernel client recovered the same way with
+  `durable handles = no` or `smb2 leases = no`.
+- **The server's identity can change.** Samba's SMB server GUID is made from its NetBIOS name, which is
+  the container's host name by default. It stays the same on a restart and changes when the
+  container is recreated (which is what an image upgrade does: a new container with a new random
+  host name). Linux clients don't mind either way. To keep it the same, give the container a fixed
+  host name (`--hostname sacdfs` for `docker run` and `podman run`; `hostname: sacdfs` in a Compose
+  file, left commented in the shipped files) or set `SMB_EXTRA_GLOBAL=netbios name = sacdfs`. Checked
+  on `main` (the 0.6.0 line) with rootless Podman (a raw SMB2 NEGOTIATE reads the GUID): the
+  GUID was the container's random id before, and stayed `sacdfs` across a recreate with either
+  setting. The GNOME gvfs client (`gio list smb://...`) listed the share again after a recreate and
+  after a restart with either setting. The Linux kernel client with these two settings was not run
+  again for this change (it needs root). Don't give two containers on one network the same name.
+- **Why it isn't the default.** The fixed name is only known to help clients that compare the GUID,
+  and no client here does: macOS keeps dropping the mount on a restart, where the GUID doesn't
+  change anyway. A shipped default that no result supports would also give two sacdfs containers the
+  same identity.
+
+None of these settings has been run on macOS, so none is recommended for it.
+
+### NFS and restarts: why handles went stale before, and where it was tested
+
+Tested on the Linux kernel client with NFS 4.0, 4.1 and 4.2 under rootful Podman 6.1, and 4.2 under
+Docker 29, for `restart`, for stop and start, and for removing and recreating the container (Podman) with
+the same image volume. The same runs in CI on every pull request ([container tests](../development.md#container-tests-in-ci)).
+
+*Why it depended on the runtime before:* each handle from NFS-Ganesha holds its own id for
+the backing filesystem. A FUSE mount has none, so Ganesha took the mount's device number, which is
+the lowest number free when the mount is made. Under Podman the number changed on most restarts here
+(157 to 159, say), and every handle went stale. Under Docker it stayed the same, which was luck:
+when the test took the number away on purpose, Docker's clients went stale as well. `Filesystem_Id` doesn't help: it's only what clients see as the filesystem id.
+
+### The systemd unit: where it was checked
+
+**Where it was checked.** Release 0.6.3's binary ran on the corpus under the old unit and the new one, on:
+
+| System | systemd |
+|---|---|
+| Fedora 44 | 259 |
+| RHEL 10.1 | 257 |
+| TerraMaster TOS 7.0 | 249 |
+| Debian 12 with UGREEN's kernel | 252 |
+| ReadyNAS OS 6.10 | 230 |
+
+Each was in a VM, not on the vendor's hardware. On each system, these passed under both units:
+
+- the unit started;
+- the mount was visible on the host;
+- another user outside the service read it: on Fedora and RHEL from another systemd service, on the NAS systems from a shell;
+- every file was byte-identical: 457 tracks against the corpus manifest on Fedora and RHEL, and all 914 files against a reference on the NAS systems;
+- a restart worked;
+- a stop removed the mount;
+- the index cache was written;
+- after sacdfs was killed (`SIGKILL`), systemd restarted it and the dead mount was cleared.
+
+Also checked:
+
+- **Process limits**, read from `/proc`: sacdfs's bounding set held only those two capabilities on every system, while the helper lines kept the full set.
+- **MusicBrainz:** a `sacdfs tags fetch` lookup under the same options reached MusicBrainz (DNS and HTTPS), on RHEL 10.
+
+The CI job that installs with the unit (`installer`, `host-systemd`) and `systemd-analyze verify` (`ci`) run on every pull request.
+
 ## See also
 
 - [Deployment: memory](../deployment.md#memory)

@@ -1,6 +1,6 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Jellyfin: install sacdfs
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Jellyfin: play your SACD images through sacdfs
 
-# Jellyfin: install sacdfs
+# Jellyfin: play your SACD images through sacdfs
 
 Jellyfin is a free media server. This guide lets it play your SACD images through sacdfs. About 15 minutes.
 
@@ -23,7 +23,7 @@ Jellyfin is a free media server. This guide lets it play your SACD images throug
 
    *You should see:* your artist or disc folders.
 
-2. **Start Jellyfin.** The folder that holds the mount (`/srv/media`) is shared into the container, with `ro,rslave`, as explained in the sacdfs guide above.
+2. **Start Jellyfin.** The folder that holds the mount (`/srv/media`) is shared into the container, with `ro,rslave`, so that it still sees the discs after sacdfs restarts ([why](docker-podman.md#a-player-on-the-same-computer)).
 
    <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
    ```sh
@@ -66,7 +66,7 @@ podman volume rm jellyfin-config jellyfin-cache
 ## If something goes wrong
 
 - **You see:** no albums after the scan. **Do this:** run `podman exec jellyfin ls /media/sacd`. If it lists nothing, the mount is missing on the host (step 1) or `/srv/media` was shared without `rslave`. Fix the mount, then run Dashboard, Libraries, **Scan All Libraries**.
-- **You see:** every track twice, or a very slow first scan. **Do this:** sacdfs is serving WAV too. Start it with `SACDFS_FORMATS=dsf` ([the sacdfs guide above](docker-podman.md#a-player-on-the-same-computer)). Jellyfin's ffprobe reads about 7 MB of each WAV file, which sacdfs must convert.
+- **You see:** every track twice, or a very slow first scan. **Do this:** sacdfs is serving WAV too. Start it with `SACDFS_FORMATS=dsf` ([how](docker-podman.md#a-player-on-the-same-computer)). Jellyfin's ffprobe reads about 7 MB of each WAV file, which sacdfs must convert.
 - **You see:** a SELinux "Permission denied" in Jellyfin's log. **Do this:** keep `--security-opt label=disable` in step 2.
 - **You see:** 0 albums right after Jellyfin's first start. **Do this:** the library was added while Jellyfin's own startup scan ran. Wait until Dashboard shows no running tasks, then scan again.
 

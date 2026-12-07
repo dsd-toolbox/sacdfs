@@ -4,7 +4,7 @@
 
 This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's own NFS client mounts the folder, so there is nothing else to install and no security setting to change: no macFUSE, no FUSE-T, no kernel extension, no restart.
 
-**Tested:** 0.10.2, on macOS 27.2 on Apple Silicon (a virtual machine, over SSH): download, checksum, unpack, start, the folder's contents with every one of 22 files read to the end (identical to a Linux mount of the same images), writes refused, a stop with SIGINT in place of Control-C, the signature and notarisation checks, the port-in-use message, and a restart during a read. Not tested: the launch agent (it needs a login on the Mac's own screen), a browser download, Finder, players, sleep and wake, the Intel archive (only the release's own test on GitHub's macOS 15 Intel runner), `gh attestation verify`, the options below, a second user, the upsampled view; building from source was last run on 0.10.1-rc36. [Record](../notes/install-tests.md#macos).
+**Tested:** 0.10.2, on macOS 27.2 on Apple Silicon, in a virtual machine over SSH: steps 1 to 6 with every file read to the end and writes refused (the stop with an interrupt signal in place of Control-C), the signature and notarisation checks, the port-in-use message, and a restart during a read. Not tested: the launch agent, a browser download, the Finder, players, sleep and wake, the Intel archive (beyond the release's own automated test on macOS 15), `gh attestation verify`, the options below, a second user, the upsampled view. Building from source was last run on 0.10.1-rc36. [Record](../notes/install-tests.md#macos).
 
 ## What you need
 
@@ -26,7 +26,7 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
    # /facts
    ```
 
-   On an Intel Mac, the same with `x86_64` (not run in the VM, which is Apple Silicon):
+   On an Intel Mac, the same with `x86_64`:
 
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
@@ -87,7 +87,7 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
 
 ## Downloaded with a browser
 
-A browser marks what it downloads as quarantined. The programs are signed and notarised, so macOS starts them anyway (the first start checks with Apple online; a browser download was not tried on 0.10.2). For a release that is not signed (0.7.2 and earlier), macOS refuses to start the program from a quarantined file until you remove the mark. With both files in Downloads, check the archive and remove the mark **before you unpack it**:
+A browser marks what it downloads as quarantined. The programs are signed and notarised, so macOS starts them anyway; the first start checks with Apple online. If macOS refuses to start the program all the same (it does for 0.7.2 and earlier, which are not signed), remove the mark. With both files in Downloads, check the archive and remove the mark **before you unpack it**:
 
 <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
 ```sh
@@ -153,10 +153,8 @@ Instead of step 4, write a launch agent with the same command and `--launch-agen
 launchctl load -w ~/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist
 ```
 
-Run `launchctl load` in a Terminal window on the Mac's own screen: over SSH it fails with `Bootstrap failed: 125: Domain does not support specified action`.
-
 *You should see* `wrote /Users/you/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist`,
-then `~/SACD` fills within a few seconds. It now starts at each login, and again if it fails.
+then `~/SACD` fills within a few seconds. Run `launchctl load` in a Terminal window on the Mac's own screen: over SSH it fails with `Bootstrap failed: 125: Domain does not support specified action`. It now starts at each login, and again if it fails.
 Its log is `~/Library/Logs/sacdfs-nfs.log`. The launch agent names the program by its path, so
 keep that folder; after unpacking a newer release elsewhere, write the launch agent again. To
 stop it and keep it from starting:
@@ -236,7 +234,7 @@ Stop it (Control-C), or, for the launch agent, `launchctl unload -w ~/Library/La
   is refused. `codesign -dv --verbose=2 sacdfs-nfs` shows the signer
   (`Authority=Developer ID Application: ...`), and
   `codesign --verify --check-notarization -R="notarized" --verbose=2 sacdfs-nfs` checks the
-  notarisation with Apple, as the release workflow does before packing. Both pass on an archive downloaded with `curl`; a browser download was not checked.
+  notarisation with Apple, as the release workflow does before packing.
   Built on your own Mac, the programs need no signature.
 
 ## See also

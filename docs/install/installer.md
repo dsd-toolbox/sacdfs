@@ -55,9 +55,9 @@ sudo sh install.sh --iso-dir /volume1/music
 
 `gh attestation verify install.sh -R dsd-toolbox/sacdfs` also shows that this repository's release workflow built it.
 
-**Why not `wget | sh`:** if the download fails, `sh` gets an empty script and ends without an error, having done nothing. With `wget -O install.sh ... && sh install.sh`, a failed download stops with `wget`'s error before anything runs. BusyBox 1.37's own `wget`, on systems that have no other, failed against GitHub with a TLS error in a test (and it does not check the server's certificate): there this form stops with status 1. Then download `install.sh`, the release archive for your CPU and its `.sha256` on another computer, copy all three to the NAS, and run <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sh install.sh --iso-dir /volume1/music --archive sacdfs-{version}-x86_64-linux.tar.gz`' -->`sh install.sh --iso-dir /volume1/music --archive sacdfs-0.10.2-x86_64-linux.tar.gz`<!-- /facts -->.
+**Why not `wget | sh`:** if the download fails, `sh` gets an empty script and ends without an error, having done nothing. With `wget -O install.sh ... && sh install.sh`, a failed download stops with `wget`'s error before anything runs. BusyBox's own `wget`, on systems that have no other, may fail against GitHub with a TLS error (1.37 did), and it does not check the server's certificate: there this form stops with status 1. In that case download `install.sh`, the release archive for your CPU and its `.sha256` on another computer, copy all three to the NAS, and run <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sh install.sh --iso-dir /volume1/music --archive sacdfs-{version}-x86_64-linux.tar.gz`' -->`sh install.sh --iso-dir /volume1/music --archive sacdfs-0.10.2-x86_64-linux.tar.gz`<!-- /facts -->.
 
-**A download cut short** makes the installer stop with an error, and change nothing, when a download piped into `sh` ends early.
+**A download cut short:** when the download piped into `sh` ends early, the installer stops with an error and changes nothing.
 
 ## A system sacdfs cannot run on
 

@@ -8,29 +8,31 @@ process shared by the DSD Toolbox projects is in its
 
 ## Steps
 
-A maintainer tags the release; everything after the tag is automatic (`.github/workflows/release.yml`).
-Version tags (`v*`) are immutable, so a tag that went wrong is followed by a new version,
-never moved.
+A maintainer tags the release; the workflow `.github/workflows/release.yml` then builds, tests and
+publishes it. Version tags (`v*`) are immutable, so a tag that went wrong is followed by a new
+version, never moved.
+
+The tests of step 2 are run by the maintainers on their own hardware, because they need real
+discs, NAS systems and real players, which CI does not have. Their results go into
+[clients](clients.md), the "Tested" line of each install guide and the release notes.
 
 1. **Before:** `main` is green, the scarletbook pin is the one meant for the release, and
    the docs describe the release (README, docs/).
-2. **Test:** run the [release test plan](test-plan.md) on a release candidate (the maintainers'
-   pre-release test run: the plan's client, protocol, upgrade, performance and soak checks); its exit
-   criteria decide whether the final version is tagged. Also walk the install guides ([Windows](install/windows.md),
-   [macOS](install/macos.md), [TrueNAS](install/truenas-scale.md), [store apps](install/store-apps.md))
-   on the candidate, or write down in the release notes which were not walked. Each guide's
-   "checked with" line is changed only to a version it was walked on, and a guide not walked is
-   listed as "not walked on X.Y.Z" in the notes.
-3. **Dry run:** Actions, "release", "Run workflow" on `main` (or
-   `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main`). It builds and tests every
-   archive, package and the image, runs the container share test, and publishes nothing; its summary
-   lists the assets and checksums a tag would publish. Pull requests that change the release
-   files run it too.
-   Run it for every release, on the `main` commit that will be tagged and before the final
-   tag, whoever cuts the release. It builds and tests the Windows zip and both macOS archives,
-   which a pull request builds only when platform-specific code changes, so this run is the
-   check of them before the tag. Confirm those jobs are green and note the run link and result
-   in the release notes. A red Windows or macOS job blocks the tag.
+2. **Test:** run the [release test plan](test-plan.md) on a release candidate (a tag
+   with `-rc` in its version): its client, protocol, upgrade, performance and soak checks. Its
+   [exit criteria](test-plan.md#exit-criteria) decide whether the final version is tagged. Also
+   follow the install guides ([Windows](install/windows.md), [macOS](install/macos.md),
+   [TrueNAS](install/truenas-scale.md), [store apps](install/store-apps.md)) on the candidate.
+   A guide's "Tested" line is changed only to a version the guide was followed on, and the
+   release notes list each guide that was not, as "not walked on X.Y.Z".
+3. **Dry run:** on the `main` commit that will be tagged, run the workflow by hand: Actions,
+   "release", "Run workflow" (or `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main`).
+   It builds and tests every archive, package and the image, runs the container share test, and
+   publishes nothing; its summary lists the assets and checksums a tag would publish. Pull
+   requests that change the release files run it too.
+   A pull request builds the Windows zip and the macOS archives only when platform-specific code
+   changes, so this run is the check of them before the tag. A red job blocks the tag. Put the
+   link to the run in the release notes.
 4. **Release pull request:** bump `version` in `Cargo.toml` (and `Cargo.lock`, with
    `cargo update -p sacdfs --offline`), and rename `## [Unreleased]` in CHANGELOG.md to
    `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. That section
@@ -49,6 +51,7 @@ never moved.
    nor a `release/*` branch (`.github/scripts/check-tag-reachable.sh`). A patch release cut
    from an earlier tag instead of `main` is pushed as a branch `release/X.Y.Z` first and tagged
    there.
+
    **Signing:** the signing jobs read their secrets from the environment `release` (only `v*`
    tags may use it, and its reviewer approves each run): `macos-sign` signs and notarises both
    macOS archives (`MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`,
@@ -61,9 +64,9 @@ never moved.
    `required` stops the run in preflight. Dry runs never sign: their macOS archives are named
    `-unsigned`.
 6. **After:** the release has its archives, packages and `install.sh`, each with `.sha256` and
-   `.intoto.jsonl`, and `SHA256SUMS`; `ghcr.io/dsd-toolbox/sacdfs:X.Y.Z` and `:latest` exist (`ghcr.io/aclater/sacdfs` is frozen at 0.7.2 for existing users); check one asset with
-   `gh attestation verify`; the workflow's last image step has verified the image index, each
-   architecture's image by its digest and each `-<arch>` tag. A version with a hyphen
+   `.intoto.jsonl`, and `SHA256SUMS`; `ghcr.io/dsd-toolbox/sacdfs:X.Y.Z` and `:latest` exist (`ghcr.io/aclater/sacdfs` is frozen at 0.7.2
+   for existing users). Check one asset with `gh attestation verify`. The workflow's last image step
+   has already verified the image index, each architecture's image by its digest and each `-<arch>` tag. A version with a hyphen
    (`0.2.0-rc.1`) is marked as a pre-release and doesn't move `:latest`.
 7. **Image digest pin:** straight after the GitHub release, in one commit, pin
    `ghcr.io/dsd-toolbox/sacdfs:X.Y.Z@sha256:...` in `deploy/nas-compose.yaml`,
@@ -71,10 +74,11 @@ never moved.
    that of the image index: `skopeo inspect --raw docker://ghcr.io/dsd-toolbox/sacdfs:X.Y.Z | sha256sum`.
    Compare it with the digest the release run's last image step printed before you pin. The release
    archive's copy of `nas-compose.yaml` names the tag only. `scripts/check-version-drift.py` compares
-   all three files with the published image index once the release exists, so main is red in docs-check
-   from the publication until this commit, by design: a missing pin shows.
+   all three files with the published image index once the release exists. So `docs-check` fails on
+   `main` from the publication until this commit; that is intended, so that a missing pin shows.
+
    **TrueNAS catalog.** The release steps do not submit the app to the TrueNAS catalog
-   (truenas/apps); the catalog updates its copy through its own update pull requests. Keep the files in
+   (truenas/apps); its copy there is updated separately and can trail a release. Keep the files in
    `deploy/truenas/` current (the tag and the digest of the image index above, and `app_version`);
    `version` in `app.yaml` stays as it is, the catalog numbers its own.
 8. **Roll-up:** update [RELEASES.md](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/RELEASES.md)
@@ -91,9 +95,8 @@ tags only.
 
 ## macOS archives of an earlier release
 
-Every release run builds and tests both macOS
-archives; the release gets them only when the repository variable `SACDFS_MACOS_RELEASE` is
-`true`. To add them later to a release whose run held them back, while the run's artifacts
+Every release run builds and tests both macOS archives; the release gets them only when the
+repository variable `SACDFS_MACOS_RELEASE` is `true`. To add them later to a release whose run held them back, while the run's artifacts
 last (7 days): `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main -f macos_run=RUN_ID
 -f tag=vX.Y.Z`. The job `macos-publish` checks that the run is the tag's successful release
 run and that the release has no macOS assets yet, verifies the checksums, attests the two
@@ -109,9 +112,8 @@ macOS assets": delete the macOS assets it uploaded (`gh release delete-asset`), 
 
 ## Linux packages of an earlier release
 
-Every release run packs and tests the `.rpm`
-and `.deb` packages and the source RPM (`packaging/`). To add them to a release made before
-that: `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main -f packages_tag=vX.Y.Z`. The run
+Every release run packs and tests the `.rpm` and `.deb` packages and the source RPM
+(`packaging/`). To add them to a release made before the packages existed: `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main -f packages_tag=vX.Y.Z`. The run
 checks the release's x86_64 and aarch64 archives against `SHA256SUMS` and their attestations
 (releases up to 0.7.2 were attested under the `aclater` account, which GitHub does not move with a
 repository, so those are verified with `--owner aclater` and that account's workflow as the signer),
@@ -126,8 +128,7 @@ run it again.
 
 ## crates.io
 
-On a tag of a final version (no hyphen, so not `0.4.0-rc.1`), the
-`crates-publish` job runs after the GitHub release: it asks the crates.io API whether that
+On a tag of a final version (no hyphen, so not `0.4.0-rc.1`), the `crates-publish` job runs after the GitHub release: it asks the crates.io API whether that
 version is there already, and if so logs it and stops; otherwise it publishes with
 crates.io trusted publishing (`rust-lang/crates-io-auth-action`, no stored token). The crate
 holds only what `cargo install` and `cargo build` need (`include` in Cargo.toml): check

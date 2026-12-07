@@ -4,30 +4,23 @@
 
 **We want to hear from NAS owners, at any skill level.** Most people who keep Super Audio CD
 images keep them on a NAS: Synology, QNAP, UGREEN, Unraid, TrueNAS, ASUSTOR, TerraMaster, OpenMediaVault
-or a home-built box. So far sacdfs has been checked on most of those systems only in virtual machines, which
-cannot tell us what real hardware does (real NAS hardware so far: an ASUSTOR AS-302T,
-[#456](https://github.com/dsd-toolbox/sacdfs/issues/456)). A report from your NAS can.
-
-**What was checked.** The installer's report block ran in the BusyBox and Fedora 44 test containers
-and on QNAP QuTScloud 5.2.9 and TerraMaster TOS 7.0 in VMs. The version commands ran on Synology DSM
-7.4.1, ASUSTOR ADM 5.1.4 and TerraMaster TOS 7.0 in VMs, none on the vendor's hardware. The log
-commands ran with Podman 6.1.3 and the 0.4.1 image, and with the 0.4.1-rc.3 binary on TerraMaster TOS
-7.0 and ASUSTOR ADM 5.1 VMs. The removal steps ran with Podman 6.1.3, and unmounting on the TerraMaster
-and ASUSTOR VMs. Everything else on this page is written from the vendors' documentation and not run.
+or a home-built box. So far sacdfs has been checked on most of those systems only in virtual machines
+(the only real NAS is an ASUSTOR AS-302T), and a report from your NAS tells us what a VM cannot.
 
 ## What to do
 
-1. **Pick your NAS in the [install guides](install/README.md)** and follow its guide.
-   A guide that says "Not tested" is exactly where we most need you.
+1. **Pick your NAS in the [install guides](install/README.md)** and follow its guide. Each guide
+   says at its top what it was tested on. A guide that was tested only in a VM, or not at all, is
+   where we most need you.
 2. **Try it with your player or server**, if you have one: Roon, Plex, Jellyfin, Navidrome, Lyrion, MPD
    or just a file manager. See whether the discs show up, play, and have titles and art.
 3. **Tell us how it went** with the
    [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml).
    You need a free GitHub account. Only a few fields are required.
 
-**Failure reports are just as useful as successes.** "I got stuck at step 3 and saw this message" is
-exactly what lets us fix a guide or a bug before everybody else meets it. You don't need to understand
-the cause. If you can't finish, tell us where you stopped.
+**A failure is as useful to us as a success.** "I got stuck at step 3 and saw this message" lets
+us fix a guide or a bug before others meet it. You don't need to understand the cause. If you
+can't finish, tell us where you stopped.
 
 If the installer says your system isn't supported (an older or 32-bit processor, an old system),
 tell us with the [unsupported system form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=unsupported-system.yml).
@@ -164,6 +157,16 @@ volume or data folder is deleted separately.
 
 Check with `ls /path/to/mountpoint`, which should now be empty, and with
 `mount | grep sacdfs`, which should print nothing.
+
+## How far this page was checked
+
+The installer's report block ran in BusyBox and Fedora 44 containers and on QNAP QuTScloud 5.2.9
+and TerraMaster TOS 7.0. The version commands ran on Synology DSM 7.4.1, ASUSTOR ADM 5.1.4 and
+TerraMaster TOS 7.0. The log commands ran with Podman 6.1.3 and the 0.4.1 image, and with the
+0.4.1-rc.3 binary on TerraMaster TOS 7.0 and ASUSTOR ADM 5.1. The removal steps ran with Podman
+6.1.3, and the unmount on TerraMaster and ASUSTOR. Every NAS system here was a VM, not the
+vendor's hardware. Everything else on this page is written from the vendors' documentation and
+was not run. If a command is wrong on your NAS, say so in your report.
 
 ## Questions
 
