@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     The sacdfs part of the Windows installer (#220): sacdfs-win.exe in C:\Program Files\sacdfs,
+     that folder on the system PATH, and the WinFsp.Launcher entry "sacdfs" that
+     docs/install/windows.md sets by hand (step 1 of "Start it in the background"). The "sacdfs-all"
+     (SYSTEM) entry is not registered. WinFsp itself is not here: bundle.wxs chains its MSI.
+     Build: wix build sacdfs.wxs -arch x64 -d Version=X.Y.Z -d Exe=PATH\sacdfs-win.exe -o sacdfs.msi -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="sacdfs" Manufacturer="dsd-toolbox" Version="$(Version)"
+           UpgradeCode="6f1d5a3e-9c47-4b1e-8a52-3d0b7e91c4a8" Scope="perMachine" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="A newer sacdfs is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="sacdfs">
+        <Component Id="Program" Guid="b2c8e0a4-17d3-4f6a-9e25-5a8c1d7f3b60">
+          <File Id="SacdfsWin" Source="$(Exe)" KeyPath="yes" />
+          <!-- Removed again on uninstall. -->
+          <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last"
+                       System="yes" Permanent="no" />
+        </Component>
+
+        <!-- 32-bit view on purpose: the launcher reads HKLM\SOFTWARE\WOW6432Node\WinFsp\Services. -->
+        <Component Id="LauncherEntry" Guid="4e7a9d12-c630-48b5-a1f8-0b3d6c2e8a97" Bitness="always32">
+          <RegistryKey Root="HKLM" Key="SOFTWARE\WinFsp\Services\sacdfs">
+            <RegistryValue Name="Executable" Type="string" Value="[INSTALLFOLDER]sacdfs-win.exe" KeyPath="yes" />
+            <RegistryValue Name="CommandLine" Type="string" Value="%1 %2" />
+            <RegistryValue Name="Security" Type="string" Value="D:P(A;;RPWPLC;;;BU)" />
+            <RegistryValue Name="RunAs" Type="string" Value="." />
+            <RegistryValue Name="JobControl" Type="integer" Value="1" />
+          </RegistryKey>
+        </Component>
+
+        <Component Id="Notices" Guid="d90c3b58-2a4e-4c71-b6f3-8e15a07d49c2">
+          <File Id="Copying" Source="$(Copying)" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Level="1">
+      <ComponentRef Id="Program" />
+      <ComponentRef Id="LauncherEntry" />
+      <ComponentRef Id="Notices" />
+    </Feature>
+  </Package>
+</Wix>
