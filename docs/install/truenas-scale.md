@@ -6,7 +6,7 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 
 A custom app pasted in as YAML is the alternative, for settings the catalog form doesn't have.
 
-**Last walked through on 0.7.0; not re-walked on 0.10.x** (status of 7 Dec 2026, version 0.10.2). The catalog app was checked on 0.7.0 on TrueNAS SCALE 25.10.8, in a VM, through the API calls behind the Apps screen rather than the web screens; the YAML on 0.6.3. See [Details](#what-was-checked).
+**Tested:** 0.7.0, the catalog app and TrueNAS's own SMB share, on TrueNAS SCALE 25.10.8 in a VM through the API calls behind the screens; the YAML on 0.6.3. Not tested: the web screens, Windows, macOS and Roon clients, a real Plex scan, a kernel NFS mount of the app's export, a TrueNAS restart with the catalog app, an update through the catalog. [Record](../notes/install-tests.md#truenas-scale).
 
 **Not walked since 0.7.0** (checked on 7 Dec 2026): the catalog app and the YAML have not been run on TrueNAS since 0.7.0, and the catalog version has not been looked up again. Read the line above as the last time, not as a check of the current release.
 
@@ -28,7 +28,7 @@ A custom app pasted in as YAML is the alternative, for settings the catalog form
    - **SMB Port** and **NFS Port:** set **10445** and **12049**, the ports the rest of this guide uses (the form suggests 30602 and 30603; any free port works if you mount with it).
 4. **Install.** *You should see* the app turn **Running** within about 15 seconds.
 
-The catalog takes a new sacdfs release through its maintainers' automated update pull requests, so the Apps screen offers an update some time after the release (0.7.0 was in the catalog the same day). The form has no Formats option: for DSF only (Roon, MPD), use the YAML below.
+The form has no Formats option: for DSF only (Roon, MPD), use the YAML below.
 
 ## Or: install with YAML
 
@@ -80,7 +80,7 @@ The catalog takes a new sacdfs release through its maintainers' automated update
 
    The images are mounted read-only; sacdfs never writes to them. TrueNAS's own SMB and NFS hold ports 445 and 2049, so this app's shares are on **10445** (SMB) and **12049** (NFS).
 4. **Save.** *You should see* the app turn **Running** within about 10 seconds.
-5. **Stop it cleanly when you need to.** Use the app's Stop button, never a forced kill: stop and start take about 2 seconds, and a forced kill can leave a dead mount.
+5. **Stop it** when you need to with the app's Stop button: stop and start take about 2 seconds. [Why not a forced kill](docker-podman.md#update).
 
 ## Share through TrueNAS's own SMB (port 445)
 
@@ -144,6 +144,16 @@ Windows drive mapping, Roon's "Add network share" and the SMB storage of other T
 
 Open the app's Logs. *You should see* the number of image files, `mounted`, the SMB share and `NFS SERVER INITIALIZED`. Then mount it from a computer, naming the ports: [linux-client.md](linux-client.md#on-other-ports) (Windows: `net use ... /TCPPORT:10445`; macOS: see the [deployment guide](../deployment.md#truenas-scale)). Open a folder and play a DSF or WAV file.
 
+## Update
+
+- **Catalog app:** the Apps screen offers an update some time after each release, through the catalog's own update process. Apply it there.
+- **YAML app:** change the `image:` line to the new release and save.
+- **Own SMB share (port 445):** the same, in the YAML of that app. The dataset and the share stay.
+
+## Remove
+
+In Apps, open `sacdfs`, Stop, then Delete (choose whether to remove its cache volume). If you made the port-445 share, delete the SMB share in Shares first, then the `sacdfs` dataset. Your images dataset stays.
+
 ## If something goes wrong
 
 - **You see:** the app stays **Deploying** or turns **Stopped**. **Do this:** open its Logs. A wrong path in the YAML (step 3) is the usual cause: fix the `/mnt/...` line and save again.
@@ -152,21 +162,11 @@ Open the app's Logs. *You should see* the number of image files, `mounted`, the 
 
 ## Details
 
-### What was checked
-
-**TrueNAS's own SMB share, on 0.7.0 (#522):** TrueNAS SCALE 25.10.8 in a VM, through the API calls behind the screens (not the web screens). sacdfs installed from a lab copy of the catalog app with the Mount Folder option of [deploy/truenas/sacdfs](../../deploy/truenas/sacdfs/), rendered by TrueNAS itself, which binds the dataset over `/srv` with `rshared` as the YAML above does; the 136 conformance-corpus images. The SMB share was created while sacdfs was stopped; with the mount present TrueNAS refused it. Over TrueNAS's SMB on 445, as a TrueNAS user with a user-space Linux client (not Windows, Roon or a kernel mount), all 910 DSF and WAV files were identical to a reference, with the Apple-style encoding on (without it, one title holding `:` had a mangled name); writes were refused. Throughput through the VM's user-mode network: 52 to 62 MB/s against 43 to 51 MB/s from the app's own share on 10445, same files. The same 910 files after an app stop and start, a redeploy (the container replaced, as in an update) and two TrueNAS restarts (all files on 445 83 s after the restart call); TrueNAS raised no alert. The Plex catalog app (stable train) with an SMB share storage to the NAS's own address read all 910 files identical, also after sacdfs restarts and TrueNAS restarts; with the dataset as a Host Path it saw `Transport endpoint is not connected` after a sacdfs restart, and an empty folder after a TrueNAS restart. A custom app binding the dataset with `rslave` (uid 568) read them all throughout. TrueNAS's NFS export of the dataset showed `sacd` empty, and of `sacd` itself was refused (NFSv3) or empty (NFSv4.2). The YAML of step 4, with the lab's paths and network, installed through the call behind Install via YAML: healthy, NFS on 12049 started, and the same 910 files identical over 445, in the `rslave` app and in Plex. The mode-000 mount point (above) was run with the entry point of this change bound into the 0.7.0 image. Not run: Windows, Roon or a real Plex scan, macOS, the web screens, a kernel NFS mount of the app's export.
-
-**Catalog app, on 0.7.0:** TrueNAS SCALE 25.10.8 in a VM, not on a TrueNAS appliance, with its standard catalog (no local copy). After a catalog sync, sacdfs was listed in the community train at 0.7.0 (app version 1.0.1), image pinned by digest. It was installed through the API calls behind Apps, Discover Apps, Install (the web screens were not clicked through), as a guest, with the 136 conformance-corpus images in a host-path dataset and SMB on 10445. The app was healthy 11.7 s after the install call, image pull included, with all capabilities dropped but the seven it needs, no new privileges and the images read-only. Over SMB, read as a guest with a user-space client (not a kernel mount), all 910 DSF and WAV files were identical to a reference made with the same image, and a write was refused. A stop took 1.2 s, a start 0.8 s, and the app was healthy 2.9 s after the start, with the same 910 files. Uninstalling, with images and volumes removed, took 1.6 s and left the images unchanged. Not run on 0.7.0: the web screens, NFS, an SMB user, a TrueNAS restart, an update through the catalog, a Windows or macOS client.
-
-**On 0.6.3:** TrueNAS SCALE 25.10.8 in a VM, not on a TrueNAS appliance. The YAML of step 3, with the 0.6.3 image, an images dataset holding three conformance-corpus images and `NFS_CLIENTS: "*"`, installed as a custom app through the API call behind "Install via YAML" (the web screens were not clicked through). The app was **Running** 22 s after the call, image pull included. The logs showed `3 image files`, `mounted`, the SMB share with its user and `NFS SERVER INITIALIZED`. Over SMB on 10445 all 28 DSF and WAV files were identical to a reference; over NFS on 12049 too, read with a user-space NFSv4 client (libnfs) in a container, not a kernel mount. A stop took 2.5 s, a start 1.5 s, and the share answered 0.6 s after the start. After a restart of TrueNAS the app came back by itself; SMB answered 72 s after the restart began, with the same 28 files over SMB and NFS. Not run on 0.6.3: the web screens, a Windows or macOS client, a kernel NFS mount, an update of the app.
-
-**Earlier:** Validated on TrueNAS SCALE 25.10 as a custom app installed from the YAML above (through the API call behind "Install via YAML"), with the published **0.4.0** image, on a library of 414 images. The app was running within 10 seconds and the logs showed what the check above lists. The share listed over SMB on 10445, and a DSF file (starting `DSD `) and a WAV file (starting `RIFF`) read in full. A stop took 2.1 s, a start 1.2 s, and the share answered 1.6 s after the start returned. NFS on 12049 was validated with 0.4.0-rc.2 (a Linux client mounted it and read stereo and multichannel files); with 0.4.0 only a successful NFS RPC to the port was checked, because the host used for that run cannot mount NFS. Screen names may differ between releases. Not run for 0.5.0 to 0.6.2.
-
 ### Options and reasons
 
 - **Settings:** `sacdfs-cache` keeps the seek index across updates (a few MB). The default cache (`SACDFS_CACHE_MB`: 32 MiB, or 16 under a memory limit below 256 MiB) suits a NAS; leave it out. `NFS_CLIENTS` takes one address (`192.0.2.15`), a network (`192.0.2.0/24`), a comma-separated list of them, or `*`. For Roon or MPD add `SACDFS_FORMATS: dsf` (see your server's guide). Every setting: [deployment guide](../deployment.md#truenas-scale).
 - **Catalog app:** what is in this repository and what the listed app differs in: [store-apps.md](store-apps.md#truenas-the-catalog-app).
-- **Players on the same NAS, without SMB:** a player installed as a custom app (Navidrome, Jellyfin, ...) can read sacdfs's mount directly: give sacdfs a dataset of its own (for example `pool/apps/sacdfs-mnt`) bound over `/srv` with `rshared`, and bind it into the player with `ro,rslave`; the library is then `/music/sacd`. Validated on TrueNAS SCALE 25.10.7 with the 0.4.1 image, as one app with Navidrome and as two apps, through restarts, updates and a crash of sacdfs. The YAML, what happens on a restart and what to avoid (catalog apps can't set `rslave`) are in the [deployment guide](../deployment.md#players-on-the-same-host-no-smb-hop). Not validated in this form: a host-path dataset for the cache and an alias address for port 445. Roon on the same NAS: [roon.md](roon.md).
+- **Players on the same NAS, without SMB:** a player installed as a custom app (Navidrome, Jellyfin, ...) can read sacdfs's mount directly: give sacdfs a dataset of its own (for example `pool/apps/sacdfs-mnt`) bound over `/srv` with `rshared`, and bind it into the player with `ro,rslave`; the library is then `/music/sacd`. The YAML, what happens on a restart and what to avoid (catalog apps can't set `rslave`) are in the [deployment guide](../deployment.md#players-on-the-same-host-no-smb-hop). Roon on the same NAS: [roon.md](roon.md).
 
 ### More problems
 
@@ -176,7 +176,7 @@ Open the app's Logs. *You should see* the number of image files, `mounted`, the 
 ## See also
 
 - [Install guide](README.md)
-- [The installer in detail](README.md#the-installer-in-detail)
+- [App stores](store-apps.md)
 - [Deployment reference](../deployment.md)
 - [Beta testing](../beta-testing.md)
 
