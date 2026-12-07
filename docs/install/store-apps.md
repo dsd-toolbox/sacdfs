@@ -6,6 +6,8 @@ sacdfs has a TrueNAS catalog app and an Unraid Community Applications template i
 
 **Tested:** 0.7.0, the TrueNAS catalog app, installed on TrueNAS SCALE 25.10.8 in a VM through the API calls behind the Apps screen; the stores' own catalog tooling and a TrueNAS install on 0.6.4; the Unraid template's container under rootless Podman on 0.6.3. Not tested: the template on Unraid, the Unraid listing, the TrueNAS web form, updates through the catalog. [Records](../notes/store-submissions.md).
 
+**Not walked since 0.7.0** (checked on 7 Dec 2026): the TrueNAS catalog's listing was looked up that day (not installed): the community train lists app version 0.7.2 (chart 1.0.5). The Unraid template is not listed.
+
 ## TrueNAS: the catalog app
 
 Install it from the catalog, not from the repository's folder: TrueNAS installs catalog apps only from its catalog. Apps, Discover Apps, search `sacdfs` ([guide](truenas-scale.md#install-from-the-apps-screen)). New sacdfs releases reach the listed app through the catalog's own update process, so it can trail a release.
