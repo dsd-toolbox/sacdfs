@@ -7,9 +7,12 @@ mounts the folder (NFS is the Network File System, here used only inside the Mac
 nothing else to install and no security setting to change: no macFUSE, no FUSE-T, no kernel
 extension, no restart.
 
-**Last walked through with 0.7.0-rc.1; not re-walked since** (status of 7 Dec 2026, version 0.10.2; no Mac route for the pipeline yet). Checked with the 0.7.0-rc.1 release archive for Apple Silicon on macOS 27.2 in a VM on Apple
-hardware, from the command line. The Intel archive was checked only by the release's own test on
-GitHub's macOS 15 (Intel) runner. See [Details](#details).
+**Walked on 7 Dec 2026 with the 0.10.2 archive for Apple Silicon** (macOS 27.2 in a VM on Apple hardware, from the
+command line over ssh). Steps 1 to 6 worked as written (Control-C replaced by SIGINT), the signature and
+notarisation checks pass, and all 22 files of three images read to the end with the same SHA-256 as the Linux 0.10.2
+mount. Not run on 0.10.2: the launch agent (`launchctl load` needs a Terminal on the Mac's own screen), a browser
+download, Finder, players, sleep and wake, the options, a second user and the upsampled view. The Intel archive
+was checked only by the release's own test on GitHub's macOS 15 (Intel) runner. See [Details](#details).
 
 From 0.8.0 the programs are signed with the project's Developer ID and notarised by Apple, so
 macOS starts them however they were downloaded; the first start checks with Apple online
@@ -223,7 +226,7 @@ the mount is `noexec`).
 
 - **How it works:** `sacdfs-nfs` serves NFS version 3 on 127.0.0.1 and runs `mount_nfs` as
   you. `sacdfs SOURCE MOUNTPOINT` does the same on a Mac, and `sacdfs verify` and
-  `sacdfs tags` work as on Linux. The mount is read-only, `nosuid`, `nodev` and `noexec`; names are found in both Unicode
+  `sacdfs tags` exist as on Linux (use the options `sacdfs verify --help` lists; `sacdfs verify ISO` alone prints `0 files`). The mount is read-only, `nosuid`, `nodev` and `noexec`; names are found in both Unicode
   forms (`nfc`). See [design](../design.md#the-nfs-front-end-420).
 - **Spotlight** doesn't index the mount, as for NFS mounts in general.
 - **What was checked with 0.7.0-rc.1** (macOS 27.2 in a VM on Apple hardware, Apple Silicon,
@@ -281,8 +284,8 @@ the mount is `noexec`).
   is refused as before. `codesign -dv --verbose=2 sacdfs-nfs` shows the signer
   (`Authority=Developer ID Application: ...`), and
   `codesign --verify --check-notarization -R="notarized" --verbose=2 sacdfs-nfs` checks the
-  notarisation with Apple, as the release workflow does before packing. Not yet checked on a
-  Mac with a 0.8.0 archive. 0.7.2 and earlier are ad hoc signed by the linker
+  notarisation with Apple, as the release workflow does before packing. Checked with a 0.10.2 archive
+  downloaded with `curl`; not with a browser download. 0.7.2 and earlier are ad hoc signed by the linker
   only: not signed by a developer and not notarised (see
   [design](../design.md#the-nfs-front-end-420)). Built on your own Mac, the programs need no
   signature.
