@@ -55,14 +55,14 @@ num-traits = { version = "0.2", optional = true }
 [target.'cfg(unix)'.dependencies]
 # statvfs of SOURCE for statfs (#62), `openat` for sidecars, without `unsafe` in sacdfs.
 # Already in the graph through fuser, with the same feature.
-nix = { version = "0.31", default-features = false, features = ["fs", "resource"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "resource"] }
 signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
 
 # Linux: the FUSE front end (src/fuse.rs, src/linux_main.rs). fuser on macOS needs libfuse at
 # build time and supports neither FUSE-T nor FSKit (#420); Windows has WinFsp (#419).
 [target.'cfg(target_os = "linux")'.dependencies]
 # Pure-Rust FUSE: no libfuse needed, mounts through fusermount3.
-fuser = { version = "0.18", default-features = false }
+fuser = { version = "0.19", default-features = false }
 
 # Windows: the platform layer's calls (src/platform/windows.rs). Already in the graph.
 [target.'cfg(windows)'.dependencies]
