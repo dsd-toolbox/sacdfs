@@ -15,7 +15,13 @@ never moved.
 1. **Before:** `main` is green, the scarletbook pin is the one meant for the release, and
    the docs describe the release (README, docs/).
 2. **Test:** run the [release test plan](test-plan.md) on a release candidate; its exit criteria
-   decide whether the final version is tagged.
+   decide whether the final version is tagged. Walk each install guide that carries a
+   "Checked with" line (`docs/install/windows.md`, `macos.md`, `truenas-scale.md`,
+   `store-apps.md`) on the candidate, or leave its line as it is and put a "Last walked on
+   X.Y.Z" sentence at the top of the guide. In the release notes list, for each of the four,
+   either "walked on X.Y.Z-rc.N, date" or "not walked, last on A.B.C"; a guide missing from that
+   list blocks the tag. Never move a "Checked with" line to a version whose steps were not run
+   (#219).
 3. **Dry run:** Actions, "release", "Run workflow" on `main` (or
    `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main`). It builds and tests every
    archive, package and the image, runs the container share test, and publishes nothing; its summary

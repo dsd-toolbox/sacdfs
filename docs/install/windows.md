@@ -12,6 +12,8 @@ Checked with the 0.7.0 release candidates' zips, following these steps as a stan
 (standard user, the UAC password prompt answered); Windows 10 22H2 and the service, logon task and NAS steps were last checked with 0.6.5. See
 [Details](#details).
 
+**Not walked since 0.7.2** (checked on 7 Dec 2026): the steps have not been run on 0.8.0 to 0.10.2. The lines above say what was run, and with which version; read them as the last time, not as a check of the current release.
+
 ## What you need
 
 - Windows 10 or 11, x64.

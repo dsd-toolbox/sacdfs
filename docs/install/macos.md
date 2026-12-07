@@ -11,6 +11,8 @@ Checked with the 0.7.0-rc.1 release archive for Apple Silicon on macOS 27.2 in a
 hardware, from the command line. The Intel archive was checked only by the release's own test on
 GitHub's macOS 15 (Intel) runner. See [Details](#details).
 
+**Not walked since 0.7.0-rc.1** (checked on 7 Dec 2026): no Mac route has run these steps on a later release. Read the line above as the last time, not as a check of the current release.
+
 From 0.8.0 the programs are signed with the project's Developer ID and notarised by Apple, so
 macOS starts them however they were downloaded; the first start checks with Apple online
 ([Signing](#signing)). Releases up to 0.7.2 are not signed or
