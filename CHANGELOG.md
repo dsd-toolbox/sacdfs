@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- Install guides: Windows, macOS, TrueNAS and the store entries say plainly that they were not walked since the version they name; the release steps now list which guides were walked on each release (#219).
+
 ### Fixed
 
 - The install guide says that the apt repository is not available yet: it was announced but never published. (#74)

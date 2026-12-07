@@ -8,6 +8,8 @@ A custom app pasted in as YAML is the alternative, for settings the catalog form
 
 **Tested:** 0.7.0, the catalog app and TrueNAS's own SMB share, on TrueNAS SCALE 25.10.8 in a VM through the API calls behind the screens; the YAML on 0.6.3. Not tested: the web screens, Windows, macOS and Roon clients, a real Plex scan, a kernel NFS mount of the app's export, a TrueNAS restart with the catalog app, an update through the catalog. [Record](../notes/install-tests.md#truenas-scale).
 
+**Not walked since 0.7.0** (checked on 7 Dec 2026): the catalog app and the YAML have not been run on TrueNAS since 0.7.0, and the catalog version has not been looked up again. Read the line above as the last time, not as a check of the current release.
+
 ## What you need
 
 - TrueNAS SCALE 24.10 or later, and a login to its web page.
