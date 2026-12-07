@@ -4,8 +4,7 @@
 
 # Documentation
 
-Every sacdfs document, grouped by what you want to do. Start with the install guide, then the
-user guide.
+Every sacdfs document, by what you want to do. Start with the install guide, then the user guide.
 
 ## Install
 
@@ -16,16 +15,13 @@ user guide.
   [Linux clients of the shares](install/linux-client.md)
 - [Unraid and TrueNAS app-store entries](install/store-apps.md)
 - [Beta testing on a NAS](beta-testing.md)
-- [Engineering notes](notes/README.md): install test records and store submissions, kept for maintainers
 
 ## Use
 
-- [User guide](user-guide.md): mounting, formats, sidecar files, mounting at boot, troubleshooting
-- [Tags and MusicBrainz lookup](tags.md): your own tags, `sacdfs tags`, `--musicbrainz`, AcoustID
-- [Before you delete extracts](verify.md): `sacdfs verify`
-- [Clients](clients.md): players and music servers tested, with their settings
-- [Deployment reference](deployment.md): containers, shares, memory limits, every setting and why
-- [Troubleshooting the container](troubleshooting.md): the log lines it prints and what to do about each
+- [User guide](user-guide.md): options in use, sidecar files, mounting at boot, troubleshooting
+- [Clients](clients.md): players and music servers, with their settings
+- [Deployment](deployment.md): containers, shares, memory limits, every setting and why
+  (operators)
 
 ## Reference
 
@@ -36,22 +32,22 @@ user guide.
 ## Internals
 
 - [Design](design.md): architecture and decisions, with the reasons
-- [Performance](performance.md): what to expect on which machine, the targets, the settings that matter
 - [PCM quality](pcm-quality.md): how good the WAV conversion is
-- [Release quality comparison](quality/README.md): the WAV view measured against the previous release, by version
-- [Development](development.md): build and test, leak hunting, memory profiling, skipped and real-disc tests
+- [Development](development.md): leak hunting, memory profiling, skipped and real-disc tests
+- [Release quality comparison](quality/README.md): the WAV view measured against the previous release
+- [Performance](performance.md) · [release test plan](test-plan.md): measurements and test results,
+  the project's engineering records
 - [Icon](assets/README.md): the sacdfs icon and its files
-- [Engineering notes](notes/README.md): the project's records, such as the client test log and trace replay
 
 ## Project
 
-- [Releasing](release.md) · [release test plan](test-plan.md)
-- [Engineering notes](notes/README.md): measurement and test records kept for maintainers
+- [Releasing](release.md) · [Maintaining](notes/maintaining.md)
 - [Changelog](../CHANGELOG.md) · [contributing](../CONTRIBUTING.md) · [security](../SECURITY.md)
+- [README](../README.md) · [Releases](https://github.com/dsd-toolbox/sacdfs/releases)
 
 ## See also
 
-- [README](../README.md)
-- [Releases](https://github.com/dsd-toolbox/sacdfs/releases)
+- [Engineering records](notes/README.md): the project's measurements and test logs, for maintainers
+- [README](../README.md) · [Releases](https://github.com/dsd-toolbox/sacdfs/releases)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

@@ -2,18 +2,17 @@
 
 # sacdfs options
 
-Every option of `sacdfs`. The first table lists those `sacdfs --help` shows, in its order (CI checks that
-it matches `--help`); the [tuning options](#tuning) are left out of `--help`. What each one does in detail is in the [user guide](user-guide.md#options).
+Every option of `sacdfs`: the first table lists those `sacdfs --help` shows, in its order; the
+[tuning options](#tuning) are left out of `--help`. What each one does in use is in the
+[user guide](user-guide.md#options).
 
 ```text
 sacdfs [OPTIONS] SOURCE MOUNTPOINT
 ```
 
-The same options, with the `-o` mount options, exit status, environment, files and examples,
-are in the manual pages `sacdfs(1)`, `sacdfs-nfs(1)` and `sacdfs-ctl(8)`, which the RPM and deb
-packages, the Linux and macOS release archives (in `man/`) and the container image carry
-(`man sacdfs`; from an archive, `man -l man/sacdfs.1`). `sacdfs(1)` and `sacdfs-nfs(1)` are
-generated from the command lines, so they list the tuning options too.
+The manual pages `sacdfs(1)`, `sacdfs-nfs(1)` and `sacdfs-ctl(8)` (`man sacdfs`; from a release
+archive, `man -l man/sacdfs.1`) list the same options, the `-o` mount options, exit status,
+environment and examples.
 
 `SOURCE` is an SACD image file, or a directory searched recursively for `*.iso` files (any
 case). `MOUNTPOINT` is an existing directory, normally empty, and not `SOURCE` or a directory
@@ -78,16 +77,12 @@ log one line naming the new form. They are not listed in `--help`, and are kept 
 
 `mount -t fuse.sacdfs` and fstab work too, with the options above as `-o` options (`allow_other`, `allow_other=no`, `musicbrainz=name+durations`, `index_cache=off`), and `Type=notify` units are supported: see [Mounting at boot](user-guide.md#mounting-at-boot-fstab-and-systemd).
 
-Unmount with `umount MOUNTPOINT` as root, or as another user `fusermount3 -u MOUNTPOINT` (`fusermount -u` where only FUSE 2 is installed); SIGINT (Ctrl-C), SIGTERM and SIGHUP unmount too. If files are
-still open, the mount is detached instead, and sacdfs stops when the last one is closed, or
-after `--stop-grace` seconds if some stay open. What
-each option does in detail, and the seek index cache, are in the
-[user guide](user-guide.md#options).
+Unmount with `umount MOUNTPOINT` or Ctrl-C; what happens with files still open is in the
+[user guide](user-guide.md#stopping-with-files-open).
 
 ## See also
 
 - [User guide: options](user-guide.md#options)
 - [What the mount shows](layout.md)
-- [Deployment reference](deployment.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

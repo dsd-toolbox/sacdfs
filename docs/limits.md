@@ -9,6 +9,10 @@ What sacdfs does not do, and how it behaves at the edges.
   through the Mac's own NFS client ([macos.md](install/macos.md)). Other systems read the files over SMB or NFS from a NAS or Linux
   computer that runs sacdfs ([deployment](deployment.md)). [Platforms](../README.md#platforms).
 - DSF and WAV output only: no DSDIFF (DFF), no FLAC, no DoP, no 44.1/48 kHz or 16-bit PCM.
+- The upsampled view (`--upsample`) has no WAV files and no multichannel folders, and Windows
+  refuses the option ([layout](layout.md#the-upsampled-view---upsample)).
+- No tag editing: tags come from the disc, and `--tags` overrides them from files you write or
+  fetch ([user guide](user-guide.md#your-own-tags---tags)).
 - New or removed images and sidecar files show up without a remount, within a few seconds
   (a folder is read again when its modification time in `SOURCE` changes). A new image
   inside a folder that was a single image's chain under `--flatten` needs a remount.
