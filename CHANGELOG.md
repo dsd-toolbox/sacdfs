@@ -8,9 +8,9 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [0.10.3] - 2026-12-07
 
-### Documentation
+### Changed
 
-- Install guides: Windows, macOS, TrueNAS and the store entries say plainly that they were not walked since the version they name; the release steps now list which guides were walked on each release (#219).
+- Install guides: the Windows and macOS guides were walked again on 0.10.2 and corrected, and every install guide now has one **Tested** line that says which version it was last walked on. Problems and their fixes moved to one page. See [install](docs/install/README.md#pick-a-guide) and [troubleshooting](docs/troubleshooting.md). (#219)
 
 ### Security
 
