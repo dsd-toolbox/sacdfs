@@ -43,7 +43,7 @@ $log = Join-Path $Work "sacdfs-setup.log"
 Check "install exit code" ((Run $setup @("/quiet", "/norestart", "/log", $log)) -eq 0)
 
 Check "program installed" (Test-Path (Join-Path $dir "sacdfs-win.exe"))
-Check "folder on the system PATH" (($env:ProgramFiles + "\sacdfs") -in ((MachinePath) -split ";"))
+Check "folder on the system PATH" (($env:ProgramFiles + "\sacdfs") -in (((MachinePath) -split ";") | ForEach-Object { $_.TrimEnd("\") }))
 Check "WinFsp present" (Test-Path $winfspDll)
 $after = if (Test-Path $winfspDll) { (Get-Item $winfspDll).VersionInfo.FileVersion } else { "" }
 if ($WinFspPreinstalled) { Check "WinFsp left alone" ($after -eq $before) "$before -> $after" }
@@ -75,7 +75,7 @@ if (Test-Path $launchctl) {
 # /uninstall removes it.
 Check "uninstall exit code" ((Run $setup @("/uninstall", "/quiet", "/norestart", "/log", (Join-Path $Work "sacdfs-setup-un.log"))) -eq 0)
 Check "program removed" (-not (Test-Path $dir))
-Check "PATH entry removed" (($env:ProgramFiles + "\sacdfs") -notin ((MachinePath) -split ";"))
+Check "PATH entry removed" (($env:ProgramFiles + "\sacdfs") -notin (((MachinePath) -split ";") | ForEach-Object { $_.TrimEnd("\") }))
 Check "launcher entry removed" (-not (Test-Path $key))
 Check "WinFsp stays" (Test-Path $winfspDll)
 
