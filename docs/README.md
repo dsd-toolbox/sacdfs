@@ -19,7 +19,10 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 ## Use
 
 - [User guide](user-guide.md): options in use, sidecar files, mounting at boot, troubleshooting
+- [Tags and MusicBrainz lookup](tags.md): your own tags, `sacdfs tags import` and `fetch`, the background lookup
+- [Before you delete extracts](verify.md): `sacdfs verify`
 - [Clients](clients.md): players and music servers, with their settings
+- [Troubleshooting the container](troubleshooting.md): what to do when the container or its unit stops or refuses clients
 - [Deployment](deployment.md): containers, shares, memory limits, every setting and why
   (operators)
 
@@ -35,8 +38,11 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 - [PCM quality](pcm-quality.md): how good the WAV conversion is
 - [Development](development.md): leak hunting, memory profiling, skipped and real-disc tests
 - [Release quality comparison](quality/README.md): the WAV view measured against the previous release
-- [Performance](performance.md) · [release test plan](test-plan.md): measurements and test results,
-  the project's engineering records
+- [Performance](performance.md): what speed to expect, the targets and the settings that matter
+  (the measurements are in the notes)
+- [Release test plan](test-plan.md): what is tested, on what, and when a result blocks a release
+  (the results are in the notes)
+- [Notes](notes/README.md): the engineering records, measurements and test logs
 - [Icon](assets/README.md): the sacdfs icon and its files
 
 ## Project

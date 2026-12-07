@@ -172,13 +172,13 @@ Each client mounted NFSv4.2 on the default port and SMB 3.1.1 on a custom port, 
 The checks, on each of NFS and SMB: `find` and `ls -lR` list every file with no error output; `stat` sizes and `df` are right; `getfattr -d` returns at once with no attributes; `touch`, `mkdir`, `rm`, `mv`, `truncate` and an append fail at once, none hangs; sample files, including a WAV over 4 GiB (RF64), hash like the server's read, and ranges across 4 GiB equal it; four readers of one file plus a tagger all finish.
 
 - **Ubuntu 24.04 over SMB:** the cloud image has no `nls_utf8` module (it is in `linux-modules-extra-$(uname -r)`), so the kernel's CIFS client falls back to ISO-8859-1 and a name with a non-ASCII character does not match (`stat` fails for 4 of 206 files). With the package installed the files are found. This is the client's packaging, not sacdfs.
-- **Read-ahead of the kernel SMB client:** by default the client reads 4 MiB at a time and reads ahead up to 8 MiB, so a library scan that wants each file's header and tags makes sacdfs read, decode and serve about 1.8 MB per file. `rsize=262144` on the mount brings that to 262 KB, with faster copies and unchanged player reads; `cache=none` brings it to 99 KB, with each player read one round trip. `rasize` cannot go below `rsize` (the kernel refuses the mount). Figures: [performance](performance.md#client-settings-on-a-nas-062); advice: [deployment](deployment.md#linux).
+- **Read-ahead of the kernel SMB client:** by default the client reads 4 MiB at a time and reads ahead up to 8 MiB, so a library scan that wants each file's header and tags makes sacdfs read, decode and serve about 1.8 MB per file. `rsize=262144` on the mount brings that to 262 KB, with faster copies and unchanged player reads; `cache=none` brings it to 99 KB, with each player read one round trip. `rasize` cannot go below `rsize` (the kernel refuses the mount). Figures: [performance](notes/performance-measurements.md#client-settings-on-a-nas-062); advice: [deployment](deployment.md#linux).
 - **Extended attributes:** `ls -lR` over NFS exits 0 with no errors and causes 1 `GETXATTR` and 238 `LISTXATTR` requests for 206 files; over SMB it causes none. There is no request storm.
 - **Container restarts:** after a restart of the container, a Podman NFS mount needs a remount; see [NFS and restarts](deployment.md#nfs-and-restarts) and [SMB and restarts](deployment.md#smb-and-restarts).
 - **fstab and systemd:** the documented fstab line for a local mount (with `mount.fuse` linked) mounted with `mount -a` and after a reboot; the documented `Type=notify` unit started, survived a reboot and stopped without a failed state. The NFS and SMB lines of [the Linux client guide](install/linux-client.md) mounted, were mounted after a reboot with the server up, and the SMB automount worked once the server was back.
 - **RF64:** a real 6-channel WAV of 4.07 GiB (`--pcm-rate 352800`) hashes the same through FUSE, over NFS and over SMB, and ffprobe, FFmpeg, sox, MediaInfo, ExifTool, mpv and VLC handled it through the mount; Navidrome imported it. Jellyfin, Lyrion, MPD and MinimServer were not tried on it.
 
-Cold-seek and read-latency figures for NFS and SMB are in [performance](performance.md#client-side); the mount commands are in the [deployment guide](deployment.md#linux). For containers see [the Docker and Podman guide](install/docker-podman.md).
+Cold-seek and read-latency figures for NFS and SMB are in [performance](notes/performance-measurements.md#client-side); the mount commands are in the [deployment guide](deployment.md#linux). For containers see [the Docker and Podman guide](install/docker-podman.md).
 
 ## macOS
 
@@ -219,7 +219,7 @@ Not checked: Windows and macOS builds of these tools.
 - **Folder art:** sacdfs places a copy of the cover beside the image inside each area folder (`Stereo`, `Multichannel`). Jellyfin, Navidrome, LMS and MinimServer used it for every album area with a cover, and Roon used it. MPD uses only files named `cover.*`, so sacdfs also shows the cover under that name. For Plex see [its section](#plex).
 - **Multichannel copies:** sacdfs adds ` (Multichannel)` to the album tag by default. With it, Jellyfin, Navidrome, LMS, MPD and MinimServer showed the multichannel areas as their own albums; Plex needs "Prefer local metadata". `--no-multichannel-album-suffix` turns it off; it was not tried with any client.
 - <a id="restarts-and-rescans"></a>**Restarts and rescans.** Scanners that skip unchanged folders (Roon) decide from folder modification times. A new sidecar, a tag change or a sacdfs release that changes the files moves the times of the disc's folders and every folder above it, and new sidecars and images show up within a few seconds without a restart (tested with Roon). The one-time move of folder times that 0.4.1 made ([user guide](user-guide.md#times-sizes-and-free-space)) was not tested with Roon, Plex and the other servers. Server rescans with nothing changed read nothing: 0 opens for MPD, MinimServer and LMS, and 0 reads for Navidrome. A renamed or removed image is also freed in sacdfs, and Navidrome followed both.
-- **Hard disks and simultaneous cold starts.** Once playing, no read took over 0.5 ms in the hard-disk test. Slow reads (116 to 156 ms worst) come from several players' first seeks queueing on one physical disk when four start at once (39 to 62 ms staggered by 2 s); this is bounded by the disk and no sacdfs setting changed it ([performance](performance.md#client-side-where-the-slow-reads-come-from-71)).
+- **Hard disks and simultaneous cold starts.** Once playing, no read took over 0.5 ms in the hard-disk test. Slow reads (116 to 156 ms worst) come from several players' first seeks queueing on one physical disk when four start at once (39 to 62 ms staggered by 2 s); this is bounded by the disk and no sacdfs setting changed it ([performance](notes/performance-measurements.md#client-side-where-the-slow-reads-come-from-71)).
 
 ## Reported by users
 
@@ -254,6 +254,6 @@ Leave out names of albums, artists, paths, hostnames and addresses. Say "unteste
 
 - [Client test record](notes/client-tests.md)
 - [Deployment reference](deployment.md)
-- [Install guides for players](install/README.md#3-which-player-or-music-server)
+- [Install guides for players](install/README.md#which-player-or-music-server)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

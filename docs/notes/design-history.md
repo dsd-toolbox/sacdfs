@@ -13,7 +13,7 @@ Record of the investigations, measurements and earlier states behind the decisio
   release (DSF 93/93, the real-disc and corpus comparisons with scarletbook's exact seek
   index). 0.5.2 was taken for 0.2.0 for its seeking (#28); 0.5.3 for its DSD-to-PCM converter,
   `scarletbook-pcm` from the same release, which sacdfs used until 0.8.0 (#84,
-  [PCM conversion](#pcm-conversion)). 0.5.6 (#128) for the plain-DSD speed it restored
+  [PCM conversion](../design.md#pcm-conversion)). 0.5.6 (#128) for the plain-DSD speed it restored
   (scarletbook-rs#216) and its run-time DST dispatch, with unchanged bytes; *why not stay:* it
   removes the known plain-DSD WAV slowdown for free, and every gate passed; *trade-off:* none
   measured (no read got slower). 0.5.7 (#155) came from crates.io, pinned exactly: *why:* the
@@ -25,7 +25,7 @@ Record of the investigations, measurements and earlier states behind the decisio
   0.6.0: the interface release before scarletbook 1.0 (non-exhaustive types, renamed entry points,
   `Cutoff::Standard`), ported by its migration guide; *why:* same rule; bytes unchanged on the
   corpus, gated as above. Its TOC text keeps control characters, which sacdfs filters itself
-  ([DSF files](#dsf-files), "Control characters"). One output change: a tag scarletbook
+  ([DSF files](../design.md#dsf-files), "Control characters"). One output change: a tag scarletbook
   builds may now be up to `MAX_TAG_BYTES` long, where 0.5.9 refused the last 10 bytes before it
   (no footer, no padding, as sacdfs writes it); a tags file whose tag lands there is applied
   instead of left out, and those files move by their tag stamp, not by an output version.
@@ -47,7 +47,7 @@ Record of the investigations, measurements and earlier states behind the decisio
   compared with 1.0.2: every DSF and WAV file the mount serves, on the 136-image corpus (910 files) and
   on six real images, hashes the same; the image bytes read with the index loaded fall (see the
   CHANGELOG for the measured numbers). `scarletbook-pcm` stayed at `=0.7.0` through 0.8.0: it was outside the 1.0 freeze
-  and did not depend on `scarletbook`; 0.9.0 replaced it with dsd2pcm ([why](#why-dsd2pcm)).
+  and did not depend on `scarletbook`; 0.9.0 replaced it with dsd2pcm ([why](../design.md#why-dsd2pcm)).
 
 ### From: Engine (Not goals and Seeking bullet, issue numbers removed from running prose)
 
@@ -437,7 +437,7 @@ overlapping them took a straight read of
   without closing its file lets that player go first if it comes back. Copies served by an NFS
   server whose reads reach sacdfs in order were not seen as behind a network client until #362,
   which tells them by the server's process. A server in a PID namespace that sacdfs can't see
-  still isn't: see [the file server's process](#the-file-servers-process-362).
+  still isn't: see [the file server's process](../design.md#the-file-servers-process).
 
 (whole original block; a shortened version stays in design.md)
 

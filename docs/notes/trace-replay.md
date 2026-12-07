@@ -49,7 +49,7 @@ answers, up to its rate and lead, so a slower mount gets fewer requests, as from
 network player of #456, each with the command that derives it from a trace in
 `tests/fixtures/traces` (the `player-*` traces are the read research of #456, recorded on a fast
 CPU and anonymised). The CI stall gate replays them
-([performance.md](../performance.md#the-ci-stall-gate)).
+([performance.md](performance-measurements.md#the-ci-stall-gate)).
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh

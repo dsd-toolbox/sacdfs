@@ -74,10 +74,10 @@ and its options: [user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256-
 
 All documents are listed in [docs/README.md](docs/README.md). The main ones:
 
-- [User guide](docs/user-guide.md): tags, [MusicBrainz lookup](docs/user-guide.md#your-own-tags---tags),
-  [audio fingerprint lookup](docs/user-guide.md#by-audio-fingerprint---acoustid), sidecar files,
+- [User guide](docs/user-guide.md): tags, [MusicBrainz lookup](docs/tags.md#your-own-tags---tags),
+  [audio fingerprint lookup](docs/tags.md#by-audio-fingerprint---acoustid), sidecar files,
   mounting at boot, troubleshooting
-- [Before you delete extracts](docs/user-guide.md#before-you-delete-extracts): `sacdfs verify`
+- [Before you delete extracts](docs/verify.md): `sacdfs verify`
 - [Clients](docs/clients.md) · [options](docs/options.md) · [what the mount shows](docs/layout.md) ·
   [limits](docs/limits.md) · [deployment](docs/deployment.md) ·
   [small NAS sizing](docs/deployment.md#small-nas-sizing)

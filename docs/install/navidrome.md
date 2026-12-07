@@ -70,7 +70,7 @@ podman volume rm navidrome-data
 
 - **Formats.** `SACDFS_FORMATS=dsf` alone is smaller and faster; `dsf,wav` also worked.
 - **Album suffix.** Keep the default "(Multichannel)" album suffix if you want Stereo and Multichannel as separate albums.
-- **Navidrome on another Linux machine, through a kernel SMB mount:** add `rsize=262144` to that mount's options (`cache=none` also cuts the reads, but every player read then waits one network round trip). By default the client reads ahead up to 8 MiB around each header and tag read, and sacdfs decodes all of it; with `rsize=262144` a tag scan cost sacdfs about a seventh of the CPU and player reads were unchanged ([performance](../performance.md#client-settings-on-a-nas-062)). Navidrome itself was not run for these figures.
+- **Navidrome on another Linux machine, through a kernel SMB mount:** add `rsize=262144` to that mount's options (`cache=none` also cuts the reads, but every player read then waits one network round trip). By default the client reads ahead up to 8 MiB around each header and tag read, and sacdfs decodes all of it; with `rsize=262144` a tag scan cost sacdfs about a seventh of the CPU and player reads were unchanged ([performance](../notes/performance-measurements.md#client-settings-on-a-nas-062)). Navidrome itself was not run for these figures.
 - **Direct mount.** With a direct sacdfs mount (no Docker or Podman for sacdfs), run Navidrome in rootless Podman as the user who made the mount: see [user-guide.md](../user-guide.md).
 - **Numbers from earlier checks:** [clients.md](../clients.md#navidrome).
 

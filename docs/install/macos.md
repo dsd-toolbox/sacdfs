@@ -212,7 +212,7 @@ Stop it (Control-C), or, for the launch agent, `launchctl unload -w ~/Library/La
 
 - **How it works:** `sacdfs-nfs` serves NFS version 3 on 127.0.0.1 and runs `mount_nfs` as
   you. `sacdfs SOURCE MOUNTPOINT` does the same on a Mac. The mount is read-only, `nosuid`, `nodev` and `noexec`; names are found in both Unicode
-  forms (`nfc`). See [design](../design.md#the-nfs-front-end-420).
+  forms (`nfc`). See [design](../design.md#the-nfs-front-end).
 - **`sacdfs verify` and `sacdfs tags`** work as on Linux. For example, to compare extracted files with your images, and to print a disc's tag key:
 
   <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
@@ -223,7 +223,7 @@ Stop it (Control-C), or, for the launch agent, `launchctl unload -w ~/Library/La
   # /facts
   ```
 
-  `verify` takes the images, then the folders of extracted files; see [Before you delete extracts](../user-guide.md#before-you-delete-extracts).
+  `verify` takes the images, then the folders of extracted files; see [Before you delete extracts](../verify.md).
 - **Spotlight** doesn't index the mount, as for NFS mounts in general.
 - **Upsample cache folder:** let sacdfs make it. A folder made by hand with `mkdir` (mode 0755)
   is refused; sacdfs creates its own with mode 0700, and the message says so.

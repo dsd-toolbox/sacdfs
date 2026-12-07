@@ -166,7 +166,7 @@ Run on the v0.6.5-rc.1 release binary and the published `0.6.5-rc.1` image, side
   - **Native `sacdfs-win`** from the release zip, following [the Windows guide](../install/windows.md) as a normal user: install, checksum, mount as a drive letter, Explorer, Ctrl+C and Ctrl+Break unmount, WinFsp.Launcher (per user and as SYSTEM), a logon task across a restart and a Windows service all work. All 186 files hash like the Linux build's read, including two RF64 WAV files over 4 GiB (`--pcm-rate 352800`) read and seeked past 4 GiB. Robocopy `/MIR` copied 58 files (11.5 GB) byte-identical and a second pass skipped all. Every name opens; WAV tags and thumbnails show; 8 of 8 write operations are refused.
   - **SMB 3.1.1** to the 0.6.5-rc.1 image, against 0.6.4: listing 40 requests on both; the same names, WAV tags, thumbnails (198, 361 requests against 321, no storm) and write refusals; Robocopy `/MIR` of 58 files hashes like the server's read on both, and a second pass skips all. One WAV copied by Robocopy, median of alternating rounds: stereo 667 MB 1.73 s (0.6.4: 1.68 s), 6-channel 1.66 GB 6.26 s (0.6.4: 6.47 s).
   - Not run: the UAC and SmartScreen prompts, a physical PC, Explorer's large-icon view (all but the physical PC run on 0.6.5: [0.6.5 Windows checks](#065-windows-checks)). Non-ASCII WAV INFO tags still show wrongly in Explorer ([#444](https://github.com/dsd-toolbox/sacdfs/issues/444)).
-- **Players beside copies** over SMB and NFS: see the [test plan](../test-plan.md#results-065-gate).
+- **Players beside copies** over SMB and NFS: see the [test plan](test-results.md#results-065-gate).
 - **Not run on 0.6.5-rc.1:** macOS, Roon and Plex at scale, foobar2000, JRiver, the Tier 2 tools, Plex and Emby among the scripted servers, and the SMB route for the scripted servers.
 
 ## 0.6.0-rc.1 checks
@@ -620,11 +620,11 @@ files all finish (slowest reader 0.2 to 1.0 s for 60 MiB, over a virtual network
   read, decode and serve about 1.8 MB per file. `rsize=262144` on the mount brings that to 262 KB,
   with faster copies and unchanged player reads; `cache=none` to 99 KB, with each player read one
   round trip. `rasize` can't go below `rsize` (the kernel refuses the mount). Figures:
-  [performance](../performance.md#client-settings-on-a-nas-062); advice:
+  [performance](performance-measurements.md#client-settings-on-a-nas-062); advice:
   [deployment](../deployment.md#linux). Re-run on 0.6.3 and main with kernel 7.2: the same figures,
   and no difference between the two. Windows 11 (in a VM, not on the vendor's hardware) reads
   about 261 KB of each WAV file for its tags and no DSF file, with or without the share's
-  `smb2 max read = 262144` ([performance](../performance.md#client-read-ahead-by-client-and-release-063-main)).
+  `smb2 max read = 262144` ([performance](performance-measurements.md#client-read-ahead-by-client-and-release-063-main)).
 - **Extended attributes** ([#174](https://github.com/dsd-toolbox/sacdfs/issues/174)), counted from
   sacdfs's FUSE request log (the published 0.4.0 and 0.4.1-rc.1 images under rootful Podman,
   alternating, two runs each, Fedora 44 client): `ls -lR` over NFS, which exited 0 with no
@@ -649,7 +649,7 @@ files all finish (slowest reader 0.2 to 1.0 s for 60 MiB, over a virtual network
 - **Container channels:** see [the Docker and Podman guide](../install/docker-podman.md).
 
 Cold-seek and read-latency figures for NFS and SMB, server-side and client-side, are in
-[performance](../performance.md#client-side). The mount commands are in the
+[performance](performance-measurements.md#client-side). The mount commands are in the
 [deployment guide](../deployment.md#linux). macOS SMB mounts were checked in a macOS VM
 ([0.6.0-rc.1 checks](#060-rc1-checks), [SMB and restarts](../deployment.md#smb-and-restarts)).
 

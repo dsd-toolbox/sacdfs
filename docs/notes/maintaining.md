@@ -41,7 +41,7 @@ claimed; ask on it.
 - The macOS and Windows workflows run on a pull request only when platform-specific code changes,
   and always on main pushes, release tags and a nightly schedule, as do the container and `nfs`
   checks. Only workflows with no required check use `paths` or `paths-ignore`, such as the
-  informational benchmark ([performance](../performance.md#the-ci-benchmark)).
+  informational benchmark ([performance](performance-measurements.md#the-ci-benchmark)).
 - Keep new jobs short, and put slow, rarely-failing ones on main, tags or a schedule.
 
 ## See also

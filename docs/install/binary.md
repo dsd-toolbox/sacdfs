@@ -130,7 +130,7 @@ Each [release](https://github.com/dsd-toolbox/sacdfs/releases) has these builds:
   already uses AVX2 where the CPU has it.
 - `sacdfs-<version>-x86_64-v3-linux.tar.gz`: for x86-64-v3 CPUs (AVX2, BMI2, FMA: most Intel and
   AMD CPUs since about 2015, the Intel N100 family included), with all of sacdfs built for them:
-  DST areas read 10 to 18 % faster ([performance](../performance.md#straight-reads)). On an older
+  DST areas read 10 to 18 % faster ([performance](../notes/performance-measurements.md#straight-reads)). On an older
   CPU it stops with an illegal-instruction error. `grep -qw avx2 /proc/cpuinfo && echo v3` tells.
 - `sacdfs-<version>-aarch64-linux.tar.gz`: 64-bit ARM.
 - `sacdfs-<version>-i686-linux.tar.gz`: 32-bit x86 ([32-bit x86](#32-bit-x86)).
