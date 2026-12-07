@@ -283,6 +283,7 @@ Leave out what you did not set up: the commands below print `Cannot find path` f
   launcher keeps no output. To see why, add `--log-file` with a file you can write to the
   registration's `CommandLine` (as for `sacdfs-all` above, which logs to
   `C:\ProgramData\sacdfs.log`), start it again and read that file.
+- **`cannot mount on C:: Error { code: HRESULT(0xD0000022) ...`:** that drive letter is taken. Choose a free one. Write the letter with its colon (`S:`): `S` alone is taken as a folder name and mounts there without a message.
 - **`KO launcher: error 2`** (the exit code is still 0): `launchctl start` was given a name that is not registered, or `launchctl stop` a mount that is not running. Check the name and run the registration step again.
 - **`launchctl-x64.exe stop` says `KO launcher: error 5`** for `sacdfs-all`: only administrators may stop it.
 - **Something else:** start it with `-v` for more detail, and see
