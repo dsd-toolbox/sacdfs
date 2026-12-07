@@ -10,6 +10,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - Install guides: Windows, macOS, TrueNAS and the store entries say plainly that they were not walked since the version they name; the release steps now list which guides were walked on each release (#219).
 
+### Security
+
+- The JSON library (`serde_json`) is updated to 1.0.157, which fixes two published faults in reading untrusted JSON (RUSTSEC-2026-0649, RUSTSEC-2026-0650). sacdfs reads JSON from the MusicBrainz and AcoustID services.
+
 ### Fixed
 
 - The install guide says that the apt repository is not available yet: it was announced but never published. (#74)
