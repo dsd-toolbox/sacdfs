@@ -224,7 +224,7 @@ the mount is `noexec`).
 - **How it works:** `sacdfs-nfs` serves NFS version 3 on 127.0.0.1 and runs `mount_nfs` as
   you. `sacdfs SOURCE MOUNTPOINT` does the same on a Mac, and `sacdfs verify` and
   `sacdfs tags` work as on Linux. The mount is read-only, `nosuid`, `nodev` and `noexec`; names are found in both Unicode
-  forms (`nfc`). See [design](../design.md#the-nfs-front-end-420).
+  forms (`nfc`). See [design](../design.md#the-nfs-front-end).
 - **Spotlight** doesn't index the mount, as for NFS mounts in general.
 - **What was checked with 0.7.0-rc.1** (macOS 27.2 in a VM on Apple hardware, Apple Silicon,
   from the command line, as the user): all 910 corpus files through the `sacdfs-nfs` mount are
@@ -284,7 +284,7 @@ the mount is `noexec`).
   notarisation with Apple, as the release workflow does before packing. Not yet checked on a
   Mac with a 0.8.0 archive. 0.7.2 and earlier are ad hoc signed by the linker
   only: not signed by a developer and not notarised (see
-  [design](../design.md#the-nfs-front-end-420)). Built on your own Mac, the programs need no
+  [design](../design.md#the-nfs-front-end)). Built on your own Mac, the programs need no
   signature.
 
 ## See also

@@ -64,7 +64,7 @@ flowchart LR
   same host read it without SMB: see [Players on the same host](#players-on-the-same-host-no-smb-hop).
   TrueNAS SCALE 25.10's own SMB service shares it that way, on port 445, for clients that
   can't name a port ([truenas-scale.md](install/truenas-scale.md#share-through-truenass-own-smb-port-445));
-  its NFS service can't (#522).
+  its NFS service can't.
 - Everything logs to standard output (`docker logs sacdfs`).
 - A health check (`/usr/local/bin/healthcheck.sh`) passes while the mount answers and every
   server is running and listening. If sacdfs, smbd or NFS-Ganesha stops, the container stops
@@ -76,11 +76,10 @@ flowchart LR
     has exited), then stops sacdfs, which unmounts and writes the seek index cache.
   - *Why:* a server is never left serving an empty directory or a mount that is going
     away, and the unmount isn't refused as busy.
-  - A restart never mounts over the old mount (#51): sacdfs is started only once per
+  - A restart never mounts over the old mount: sacdfs is started only once per
     container, each container start has a new mount namespace, and the entry point clears a
     stale mount before starting sacdfs. sacdfs itself also waits for a FUSE mount still on
-    its mount point to go before mounting, and detaches a dead sacdfs mount there at once
-    (#57).
+    its mount point to go before mounting, and detaches a dead sacdfs mount there at once.
   - The NFS export has the same fixed filesystem id (`Filesystem_Id = 101.1`) on every
     start, and its file handles carry no device number (`fsid_type = Major64`), because FUSE
     has no stable device number: see [NFS and restarts](#nfs-and-restarts).
@@ -139,7 +138,7 @@ or move it as a file: `podman save sacdfs | gzip > sacdfs.tar.gz`, then
   Fedora's newer glibc.
 - The image brings its own `fusermount3` (Fedora 44's); only the FUSE side of the kernel
   is the host's. The release binary was tested on kernels back to 4.18 (RHEL 8's and Fedora
-  29's) with their own old `fusermount3` ([design.md](design.md#oldest-distributions-58));
+  29's) with their own old `fusermount3` ([design.md](design.md#oldest-distributions));
   the container itself was tested on current kernels only.
 - Both bases are pinned by digest in `Containerfile`, so a rebuild gets the same base until
   the pin is updated (Dependabot proposes updates).
@@ -192,7 +191,7 @@ persistent file identity ([#18](https://github.com/dsd-toolbox/sacdfs/issues/18)
 ## Privileges
 
 The container drops the runtime's whole default set of capabilities and adds back only the
-seven its programs need (#386). The Compose files, the TrueNAS app and the Unraid template set
+seven its programs need. The Compose files, the TrueNAS app and the Unraid template set
 all of this already; with `docker run` or `podman run`, pass:
 
 <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
@@ -339,7 +338,7 @@ All settings are environment variables.
 |---|---|---|
 | `SACDFS_SOURCE` | `/images` | where the images are inside the container (mount the host directory here, read-only) |
 | `SACDFS_FORMATS` | `dsf,wav` | `--format`: `dsf`, `wav` or both |
-| `SACDFS_PAUSES` | (dropped) | `--pauses`: `dropped`, or `kept` to serve each track with its pause (#112) |
+| `SACDFS_PAUSES` | (dropped) | `--pauses`: `dropped`, or `kept` to serve each track with its pause |
 | `SACDFS_PCM_RATE` | (176400) | `--pcm-rate`: `88200`, `176400` or `352800` |
 | `SACDFS_PCM_CUTOFF` | (40) | `--pcm-cutoff`: `40`, `30` or `wide` |
 | `SACDFS_PCM_FILTER` | (precise; fast on 32-bit x86) | `--pcm-filter`: `precise` or `fast` |
@@ -434,7 +433,7 @@ The cache's memory is its limit (its frames live in their own memory mappings, w
 image listed (its TOC, text and track lists) and for each frame decoded at once. After 60 s
 without reads sacdfs gives the cache and its decoders back: about 11 MiB idle on a small
 library like the bench discs (see
-[design](design.md#memory-the-default-cache-and-the-fixed-overhead-150)). With no memory limit,
+[design](design.md#memory-the-default-cache-and-the-fixed-overhead)). With no memory limit,
 what the listing holds is not given back, so the idle size grows with the library: 39 MiB at 10
 minutes idle on a 395-image library (0.4.1). Limiting open images
 (`SACDFS_MAX_OPEN_IMAGES`) makes no measurable difference: an open image costs about 30 KB.
@@ -453,7 +452,7 @@ limit, none of this applies.
 | Memory watch | see below |
 | NFS-Ganesha's cache of entries, in the container | what an eighth of the limit holds at about 2 KiB each: 16,384 entries at 256 MiB, against its default of 100,000. From about 1.5 GiB, its default |
 
-An option you set yourself always wins. *Why 32 MiB from 256 MiB up (#271):* through the Linux
+An option you set yourself always wins. *Why 32 MiB from 256 MiB up:* through the Linux
 kernel SMB client, 16 MiB made whole-file WAV copies 12 to 31 % slower than 32 at limits of 256
 and 512 MiB, and a player beside four copies on 2 slow cores stalled longer
 ([performance](notes/performance-measurements.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
@@ -539,7 +538,7 @@ not tested.
 
 | | CPUs | Limit for sacdfs plus Samba | Library |
 |---|---|---|---|
-| Minimum | 2 E-cores (rig A below) | 256 MiB | up to about 1,800 images in memory; larger libraries work, and read TOCs again ([Under a memory limit](#under-a-memory-limit)) |
+| Minimum | 2 E-cores (machine A below) | 256 MiB | up to about 1,800 images in memory; larger libraries work, and read TOCs again ([Under a memory limit](#under-a-memory-limit)) |
 | Recommended | 4 cores | 512 MiB | up to about 3,600 images in memory, and larger libraries the same way |
 
 Add about 40 MiB if NFS is on (`NFS=1`, the default); under a limit, NFS-Ganesha peaked at 51 MiB with a client going through 20,000 images. To set such a limit,
@@ -844,7 +843,7 @@ the host:
   [truenas-scale.md](install/truenas-scale.md#share-through-truenass-own-smb-port-445)). While sacdfs is not
   mounted, the entry point leaves the mount point `sacd` with mode 000, so a share or player that
   starts first (a NAS's SMB at boot) gets an access error there, not an empty folder that a player
-  could take for an empty library (#522).
+  could take for an empty library.
 - **Permissions.** The container's sacdfs runs with `--allow-other`, and every file is
   `r--r--r--` and every folder `r-xr-xr-x`, so a player running as any user can read them: tested
   as root, uid 1000 and TrueNAS's apps user (568).
@@ -1032,7 +1031,7 @@ mtimes and NFS generations moved once, so servers rescanned them.
 are in different folders, but its default music agent (Plex Music) replaces each album's title
 with the title of the release it matches online. Both copies match the same release, so they
 show as two albums with the same name, and the ` (Multichannel)` suffix is not seen. In a
-Plex 1.43.5 test of 10 discs (6 with a multichannel area, #138), the default library showed
+Plex 1.43.5 test of 10 discs (6 with a multichannel area), the default library showed
 each of the 6 titles twice. With "Prefer local metadata" on (library settings, Advanced; the
 library pref `respectTags`), or with the "Plex Personal Media" agent, all 6 showed as "Album"
 and "Album (Multichannel)", with the right tracks in each, and the Plex Music agent still
@@ -1200,7 +1199,7 @@ for a name in that same form: a name typed with the real `:` is not found.
 
 ### Read-only and free space
 
-The share can't be written. What clients are told about it (#217), measured on the Linux kernel
+The share can't be written. What clients are told about it, measured on the Linux kernel
 client and gvfs 1.62 with `smbclient` and Samba 4.24:
 
 | What | Over SMB | Over NFS |
@@ -1278,8 +1277,8 @@ Measured with sacdfs 0.5.0-rc.1: without the first five, `ls -lR` costs 7,195 re
 instead of 1,765, mostly two `LISTXATTR` per entry, and `stat -f` reaches sacdfs every time. They were
 measured as a group, not one by one. Adding `vfs objects = streams_xattr` with them changed nothing (1,743). The last two were measured in the container only (Samba 4.24.7), one by one, as above;
 `vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV` is a Samba option meant for testing, and a Samba that no longer
-knows it ignores it. Measured on Linux clients only: the macOS client that showed the highest counts in
-#205, Windows, and Roon's and Plex's own scans have not been run with these changes; the scan above is a
+knows it ignores it. Measured on Linux clients only: the macOS client that showed the highest counts,
+Windows, and Roon's and Plex's own scans have not been run with these changes; the scan above is a
 script.
 
 ## Client-side: images on hard disks over NFS
@@ -1411,7 +1410,7 @@ Two things do give "stale file handle":
   fixed container starts, even if their handles survived restarts before. Remount, or
   reopen the file if the mount still answers. Later restarts and updates keep the handles.
 
-*Why it depended on the runtime before (#218):* each handle from NFS-Ganesha holds its own id for
+*Why it depended on the runtime before:* each handle from NFS-Ganesha holds its own id for
 the backing filesystem. A FUSE mount has none, so Ganesha took the mount's device number, which is
 the lowest number free when the mount is made. Under Podman the number changed on most restarts here
 (157 to 159, say), and every handle went stale. Under Docker it stayed the same, which was luck:
@@ -1436,7 +1435,7 @@ the system. `systemd-analyze security sacdfs` rates it 4.4 ("OK"; measured offli
 | `SystemCallFilter=~@clock @cpu-emulation @debug @module @obsolete @privileged @raw-io @reboot @swap`, `SystemCallErrorNumber=EPERM` | a deny list: those calls fail with `EPERM` |
 | `SystemCallFilter=capset` | an exception to the deny list above (`capset` is in `@privileged`): sacdfs and its unmount helper give up capabilities with it, `CAP_SYS_ADMIN` once the mount exists. Without this line the helper cannot start under the unit (its `capset` fails, the log says `could not harden itself (step 3)`) and sacdfs keeps `CAP_SYS_ADMIN`, as before 0.9.1: found by running the unit on RHEL 9.8 |
 | `SystemCallArchitectures=native`, `LockPersonality=yes`, `MemoryDenyWriteExecute=yes`, `RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `ProtectClock=yes`, `ProtectHostname=yes` | each closes a kind of call sacdfs never makes |
-| `Environment=XDG_CACHE_HOME=/var/cache`, `CacheDirectory=sacdfs` | the seek index cache in `/var/cache/sacdfs`, since a service has no `HOME` (#465; `--index-cache` in `SACDFS_OPTIONS` overrides it). The installer's `--uninstall` deletes it. systemd before v235 ignores `CacheDirectory=`, and sacdfs makes the folder itself |
+| `Environment=XDG_CACHE_HOME=/var/cache`, `CacheDirectory=sacdfs` | the seek index cache in `/var/cache/sacdfs`, since a service has no `HOME` (`--index-cache` in `SACDFS_OPTIONS` overrides it). The installer's `--uninstall` deletes it. systemd before v235 ignores `CacheDirectory=`, and sacdfs makes the folder itself |
 | `PermissionsStartOnly=yes` | the helper lines (`modprobe fuse` when `/dev/fuse` is missing, `mkdir`, `umount -l` after a stop) run without these limits, so `modprobe` can still load FUSE |
 
 **Left out, on purpose:**
@@ -1456,7 +1455,7 @@ group, `Failed to parse system call, ignoring`) and runs the unit without it. Re
 systemd 230 knows only `CapabilityBoundingSet=`, `NoNewPrivileges=`, the device and address-family
 options, `SystemCallArchitectures=` and `PermissionsStartOnly=`; the rest are ignored there.
 
-**Where it was checked** (#387). Release 0.6.3's binary ran on the corpus under the old unit and the new one, on:
+**Where it was checked.** Release 0.6.3's binary ran on the corpus under the old unit and the new one, on:
 
 | System | systemd |
 |---|---|

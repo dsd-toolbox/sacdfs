@@ -299,7 +299,7 @@ sudo sh install.sh --iso-dir /volume1/music
 
 `gh attestation verify install.sh -R dsd-toolbox/sacdfs` also shows that this repository's release
 workflow built it. *(Checked on 0.6.2 from the `latest` address in both forms above, and the
-attestation passes; see [the installer on 0.6.2](../test-plan.md#results-installer-on-062).)*
+attestation passes; see [the installer on 0.6.2](../notes/test-results.md#results-installer-on-062).)*
 
 **Why not `wget | sh`:** if the download fails, `sh` gets an empty script and ends without an
 error, having done nothing. With `wget -O install.sh ... && sh install.sh`, a failed download
@@ -361,7 +361,7 @@ CentOS 7 i386 userland with no network, under `linux32` and without it. Not run:
 one-liner, and download, check, run): a dry run that changed nothing, the install, all 28 DSF and
 WAV files of three conformance-corpus images identical to a reference, a second run that changed
 nothing, `--uninstall` back to the start (and again, with nothing to remove), and the images
-folder unchanged. Details: [the installer on 0.6.2](../test-plan.md#results-installer-on-062).
+folder unchanged. Details: [the installer on 0.6.2](../notes/test-results.md#results-installer-on-062).
 
 | System | Route it took | Result |
 |---|---|---|
@@ -377,11 +377,11 @@ folder unchanged. Details: [the installer on 0.6.2](../test-plan.md#results-inst
 
 The VMs ran each vendor's OS, not on the vendor's hardware. On 0.6.2-rc.1 the same cycle also
 passed on Fedora 45 (systemd and Docker Compose) and in a UBI 7 container
-([results](../test-plan.md#results-062-rc1-gate)), and CI runs it on every change to `deploy/`
+([results](../notes/test-results.md#results-062-rc1-gate)), and CI runs it on every change to `deploy/`
 in BusyBox, Fedora and UBI 7 containers and on its runner with systemd and Docker Compose. With the 0.6.3 release files, a full power cycle after the install was run on Synology DSM,
 ASUSTOR ADM, TerraMaster TOS, ReadyNAS OS and Debian 12 with UGREEN's kernel, and the container
 route with Docker on ASUSTOR ADM, in VMs: each time sacdfs came back by itself with the same files
-([results](../test-plan.md#results-installer-restarts-and-the-container-route-on-nas-vms-main-063-release-files)).
+([results](../notes/test-results.md#results-installer-restarts-and-the-container-route-on-nas-vms-main-063-release-files)).
 Not checked: Unraid, the container route on other NAS systems (QNAP Container Station and
 Synology Container Manager don't install in the VMs), a QNAP restart, aarch64 hardware, real NAS
 hardware, and QTS or UGOS Pro themselves.

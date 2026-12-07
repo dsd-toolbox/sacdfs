@@ -214,7 +214,7 @@ scarletbook's: see [Seeking through scarletbook](#seeking-through-scarletbook-02
 
 ## Seeking through scarletbook (0.2.0, #28)
 
-sacdfs 0.2.0 seeks with scarletbook 0.5.2 ([design](../design.md#seeking-scarletbooks-28)). Both
+sacdfs 0.2.0 seeks with scarletbook 0.5.2 ([design](../design.md#seeking-scarletbooks)). Both
 builds below are scarletbook 0.5.2, generic x86-64: **(a)** sacdfs's own frame locator (0.1.0's
 code), **(b)** scarletbook's provisional readings and seek hints. Measured on 2026-11-01 under
 the benchmark lock, (a) and (b) interleaved, their order swapped every other round. *Not a quiet
@@ -902,7 +902,7 @@ file. The last column is 0.3.0 at its default.
 - **Against 0.3.0 at its default**, 32 MiB reads and seeks within 1.5 %, and the import replay
   peaks at 45 MiB instead of 134 (WAV: 46 against 124). The same build at 256 MiB peaks at
   108 MiB. The fixed overhead fell from about 38 to about 13 MiB at 8 MiB
-  ([design](../design.md#memory-the-default-cache-and-the-fixed-overhead-150)).
+  ([design](../design.md#memory-the-default-cache-and-the-fixed-overhead)).
 - Straight reads still peak above the cap plus the fixed overhead at the smallest sizes (61 MiB
   for 6-channel WAV at 8): the read-ahead's frames that do not fit the cache are held on the
   heap until read.

@@ -29,7 +29,7 @@ a Plex upgrade scan that read 18.25 GiB over 801 opened files, 85 MB for a Roon 
 upgrade and 72 MB after 2.4 days of Roon running. These are for a small library: with the
 default cache, one scanning server peaks near 100 MiB on a library of about 400 images, four
 scanners at once add about 30 MiB (so about 130 MiB), and every image beyond about 400 adds about
-53 KiB (see [Small NAS: sizing](#small-nas-sizing)). The rise from 0.4.0 here is 0 to 9 MiB
+53 KiB (see [Small NAS: sizing](../deployment.md#small-nas-sizing)). The rise from 0.4.0 here is 0 to 9 MiB
 (single runs, within their noise), so it is not new in 0.4.1. On the 32-thread host of these
 runs the process keeps 70 threads after a listing in both versions (the extra walker threads of
 #175 are not among them); the count depends on the host: 23 to 27 on 2 to 4 CPUs

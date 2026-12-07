@@ -12,6 +12,34 @@ decisions across its repositories, one line each with where they are recorded, a
 [decision log](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/DECISIONS.md). Measurements are in
 [performance.md](performance.md), the converter's quality in [pcm-quality.md](pcm-quality.md).
 
+## Contents
+
+- [Goals](#goals): what the filesystem is for and what it is not
+- [Engine](#engine): the dependency on scarletbook, the pin, and the read path
+- [Layout](#layout): how discs, tracks and files appear in the tree
+- [File identity and NFS export](#file-identity-and-nfs-export): stable inodes and handles
+- [DSF files](#dsf-files): how DSF files are laid out and served
+- [WAV files](#wav-files): how WAV files are laid out and served
+- [Speaker layouts](#speaker-layouts): which channels are exposed
+- [Reading a range of a DSF file](#reading-a-range-of-a-dsf-file): seeking, frame cache and decode pool
+- [Reading a range of a WAV file](#reading-a-range-of-a-wav-file): the converter pipeline for ranges
+- [Read-ahead](#read-ahead): start-up bursts and sequential detection
+- [Kernel caching](#kernel-caching): FUSE cache and read sizes
+- [The core and its front ends](#the-core-and-its-front-ends): FUSE, NFS and the platform layer
+- [The NFS front end](#the-nfs-front-end): the in-process NFS server
+- [Concurrency](#concurrency): locks, pools and stalls
+- [The upsampled view (`--upsample`)](#the-upsampled-view---upsample): the optional upsampled copies
+- [PCM conversion](#pcm-conversion): the converter and its filters
+- [Client-side start-up over NFS from hard disks](#client-side-start-up-over-nfs-from-hard-disks): what clients do at the start of a track
+- [Performance basis](#performance-basis): where the performance figures come from
+- [Deployment on a NAS (the container)](#deployment-on-a-nas-the-container): one container with Samba and NFS
+- [Start-up on a NAS](#start-up-on-a-nas): messages and readiness
+- [Release binaries and image](#release-binaries-and-image): what a release ships
+- [Tag layer](#tag-layer): tags, lookups and sidecar files
+- [Verifying extracts (`sacdfs verify`)](#verifying-extracts-sacdfs-verify): checking extracted files
+- [Testing](#testing): what is tested and how
+- [Prior art](#prior-art): related projects
+
 ## Goals
 
 1. **Correct audio.** A track read through the mount is byte-identical to the same track
@@ -33,11 +61,11 @@ decisions across its repositories, one line each with where they are recorded, a
 5. **Safe on hostile images.** Every image is untrusted input. A bad image shows up as a
    missing directory or an I/O error on one file, never as a crash of the mount.
 
-Not goals: writing, DSDIFF (DFF) output, FLAC output (deferred, #10), DoP, the 48 kHz PCM
+Not goals: writing, DSDIFF (DFF) output, FLAC output (deferred), DoP, the 48 kHz PCM
 family, PS3 network sources. macOS and Windows were not goals at first and read the files over SMB
-or NFS from the [container](deployment.md); #22 then added native front ends: Windows (WinFsp)
-and macOS (local NFS, `sacdfs-nfs`, #420), both in releases since 0.6.5
-([the core and its front ends](#the-core-and-its-front-ends-22-piece-a)). The plan for PCM output, and every decision
+or NFS from the [container](deployment.md); native front ends were then added: Windows (WinFsp)
+and macOS (local NFS, `sacdfs-nfs`), both in releases since 0.6.5
+([the core and its front ends](#the-core-and-its-front-ends)). The plan for PCM output, and every decision
 behind it, is in #11.
 
 ## Engine
@@ -49,72 +77,29 @@ API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), 
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
 (`DstDecoder`, `audio::decode_frame`).
 
-- **The pin is scarletbook 1.1.1, from crates.io (`=1.1.1`)**, on main for 0.9.1 (1.0.2 for 0.8.0 and 0.9.0); the 0.7.x releases ship 0.6.1 (0.1.0 shipped with v0.5.0, the latest release when its release
-  preparation started, #45). *Why:* a release ships against the newest scarletbook, taken
+- **The pin is scarletbook 1.1.1, from crates.io (`=1.1.1`)**. *Why:* a release ships against the newest scarletbook, taken
   while it passes the correctness gates, and then frozen so that the performance round
   measures the code that ships; each move of the pin is a change of its own, gated like a
   release (DSF 93/93, the real-disc and corpus comparisons with scarletbook's exact seek
-  index). 0.5.2 was taken for 0.2.0 for its seeking (#28); 0.5.3 for its DSD-to-PCM converter,
-  `scarletbook-pcm` from the same release, which sacdfs used until 0.8.0 (#84,
-  [PCM conversion](#pcm-conversion)). 0.5.6 (#128) for the plain-DSD speed it restored
-  (scarletbook-rs#216) and its run-time DST dispatch, with unchanged bytes; *why not stay:* it
-  removes the known plain-DSD WAV slowdown for free, and every gate passed; *trade-off:* none
-  measured (no read got slower). 0.5.7 (#155) came from crates.io, pinned exactly: *why:* the
-  registry is the only source a published crate may use and cargo's checksum pins the bytes; the
-  tag is no longer needed; bytes unchanged, gated as above. 0.5.8 (#206): a seek-index
-  fix (`AreaIndex::from_bytes` refuses a form of saved index the library never writes) and no
-  speed change; *why:* the pin follows the newest release that passes the gates; bytes unchanged,
-  gated as above. 0.5.9 (after 0.4.1): faster DST decoding and a rewrite of the DSF partial-row code; *why:* same rule; bytes unchanged, gated as above; *trade-off:* a DSF read on damaged media can now fail because of a bad neighbouring position (library notes).
-  0.6.0: the interface release before scarletbook 1.0 (non-exhaustive types, renamed entry points,
-  `Cutoff::Standard`), ported by its migration guide; *why:* same rule; bytes unchanged on the
-  corpus, gated as above. Its TOC text keeps control characters, which sacdfs filters itself
-  ([DSF files](#dsf-files), "Control characters"). One output change: a tag scarletbook
-  builds may now be up to `MAX_TAG_BYTES` long, where 0.5.9 refused the last 10 bytes before it
-  (no footer, no padding, as sacdfs writes it); a tags file whose tag lands there is applied
-  instead of left out, and those files move by their tag stamp, not by an output version.
-  0.6.1: a 32-bit arithmetic decoder for DST on 32-bit targets (scarletbook-rs#369), no API
-  change; *why:* same rule, and it nearly halves i686 DST decoding time; bytes unchanged, gated
-  as above, with 64-bit decoding measured unchanged.
-  0.7.0 (with 0.6.2's change: single DST frames of 5 and 6 channels back near 0.5.x speed,
-  scarletbook-rs#378): removes the items 0.6.0 deprecated, none of which sacdfs used; *why:*
-  same rule; bytes unchanged, gated as above.
-  1.0.1: 0.7.0's code under the 1.0 version (1.0.0), released again so that `scarletbook-ffi`
-  reaches crates.io; no API change, so only the version moves; *why:* same rule, and from 1.0
-  the API follows Semantic Versioning, so later pins are less likely to need a port; bytes
-  unchanged, gated as above.
-  1.0.2: documentation and comments only, no code, API or ABI change; *why:* same rule; bytes
-  unchanged, gated as above.
-  1.1.1 (from 1.0.2; 1.1.0 only deprecated C functions sacdfs does not use): two fixes to provisional
-  seeking that change which sectors a reading reads, never the frames it returns; *why:* a track's head
-  from a saved seek index no longer re-reads the previous track's tail (#437). Gated as above, and bytes
-  compared with 1.0.2: every DSF and WAV file the mount serves, on the 136-image corpus (910 files) and
-  on six real images, hashes the same; the image bytes read with the index loaded fall (see the
-  CHANGELOG for the measured numbers). `scarletbook-pcm` stayed at `=0.7.0` through 0.8.0: it was outside the 1.0 freeze
-  and did not depend on `scarletbook`; 0.9.0 replaced it with dsd2pcm ([why](#why-dsd2pcm)).
-- **Seeking is scarletbook's** (since 0.2.0, #28): its seek index per area, provisional (cold)
+  index). *Why from crates.io:* the registry is the only source a published crate may use and cargo's checksum pins the bytes.
+  `scarletbook-pcm` stayed at `=0.7.0` through 0.8.0; 0.9.0 replaced it with dsd2pcm ([why](#why-dsd2pcm)).
+  The pin of each release, with the reason for each move, is in [notes/design-history.md](notes/design-history.md).
+- **Seeking is scarletbook's** (since 0.2.0): its seek index per area, provisional (cold)
   readings and seek hints, through range cursors; sacdfs's own frame locator was removed.
-  *Why:* it measured within the maintainer's 15 % leeway and no less exact
-  ([Seeking](#seeking-scarletbooks-28)). Not used: cancellation (`CancelToken`) and progress
-  (`Progress`); cancellation could later back FUSE `INTERRUPT` (#45). The tests use
+  *Why:* it measured within the project's 15 % leeway and no less exact
+  ([Seeking](#seeking-scarletbooks)). Not used: cancellation (`CancelToken`) and progress
+  (`Progress`); cancellation could later back FUSE `INTERRUPT`. The tests use
   scarletbook's exact seek index as a reference.
 - **Built without scarletbook's `parallel` feature;** sacdfs decodes on its own worker pool.
   *Why:* memory stays bounded by `--cache-mb` however many files are open, and a parallel
   library cursor would hold a window of its own (512 positions, about 48 MB).
 
-### Memory (#73)
+### Memory
 
-Measured with `scripts/import-replay.py`, a replay of a library import's reads (Roon: 768 KiB
-at each DSF file's start, 36 KiB at its middle, 33 KiB at its end) over 60 images (five discs,
-twelve times; 1 116 files) on a 32-thread host; peak resident memory (`VmHWM`) at the end:
-
-| | `--cache-mb 0` | `--cache-mb 16` | `--cache-mb 256` | straight reads, 256 |
-|---|---|---|---|---|
-| before | 83 MiB | 125 MiB | 473 MiB | 965 to 1 066 MiB |
-| after | 32 MiB | 58 MiB | 271 MiB | 327 MiB |
-
-("Straight reads": three areas' DSF files and one area's WAV files read through, on one mount.)
-So `--cache-mb C` now costs about C + 15 to 40 MiB under this pattern, against C + 220 MiB
-before. Two changes, each needed:
+`--cache-mb C` costs about C + 15 to 40 MiB of resident memory under a library import's reads
+(Roon's: 768 KiB at each DSF file's start, 36 KiB at its middle, 33 KiB at its end, replayed by
+`scripts/import-replay.py`), against C + 220 MiB before the two changes below, each needed
+(table and run details in [notes/design-history.md](notes/design-history.md)):
 
 - **One malloc arena** (`engine::limit_malloc_arenas`: glibc's `M_ARENA_MAX` set to 1 at
   start, unless `MALLOC_ARENA_MAX` or `GLIBC_TUNABLES` sets it). *Why:* glibc gives every
@@ -122,19 +107,17 @@ before. Two changes, each needed:
   stays there for that arena. Decoder, FUSE and read-ahead threads all allocate and free
   frames and read buffers, so each arena held its own share of the working set: 50 MiB more
   with no cache at all, and up to four times the cap after straight reads. *Trade-off:* one
-  lock for all allocation; DST straight reads took 4 % longer (DSF 11.11 → 11.55 s, WAV
-  13.52 → 13.98 s for a 6-channel area; plain DSD 1.69 → 1.59 s), inside the 5 % allowed.
-  *Alternatives measured:* eight arenas, 2 % slower and 287 MiB at 256 (C + 31); two and four
-  arenas held more than one without the cache's change below. *Not tried:* jemalloc or
+  lock for all allocation; DST straight reads took 4 % longer, inside the 5 % allowed.
+  *Alternatives measured:* two, four and eight arenas held more than one (eight were also 2 % slower).
+  *Not tried:* jemalloc or
   mimalloc as the global allocator (a C dependency and a new cost for every allocation, for
   what one setting does); `malloc_trim` after evictions (gives back only whole free pages,
   and walks the heap). This is the one `unsafe` call outside the daemonising code: `mallopt`
   takes two integers. *The limit comes before the start-up walk,* which reads the source's
-  top-level folders on 16 threads (#175): called after it (as in 0.4.1-rc.1), the walk's threads
+  top-level folders on 16 threads: called after it, the walk's threads
   had each made an arena, 31 of them on a library of 414 images, and the mount held 95 to
   98 MiB after a scan instead of 73 to 77 MiB (`tests/arenas.rs` checks that none is left).
-  *Alternatives measured for that walk:* `malloc_trim` after it freed nothing (95 MiB); two
-  arenas, 79 to 85 MiB.
+  `malloc_trim` after the walk freed nothing, and two arenas held 79 to 85 MiB.
 - **The cache's frames live in slabs outside the heap** (`engine::Pool`, `FrameBuf`; this
   replaced the reuse of evicted frames' buffers, `FrameCache::spares`, of the first fix).
   Each frame takes a slot of a slab of slots of its length (512 KiB, mapped with `mmap`), DST
@@ -145,57 +128,48 @@ before. Two changes, each needed:
   they were evicted, because frames of 2, 5 and 6 channels and PCM frames differ in size and
   readers drop frames late; the allocator could neither give these back nor fill them with
   frames of another size. Reusing evicted buffers of the same size (the first fix) helped,
-  but a full-library replay (271 images, on 4 CPUs) still ended with 7 MiB free in the heap
-  at `--cache-mb 256` and 12 MiB at 16. With slabs, the cache's memory is its cap: `--cache-mb
-  16` went from 73 to 62 MiB (66 to 53 MiB on 4 CPUs), and `--cache-mb 256` from 304 to
-  300 MiB (292 MiB either way on 4 CPUs), about what `--cache-mb 0` holds plus the cap. Cached frames still leave an eighth of the cap (at most 32 MiB) free, now as free
+  but still left holes in the heap. With slabs, the cache's memory is its cap, about what `--cache-mb 0` holds plus the cap.
+  Cached frames still leave an eighth of the cap (at most 32 MiB) free, now as free
   slots (`free_reserve`). *Why:* with frames filling the whole cap, each new frame evicted one
   first and straight reads of a plain DSD stereo area took 5 to 10 % longer; with the reserve
   they take free slots, as the spare buffers did. *Why 512 KiB:* a slab empties soon after
   its frames stop being used, and a 256 MiB cache is 512 mappings, far below the kernel's default limit of 65 530. *Measured
   alternatives:* `malloc_trim` after the replay gave back only 5 MiB of the 7 MiB of holes at
-  256; slabs mapped with `MAP_POPULATE`, or 2 MiB slabs with `MADV_HUGEPAGE`, read no faster
-  (stereo plain DSD, medians of 6: 1.92 and 1.98 s against 1.95 s). *Cache colouring:* slots start at multiples of the frame length, so the frames a
+  256; slabs mapped with `MAP_POPULATE`, or 2 MiB slabs with `MADV_HUGEPAGE`, read no faster. *Cache colouring:* slots start at multiples of the frame length, so the frames a
   thread decodes one after another do not all start at the same offset within a page, which
   would make them collide in the CPU's cache sets ([Drepper, "What every programmer should
   know about memory", 2007](https://www.akkadia.org/drepper/cpumemory.pdf),
   on cache associativity; [mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html):
   mappings are page-aligned). *Trade-off:* `unsafe` code for the mapping and its slots
   (`mmap`, `munmap` and raw slices into the slab), kept to one type.
-- **What is left above the cap** (#73 item 3), measured with a heap walk (glibc's chunks and
-  `/proc/PID/pagemap`) after the 271-image replay: about 45 to 50 MiB on a 32-thread host,
-  none of it the cache's:
-  - about 7 MiB for the program at mount;
-  - about 16 MiB for the images and their files once listed (the tree and each image's TOC, its text and track lists; one copy since #136, was
-    two: scarletbook's and one `Disc` kept), about 60 KB per image before, about half now. Raw-sector images (2 054 or 2 064 bytes per sector) also keep an 80 KiB
-    read buffer in scarletbook (the replay's library had 54 of them: 9 MiB);
-  - about 18 MiB more during the replay: each decoder thread's DST tables and buffers (roughly
-    300 to 350 KB per thread that decoded DST; 17 threads here), the seek indexes' pending readings
-    (80 bytes per seek, at most 256 per area) and seek hints, and smaller objects;
-  - the FUSE threads' 16 MiB receive buffers are allocated but almost never touched (under
-    1 MiB resident in all).
-
-  It grows with the number of images listed (see above) and with decoder threads,
+- **What is left above the cap**, measured with a heap walk after a 271-image replay: about 45 to 50 MiB on a 32-thread host,
+  none of it the cache's: about 7 MiB for the program at mount; about 16 MiB for the images and
+  their files once listed (the tree and each image's TOC, its text and track lists; one copy, was
+  two), plus an 80 KiB read buffer in scarletbook for each raw-sector image (2 054 or 2 064 bytes per sector);
+  about 18 MiB more during the replay (each decoder thread's DST tables and buffers, roughly
+  300 to 350 KB per thread that decoded DST, the seek indexes' pending readings
+  (80 bytes per seek, at most 256 per area) and seek hints, and smaller objects);
+  the FUSE threads' 16 MiB receive buffers are allocated but almost never touched.
+  It grows with the number of images listed and with decoder threads,
   not with the cache, and does not depend on `--max-open-images`.
-- **One TOC per image** (#136). `Disc::toc()` is a method over scarletbook's copy instead of a
-  clone held in a field. *Why:* the maintainer's target is peak RSS within the cache cap plus 50 MB
-  (#73), and the second copy was about 60 KB per image (16 MB over 271 images). *Alternative:*
+- **One TOC per image.** `Disc::toc()` is a method over scarletbook's copy instead of a
+  clone held in a field. *Why:* the project's target is peak RSS within the cache cap plus 50 MB,
+  and the second copy was about 60 KB per image (16 MB over 271 images). *Alternative:*
   an `Arc<Toc>` shared by `Disc` and the library: not possible without changing scarletbook,
   and the borrow from the library's disc costs nothing per read. *Trade-off:* the TOC is
   borrowed from the library's disc, so it lives as long as the `Disc`, as before.
 
-### Memory: a budget for listings (#237)
+### Memory: a budget for listings
 
 A large library under a container memory limit got sacdfs killed while listing, which ended the
 service for every client. An allocation failure can't be relied on, because the kernel's
 out-of-memory killer acts first, so sacdfs has to stay under the limit by itself.
 
-**What the memory was.** About 57 KiB per image, measured with dhat-rs and glibc's own accounting at 395, 1,600
-and 5,000 images (`examples/listing_mem.rs`), at 24.8 files per image: 47% is built per file (header,
+**What the memory was.** About 57 KiB per image, at 24.8 files per image: 47% is built per file (header,
 tag bytes, the structs), 18% is the TOC and text, 19% the tree's nodes, entries and names, 2% the
 walk, and 13% the allocator's overhead. Over 90% of the bytes requested can be rebuilt from the image.
 
-**The decision.** The maintainer's direction was for running short of memory to make sacdfs slower rather
+**The decision.** The project's direction is for running short of memory to make sacdfs slower rather
 than kill it, with re-reading the TOC as the accepted cost. So the unit dropped is the whole image:
 its disc, areas and files. *Why it stays correct:* numbers come from paths (see [`ident`](../src/ident.rs)),
 and a number not in the tree is already looked for along its path, for NFS handles kept across a
@@ -204,10 +178,10 @@ back the same while the image is unchanged. If the image did change, it is what 
 
 **Alternatives.**
 - *Drop only the TOC and text:* saves 18%, where 20,000 images at 256 MiB needs about 90%.
-- *A memory-mapped listing file per library,* the first proposal on #237: names, sizes and times are a
+- *A memory-mapped listing file per library,* the first proposal: names, sizes and times are a
   small part of the memory, so it moves little by itself, and it needs a key covering every image's
   size and mtime, the tags and the output options, and a format. It also needs this path as its
-  fallback when the cache directory isn't writable. It could still help a warm start (#232); that's a
+  fallback when the cache directory isn't writable. It could still help a warm start; that's a
   speed question, unmeasured, and the bound doesn't depend on it.
 - *Strict least-recently-used:* needs a lock on requests answered from memory. The clock order here
   only sets a flag, and a scan that goes through everything once evicts in nearly the same order.
@@ -227,7 +201,7 @@ added but a flag. The count of nodes in `statfs` falls as images are dropped.
 - A closed image that can't be opened again fails the request and is not remembered, so it isn't
   shown as empty to a scanner because of a passing error.
 
-**The memory watch.** Item 3 of the issue. What's counted is the cgroup's anonymous and shared memory
+**The memory watch.** What's counted is the cgroup's anonymous and shared memory
 rather than `memory.current`, which includes the page cache and sits at the limit on any machine that
 has been reading. The order is what costs least first: listings cost a disc read for whoever comes
 back; the cache and decoders cost a reader some decoding; refusing fails one request; a kill fails
@@ -238,22 +212,16 @@ already hurting, and doesn't say how close the kill is.
 under 256 MiB, a second pass read TOCs again. At 3/8, about 1,800 images stay in memory at 256 MiB, close to
 the 2,000 that earlier versions documented as working there. The rest of the limit is for the process, Samba and NFS.
 
-**A race found on CI.** A number looked for along its path could be made and dropped again before it was
+**A race in lookups.** A number looked for along its path could be made and dropped again before it was
 taken, which a client would see as "no such file". A lookup now asks again, up to 16 times, if the image
-is still there: 3 failures in 400 runs of the racing test without that, none in 400 with it.
+is still there.
 
-**The defaults from the limit** (#231, #230). Cache 16 up to 512 MiB (below 256 MiB since #271, below). *Decision:* the maintainers
-set the rule after #230's fix: with the fix, 8 no longer buys a player's safety, so the default is 16 if
+**The defaults from the limit.** Cache 16 up to 512 MiB (below 256 MiB, see the revision below). *Decision:* the project's
+rule after the fix for scans: with the fix, 8 no longer buys a player's safety, so the default is 16 if
 16 holds the player (real time, under 1 s behind) and a scan alone stays within 5 % of 32, otherwise 32
-everywhere. Measured on P-cores of a mobile Core i9, a fresh container per run, 3 runs each, a 6-channel
-WAV player beside whole-file WAV scanners (speed relative to real time, most behind) and a scan alone:
-
-| | 2 cores, 256 MiB: cache 16 / 32 | 4 cores, 512 MiB: cache 16 / 32 |
-|---|---|---|
-| 1 whole-file scanner | 1.00×, 0.36 s / 1.00×, 0.23 s | 1.00×, 0.01 s / 1.00×, 0.01 s |
-| 4 whole-file scanners | 1.00×, 0.50 s / 1.00×, 0.93 s | 1.00×, 0.09 s / 1.00×, 0.27 s |
-| Whole-file WAV scan alone, MB/s | 44.5 / 44.7 | 81.4 / 81.2 |
-| Peak anonymous memory, scan alone, MiB | 38 / 54 | 42 / 58 |
+everywhere. Measured with a 6-channel WAV player beside whole-file WAV scanners and a scan alone, at
+2 cores with 256 MiB and at 4 cores with 512 MiB (table in [notes/design-history.md](notes/design-history.md)):
+the player held real time at 16 in every case, and a scan alone ran as fast as at 32.
 
 Both conditions held, so 16. *Alternatives:* 32 everywhere (no faster alone, about 16 MiB more); 8, the
 earlier default (scans 18 to 28 % slower than 32 with the fix, 2.4 to 2.6 times slower before it, which
@@ -262,12 +230,11 @@ it needed then: without the fix, a player held real time at 8 and fell to 0.34 t
 (71.5 against 81.3 MB/s). Limits above 512 MiB keep 32; they weren't measured. Threads at one per 64 MiB, at least 2: each costs about 3.7 MiB. With no limit, these
 defaults don't change.
 
-**Revised: 16 only below 256 MiB** (#271). The scans above were local. Through Samba and the Linux
+**Revised: 16 only below 256 MiB**. The scans above were local. Through Samba and the Linux
 kernel SMB client, whose concurrent reads arrive out of order, the same rule fails at both limits:
 a whole-file WAV copy alone was 15 % slower at 16 than at 32, and four copies beside a player 18 %;
 on 2 slow cores at 256 MiB beside four copies, the player's worst read was 3.4 s at 16 against
-1.0 s at 32, with 23 % more CPU, because frames were evicted before they were read (3 runs each,
-the player harness of #357). So, by the rule, 32 from 256 MiB up. *Trade-off:* about 16 MiB more
+1.0 s at 32, with 23 % more CPU, because frames were evicted before they were read. So, by the rule, 32 from 256 MiB up. *Trade-off:* about 16 MiB more
 resident (45 against 62 MiB peak in the 256 MiB runs), which the memory watch gives back above
 85 % of the limit. *Not measured:* limits below 256 MiB, which keep 16, and large libraries at
 256 MiB with the larger cache.
@@ -293,14 +260,13 @@ NFS clients and `--tags` found them.
   and the watch trims the heap at the Caches level, at most every 2 s, since a trim holds up every thread
   that allocates.
 
-### Memory: the default cache and the fixed overhead (#150)
+### Memory: the default cache and the fixed overhead
 
-The maintainer asked for lower memory use after 0.3.0: peak RSS under 100 MiB at the default cache and
+The project's target after 0.3.0 was lower memory use: peak RSS under 100 MiB at the default cache and
 under 64 MiB at the smallest, on the import replay, with straight reads and seeks within 5 % of
 0.3.0. Measured on the five bench images (`scripts/import-replay.py`; a 32-thread host):
 
-- **Where the fixed overhead was** (0.3.0, `--cache-mb 8`, WAV import replay, `/proc/PID/smaps`
-  and heaptrack's peak): program and libraries 6 MiB; heap 46 MiB, of which the WAV files'
+- **Where the fixed overhead was** (0.3.0, `--cache-mb 8`, WAV import replay): program and libraries 6 MiB; heap 46 MiB, of which the WAV files'
   headers 23 MiB, PCM converters 14 MiB, DST decoders 4 MiB and the rest (tree, TOCs, seek
   state) about 5 MiB; other anonymous memory under 1 MiB (thread stacks, and the FUSE threads'
   16 MiB receive buffers, almost all untouched). After: heap 8 MiB (converters 2, decoders 2,
@@ -320,16 +286,15 @@ under 64 MiB at the smallest, on the import replay, with straight reads and seek
   has gone unused for 60 s (`IDLE_RELEASE`), the cached frames are dropped, empty slabs
   unmapped, pooled decoders and converters dropped and the heap trimmed (`malloc_trim`).
   After a WAV import and a 300 MB read at the default cache, RSS went from 57 to 11 MiB.
-  The kept heads (#456) stay, the most recently read up to half the cache and at most 32 MiB,
-  in the slabs they are in (#510): a player that re-reads an album's heads at
-  each track start found them gone whenever more than a minute passed between starts, so on a
-  32-bit Atom every start decoded them again (3.5 to 4 s of CPU while the track started). A
+  The kept heads stay, the most recently read up to half the cache and at most 32 MiB,
+  in the slabs they are in: a player that re-reads an album's heads at
+  each track start found them gone whenever more than a minute passed between starts, so every start decoded them again. A
   release for memory pressure still drops everything.
   *Why:* a mount spends most of its life idle between scans and playback. *Why 60 s:* longer
   than any gap between a client's reads; a reader that comes back decodes its next frames
   again (a few ms), and the kernel's page cache usually still holds what it read.
 - **The default `--cache-mb` is 32** (was 256). *Why:* the sweep (8, 16, 32, 64, 128, 256 MiB;
-  [performance](performance.md#cache-size-150)) found 32 the smallest size that costs no more
+  [performance](notes/performance-measurements.md#cache-size-150)) found 32 the smallest size that costs no more
   than 5 % against 256 anywhere. At 16, four parallel readers of one DST image took 10 to 16 %
   longer; at 8, WAV straight reads took 4 to 7 times as long (the fast-reader read-ahead window,
   about 8 MiB of PCM, no longer fits). *Alternatives:* 16 (the earlier NAS recommendation:
@@ -365,7 +330,7 @@ MOUNT/
   walk of its names, whatever its size, and a seek right after a listing finds the image
   open.
 - A file that is not an SACD image is left out, and so is a folder with none below it, sidecars
-  included (#175). The mount's walk of names reads 8 bytes of each `*.iso` (the master TOC
+  included. The mount's walk of names reads 8 bytes of each `*.iso` (the master TOC
   signature, where each sector format puts it) to tell; the image is opened (its TOCs read)
   only when its folder is first listed. *Why at the walk:* the parents of a folder are listed
   before it, so they can only leave it out if the walk knows. *Alternative:* open each image
@@ -388,9 +353,9 @@ MOUNT/
   bytes.
 - `Stereo` and `Multichannel` appear only for areas the disc has.
 - File names come from the track text (title), with `/`, NUL and control characters
-  replaced; a track without a title is `NN - Track NN.dsf` ([#185](#discs-without-text-185)).
+  replaced; a track without a title is `NN - Track NN.dsf` ([#185](#discs-without-text)).
   Duplicates get ` (2)`, ` (3)`.
-- **DSF and WAV files side by side** in the same folder (maintainer decision, #11): `--format dsf`,
+- **DSF and WAV files side by side** in the same folder: `--format dsf`,
   `wav` or `dsf,wav` (the default) selects which appear. *Why:* one mount and one tree, no
   duplicate folders to browse or configure; players and taggers handle two files with the
   same name and different extensions. Listing, `stat` and tag reads cost nothing for the
@@ -409,7 +374,7 @@ shown either: no consumer needs it, and it would add a tag no player uses.
 
 ### Track sizes
 
-A track's file size (#402) comes from its frames in the area TOC (start and duration, which the
+A track's file size comes from its frames in the area TOC (start and duration, which the
 library clamps to the area's play time), so a listing reads no audio. On a damaged,
 truncated or padded image those can claim far more than the image holds, or several tracks
 can cover the same frames. Before an area's files are made (`sacdfs::track_ranges`, with
@@ -435,13 +400,7 @@ can cover the same frames. Before an area's files are made (`sacdfs::track_range
 The listed tracks of an area then share no frame and all end within its play time and
 capacity, so their total stays within one area's worth; a debug assertion and
 `tests/listing_bounds.rs` hold that on the whole corpus. A normal disc's tracks fit and do
-not overlap, and list exactly as before: the corpus lists the same files, with the same
-hashes, but for two images with overlapping tracks (`track-starts-overlap`,
-`track-duration-max`, recorded in `tests/common/mod.rs`) and, with pauses kept, two whose ranges
-with pause overlapped another track or ran past the image's data (`track-starts-reversed`;
-`area-playtime-max`, whose last track was a 16 GB WAV file and no DSF file, and is now
-served without its pause in both). pysacd-extract 0.5.0 writes those overlapping tracks in
-full, as sacdfs 0.6.3 listed them.
+not overlap, and list exactly as before.
 
 **Sectors that hold no data.** An image can be long enough for its TOC while holding no
 audio over much of an area: a hole (a sparse region of the file) or a long run of zero
@@ -456,7 +415,7 @@ a damaged disc change nothing.
   does not report holes (NFS and SMB shares often do not) reports the whole file as data:
   nothing is found and nothing is hidden. That is a safe fallback, not detection; the zero
   sampling below still applies there, since a hole reads as zeros.
-- *Not looked for on a share where they cannot matter (#451).* An NFS 4.2 client sends each
+- *Not looked for on a share where they cannot matter.* An NFS 4.2 client sends each
   `lseek` to the server, one round trip per area listed (471 for a 416-image library). On an
   NFS or SMB share the file's size less the space it uses (`st_blocks`, from the client's
   cached attributes) is the most its holes can be; compression on the server only makes
@@ -486,10 +445,9 @@ a damaged disc change nothing.
   most about 4.6 times the image's size for stereo (a 9408-byte frame per 2048-byte
   sector), 13.8 times for 6 channels, and WAV files at 176.4 kHz about 1.5 times that. A
   hole of any size is found where the file system reports it.
-- *Cost (Ryzen AI Max+ 395, `performance` profile, warm cache, 30 runs):* the whole corpus lists in
-  5.7 ms before and after. A 4 GiB image on btrfs with zstd compression (128 KiB extents)
-  takes 0.8 ms to list against 0.1 ms, nearly all of it the one `SEEK_HOLE` call walking
-  the extents; a 400 MB image with written zeros, which is sampled, 0.2 ms against 0.1 ms.
+- *Cost:* listing stays cheap. The whole corpus lists in 5.7 ms before and after; the worst case measured is
+  a 4 GiB image on btrfs with zstd compression, 0.8 ms against 0.1 ms, nearly all of it the one `SEEK_HOLE`
+  call walking the extents.
 
 ### Flattening (`--flatten`)
 
@@ -518,24 +476,24 @@ Artist/Year - Album/Artist - Album (rip)/Album/disc.iso
   costs the same with and without the option, and listing a folder of collapsed albums opens
   nothing: the collapsed folder (`DirKind::Flat`) opens its image when it is first looked
   into, exactly when the image's own folder would have been. A file that has no SACD master TOC
-  signature is not an image to the walk (#175), so it does not make a chain; one that has the
+  signature is not an image to the walk, so it does not make a chain; one that has the
   signature but fails to open still counts as the chain's image, and its collapsed folder shows
   up with its sidecars only.
-- *Why these rules* (#13): always flattening would change paths for existing users;
+- *Why these rules:* always flattening would change paths for existing users;
   collapsing the top level too would drop the album name of a single-album artist; naming
   folders from the TOC's text is a separate option if ever wanted, since disc titles are
-  often less descriptive than the maintainer's folder names. Deciding from the TOCs
+  often less descriptive than folder names. Deciding from the TOCs
   would mean opening every image at mount, which is the cost the lazy tree exists to avoid; the
-  walk reads only the signature of each (#175).
+  walk reads only the signature of each.
 
-### Sidecar files (#79, #75)
+### Sidecar files
 
-The maintainer's goal for sacdfs (#82, 2026-11-01) is to architect it for reclaiming storage
+The project's goal is to architect sacdfs for reclaiming storage
 space: people delete the DSF files they extracted
 and lose nothing. The first gap was everything else in the album folders. sacdfs showed only
 what it makes from images, so a player reading through it saw no local art (in a real Roon
-test on the maintainer's NAS, Roon fell back to its online art), and a playlist could not live on
-the share (Roon imports playlist entries only from inside the same storage location, #75).
+test, Roon fell back to its online art), and a playlist could not live on
+the share (Roon imports playlist entries only from inside the same storage location).
 
 So sacdfs passes **sidecar files** of SOURCE through, read-only and byte for byte, at their
 relative path (`src/sidecar.rs`, listed by `tree.rs`):
@@ -547,8 +505,8 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   includes macOS's `._folder.jpg`) never pass. The list is applied from left to right
   (`default`, `ext`, `Name/`, `-item`, `none`), so one option widens (`default,cue`), narrows
   (`default,-webp`), replaces (`jpg,png`) or turns it off (`none`, exactly 0.1.0's tree).
-  *Why an allow-list, not "everything that isn't an image":* the maintainer's library keeps the
-  extracted DSF, DFF and FLAC files next to the images (#82 counts them); passed through,
+  *Why an allow-list, not "everything that isn't an image":* a library often keeps the
+  extracted DSF, DFF and FLAC files next to the images; passed through,
   every track would show twice in a player, once as the extract and once as sacdfs's file,
   and logs, `.cue` sheets pointing at files that aren't there, or `Thumbs.db` would ride
   along. Naming what passes keeps the tree predictable, and the option covers the rest.
@@ -567,7 +525,7 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   turns out not to be an SACD image still shows its sidecars, as a source folder would.
   Sidecars don't count as "content" for collapsing (as other files didn't before), so a
   chain collapses exactly as it did.
-- **Identity (#18).** A sidecar file's inode number is a key in its own domain (3) over its
+- **Identity.** A sidecar file's inode number is a key in its own domain (3) over its
   relative path, entry bits 0; a sidecar folder is a directory (domain 1) over its path, so it
   keeps its number if it later holds an image. Both are in `Ids`, the index of names made at
   mount, with their parent directory, so a number from an NFS handle is found again after a
@@ -584,7 +542,7 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
 - **Attributes pass straight through.** Size, blocks, and the access, modification and change
   times are the source file's, read with one `fstatat` when its directory is first listed
   (in parallel, as images are opened). Mode (0444), owner and inode number are sacdfs's, as
-  for every entry. *Why no derived mtime, unlike #64:* a sidecar's bytes are its source's and
+  for every entry. *Why no derived mtime, unlike a track file's, below:* a sidecar's bytes are its source's and
   depend on no option or output version, so its own mtime already moves exactly when its
   bytes do; the generation follows the same two values. *Why read them at listing, not at
   mount:* mounting stays a walk of names (one `read_dir` per folder, which the scan already
@@ -595,30 +553,29 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   is now, for the kernel, with `FOPEN_DIRECT_IO` (no cached pages, reads not cut at the size the
   kernel holds); art as listed is opened without `FOPEN_KEEP_CACHE`, since with a fixed generation
   a replacement of the same size is told by nothing else the kernel compares, and the art is read
-  again at the next look (#628). A network file handle to it
+  again at the next look A network file handle to it
   gets `ESTALE`. *Why:* the kernel retries an open that fails with `ESTALE` once, with a new
   lookup, and a second change of the file in that short time (an in-place rewrite is two: the
   truncate and the write) reached the reader as `ESTALE`; no number of retries makes that
   impossible. A reader of a file being rewritten gets the file's current bytes, as on any file
   system. The re-read shows the new file under the same number with a new generation.
-  *The rule for node numbers (#631):* the kernel is told **one generation per node number for
+  *The rule for node numbers:* the kernel is told **one generation per node number for
   as long as it is told the number at all** (`ART_KERNEL_GENERATION` for sidecar files, whose
   real generation stays in the handles of the network file server). The kernel takes a number
   that comes back with another generation for another file: it marks the old inode bad, and
   readers holding it (an open, an `fstat`, a read, a `close`) get `EIO`, although sacdfs still
-  holds the old file open. Measured on a mount with four readers and a writer replacing a cover
-  every 10 ms for 25 s, 0.8.0 gave 400 to 1,000 `EIO` per mode, also for a replace by rename,
-  and none with the generation fixed. *Cost:* a handle to a replaced cover, taken from a mount
+  holds the old file open. Without this, 0.8.0 gave readers `EIO` while a cover was replaced every 10 ms,
+  and none once the generation was fixed. *Cost:* a handle to a replaced cover, taken from a mount
   re-exported by the kernel's NFS server, no longer goes stale by itself: its open does, until
   the folder is read again, and then it serves the new file. A node whose number carries a new
-  generation by design (a track file whose tag changed, #81; an image replaced) still does the
+  generation by design (a track file whose tag changed; an image replaced) still does the
   kernel's bad-inode handling; a new view that decides its own node numbers must follow the
   rule above or change the number with the content.
 - **Reads** go to the request threads, a `pread` of the source file opened at `open` (one
   descriptor per open file, closed at release), with `FOPEN_KEEP_CACHE`. *Why the request
   threads:* the source may be a network share, and a slow read must not hold up the FUSE
   threads.
-- **Untrusted paths (#67).** Images and every other file are untrusted, and SOURCE can change
+- **Untrusted paths.** Images and every other file are untrusted, and SOURCE can change
   under a mount. Every sidecar is reached from a descriptor of SOURCE, one name at a time,
   with `O_NOFOLLOW` (`openat`), so a directory swapped for a link after the scan cannot lead
   outside. A sidecar that is itself a link is followed once: its target is read
@@ -627,9 +584,9 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   way, so a link to a link, or through a linked folder, is not followed. Links that leave
   are skipped with a warning. Only regular files are served, opened with `O_NONBLOCK` so a
   FIFO put in place cannot hold the open. Nothing under MOUNTPOINT (when it is inside SOURCE)
-  is a sidecar: reading it would be a FUSE request to sacdfs itself, the hang of #56. *Why
+  is a sidecar: reading it would be a FUSE request to sacdfs itself, a hang. *Why
   not `openat2(RESOLVE_BENEATH)`:* it needs Linux 5.6, and the oldest distributions sacdfs
-  supports run 4.18 to 5.4 (#58); it would also follow links into MOUNTPOINT inside SOURCE.
+  supports run 4.18 to 5.4; it would also follow links into MOUNTPOINT inside SOURCE.
   Directory links are never followed, as for images.
 - **NFS export and `readdir`.** Sidecar files are regular files with stable numbers, so the
   kernel NFS server and the container's NFS-Ganesha export them like track files, and their
@@ -640,33 +597,33 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   generations and mtimes are untouched (`tree::tests::nothing_changes_for_images_and_their_files`,
   and the DSF hash gate of 93 tracks on real discs with a sidecar beside them); a directory
   with no sidecar costs nothing more; `--sidecars none` is 0.1.0's tree.
-- **Folder art in the areas (#95).** The image sidecars of an image's folder (the jpg, jpeg,
+- **Folder art in the areas.** The image sidecars of an image's folder (the jpg, jpeg,
   png and webp items, not playlists, `Artwork/` or `Scans/`; `sidecar::is_art`) are also
   listed inside each area folder, after the tracks, as the same node under a second name:
   one inode number, so a library server that walks both sees one image, and an NFS handle
   to it is the sidecar's usual one. *Why:* Lyrion Music Server, MPD (`albumart`) and
   MinimServer look for folder art only in the audio file's own folder, and Plex treated
   `Stereo/` as the album folder (found with real-client tests, 4 of 5 servers). *Why not
-  embed the art in the DSF and WAV tags (the issue's other option):* it changes the audio
-  files' bytes, which must stay identical (#82 requirement 3; the DSF hash gate stays
+  embed the art in the DSF and WAV tags (the other option):* it changes the audio
+  files' bytes, which must stay identical (the DSF hash gate stays
   93/93). *Why the same inode, not a copy:* nothing is stored or made, a changed cover
   changes in both places, and a server that walks both finds one file. *Selection:* it uses
   the `--sidecars` list, so a removed extension is not shown in either place and `none` shows
-  no art; there is no separate option, since the maintainer's wish is that nothing is
-  configured client-side (#95 acceptance) and the list already gives control. *Source of the
+  no art; there is no separate option, since the project's wish is that nothing is
+  configured client-side and the list already gives control. *Source of the
   list:* `Art` holds the image sidecars of the image's folder (with `--flatten`, of the chain,
   as the collapsed folder shows them); images in one folder share it. `nlink` stays 1 (the
   kernel does not need it, and a changing count would need an invalidation).
-  *MPD's name (#148):* MPD's `albumart` finds a cover only in a file named `cover.<ext>`, so
+  *MPD's name:* MPD's `albumart` finds a cover only in a file named `cover.<ext>`, so
   when the art holds no `cover.*` (any case), the area listing adds one more name for the first
   of it (`folder.*`, then `front.*`, then by name) as `cover.<ext>`, with the extension in
   lower case and `jpeg` as `jpg`: the same node again, not a copy, and only in the areas
-  (the album folder is the source's). *Why only when there is no `cover.*`:* the maintainer's own
+  (the album folder is the source's). *Why only when there is no `cover.*`:* the library's own
   cover wins, and a library that already names its covers sees no change. *Alternative:*
   name the art `cover.*` in the source, which a library of thousands cannot be asked to do.
   *Trade-off:* a `Cover.PNG` (other case) counts as a cover and gets no alias, so if MPD matches
   names by case (not tested), it finds no art for it; the file can be renamed.
-- **Re-reading changed folders (#101).** A tree made `watching` (the mount, when SOURCE is a
+- **Re-reading changed folders.** A tree made `watching` (the mount, when SOURCE is a
   directory) re-reads a folder of SOURCE when it is listed or looked up and the folder's
   modification time differs from the one noted at its last reading (`Listing::watch`,
   compared at most once per `REFRESH`, 2 s, so that a busy scanner costs one `stat` per
@@ -690,8 +647,8 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   source folder of its own. *Kernel caches:* the 24-hour `TTL` and cached listings would
   hide all of this, so for a folder that is re-read (and for the names looked up in it)
   entries are remembered for the refresh interval only, and its `readdir` is not cached.
-  An area is re-read too, for its folder art (#95), but its track files keep the 24 hours
-  (#205; with `--tags` their size and time follow the tags file, so they don't).
+  An area is re-read too, for its folder art, but its track files keep the 24 hours
+  (with `--tags` their size and time follow the tags file, so they don't).
   Everything else (the audio, the images' own areas) keeps the 24 hours, and a mount that
   does not watch (a single image as SOURCE) is as before. *Why not inotify or
   `inval_entry` notifications:* inotify does not see changes made by other clients of a
@@ -699,16 +656,16 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   disc under the same name is opened again as a new image when its folder is re-read
   ([Open images](#open-images)). *Not done:* a folder collapsed by `--flatten` that gains a
   second image.
-- **Not done:** embedding art in the DSF and WAV tags (a separate question, #79) and rewriting
-  playlist entries when `--flatten` or `--format` change paths (kept byte for byte, #75).
+- **Not done:** embedding art in the DSF and WAV tags (a separate question) and rewriting
+  playlist entries when `--flatten` or `--format` change paths (kept byte for byte).
 
 ## File identity and NFS export
 
-For the server-side deployment (#17, #18): an NFS client keeps file handles, which hold the
+For the server-side deployment: an NFS client keeps file handles, which hold the
 inode and generation numbers, across server restarts. Numbers handed out in walk order would
 change on every mount, and clients would get `ESTALE` on open files and cached directories
 after every NAS reboot or app update. In the container, NFS-Ganesha's handles must not depend
-on the mount's device number either (`fsid_type = Major64`, #218). *Why that setting:* FUSE
+on the mount's device number either (`fsid_type = Major64`). *Why that setting:* FUSE
 reports no filesystem id, so Ganesha uses the device number, and a new mount can get another
 one. *Alternatives:* `Filesystem_Id` only sets what clients see, not what handles hold; `One64`
 and the others still include the varying minor number; a fixed device number can't be asked of the
@@ -752,8 +709,8 @@ export of one FUSE mount doesn't have; and old clients go stale once on the upgr
   walk order, but a fallback key can change on a later mount if a new path's first key takes
   it. A second area in the same slot (only a hostile image has one) is not shown, rather than
   given a number that is not its own.
-- A passed-through sidecar file (#79) has a key of its own domain over its relative path and
-  entry bits 0; a sidecar folder is a directory ([Sidecar files](#sidecar-files-79-75)).
+- A passed-through sidecar file has a key of its own domain over its relative path and
+  entry bits 0; a sidecar folder is a directory ([Sidecar files](#sidecar-files)).
 - **What changes the numbers:** renaming or moving a folder or image changes its number and
   everything below it. `--flatten` changes only the folders that collapse away. `--format`
   hides files without changing the others'. `--pcm-rate`, `--pcm-cutoff` and `--pcm-gain`
@@ -761,29 +718,29 @@ export of one FUSE mount doesn't have; and old clients go stale once on the upgr
   generations. Adding or removing an image changes no other number, except in the
   collision case above.
 
-**Multichannel album suffix (#97).** The album tag of a multichannel area's DSF and WAV files
-ends in ` (Multichannel)` unless `--no-multichannel-album-suffix`. *Maintainer decision:* multichannel
+**Multichannel album suffix.** The album tag of a multichannel area's DSF and WAV files
+ends in ` (Multichannel)` unless `--no-multichannel-album-suffix`. *Decision:* multichannel
 copies get their own album name in the tags by default, with an option to turn it off.
 *Why:* Navidrome, LMS, MPD and MinimServer all showed a disc's two copies as one album.
-*Sources:* the client tests on #82. *Alternatives:* no change; a separate album-artist or
+*Sources:* the client tests. *Alternatives:* no change; a separate album-artist or
 comment tag (servers group by album name); hiding an area (loses content). *Trade-off:* the
-tag bytes differ from an extract's, which the maintainer allows (only audio must match); the
+tag bytes differ from an extract's, which the project allows (only audio must match); the
 output versions move (DSF 3, WAV 4). The option is a process-wide switch in `dsf.rs`, and
 toggling it does not move mtimes. A tags file's album name wins and gets no suffix
-([Tag layer](#tag-layer-81)).
+([Tag layer](#tag-layer)).
 
 **Generation numbers.** A track file's generation is 32 bits (all the kernel keeps) of a hash
 of its image's sector count and mtime, its format, size and an output version per format, and
 for WAV the full PCM flavour; never 0. A handle to a file whose bytes may have changed then
 fails with `ESTALE` instead of serving other audio. The output versions (`DSF_VERSION`,
 `WAV_VERSION`) are bumped by any change that makes the same track's bytes differ, unless
-the change reaches only some tracks and tells which, as a tags file (#81) and text filled in
-for a disc without it ([#185](#discs-without-text-185)) do.
+the change reaches only some tracks and tells which, as a tags file and text filled in
+for a disc without it ([#185](#discs-without-text)) do.
 Directories have generation 0: they are containers found by name, and a handle to one whose
 content changed should still work (a missing area or file is then not found).
 *Why not the image's file size:* the sector count is the image's size in sectors, already in
 the TOC; together with the mtime it catches any rewrite, without another `stat` per lookup.
-**Modification times (#64).** A track file's bytes depend on more than its image: on the
+**Modification times.** A track file's bytes depend on more than its image: on the
 output version of its format, and for WAV on `--pcm-cutoff` and `--pcm-gain`, which keep the
 file's size. Showing the image's mtime alone, a copy by size and mtime (rsync's default check)
 or a library scanner keyed on mtime would miss such a change. So a file's mtime is its image's
@@ -798,8 +755,8 @@ plus two offsets, in whole seconds:
   `WAV_VERSION`), more than the PCM offsets of one filter. It is the same step as in 0.8.0, so the
   DSF files' times do not move when only the WAV bytes change (0.9.0: `ident::tests::dsf_times_are_those_of_0_8_0`).
 
-A directory shows the newest mtime of what is shown below it (#123), see
-[Directory times](#directory-times-123) below.
+A directory shows the newest mtime of what is shown below it, see
+[Directory times](#directory-times) below.
 
 - *Why derive it, not document "re-copy after changing options":* rsync, Plex, Roon and the
   like rely on mtime and would silently keep stale WAV copies or analyses. Deriving costs
@@ -830,52 +787,49 @@ A directory shows the newest mtime of what is shown below it (#123), see
   tests (`ident::tests::mtime_offsets`, `tree::tests::pcm_options_change_wav_numbers_and_generations_only`)
   and a mount test (`tests/probes.rs`) check this.
 
-### Directory times (#123)
+### Directory times
 
 A directory's mtime is the newest of its source directory's own mtime and the mtimes of
 everything shown below it, at any depth: source directories, sidecar files and folders, and
 each image's track files (its image's mtime moved by the largest offset of the formats shown,
 `ident::newest_offset`, which counts the extra version of a file with filled-in text whether
-the image has such files or not, [#185](#discs-without-text-185)). With an image below, the
+the image has such files or not, [#185](#discs-without-text)). With an image below, the
 other times count one step later too (`ident::FILLED_STEP`), for the same reason. An image's own folder and its area folders show their image's files
 and their folder art. Up to the mount root, then, every directory moves when anything below it
 moves: an output-version bump, new tags (which come with one), a new, removed or changed
 sidecar or image.
 
 - *Why:* Roon (and other scanners that keep a directory's mtime from the last scan) skip a
-  directory whose mtime did not change, and everything below it. Found testing 0.2.0-rc.1 with
-  Roon (#123): an upgrade moved every DSF file's mtime and a new playlist sat next to an image,
-  yet Roon reported nothing, because the directories above them kept their source's mtime. The
-  the maintainers decided to fix it and ship the fix in 0.2.0 (as rc.2).
+  directory whose mtime did not change, and everything below it. After an upgrade moved every DSF
+  file's mtime, or a new playlist sat next to an image, Roon reported nothing, because the
+  directories above them kept their source's mtime.
 - *How, at mount:* the scan `stat`s every image and sidecar it notes (one `stat` each, beside
   the `readdir` it already does; over NFS the attributes usually come with the listing) and keeps
   a `tree::Stamp` per source directory: its own mtime, the newest of the rest, and the newest
   image. The output offset is added when the time is shown, so `--format` and the PCM options
   count without a rescan. No disc is opened for it.
-- *How, while mounted (#101):* every time a directory is re-read, its stamp is passed up to each
+- *How, while mounted:* every time a directory is re-read, its stamp is passed up to each
   ancestor (`Tree::bump`). A change deep in the tree must also surface without anything above
   it being listed, since that is exactly what a scanner skips; so when the root's attributes are
   asked for (a scan starts there), at most once per refresh interval (2 s), `Tree::sweep`
   compares the mtime of every known source directory and sidecar folder (one `stat` each) and
   re-reads only those that changed (their own entries; a new subdirectory in full). A listing
   whose directory's shown mtime moved since it was made is compared with its source at once,
-  not after the refresh interval: in rc.2 the sweep could move a folder's mtime while its
-  re-read was still throttled, and an SMB client, which keeps a listing until the folder's mtime
-  moves, then kept the old listing under the new mtime for good (a new playlist never listed).
+  not after the refresh interval: an SMB client keeps a listing until the folder's mtime
+  moves, so it would otherwise keep the old listing under the new mtime for good (a new playlist never listed).
   Change detection still uses each listing's stored source mtimes, never the shown one.
   A directory's *first* listing compares its source mtime (each directory's of a `--flatten`
   chain) with the one recorded when what it would be listed from was read (the mount's scan,
-  or its parent's re-read), and re-reads it if they differ. In rc.3 a folder not listed since
-  the mount was listed from the scan unchecked, so a sidecar added after the mount never
-  showed in it (the Roon-after-restart case). *Why compare, not always re-read:* one `stat`
+  or its parent's re-read), and re-reads it if they differ. Without it, a folder not listed since the mount would be listed from the scan unchecked, and a sidecar
+  added after the mount would never show in it. *Why compare, not always re-read:* one `stat`
   per folder, against a `readdir` and a `stat` per entry, on a first scan of every folder. *Considered:*
   inotify (not on NFS or SMB sources, which are the NAS case); re-reading a directory's
   descendants on its own `getattr` (the same `stat`s, made many times per scan).
 - *Deterministic, no wall clock:* the time is a maximum of source mtimes and fixed offsets, so a
-  fresh mount of the same source shows the same times (the NFS case, #17). While mounted the
+  fresh mount of the same source shows the same times (the NFS case). While mounted the
   times only move forward; if the newest thing below is deleted, its directory's mtime (when it
   changed) is newer anyway, and a remount shows the new maximum. A file changed in place moves
-  no directory mtime on the source, so the sweep does not see it (#101 does not either); its own
+  no directory mtime on the source, so the sweep does not see it (nor does the re-read); its own
   mtime moves, for a scanner that reads it.
 - *ctime moves with it, generations do not:* the kernel and NFS servers use ctime as the change
   attribute, so clients revalidate a directory's cached listing when it moves. A directory's
@@ -883,7 +837,7 @@ sidecar or image.
 - *`--flatten`:* a collapsed folder shows the newest of its whole chain (the chain's directories
   and sidecars and its one image); a change in any directory of the chain moves it, as its
   source path is the chain's top.
-- *Limits:* a folder gaining its first image is found by its parent's re-read (#101), not the
+- *Limits:* a folder gaining its first image is found by its parent's re-read, not the
   sweep (which knows only folders that held something). An area folder's copy of the folder art
   follows when the area is re-read; the album folder, where the art file is, moves at once.
 - *Cost:* one `stat` per image and sidecar at mount; one `stat` per source directory per sweep
@@ -932,13 +886,13 @@ may unmount decides the list, and `no_new_privs`, which the drop sets, is what l
 *What it does not do:* it is not installed on ARM until it has run on ARM hardware of our own.
 
 **Stopping a busy mount.** On SIGINT, SIGTERM or SIGHUP, a mount that cannot be unmounted (files open,
-or held by an NFS server) is detached (`MNT_DETACH`, or `fusermount3 -u -z`) with a warning (when sacdfs has an unmount helper, which starts with `SYS_ADMIN`, the helper always detaches with `MNT_DETACH`, through an `O_PATH` descriptor it opens at that moment and checks against the identity it recorded when the mount was made (unique mount ID; see `src/unmount_helper.rs`), and the warning is not logged. *Why `MNT_DETACH` only:* the helper's own descriptor holds the mount, so a plain unmount would always be refused as busy, and a stop with files still open has to succeed (#276). *Accepted gap:* between the check and the unmount, replacing the mount takes the right to mount over that path, which is already root);
-sacdfs serves the files still open and exits when the last is closed, or after `--stop-grace` seconds (10; #276), when it exits with the mount already gone from the mount table (never before: it would leave a dead mount; if the detach fails it stays and says so). *Why:* otherwise a
+or held by an NFS server) is detached (`MNT_DETACH`, or `fusermount3 -u -z`) with a warning (when sacdfs has an unmount helper, which starts with `SYS_ADMIN`, the helper always detaches with `MNT_DETACH`, through an `O_PATH` descriptor it opens at that moment and checks against the identity it recorded when the mount was made (unique mount ID; see `src/unmount_helper.rs`), and the warning is not logged. *Why `MNT_DETACH` only:* the helper's own descriptor holds the mount, so a plain unmount would always be refused as busy, and a stop with files still open has to succeed. *Accepted gap:* between the check and the unmount, replacing the mount takes the right to mount over that path, which is already root);
+sacdfs serves the files still open and exits when the last is closed, or after `--stop-grace` seconds (10), when it exits with the mount already gone from the mount table (never before: it would leave a dead mount; if the detach fails it stays and says so). *Why:* otherwise a
 container or service manager waiting for sacdfs to stop would hang until it killed it,
 leaving a dead mount behind; for users other than root, `fusermount3 -u -z` already detaches, so root
 behaves the same.
 
-**Restarting on the same mount point (#51).** A sacdfs stopping (after a signal, or after
+**Restarting on the same mount point.** A sacdfs stopping (after a signal, or after
 `fusermount3 -u` from outside) unmounts or detaches only its own mount, and a new sacdfs never
 mounts over a live FUSE mount. Unmounting goes by path, and nothing else names a mount:
 `umount2` and `fusermount3 -u` act on whatever is on top at the path. Three rules:
@@ -948,41 +902,31 @@ mounts over a live FUSE mount. Unmounting goes by path, and nothing else names a
   ends, and the check meant to skip that when the mount is already gone always passes in
   fuser 0.18.0 (`is_mounted` reads `POLLERR` the wrong way round; fixed in fuser's main branch,
   not released). Every sacdfs unmounted from outside therefore unmounted the path again on
-  its way out, removing a sacdfs mounted there in the meantime. Measured, 200 restarts each,
-  as a user and as root: the new mount was lost in 200 of 200 when the old one was detached
-  from outside (`fusermount3 -u -z`, a file open) and exited after the new one mounted, and in
-  200 of 200 when the old one, unmounted, was held stopped until the new one had mounted.
-  With the fix, 2 of about 5,000 fixed-binary restarts still lost the new mount; that was the
-  device-number reuse of the next rule (#54). This was the failure seen in #51.
+  its way out, removing a sacdfs mounted there in the meantime.
 - On SIGINT, SIGTERM or SIGHUP, sacdfs unmounts (or detaches, if busy) only if the mount on top at
   its path still has its own device number, read from `/proc/self/mountinfo` right after
   mounting, **and** its own FUSE connection is still up (`poll` on a duplicate of its
   `/dev/fuse` descriptor shows no `POLLERR`); otherwise it logs why and leaves the path alone.
-  The same check guards the detach after a failed session. *Why the connection (#54):* the
+  The same check guards the detach after a failed session. *Why the connection:* the
   kernel hands a freed device number (and mount id) to the next mount at once, so after an
-  unmount from outside, a new mount on the same path usually has the old one's number (178 of
-  200 restarts on Linux 7.2). An old sacdfs that got its signal only then (held stopped,
+  unmount from outside, a new mount on the same path usually has the old one's number.
+  An old sacdfs that got its signal only then (held stopped,
   busy, or simply late: a service manager sends SIGTERM and then SIGCONT) saw "its" number on
-  top and unmounted the new mount: 28 of 50 restarts as a user and 13 of 20 as root, every
-  one with the number reused. The kernel aborts a mount's FUSE connection when its superblock
+  top and unmounted the new mount. The kernel aborts a mount's FUSE connection when its superblock
   goes, before the number is freed, so a connection still up means the number read just
   before is this mount's. Both checks ask the file system nothing, so they cannot wait on a
-  stopping session. With it: 0 lost in 200 such restarts, and 0 in a 14,000-iteration
-  restart loop (user and root, 10 stop scenarios, 2,800 of them late-signal).
+  stopping session.
   Rejected: the 64-bit unique mount id (`statmount`/`listmount`, Linux 6.8+), which needs raw
   syscalls and a fallback on older kernels for the same answer; holding an `O_PATH` descriptor
   on the mount to pin its number, which makes a plain `fusermount3 -u` fail as busy.
-  The #53 note that "neither sacdfs logged an unmount" came from runs at the default log
-  level, where "signal N: unmounting" (info) is not shown.
 - A new sacdfs whose mount point is still a live FUSE mount of its user's (the previous one
   has not unmounted yet) waits for it to go, up to 10 s, then fails with "still mounted there
-  after 10 s"; a dead one is cleared at once (below, #57). *Why:* mounted
+  after 10 s"; a dead one is cleared at once (below). *Why:* mounted
   over the old mount, the new one sat inside it. As root, the old one's unmount then removed
-  the new mount instead (189 of 200 restarts started up to 20 ms before the old one was
-  stopped failed); as a user, `fusermount3` refuses to mount over another user mount
-  (`Permission denied`), so the restart failed (183 of 200; 171 of 200 with a file open), and
-  when it raced the old one's detach the new mount went into the detached tree and vanished
-  (seen once). The wait costs one read of
+  the new mount instead; as a user, `fusermount3` refuses to mount over another user mount
+  (`Permission denied`), so the restart failed, and
+  when it raced the old one's detach the new mount went into the detached tree and vanished.
+  The wait costs one read of
   the mount table when the mount point is free.
 
 Considered: unmounting by the mount's identity instead of its path, but Linux has no unmount
@@ -993,7 +937,7 @@ but duplicates fuser's mount code. When fuser releases its fix, `serve` can go b
 `Session::run`. The container is unaffected: sacdfs starts once per container, each start has
 a new mount namespace, and the entry point clears a stale mount first.
 
-**Mount safety (#55, #56, #57).** Three rules about the mount itself, from a review of
+**Mount safety.** Three rules about the mount itself, from a review of
 other FUSE projects' changelogs for problems that recur (libfuse, fuser, rclone, mergerfs,
 gocryptfs, ratarmount and others):
 
@@ -1002,7 +946,7 @@ gocryptfs, ratarmount and others):
   `fusermount3` as `fsname=...` inside its `-o` list without escaping it, so a comma in the
   path ended the name and the rest became options: `Bach, J.S.` failed with "unknown option
   ' J.S.'", and a folder named `x,allow_other` would have applied the option (rclone 1.58.1
-  had the same bug; fuser fixed it in #424, not released). Escaping `\` and `,` as libfuse's
+  had the same bug; fuser has fixed it, not yet released). Escaping `\` and `,` as libfuse's
   `fuse_opt_add_opt_escaped` does is right only on that path: as root, fuser calls mount(2)
   itself with the name as the source argument, which nothing unescapes, so the mount table
   would show the backslashes; and fuser picks the path inside `Session::new` (mount(2) first,
@@ -1010,10 +954,8 @@ gocryptfs, ratarmount and others):
   is right on both paths, keeps the library's path out of a table every user can read, and
   identifies a dead mount as sacdfs's as root too, where the type is plain `fuse` (the
   `sacdfs` subtype is a `fusermount3` option; mounted by a user, the type is `fuse.sacdfs`).
-  The own-mount check (#51) compares device numbers, never the name, so it is unaffected.
-  The source is in the log (`-v`) instead. Tested with SOURCE paths holding `,`, `\`, a space,
-  `,ro`, `,allow_other` and `\,rw`, as a directory and as the image file, as a user and as
-  root.
+  The own-mount check compares device numbers, never the name, so it is unaffected.
+  The source is in the log (`-v`) instead.
 - **Nothing sacdfs reads or writes may be inside its own mount.** It refuses to start, before
   the scan, when the canonical SOURCE is the mount point or lies inside it (`sacdfs X X`,
   `sacdfs X/sub X`), and when an `--index-cache` directory lies inside it; after the scan,
@@ -1033,7 +975,7 @@ gocryptfs, ratarmount and others):
   allow it (libfuse 3.0 dropped the `nonempty` check), a service's mount point may hold a
   placeholder, and refusing it would refuse setups that work; the cases that can hang are
   refused precisely by the rule above. The warning says that the files there are hidden.
-- **A dead mount is cleared at start, quickly** (#57). After sacdfs is killed (SIGKILL, a
+- **A dead mount is cleared at start, quickly** After sacdfs is killed (SIGKILL, a
   crash, the OOM killer), its mount stays, and every access fails with ENOTCONN. A new sacdfs
   waited the full 10 s for it to go and then failed with "already a FUSE mount (another
   sacdfs?)", so a service manager's restart loop never recovered. Now, while the mount point
@@ -1042,7 +984,7 @@ gocryptfs, ratarmount and others):
   `sacdfs`) of the same user (its `user_id=` option) is detached, while it is still the mount
   on top at the path (by device number, as for the signal unmount), and sacdfs mounts; a dead
   mount that isn't sacdfs's, or a FUSE mount of another user, fails at once with what is
-  there. A live mount of this user's is still waited for, up to 10 s (#51), and the message
+  there. A live mount of this user's is still waited for, up to 10 s, and the message
   then says whether it answered. Measured: the restart after SIGKILL mounts in about 10 ms
   (as a user and as root), against 10 s and a failure before. *Why `statfs`, not `stat`:*
   the kernel answers `stat` from its attribute cache (valid for a day) without asking the
@@ -1050,47 +992,42 @@ gocryptfs, ratarmount and others):
   bounded, and in a child process:* on a live mount the probe waits for the server, which
   may never answer (stopped, hung), and that wait cannot be interrupted; a thread would
   break the single-threaded fork of `daemonize` that follows, so the probe runs in a forked
-  child that is killed and left behind if it takes too long. *Why only sacdfs's own:* #51's
+  child that is killed and left behind if it takes too long. *Why only sacdfs's own:* the
   guarantee is that sacdfs never unmounts a mount it doesn't own; a dead mount of another
   file system is reported, not touched. libfuse's `auto_unmount` (a `fusermount3` that stays
   and unmounts when the server dies) was considered: it needs the `fusermount3` path, which
   root doesn't take, and an extra process per mount; clearing at the next start (as mergerfs
   2.42 does) covers both.
-- **The signal handlers are set up before mounting** (#57). *Why:* they were set up after
+- **The signal handlers are set up before mounting.** *Why:* they were set up after
   mounting, so a SIGTERM in between (a service stopped right after starting) killed sacdfs
-  with its mount in place: a dead mount. Measured on `main`, SIGTERMs 0 to 30 ms after the
-  start left a dead mount in 7 of 100 starts; with the fix, 0 of 100 (and 0 of 60 in the
-  test). A signal from just before the mount on is held until the mount exists and then
+  with its mount in place: a dead mount. A signal from just before the mount on is held until the mount exists and then
   unmounts it; one that arrived before sacdfs was about to mount stops it without mounting.
   SIGHUP does what SIGTERM does: sacdfs has nothing to reload, and a foreground sacdfs whose
   terminal closes should not leave a mount behind; the daemon is in its own session, so a
   terminal closing doesn't reach it.
-- **The handlers go in with the signals blocked, before any thread exists** (#334). *Why:*
+- **The handlers go in with the signals blocked, before any thread exists.** *Why:*
   signal-hook installs a handler before it records where the handler sends the signal, and a
   signal that arrives in between is dropped: it neither ends the process nor reaches sacdfs's
-  signal thread. A sacdfs stopped right after its start then mounted and ran on until killed
-  (3 of 200 loaded runs of the mount test, each 60 starts and stops). Blocked, a signal waits
+  signal thread. A sacdfs stopped right after its start then mounted and ran on until killed. Blocked, a signal waits
   and is delivered to the complete handler when the block is lifted (`src/stop_signals.rs`). The
   block holds for the calling thread only, so this runs right after the fork into the
   background, before the first thread: no other thread could take the signal. A signal from
   there to the mount stops sacdfs without mounting (exit 0) instead of killing it.
-  `tests/stop_signals.rs` sends SIGTERM into the registration 2000 times: without the block
-  about 2 % were lost, with it none.
+  `tests/stop_signals.rs` sends SIGTERM into the registration 2000 times and none is lost.
 
 **Cost.** Mounting hashes every source directory and image name once and keeps one map entry
 per directory and image (tens of bytes each). The node table is a hash map by inode number.
 Lookups of files compute their generation (one SHA-256 of about 70 bytes, well under a
-microsecond). Measured in [performance.md](performance.md#mount-listing-and-tag-walk-cost).
-
+microsecond). Measured in [performance.md](notes/performance-measurements.md#mount-listing-and-tag-walk-cost).
 ## DSF files
 
-Since 0.2.0 scarletbook writes the DSF files (`output::Layout`, specification 8, 8.2; #28):
+scarletbook writes the DSF files (`output::Layout`, specification 8, 8.2):
 sacdfs builds a track's layout (`Layout::new` with the TOC, the track's frame range and
 `Format::Dsf`) when its directory is listed, so that the file size is known, and serves every
 read from it: `Layout::positions_for` gives the frames a byte range needs, sacdfs decodes them
 (its own pool and frame cache), and `Layout::fill` writes the bytes, header and tag included.
-sacdfs's own DSF header, block layout, bit reversal and ID3 writer were removed (`dsf.rs` went
-from 539 lines to 144, all of it the options below).
+sacdfs's own DSF header, block layout, bit reversal and ID3 writer were removed; `dsf.rs` holds only the
+options below.
 
 - The file: the DSD chunk (28 bytes), the fmt chunk (52 bytes), the data chunk (12-byte header,
   then audio in 4096-byte blocks per channel, channel after channel, earliest sample in the
@@ -1116,14 +1053,12 @@ from 539 lines to 144, all of it the options below).
   finds none, so the bytes are the same, but for a tags file's track or disc number or date
   holding one: read without it, where the writer, checking the raw value, dropped the number
   and the year in TCOP.
-- **What changed against 0.1** (all 93 real-disc files compared, header and tag): 53 are
-  byte-identical; the other 40 differ only in TCOP, which the library writes as ID3v2.4 asks:
-  the date's year, a space, then the copyright (a stored "Label 2007" becomes "2007 Label
-  2007"); their tag and size grow by 5 bytes. The audio is the same (DSF gate 93/93). The DSF
-  output version moved to 2, so those files' NFS generations and mtimes moved as #64 intends.
-  *Decision (maintainer, #28):* adopt the library's writer, accept the conformant TCOP; preserving
-  Roon play history and avoiding a one-time re-scan are not requirements. *Trade-off:* players and taggers that keyed on the old
-  bytes or mtime see the files as changed once.
+- **What changed against sacdfs 0.1:** the tag differs only in TCOP, which the library writes as ID3v2.4
+  asks: the date's year, a space, then the copyright (a stored "Label 2007" becomes "2007 Label 2007");
+  the tag and size grow by 5 bytes. The audio is the same. The DSF output version moved to 2, so those
+  files' NFS generations and mtimes changed. *Decision:* adopt the library's writer, accept the conformant
+  TCOP; preserving Roon play history and avoiding a one-time re-scan are not requirements. *Trade-off:*
+  players and taggers that keyed on the old bytes or mtime see the files as changed once.
 - **Serving:** the frame cache holds decoded frames as scarletbook gives them (interleaved);
   `fill` gathers each channel's bytes and reverses their bits per read. *Why per read, not
   once at decode as sacdfs did:* one copy of the layout code, and the kernel's page cache
@@ -1142,18 +1077,18 @@ channel mask below, the PCM subformat), padding, the data chunk, and then the ta
 RIFF <size> WAVE   fmt <40>   JUNK <zeros>   data <frames x S x C x 3>   LIST <INFO ...>   id3 <ID3v2.4>
 ```
 
-- **Rate and depth** (maintainer decisions, #11): `--pcm-rate` 176 400 Hz by default, or 88 200 or
+- **Rate and depth**: `--pcm-rate` 176 400 Hz by default, or 88 200 or
   352 800; always 24-bit. *Why 176.4 kHz:* it is DSD64 divided by exactly 16, so the
   conversion needs no fractional resampling (cheapest and cleanest), and it holds the 40 kHz
   band with room for the filter's transition. *Why 24-bit only:* it needs no dither, so the
   output stays deterministic and seekable (a frame's PCM never depends on what was converted
   before it). 44.1 kHz/16-bit would need both.
-- **Filter and level** (maintainer decisions, #11; the converter is #5): band-limited to 40 kHz by
+- **Filter and level**: band-limited to 40 kHz by
   default, 30 kHz with `--pcm-cutoff 30`, following Daniel Weiss.
   `--pcm-cutoff wide` (about 80 kHz) is offered at 176.4 and 352.8 kHz only. *Why the option:*
   Philips listening tests (Nuijten and Reefman, AES paper 5399, 2001) found wideband filters at
   80 or 100 kHz undetected where 50 kHz was detected, and other sources (Reefman and Janssen,
-  Stuart, Craven, JAES 2004) favour a wider channel. *Why not the default:* the maintainer keeps
+  Stuart, Craven, JAES 2004) favour a wider channel. *Why not the default:* the project keeps
   Weiss's 40 kHz, which keeps DSD's ultrasonic noise out of unknown playback chains; the
   listening tests don't answer that concern. *Why refused at 88.2 kHz:* that rate holds
   only up to 44.1 kHz, so sacdfs refuses `wide` with `--pcm-rate 88200` at startup, with a
@@ -1181,20 +1116,19 @@ RIFF <size> WAVE   fmt <40>   JUNK <zeros>   data <frames x S x C x 3>   LIST <I
   (album), ITRK (the track number), ICRD (date), IGNR (the first genre), the first value of the
   same tag items, NUL-terminated, without control characters (C0, DEL, C1), as the
   ID3 writer leaves them out, nor format characters (bidi controls, zero-width characters).
-  **INFO text is Windows-1252 (#444)**, and a field with a character outside it is left out.
+  **INFO text is Windows-1252**, and a field with a character outside it is left out.
   *Why:* INFO declares no encoding; Windows Explorer and Windows Media Player read it in the
   ANSI code page, so the UTF-8 written before showed accented and CJK text as mojibake (Windows
   11, code page 1252). *Alternatives:* ASCII only (loses accented Latin text, which 1252 shows
   right); UTF-8 with the limit documented (keeps the mojibake). *Trade-off:* a CJK, Cyrillic or
   Greek field is missing from INFO, and on a Windows set to another ANSI code page the
   characters 0x80 to 0xFF show as that code page's; the `id3 ` chunk keeps the full text for
-  every other reader. ASCII fields keep their bytes; the WAV output version moved to 5. *Bytes
+  every other reader. ASCII fields keep their bytes. *Bytes
   0x80 to 0x9F:* `›` (U+203A) is 0x9B, which an 8-bit terminal outside UTF-8 mode takes as CSI.
   Kept, as the code page has it: a WAV file's audio holds every byte value anyway, so a raw dump
   of one on such a terminal is never safe, and readers decode the field as text.
   *Why INFO from the items, not from the ID3 frames:*
-  the library has no INFO writer, and built from one `TagSet` the two cannot disagree. The WAV
-  output version moved to 2 with the DSF one (#28): the same 40 files' `id3 ` chunk changed. A chunk with
+  the library has no INFO writer, and built from one `TagSet` the two cannot disagree. A chunk with
   nothing to hold is left out. *Why after the audio:* so that the header, and with it the
   offset of every audio byte, does not depend on the text, as in the DSF files. FFmpeg and
   libsndfile read chunks after the data.
@@ -1203,8 +1137,7 @@ RIFF <size> WAVE   fmt <40>   JUNK <zeros>   data <frames x S x C x 3>   LIST <I
   the kernel reads a FUSE file in whole pages, and the first read of a file asks for up to twice
   the request: 16 KiB for a small read, 256 KiB for the 128 KiB that Python 3.14's buffered
   files read (mutagen, beets). Without padding, the audio would start at byte 68, so a tagger
-  reading the header would make sacdfs locate, decode and convert the track's first frames
-  (measured: 1.1 MB of image reads per file for the first 200 bytes, against 0 with padding),
+  reading the header would make sacdfs locate, decode and convert the track's first frames,
   and the page with the end of the audio would hold the start of the tags. The cost is 256 KiB
   of zeros per file, about 0.05 % of a typical track. The padding takes up the ds64 chunk in
   RF64 files, so the audio offset is the same for both.
@@ -1267,42 +1200,33 @@ A read of `[offset, offset + len)`:
    `b = g x 4096 + d % 4096`, frame `b / 4704`. A read of 128 KiB of stereo covers about 14
    frames.
 3. The frames come from the decoded-frame cache, or are decoded: a scarletbook range cursor
-   gives the positions' frames as stored ([Seeking](#seeking-scarletbooks-28)), and the DST
+   gives the positions' frames as stored ([Seeking](#seeking-scarletbooks)), and the DST
    frames are decoded on the pool while the reading thread goes on demultiplexing.
 4. `Layout::fill` lays the frames out in DSF order, bits reversed, as it copies them, into a
    reply buffer used again by later reads.
 
-*Why frames are decoded in groups, in long batches (#210):* scarletbook's
+*Why frames are decoded in groups, in long batches:* scarletbook's
 `DstDecoder::decode_many` decodes `dst::lanes` frames together on one thread, which is most of
-the difference between a one-thread read through the mount and the library's own: 41 minutes of
-stereo took 45.1 s frame by frame against 33.4 s for the library, and 34.3 s in groups. A batch
+the difference between a one-thread read through the mount and the library's own. A batch
 ends with its slowest job, though, and a group takes longer than a frame, so with many threads
-and short batches grouping made reads slower (4.15 to 4.65 s for 50 minutes of stereo, with
-batches of 75 frames on 32 threads). So a batch is grouped only with at least 6 frames per
-thread (`GROUPS_FROM`; 8 until #493). This replaces 0.4.0's one frame per job, chosen when
-grouping made no measurable difference to all-thread reads with the shorter window.
+and short batches grouping made reads slower. So a batch is grouped only with at least 6 frames per
+thread (`GROUPS_FROM`). One frame per job was the earlier choice, made when grouping made no
+measurable difference to all-thread reads with the shorter window. Numbers:
+[notes/performance-measurements.md](notes/performance-measurements.md).
 
-*Why 6 frames per thread, not 8 (#493):* 6-channel DSF reads come in batches of about 150
-frames. On a 20-thread CPU (i9-13900H) that is 7 per thread, so with 8 they were decoded one by
-one, and scarletbook 0.6.0 decodes a lone 6-channel frame about 11 % slower than 0.5.x (a group
-about as fast). On one thread, groups decode 6 channels 36 % faster than single frames on a
-P-core of that CPU, 27 % on an E-core and 21 % on a Ryzen 9 3950X; a real disc's multichannel
-area now reads 10 % faster on all 20 threads. On the 3950X's 32 threads a batch is 4 or 5
+*Why 6 frames per thread, not 8:* 6-channel DSF reads come in batches of about 150
+frames. On a 20-thread CPU that is 7 per thread, so with 8 they were decoded one by
+one, and a lone 6-channel frame decodes slower than a group (on one thread, groups decode 6 channels 21 to
+36 % faster than single frames on the CPUs measured). On a 32-thread CPU a batch is 4 or 5
 frames per thread and stays ungrouped, which is faster there: grouped it took 13 % longer,
 because the batch ends with its slowest group and two SMT threads per core leave a group little
 to gain. *Alternatives:* 4 or 2 (as fast on the 20-thread CPU, 13 % slower on the 32-thread
 one); choosing by measuring both ways at run time. *Trade-off:* the threshold comes from two
-CPUs and today's batch sizes. In 0.7.0, WAV reads of 6 channels came in batches of about 100
-frames, 4 to 5 per thread on 20 threads, and stayed ungrouped. On main since the decode-ahead
-changes after 0.7.0 they reach the threshold on 20 threads and are grouped: re-measured on the
-i9-13900H (#493), two real discs' multichannel areas read about 3 % faster than 0.6.5 as WAV and
-1 to 2 % faster as DSF, and forcing single frames makes WAV 8 % slower. So no run-time choice is
-needed for the regression. What stays slower is a lone 6-channel frame on a P-core (scarletbook
-0.6.1: 12 % behind 0.5.9 on one thread, scarletbook-rs #378; 0.6.2 and 0.7.0: 7 % behind on the
-i9-13900H P-core and 1 % ahead on its E-core, scarletbook-rs #383), which sacdfs now only
-decodes in short batches.
+CPUs and today's batch sizes. Re-measured with the decode-ahead changes, 6-channel reads on 20 threads
+reach the threshold and are grouped, and are faster than with single frames, so no run-time choice is
+needed.
 
-*Why demultiplexing overlaps decoding (#210):* the thread reading the batch demultiplexes and
+*Why demultiplexing overlaps decoding:* the thread reading the batch demultiplexes and
 hands frames to the pool as it finds them (`in_place_scope`), so the decoder threads no longer
 stand idle while it does. It keeps the open file's cursor until the batch ends, as before, so a
 read of those frames waits for them instead of decoding them twice. *Alternative not taken:*
@@ -1310,14 +1234,14 @@ letting the next batch start while the last one finishes, which takes the batche
 altogether but needs a record of frames in flight. Doubling the window twice more suggests it
 is worth at most about 8 % on all threads.
 
-*Why reply buffers are kept (#210):* a read allocated and zeroed a new buffer of 128 KiB, at
+*Why reply buffers are kept:* a read allocated and zeroed a new buffer of 128 KiB, at
 glibc's mapping threshold. Up to 8 are kept (`READ_BUFFERS`), at most 1 MiB each and given back
 with an idle engine's other memory. *Trade-off:* a buffer holds an earlier read's bytes, so
 whatever `Layout::fill` leaves unwritten is zeroed.
 
-### Seeking: scarletbook's (#28)
+### Seeking: scarletbook's
 
-A read that does not continue an open file's cursor starts a new one, and since 0.2.0 that
+A read that does not continue an open file's cursor starts a new one, and that
 is scarletbook's: every area of a disc keeps a scarletbook seek index (`Disc::enable_seek_index`,
 or one loaded from the persistent seek index below), its seek policy is
 `SeekPolicy::Speculative`, and a cursor is a `TrackCursor` of the frame range the read needs
@@ -1356,13 +1280,12 @@ track starts, with an index of (frame, LSN) points learned from every read) was 
 frames start in increasing frame number order, which is every well-formed disc; on a hostile
 image they can differ, and only a pass of the index from the area's first sector can tell
 (the reading is then *refuted*). sacdfs's locator had the same limit, unlabelled: it too
-started a fresh reading at a sector found by frame numbers. On the image `tests/library_index.rs`
-makes for it (a copy of a corpus image with its stereo area's last 32 audio sectors written again
-near its start), sacdfs 0.1's locator differed from the exact reading at 2 of the ranges it reads,
-and the library's provisional readings differ at 2 and are refuted; sacdfs 0.2 gives the exact
-reading at every one, because the library's search sees the frame numbers decrease, marks the
-reading suspect, and sacdfs reads suspect readings exactly. So the switch is a correctness gain
-as well as one less implementation. On every corpus case, hostile ones included, and on the real
+On the image `tests/library_index.rs` makes for it (a copy of a corpus image with its stereo area's last
+32 audio sectors written again near its start), sacdfs's locator differed from the exact reading at 2 of
+the ranges it reads; with scarletbook, the library's search sees the frame numbers decrease, marks the
+reading suspect, and sacdfs reads suspect readings exactly, so every range is exact. So the switch is a
+correctness gain as well as one less implementation.
+On every corpus case, hostile ones included, and on the real
 discs, every frame read through sacdfs equals the exact reading (`tests/library_index.rs`,
 `tests/corpus.rs`, the DSF gate).
 
@@ -1372,23 +1295,14 @@ discs, every frame read through sacdfs equals the exact reading (`tests/library_
   well-formed disc there is nothing to act on. Were a refuted reading to be served, the frames
   would sit in the frame cache and the kernel's page cache until evicted. A follow-up could run
   verification while idle on local images and then drop those frames (`notify_inval_inode`).
-- *Why not keep the locator:* the maintainer's offload rule (adopt scarletbook when it is exact and
+- *Why not keep the locator:* the project's offload rule (adopt scarletbook when it is exact and
   within 15 % of sacdfs's own code on the measure that matters, here latency); the measurements
   are below. It removes the hardest code sacdfs had (`disc.rs` went from 1 022 lines to 584, 500 fewer in all).
 
-Measured (details: [performance.md](performance.md#seeking-through-scarletbook-020-28)), (a)
-the locator, (b) scarletbook, both on scarletbook 0.5.2:
-
-| | (a) | (b) |
-|---|---|---|
-| cold seek, calls / KiB per seek, real discs | 4.44 / 137 | 3.06 / 132 |
-| warm seek after a remount, calls / KiB | 1.06 / 110 | 1.00 / 84 |
-| cold / warm seek in process, ms | 0.64 / 0.83 | 0.65 / 0.86 |
-| cold seek through the mount, local, ms (plain DSD / DST, page cache) | 0.49 / 1.38 | 0.54 / 1.36 |
-| the same, image evicted | 1.03 / 1.65 | 1.02 / 1.78 |
-| warm seek through the mount, local, evicted | 0.65 / 1.31 | 0.73 / 1.45 |
-| NFS cold seek, first touch, median ms (plain DSD / DST) | 34.4 / 41.0 | 26.3 / 29.6 |
-| NFS cold seek, NAS cache warm (plain DSD / DST) | 2.2 / 3.2 | 2.4 / 2.8 |
+Measured on scarletbook 0.5.2 against the locator (details:
+[performance.md](notes/performance-measurements.md#seeking-through-scarletbook-020-28)): every seek time is within 15 % of
+the locator's, and the calls per seek are fewer or equal everywhere (a cold seek on real discs: 3.06
+calls and 132 KiB with scarletbook, 4.44 and 137 with the locator).
 
 - **Decision: switch.** Every seek time is within 15 % of (a)'s (the worst, a warm seek of an
   evicted image through the mount, +12 %), the calls per seek are fewer or equal everywhere, and
@@ -1405,7 +1319,7 @@ Each image's seek indexes are kept across mounts in a cache directory
 exact checkpoints (`AreaIndex::without_checkpoints`: the seek hints, saved confirmations and the
 TOC fingerprint, a few kilobytes per area), so that a seek after a remount or a reboot near a
 range read before starts at a hint: one call to the image instead of three or four. *Why:*
-client-side mounts (images on NFS or SMB, #20) pay a round trip for every call, plus a disk seek
+client-side mounts (images on NFS or SMB) pay a round trip for every call, plus a disk seek
 on a NAS whose cache does not hold that part of the image. *Why without checkpoints:* they cover
 only stretches read from an area's start, take about 24 bytes per 64 sectors (a few hundred
 kilobytes per area played through) and a whole library's must fit the directory's bound; a
@@ -1443,7 +1357,7 @@ the cache of open files ([Open images](#open-images)) for each call and reads wi
 library's disc, and the clone of its image each cursor reads through, keep one image identity for
 the whole mount, which the cursors and the seek index are bound to. *Why not a file held by the
 library's disc:* a disc is kept for every listed image, so the files would all stay open; the
-cache bounds them and closes idle ones (#26). The disc is opened through the same source, so its
+cache bounds them and closes idle ones. The disc is opened through the same source, so its
 TOC is read through the handle kept for the audio reads (6 to 8 calls, as before).
 
 ## Reading a range of a WAV file
@@ -1464,7 +1378,7 @@ TOC is read through the handle kept for the audio reads (6 to 8 calls, as before
    keyed by (disc, area, position, kind), so `--cache-mb` is one budget for both. The disc
    is its id, which every tree takes from one counter of the process, so that trees sharing
    an engine (a test scanning the source again) never share a key: ids counted per tree gave
-   a second tree's image the first tree's cached audio of another image (#272). *Why one
+   a second tree's image the first tree's cached audio of another image. *Why one
    budget:* a mount that serves only WAV files spends all of it on PCM, and memory stays
    bounded whatever the number of open files. The DSD frames a conversion reads are not
    cached (the PCM frame is what is served again).
@@ -1473,12 +1387,12 @@ TOC is read through the handle kept for the audio reads (6 to 8 calls, as before
 6. **Pipeline.** On a plain DSD area, the request thread demultiplexes frames 16 at a time, and
    each PCM frame is handed to the pool as soon as its next neighbour is
    demultiplexed. (The request thread, not a pool thread, because demultiplexing reads the image:
-   see [A stalled source](#a-stalled-source-63-72).) *Why:* there is no DST decoding there, so demultiplexing (serial) and
-   conversion (parallel) would otherwise take turns; overlapping them took a straight read of
-   a plain DSD stereo area from 3.28 s to 2.90 s. Once the pipeline meets a DST frame, the rest
+   see [A stalled source](#a-stalled-source).) *Why:* there is no DST decoding there, so demultiplexing (serial) and
+   conversion (parallel) would otherwise take turns; overlapping them took about 12 % off a straight
+   read of a plain DSD stereo area. Once the pipeline meets a DST frame, the rest
    of the range is demultiplexed and decoded in one parallel batch first. *Why:* decoding 16
    DST frames at a time left most threads idle and made DST reads 1.8 to 1.9 times DSF's.
-7. **Runs of frames** (#24). Frames of the plain DSD pipeline are converted up to four at a
+7. **Runs of frames**. Frames of the plain DSD pipeline are converted up to four at a
    time, consecutive ones in one job (`Converter::convert_run`, byte-identical to converting
    each alone). *Why:* one job per frame spent much of the conversion's cost on scheduling and
    on each frame's margins; runs of four took a straight WAV read of a plain DSD area 15 %
@@ -1508,22 +1422,20 @@ when the read reaches the middle of the current one; it runs on a request thread
 the open file's demultiplexer, so a read that needs those frames waits for them instead of
 decoding them twice.
 
-- **Window of a fast DSF reader (#210):** for a DSF reader that has read at least 4 MiB at more
+- **Window of a fast DSF reader:** for a DSF reader that has read at least 4 MiB at more
   than 4 times the file's byte rate, 32 frames per decoder thread, at most 1200 and its share of
   a quarter of the cache, at least 150. Fast readers share that quarter equally: those that read in
   the last second and haven't closed. *Why:* the decoder threads wait for each batch's slowest frame,
-  and that wait's share of the time is about the threads over the window. On 32 threads, 50
-  minutes of stereo took 4.14 s at 150 frames and 3.54 s at 890. *Why a quarter of the cache:*
-  frames evicted before they are read are decoded again. A window of 1024 six-channel frames
-  (29 MiB, in a cache that holds 28) made the read take 32 s against 12. *Why shared:* a quarter for each reader let four readers on
-  32 threads fill the cache between them. Counted on a build with counters, over gvfs: of 225,000
-  frames decoded by 0.4.0, none was decoded twice; with a quarter each, 128,000 were decoded again,
-  and four readers took 6.5 s against 3.8 s. Shared, 178 were (3.7 s), and one reader keeps its
-  whole quarter. *Alternatives:* an eighth of the cache for everyone cured that too, but lost
-  most of a single reader's gain (DST stereo 3.2 → 4.1 s, six channels 11.4 → 13.8 s); a larger
-  cache also cures it, at the memory cost. *Trade-off:* a reader's window shrinks at once when
-  another fast reader starts, and it takes up to a second to grow back after one pauses. A WAV reader's
-  window is measured in PCM bytes and isn't shared. *Trade-off of the window itself:* a fast
+  and that wait's share of the time is about the threads over the window (on 32 threads, 890 frames
+  read 50 minutes of stereo about 15 % faster than 150). *Why a quarter of the cache:*
+  frames evicted before they are read are decoded again (a window of 1024 six-channel frames in a
+  cache that holds 28 MiB made a read take 32 s against 12). *Why shared:* a quarter for
+  each reader let four readers on 32 threads fill the cache between them and decode frames again.
+  *Alternatives:* an eighth of the cache for everyone cured that too, but lost
+  most of a single reader's gain; a larger cache also cures it, at the memory cost. *Trade-off:* a
+  reader's window shrinks at once when another fast reader starts, and it takes up to a second to
+  grow back after one pauses. A WAV reader's window is measured in PCM bytes and isn't shared.
+  *Trade-off of the window itself:* a fast
   reader that stops early has decoded up to that window for nothing; a player and a scanner's
   head (the rules below) are not fast readers. *Why 4 MiB, not 16:* over a whole area the first
   16 MiB of each file went at the short window, and 4 MiB is still four times the head a
@@ -1532,11 +1444,11 @@ decoding them twice.
   more than 4 times the file's byte rate (`cp`, a scanner), about 8 MiB of PCM, between 150
   and 600 frames (8 s of stereo at 176.4 kHz, 2 s of six channels at 352.8 kHz). *Why:* a fast
   reader of a plain DSD area used up a 2 s window before the next was ready; the longer window
-  took the same read from 2.90 s to 2.29 s, within the 1.5x target of #6. *Why only for fast
+  took the same read from 2.90 s to 2.29 s, within the 1.5x target. *Why only for fast
   readers:* with it for every reader, four real-time players and a tagger saw reads of up to
   114 ms (target 50 ms), because players then convert in long bursts on the shared pool.
   Bounded in bytes, so that six-channel files at 352.8 kHz don't take 50 MB per reader.
-- **A player goes first (#230).** A reader that, since it last jumped, has read 4 MiB at more
+- **A player goes first.** A reader that, since it last jumped, has read 4 MiB at more
   than 1.5 times the file's byte rate reads for *throughput*; any other that has been reading
   for 0.5 s is a *player* (behind a network client, see the next point). While a player is
   active, readers for throughput give up the
@@ -1545,126 +1457,100 @@ decoding them twice.
   read ahead in slices of 8 frames per decoder thread, waiting up to 50 ms before each for
   players' decoding to finish. With no player they do none of it. *Why:* the cache is least
   recently used, and a player's 2 s of read-ahead waits there for 1 to 2 s, while a scanner
-  at 30 MB/s replaces 32 MiB in a second. The player's frames were evicted before it read
-  them; it converted them again, 4 frames at a time, each behind a scanner's whole window on
-  the decoder threads, and fell 14 s behind in 30 s on 2 cores. A cache of 8 MiB helped,
-  oddly, because no read-ahead survived for anyone, so all readers' work came in small
-  pieces. *Why 0.5 s before a player counts:* every reader looks like a player for its first
-  4 MiB, so a scanner opening its next file made the others wait; on 32 threads, a scan alone
-  was 6 to 16 % slower. *Why a margin:* the kernel's requests arrive slightly out of order,
-  and a frame given up too soon is decoded twice and its stream located anew. *Why bounded
-  waits:* a player may be waiting for a stalled image. *Alternatives:* a cache of 8 MiB
-  (scans 55 to 65 % slower; [deployment](deployment.md)); giving up passed frames alone (in a
-  first run on a loaded machine it fixed one scanner on 2 cores, not four); a per-file decode queue with
-  priorities and a pace cap on scanners (not tried: the first is larger, the second slows a
-  scan with no player). *Trade-off:* beside a player a scanner runs 5 to 13 % slower, and a
-  player's first 0.5 s is not protected.
-- **Readers not yet judged read ahead little beside a player (#363).** While another player
+  at 30 MB/s replaces 32 MiB in a second, so the player's frames were evicted before it read
+  them and it fell behind. *Why 0.5 s before a player counts:* every reader looks like a player
+  for its first 4 MiB, so a scanner opening its next file made the others wait. *Why a margin:*
+  the kernel's requests arrive slightly out of order, and a frame given up too soon is decoded
+  twice. *Why bounded waits:* a player may be waiting for a stalled image. *Alternatives:* a cache
+  of 8 MiB (scans 55 to 65 % slower; [deployment](deployment.md)); giving up passed frames alone
+  (not enough); a per-file decode queue with priorities and a pace cap on scanners (not tried: the
+  first is larger, the second slows a scan with no player). *Trade-off:* beside a player a scanner
+  runs 5 to 13 % slower, and a player's first 0.5 s is not protected.
+- **Readers not yet judged read ahead little beside a player.** While another player
   reads, a reader that is neither a player nor reading for throughput yet (its first 0.5 s)
   reads ahead 16 frames, not 2 s; its own reads are not limited. *Why:* a player that starts
   together with copies can't be told from them then, and each read ahead a player's window, so
   its first reads waited behind about 600 frames of the copies' work (0.4 to 0.9 s on 4 cores,
   on every release). *Trade-off:* a reader's first half second beside a player decodes on
   demand, in pieces.
-- **A reader is judged a player on evidence (#362).** A reader that reads no faster than a
+- **A reader is judged a player on evidence.** A reader that reads no faster than a
   player counts as one only once it has read 4 MiB, or has read for as long as 4 MiB takes at
   1.5 times the file's byte rate (0.9 s for a 6-channel WAV file, 2.6 s for a stereo one, 4 s
   for a stereo DSF file); until then it is not yet judged, as in its first 0.5 s. The time
   counts from its first read of audio, so a player that seeks is judged again at once. *Why:*
   with the small window of the previous point, copies starting beside a player on a busy server
-  read about as fast as the player in their first half second (1.1 to 2.1 times playing time,
-  the player 1.3 with its client's read-ahead; NFS, four 6-channel copies on 2 slow cores). Each
-  then counted as a player with a 2 s window until it reached 4 MiB, a fraction of a second
-  later, and the player beside four of them waited up to 0.4 s, 0.6 to 0.8 s after they
-  started, in every run. *Alternatives:* judging them players with the small window until they
-  have shown their pace (measured the same within the spread); no small window for readers not
+  read about as fast as the player in their first half second, so each counted as a player with
+  a 2 s window until it reached 4 MiB, and the player beside four of them waited up to 0.4 s.
+  *Alternatives:* judging them players with the small window until they
+  have shown their pace (measured the same); no small window for readers not
   yet judged (the stall stayed). *Trade-off:* a player that starts while another plays reads
   ahead 16 frames for up to 4 s instead of 0.5 s, unless its client reads 4 MiB sooner (the
   kernel SMB client fetches its first 4 to 8 MiB at once), and it lets no copy wait for it until
   then.
-- **The pace behind a network client (#271).** A jump, for the pace, is a read more than
+- **The pace behind a network client.** A jump, for the pace, is a read more than
   64 MiB from the furthest byte read so far, and the pace counts the bytes read since, but no
   further than the reader got. A reader one of whose reads has landed more than 2 MiB behind
   the furthest byte read is behind a network client, and so is one whose file a network file
-  server's process opened (#362: Samba's `smbd`, `ganesha.nfsd`, the kernel's `nfsd` or `ksmbd`,
+  server's process opened (Samba's `smbd`, `ganesha.nfsd`, the kernel's `nfsd` or `ksmbd`,
   told by the name of the request's thread group; NFS-Ganesha's reads can arrive in order, and a
   local program with one of those names counts too). The name is looked up once the reader has
-  read 4 MiB, the first time it matters: looked up at every open, its two reads of `/proc` cost about 25
-  microseconds per open and made a scan of short files 10 % slower (#403). Such a reader reads for throughput once
+  read 4 MiB, the first time it matters, because looking it up at every open made a scan of short
+  files 10 % slower. Such a reader reads for throughput once
   it is also 32 MiB ahead of playing time. Until then it is *unsure*: it plays if no player has
   been reading since before it, and otherwise reads for throughput, letting that player go
   first. *Why 64 MiB:* Samba serves the Linux kernel client's 4 MiB reads concurrently, so a
-  straight copy over SMB reaches sacdfs up to 56 MiB out of order (measured). With the
-  sequential gaps below as the test, such a copy kept starting its pace again, counted as a
-  player more than half the time, lost its long read-ahead window and was 8 to 11 % slower than
-  in 0.4.1. *Why counting bytes, no further than it got:* a player that seeks forward less than
+  straight copy over SMB reaches sacdfs up to 56 MiB out of order, and with smaller jumps such a
+  copy kept starting its pace again and lost its long read-ahead window.
+  *Why counting bytes, no further than it got:* a player that seeks forward less than
   64 MiB has not read what it skipped, and a client that reads a range twice has not got
-  further. *Why 32 MiB ahead:* the client reads ahead of the application. The kernel SMB client
-  fetches a player's first 4 to 8 MiB at once and keeps it 8 to 16 MiB ahead, so measured from
-  its start such a player read faster than 1.5 times its rate for its first 3 to 7 s. With only
-  64 MiB jumps (#323, withdrawn), it counted as reading for throughput all that time, and four
-  copies starting 1 s after it stalled it for 0.15 to 1.5 s in 7 of 22 runs. A copy is 32 MiB
-  ahead after 1 to 4 s on four cores, 8 to 13 s on two. *Why an earlier player goes first:* in
-  their first seconds a copy and a player whose client read ahead look the same. Counted as
-  players, the four starting copies still stalled the player beside them in 3 of 16 runs, so a
-  reader that is unsure lets a player that was there before it go first. *Why only behind a
-  client:* through the kernel's FUSE read-ahead a local reader's reads land at most 0.5 MiB
-  behind, and a scanner reading short files locally would be unsure for most of each one.
+  further. *Why 32 MiB ahead:* the client reads ahead of the application: the kernel SMB client
+  fetches a player's first 4 to 8 MiB at once and keeps it 8 to 16 MiB ahead, so such a player
+  read faster than 1.5 times its rate for its first 3 to 7 s. *Why an earlier player goes first:*
+  in their first seconds a copy and a player whose client read ahead look the same. *Why only
+  behind a client:* through the kernel's FUSE read-ahead a local reader's reads land at most
+  0.5 MiB behind, and a scanner reading short files locally would be unsure for most of each one.
   *Trade-off:* behind a network client, a player is not protected until one of its reads
-  lands out of order (about 1.2 s with the kernel SMB client, as in 0.6.0), and one that starts
-  while unsure copies are reading waits for them to get 32 MiB ahead; copies that start
-  together let the first of them play until it is 32 MiB ahead. A local reader that seeks back
-  less than 64 MiB counts as behind a network client from then on, which can only make it more
-  of a player.
-- **On a server too slow for all its readers (#357).** Behind a network client, a reader that
+  lands out of order (about 1.2 s with the kernel SMB client), and one that starts
+  while unsure copies are reading waits for them to get 32 MiB ahead. A local reader that seeks
+  back less than 64 MiB counts as behind a network client from then on, which can only make it
+  more of a player.
+- **On a server too slow for all its readers.** Behind a network client, a reader that
   reads no faster than a player still reads for throughput while a player has been reading since
   before it, until its client *pauses*: a read arrives after none of its reads was in progress
   for 0.5 s. A read is in progress from its arrival, before it waits for a thread, until its
   reply. A player also counts while it waits for a read, and, for who goes first, for 5 s after
-  it was last heard from (the #230 rules lapse after 1 s, as before). *Why:* on a server that cannot decode the copies and a player at
-  real time (four 6-channel copies on 2 slow cores), every reader reads at about the rate the
-  server allows, so pace can't tell a copy from a player. From their first seconds, or from their
-  start, the copies counted as players: the player had no precedence, and five readers each read
-  ahead a player's 2 s window, which a 16 MiB cache could not hold. Frames evicted before they
-  were read were converted again, 62 % of all conversions, and the player's worst read was 3
-  times 0.6.1's. *Why a pause tells them apart:* the kernel SMB client fetches a player's audio
-  in bursts about a second apart, answered in milliseconds when the server keeps up, while a
-  copy's client always has reads outstanding (instrumented runs: no copy paused, the player
-  paused about once every 3 s). *Why a player counts while it waits, and for 5 s:* a player
+  it was last heard from (the rules of *A player goes first* lapse after 1 s). *Why:* on a server
+  that cannot decode the copies and a player at real time, every reader reads at about the rate
+  the server allows, so pace can't tell a copy from a player. *Why a pause tells them apart:* the
+  kernel SMB client fetches a player's audio in bursts about a second apart, while a copy's client
+  always has reads outstanding. *Why a player counts while it waits, and for 5 s:* a player
   stalled for more than a second dropped off the list, so the copies counted as players again
-  and stalled it longer; its requests can also wait in the client or the SMB server, with none
-  at sacdfs. *Why not 5 s for the #230 rules too:* a player served in time is heard from only
-  in bursts about a second apart, and with the rules held between them one copy beside a
-  player on 4 cores was 15 to 20 % slower than on 0.6.2. *Trade-off:* a second player that starts while another plays, on a server too slow
-  for both, reads behind the first until its client pauses; a reader whose client pauses once
-  counts as a player until it jumps; and a copy that starts within 5 s of a player pausing
-  without closing its file lets that player go first if it comes back. Copies served by an NFS
-  server whose reads reach sacdfs in order were not seen as behind a network client until #362,
-  which tells them by the server's process. A server in a PID namespace that sacdfs can't see
-  still isn't: see [the file server's process](#the-file-servers-process-362).
+  and stalled it longer. *Why not 5 s for those rules too:* with the rules held between a player's
+  bursts, one copy beside a player on 4 cores was 15 to 20 % slower. *Trade-off:* a second player
+  that starts while another plays, on a server too slow for both, reads behind the first until its
+  client pauses; a reader whose client pauses once counts as a player until it jumps. A server in
+  a PID namespace that sacdfs can't see is not told by its process: see
+  [the file server's process](#the-file-servers-process).
 - **What counts as sequential:** a read of audio that starts at most 1 MiB after, or 8 MiB
   before, the furthest byte read so far (the kernel sends its read-ahead requests
   concurrently, slightly out of order). Reads of the header or tags never start read-ahead.
 - **Not on the first read of audio.** The first read of an open file that covers audio starts
   no read-ahead; the next one does. *Why:* a tagger walking a WAV file's chunks reads the
   header, then the data chunk's header 256 KiB later, which touches the first frame and looks
-  like a continuing read; with read-ahead there, every tagged file converted seconds of audio
-  (388 MB of image reads and 28 s of CPU for 186 files, against 0.16 s). A player or `cp`
-  sends its next read at once.
-- **Not within the kernel's own read-ahead** (#32): a read that ends within 256 KiB of where
+  like a continuing read; with read-ahead there, every tagged file converted seconds of audio.
+  A player or `cp` sends its next read at once.
+- **Not within the kernel's own read-ahead**: a read that ends within 256 KiB of where
   the first read of audio started starts none. *Why:* on a first read at the start of a file,
   the kernel asks for 128 KiB, then for 128 KiB more in the background, whatever the reader
   asked for, so a tagger reading a DSF file's first 4 KiB gets two "sequential" reads of
   audio. Counting the second made a DSF tag walk read 1.18 MB of the image per file, against
   222 KB.
-- **Not within a scanner's read of the head** (#78): nor does a read that ends within 1 MiB
+- **Not within a scanner's read of the head:** nor does a read that ends within 1 MiB
   of where the first read of audio started (`HEAD_WINDOW`, which holds the 256 KiB above). A
   player's reads go past 1 MiB and start read-ahead there. *Why:* Roon's import reads each
   file's first 768 KiB, 36 KiB at its middle and the tag, then the next file. Read-ahead
   after that head decoded 150 frames (2 s) nobody read and held the decoder threads while
-  the scan moved on. With 12 decoder threads, per 6-channel DST file: sacdfs CPU 141–177 →
-  42–44 ms, the head's reads 15.5–19.2 → 7.1–7.9 ms, the whole file 17.4–21.6 → 10.3–11.1 ms
-  (stereo DST CPU 60–84 → 46–50 ms; plain DSD 2.1–2.5 → 1.2 ms). *Why 1 MiB:* 768 KiB with
+  the scan moved on. *Why 1 MiB:* 768 KiB with
   room for scanners that read a little more. *Trade-off:* a player's first 1 MiB (6 to 8
   reads) is decoded on demand rather than ahead, as its first 256 KiB already was; a
   128 KiB read of 6-channel DST decodes about 5 frames, a few ms. *Alternatives:* stopping
@@ -1672,12 +1558,11 @@ decoding them twice.
   it would already be decoded); decoding only part of the head (the head is decoded once,
   and it is the reads' own frames).
 
-- **The heads and tails that readers read stay in the cache (#456).** The frames a read takes
+- **The heads and tails that readers read stay in the cache.** The frames a read takes
   from a file's first 2 MiB of audio, or its last frame, go to a second LRU list of the frame
   cache, evicted only when no other frame is left, while it holds at most half the cache; past
   that, its least recently read frames go back to the main list as the first to be evicted. A
-  frame decoded again replaces its kept copy. *Why:* a network player (a Zidoo over SMB in the
-  trace) re-reads the heads (1.6 MiB of each 6-channel DSF file, 0.6 MiB of each WAV file) and
+  frame decoded again replaces its kept copy. *Why:* a network player (a Zidoo over SMB) re-reads the heads (1.6 MiB of each 6-channel DSF file, 0.6 MiB of each WAV file) and
   tails of all the album's files each time it starts a track, and waits for them before it reads
   much of the track it plays. The playing track's read-ahead had evicted them, so on a 4-thread
   Atom every start decoded 13 to 15 MB of heads again, 3 to 4 s of its CPU, and the player read
@@ -1687,29 +1572,23 @@ decoding them twice.
   `--cache-mb` (more memory than asked for); keeping them on disk (writes on every scan);
   lowering the priority of the decode-ahead (the CPU is still short: the heads alone need it).
 
-  Three rules keep the heads from costing sequential reads (#456). A kept frame is copied into a
+  Three rules keep the heads from costing sequential reads. A kept frame is copied into a
   slab of the pool that holds heads only. *Why:* a slab is unmapped only when empty, and kept
-  heads, evicted last, held a slot in most slabs; a frame of another length (stereo against
-  6-channel, DSD against PCM) then found no slab to map and evicted the read-ahead of the file
-  being read, so `sha256sum` of every file of two real discs read 1.76 times the image data and
-  took twice as long (4.76 GB in 39.7 s against 2.71 GB in 19.5 s). The copy waits until the
-  pool maps more than half the cache (or an idle release keeps the heads): before that no slab
-  is short, and a mount that reads a few small files, such as a scanner's, never pays the copy
-  (#589). It moves 16 frames at a time under the cache's lock. And a reader that began at
-  the file's start and read on past its head (a copy, a checksum) puts that file's head back
-  among the other frames, as the first to be evicted, and keeps no tail. *Why:* every file such a
-  reader read kept its head, so half the cache held heads no one would re-read, and three such
-  readers at once evicted each other's read-ahead (five discs, DSF and WAV: 19.5 GB against
-  12.7 GB). The #456 player opens its track past the start, so its heads stay. And while any
-  reader past a file's head reads for throughput (a copy or a checksum, by its pace), and for 10 s
-  after, the heads go back among the other frames and none are kept. A probe of a head is read as
-  fast as a copy, so it does not count: the heads the warmer decodes after it must stay. *Why:* after a scan of five discs' heads, the heads of files no one
-  was reading held half the cache, and three checksums read 19.6 GB against 12.9 GB without
-  heads (14.2 GB with a quarter of the room left to heads, 13.1 GB with none). *Trade-off:* a
-  player that plays from byte 0 does not keep its own track's head, and a player starting while
-  a copy runs finds the album's heads only if the copy has not evicted them yet.
+  heads, evicted last, held a slot in most slabs; a frame of another length then found no slab to
+  map and evicted the read-ahead of the file being read. The copy waits until the pool maps more
+  than half the cache (or an idle release keeps the heads): before that no slab is short, and a
+  mount that reads a few small files, such as a scanner's, never pays the copy. It moves 16 frames
+  at a time under the cache's lock. And a reader that began at the file's start and read on past
+  its head (a copy, a checksum) puts that file's head back among the other frames, as the first to
+  be evicted, and keeps no tail. *Why:* every file such a reader read kept its head, so half the
+  cache held heads no one would re-read. The player opens its track past the start, so its heads
+  stay. And while any reader past a file's head reads for throughput, and for 10 s after, the
+  heads go back among the other frames and none are kept. A probe of a head is read as fast as a
+  copy, so it does not count: the heads the warmer decodes after it must stay. *Trade-off:* a
+  player that plays from byte 0 does not keep its own track's head, and a player starting while a
+  copy runs finds the album's heads only if the copy has not evicted them yet.
 
-- **The start of a track is decoded ahead in slices (#481).** A reader whose first read of audio
+- **The start of a track is decoded ahead in slices.** A reader whose first read of audio
   was within the decode-ahead's frames below, and whose reads go on in order past the head
   window above, starts a *start-of-track decode-ahead*: one job that decodes the next frames into the cache, a
   slice at a time (two frames per decoder thread, doubling to 8 per thread), up to 8 s of audio,
@@ -1719,69 +1598,43 @@ decoding them twice.
   the reader jumps or closes, when no read comes for 0.5 s once it is ahead, or on an error;
   the read-ahead then goes on from where it got, and its first window goes in slices too; while
   that window is planned or runs no other is planned, and the next goes in slices too while the
-  reader is within a slice of what is decoded and reads at less than 4 times real time (#456). At
-  most two run at once per mount, and none starts while another reader plays (#363) or without a
+  reader is within a slice of what is decoded and reads at less than 4 times real time. At
+  most two run at once per mount, and none starts while another reader plays or without a
   cache that holds its lead and a slice. *Why:* a player starting a track from stopped reads its
-  first seconds as fast as it can, to fill its buffer. Before, its first 1 MiB was decoded read by
-  read, and then a 2 s window in one batch, which the reads behind it waited for: on two slow cores
-  decoding 6-channel DST at twice real time, a read waited a second, about half a second after
-  playback began, and the first second of reads brought half a second of audio. Playback over SMB
-  glitched for 5 to 7 s from a cold start on a 32-bit Atom NAS, though it held once running and
-  after a pause (#456). Measured: [deployment](deployment.md#starting-playback-on-a-slow-cpu).
-  *Why not only from frame 0 (#456):* a player opens a file several times before it plays it,
-  reading its head (1.5 MiB) and sometimes its tag, and closes it; that head stays in the
-  kernel's page cache (sacdfs keeps the cache across opens), so the reads that reach sacdfs when
-  it plays begin where those probes stopped, 1.5 MiB in, and the decode-ahead never started. A
-  reader whose first read of audio is past the start is past the head only once it has read
-  more than the kernel's first window (256 KiB) and the file's first 1 MiB of audio: a scanner
-  whose head is partly cached still reads within it. A first read past the decode-ahead's end
-  (a seek, or a replay whose first seconds the page cache still holds) starts none.
-  *Why one window in slices at a time after it (#456):* on a 4-thread Atom converting 6-channel
-  DST to WAV at about 1.07 times real time, the player was still right behind the decode-ahead
-  when it ended at a quarter of the cache (5.3 s of audio with 64 MiB). A read halfway through
-  the window in slices planned the next window as usual, decoded in one batch beside it; that
-  batch took the decoder threads and the demultiplexer, and two reads waited about 1 s each for
-  it. *Why the pace:* a copy on a fast CPU is always that close too, and in slices it read a
-  whole 6-channel file 9 % slower; a player filling its buffer on a slow CPU reads no faster than
-  it decodes. *Alternatives:* slicing only for readers not reading for throughput (a player
-  filling its buffer at 1.5 times real time counts as one, and its wait came back on DSF);
-  slicing for a fixed 8 s more (the wait moved to where that ended); letting the decode-ahead go
-  on past its end while the reader is close (it would hold more of the cache than its bound
-  says).
-  *Why a look at the tag is not a jump (#456):* a player may read a DSF file's tag, after the
-  last frame, between its head and the rest. Counted, it moved the reader's place to the end, so
-  no later read was in order: neither the decode-ahead nor any read-ahead ran for that open file.
-  A read of the last frame that jumps there now leaves the reader's place and any running
-  decode-ahead as they were, and is not its first read of audio. *Why a probe's close still stops
-  it:* a player reading the heads of a whole album to show it opens a dozen files as it starts a
-  track; letting their decode-aheads run on would decode up to 8 s of each. What a probe decoded
-  stays in the cache, and the playing open reads it from there (in the trace, its reads of the
-  frames a probe had decoded half a second before were all hits). *Why the tail is not decoded
-  ahead of a tag look:* in the trace, 24 of 237 opens of DSF files read the tail (4 KiB about 400
-  bytes from the end: the last frame, 20 ms each, median) and 61 read the head; decoding the last
-  frame at each head read would have decoded it 37 times for nothing to save 20 ms of a probe.
-  A WAV file's tags follow its audio, so a look at them decodes nothing (0.1 ms).
-  *Why from the reads, not the open:* SMB and NFS servers open files they then only stat, and a
-  scanner opens thousands; the first read comes milliseconds after a player's open. *Why past
-  the head window, not at the first reads:* starting after 256 KiB made a library import (768 KiB
-  heads) cost 1.35 times the CPU with a 16-frame lead, and 4.6 times with a lead of two slices on
-  12 threads; past the head it costs nothing there. *Why slices:* a read waits for its slice, not
-  for a window, and slices of 8 frames per thread still decode at the batch's speed. *Why the
-  lead is lifted while reads wait for it:* bounded by the furthest read, each slice was one read's
-  few frames, and decoding fell to 1.4 times real time. *Why a jump or a close stops it, but not a
-  reader judged to read for throughput:* a local player filling its buffer reads 4 MiB faster
-  than 1.5 times real time and counts as one (`cp` reads its first 8 s in slices, then its long
-  window). *Why the job takes its place when it starts:* a plan can be dropped unrun (`sacdfs
-  verify` reads without read-ahead, and a read the watchdog answered first spawns nothing);
-  reads wait only for a job that runs, and a plan not started within 0.5 s is made again. *Why
-  reads take the demultiplexer first:* its lock is not fair, so a job of slices took it again
-  after each one and a read behind it waited for the whole window; before each slice a job now
-  waits, up to 50 ms, while a read of the file waits for it. *Trade-off:* a scanner that reads
-  more than its head in order decodes up to 32 frames
-  it may not read; a second player starting beside one that plays is not helped; a reader that
-  stops reading without closing holds a request thread for 0.5 s.
+  first seconds as fast as it can, to fill its buffer; decoded read by read and then in one 2 s
+  batch, its first seconds glitched on a slow NAS
+  ([deployment](deployment.md#starting-playback-on-a-slow-cpu)). *Why not only from frame 0:* a
+  player opens a file several times before it plays it, reading its head (1.5 MiB) and closing it;
+  that head stays in the kernel's page cache, so the reads that reach sacdfs when it plays begin
+  where those probes stopped. A reader whose first read of audio is past the start is past the head
+  only once it has read more than the kernel's first window (256 KiB) and the file's first 1 MiB
+  of audio. A first read past the decode-ahead's end starts none. *Why one window in slices at a
+  time after it:* a window decoded in one batch beside a player right behind the decode-ahead took
+  the decoder threads and the demultiplexer, and reads waited for it. *Why the pace:* a copy on a
+  fast CPU is always that close too, and in slices it read a whole 6-channel file 9 % slower.
+  *Alternatives:* slicing only for readers not reading for throughput (a player filling its buffer
+  at 1.5 times real time counts as one, and its wait came back on DSF); slicing for a fixed 8 s
+  more (the wait moved to where that ended); letting the decode-ahead go on past its end while the
+  reader is close (it would hold more of the cache than its bound says). *Why a look at the tag is
+  not a jump:* counted as one, it moved the reader's place to the end, so no later read was in
+  order and no read-ahead ran for that open file. *Why a probe's close still stops it:* a player
+  reading the heads of a whole album opens a dozen files as it starts a track, and what a probe
+  decoded stays in the cache. *Why the tail is not decoded ahead of a tag look:* it would be decoded
+  many times for nothing, to save 20 ms of a probe. *Why from the reads, not the open:* SMB and NFS
+  servers open files they then only stat. *Why past the head window, not at the first reads:*
+  starting after 256 KiB made a library import cost 1.35 to 4.6 times the CPU. *Why slices:* a read
+  waits for its slice, not for a window. *Why the lead is lifted while reads wait for it:* bounded
+  by the furthest read, each slice was one read's few frames and decoding fell to 1.4 times real
+  time. *Why a jump or a close stops it, but not a reader judged to read for throughput:* a local
+  player filling its buffer counts as one (`cp` reads its first 8 s in slices, then its long
+  window). *Why the job takes its place when it starts:* a plan can be dropped unrun, and reads
+  wait only for a job that runs. *Why reads take the demultiplexer first:* its lock is not fair,
+  so a job of slices took it again after each one; before each slice a job now waits, up to 50 ms,
+  while a read of the file waits for it. *Trade-off:* a scanner that reads more than its head in
+  order decodes up to 32 frames it may not read; a second player starting beside one that plays is
+  not helped; a reader that stops reading without closing holds a request thread for 0.5 s.
 
-- **Players' start-up bursts on slow CPUs (#504, #503).** The decision: sacdfs recognises the
+- **Players' start-up bursts on slow CPUs.** The decision: sacdfs recognises the
   situation and responds in general, rather than waiting for one player's log. It measures its
   own decoding speed, per kind of frame (DST for DSF files, DST and conversion for WAV) and
   channel count, from real decodes: the wall time of every batch of 4 frames or more, as a
@@ -1790,69 +1643,59 @@ decoding them twice.
   while it fills its buffer), the machine is *slow* for that file, and:
   - the start-of-track decode-ahead decodes to its end (`--start-burst-secs`, 8 s by default,
     within a quarter of the cache) at once, instead of a slice past the furthest read: from its
-    start for a reader that began past the start (a player's handle after its probe, #456), and
+    start for a reader that began past the start (a player's handle after its probe), and
     once past the file's first 2 MiB of audio (`HEAD_SCAN`) for a reader from the start. It stops
     at a close or a jump as before, or when no read comes for 2 s. It does so only while no other
-    reader has read a file's head in the last second (#512), and drops back to a slice past the
+    reader has read a file's head in the last second, and drops back to a slice past the
     furthest read when one does: a player that re-reads the album's heads as it starts a track and
-    takes turns (its track's next read only after a re-read's reply) gets its track no faster
-    than those re-reads, and on the Atom the run to the end made them 2 to 5 times slower.
-  The heads themselves stay decoded on every machine since #508 (kept heads, above).
+    takes turns gets its track no faster than those re-reads, and the run to the end made them 2
+    to 5 times slower.
+  The heads themselves stay decoded on every machine (kept heads, above).
 
-  On such a slow machine, a folder's heads are also decoded before the first start (#510,
-  `src/warm.rs`): once the audio reads since the mount was last quiet were all of one file, from
+  On such a slow machine, a folder's heads are also decoded before the first start
+  (`src/warm.rs`): once the audio reads since the mount was last quiet were all of one file, from
   its start, past the kernel's read-ahead of a first read (256 KiB) and within its head (2 MiB),
   and the mount then has no read for 2 s, the other files of the same area in the same format have
   their first frames decoded as far as that probe read, one decoder batch (a frame per thread) at
   a time, and kept as heads, the probed file's last so that it is the most recent. Any read stops
   it after the batch in progress, and it does not start again until another probe. It stays within
   the heads an idle release keeps (`FrameCache::heads_budget`), and does nothing while the mount
-  is short of memory. *Why:* the #456 player probes the track it shows as it lists the album, and
+  is short of memory. *Why:* a player probes the track it shows as it lists the album, and
   the user starts playback minutes later; that first start then re-read every other head, all
   misses, about 4.5 s of the Atom's CPU before the track's handle opened. *Why only after quiet,
-  and stop at once:* decoding heads beside a track starting made the player's stalls 0.7 to 1.3 s
-  worse on Atom-speed cores (measurements for #510), so a start within 2 s of the probe is
-  left as it was. *Why one file and past 256 KiB:* library scanners read every file of a folder in
-  turn, and taggers (ffprobe, TagLib, Audio::Scan, MPD's scan) read less than the kernel's first
-  read-ahead; Roon's import also reads the middle of the file, past the head. *Why as far as the
-  probe read:* that is what the same player re-reads of the other files. *Trade-off:* about 3 s of
-  an Atom-speed CPU per album probed and not played, and the heads stay in memory as before.
+  and stop at once:* decoding heads beside a track starting made the player's stalls worse. *Why
+  one file and past 256 KiB:* library scanners read every file of a folder in turn, and taggers
+  read less than the kernel's first read-ahead; Roon's import also reads the middle of the file,
+  past the head. *Why as far as the probe read:* that is what the same player re-reads of the
+  other files. *Trade-off:* about 3 s of an Atom-speed CPU per album probed and not played, and the
+  heads stay in memory as before.
 
-  A listing of a folder of track files warms it the same way, with no probe (#456, 0.7.2): once it
+  A listing of a folder of track files warms it the same way, with no probe: once it
   has been the last such folder listed for 1 s and the mount has had no read for 2 s (or none
   since the mount), every file of the first listed file's area and format has its first 1.5 MiB
-  of audio decoded, in order, within the same budget. A listing of another folder of track files stops it and moves it there;
-  a listing of the same folder again warms it again, which costs nothing for heads still kept.
-  *Cool-down (#593):* a client that keeps switching folders would otherwise keep the CPU on heads
-  while the mount is idle. Each listing that arms the warming again (another folder, or the same
-  one after it was warmed) within 30 s of the last such listing counts as a repeat. From the
-  third arming in a run the folder must stay the last listed for the 1 s settle plus 2 s,
-  doubling at each further repeat up to 32 s; a listing more than 30 s after the last arming
-  starts the count over. So browsing a few albums costs nothing extra, while a client that
+  of audio decoded, in order, within the same budget. A listing of another folder of track files
+  stops it and moves it there; a listing of the same folder again warms it again, which costs
+  nothing for heads still kept. *Cool-down:* a client that keeps switching folders would otherwise
+  keep the CPU on heads while the mount is idle. Each listing that arms the warming again (another
+  folder, or the same one after it was warmed) within 30 s of the last such listing counts as a
+  repeat. From the third arming in a run the folder must stay the last listed for the 1 s settle
+  plus 2 s, doubling at each further repeat up to 32 s; a listing more than 30 s after the last
+  arming starts the count over. So browsing a few albums costs nothing extra, while a client that
   cycles through folders gets at most one warming per 33 s. *Why no setting:* the figures only
   bound background work on an idle mount, and no client has needed another.
   Any read stops it as above. On a machine whose decode speed is not measured yet (no decode
   since the mount) the first batch is four frames, enough to measure it, and warming stops there
-  on a machine at or above the start burst. *Why:* in the reporter's `-vv` log of a start right
-  after opening the album, the player listed the folder (22 s and again 3 s before play) and probed
-  nothing, so the probe rule never fired. On play it read the head and tail of every file, one
-  file at a time, taking turns with its track; each of the 128 KiB re-reads decoded (99 to 193 ms
-  on average per second of the start, up to 600 ms), and for 7.4 s the track got 0.56 to 0.93 s
-  of audio a second, the stutter heard. Waiting a minute in the folder gave a clean start. *Why
-  1.5 MiB:* that player re-reads 12 reads of 128 KiB of each file (1572772 bytes of audio); 12
-  heads of a 6-channel album take about 18 MiB of the heads' budget. *Why settle 1 s:* that
-  player lists the folder's parent and siblings around the folder it shows, within a second, and
-  ends with the one it shows. *Trade-off:* a client that only lists folders, on a slow machine,
-  costs about 1 s of CPU per 6-channel head for the last folder it listed and then stays idle;
-  a library walk warms only the folder it listed last, when it pauses. A start sooner than about
-  the warming time after the listing still gets the heads warmed so far, in the order the player
-  re-reads them. With `--format both` only the format of the folder's first file is warmed.
-  *Measured (stall gate, i686 build on two Atom-family Gracemont cores at 41 to 43 % quota, 3
-  rounds, `zidoo-start-dsf`):* listed 20 s before the start, stalls in the first 15 s went from
-  2.5 to 2.8 s to none, re-reads from 77 to 79 ms to 18 to 21 ms, and the track opened after
-  0.2 s instead of 3.0 to 3.2 s. Started at once after the listing, it is unchanged. Listed 3 s
-  before (about 1 s of warming, one or two heads), the track opened 1.6 s sooner and stalled
-  0.4 to 0.7 s more of the 15 s after it opened, within the gate's margins.
+  on a machine at or above the start burst. *Why:* a player that lists the folder and probes
+  nothing never fires the probe rule; on play it reads the head and tail of every file, one
+  file at a time, taking turns with its track, and each re-read decodes, which is the stutter
+  heard. *Why 1.5 MiB:* that player re-reads 12 reads of 128 KiB of each file (1572772 bytes of
+  audio). *Why settle 1 s:* that player lists the folder's parent and siblings around the folder
+  it shows, within a second, and ends with the one it shows. *Trade-off:* a client that only lists
+  folders, on a slow machine, costs about 1 s of CPU per 6-channel head for the last folder it
+  listed and then stays idle; a library walk warms only the folder it listed last, when it pauses.
+  With `--format both` only the format of the folder's first file is warmed. Listed 20 s before
+  the start, the warming removed the stalls of the first 15 s on two Atom-family cores and the
+  track opened after 0.2 s instead of 3 s; started at once after the listing, it is unchanged.
 
   On any machine, a reader whose reads all end within the file's first 2 MiB gets no read-ahead
   while another file's decode-ahead runs or another reader plays, and a reader from the start of
@@ -1860,60 +1703,38 @@ decoding them twice.
   the other's ends, or once past the head. A reader from the start of a file also gets neither
   within its head while another file's head was read in the last 2 s, by a reader open or
   closed since; and a read whose frames are all in the cache does not wait for the file's
-  decode-ahead.
-  *Why the other heads (#456, round 5):* from its second start on, the user's player re-read the
-  heads one file at a time, each closed before the next opened, and opened its track only after
-  five to seven of them, so no file was starting while most were read. Each re-read past the
-  first 1 MiB started its own decode-ahead and waited for it, about 250 ms per file on the Atom
-  though the kept heads held every frame it read, and each of those decoded 24 frames past the
-  head after its file closed. The track opened 1.5 to 1.9 s after the probe, and once its own read
-  of a kept head waited 2 s behind two such decode-aheads. *Why closed readers count:* the next
-  file is opened 20 to 100 ms after the last one closes. *Why 2 s, not the 1 s of #512:* with the
-  heads not decoded, a file's head took up to 1.4 s on cores held to the Atom's speed, and with
-  1 s the next file's reader started its decode-ahead anyway, early enough to escape the rule
-  for a file starting. A look at a file's tag counts as a read of its head.
-  *Why:* in the user's traces from a 32-bit Atom NAS (#456), the player re-read the heads of an
-  album's 24 files (1.6 MB of each DSF, 0.6 MB of each WAV, and the tag) whenever it started a
-  track. Each head of a file not yet playing started a decode-ahead (decoding up to 3 s of that
-  file's audio until the close) or, beside a playing track, read-ahead of 16 to 150 frames (up to
-  1.5 s of CPU): the 20 refusals marked "another reader plays" in the first trace were all such
-  heads of other files while a track played, correctly refused under #363, and none was the start
-  of a track played. A rescan decoded 11 to 26 MB again (3 to 7 s of the whole CPU) while the
-  track starting needed it (#508 keeps those heads; a mount's first start still decodes each
-  once). *Why measured and not a setting:* the same build runs on
-  desktops that decode 6-channel DST many times faster than it plays and on the Atom at 1.8 times
-  (1.07 for 6-channel WAV); a machine fast enough changes nothing but the head rule, and a
-  measured rate follows the load it is under. *Why 3.5:* the fastest sustained start the player research
-  traced (mpv, 30 s at 3.5 times real time); FFmpeg's `-re` bursts 0.5 s. It is an option because
-  other players' bursts are not measured yet. *Why the decode-ahead goes to its end at once on a
-  slow machine:* a player that fills its buffer faster than the machine decodes waits for every
-  frame not decoded ahead, and in the traces a player busy with its rescan read its track slowly at
-  first and asked for more later, when the decode-ahead had stopped a slice ahead. Measured, it is
-  neutral: replays of the traces and players reading at 3.5 times real time did as well with
-  `--start-burst 0`, since a CPU slower than the player can only serve it at its own speed; the
-  head rule is what saved CPU (16 to 27 % in the replays with re-reads). It stays, bounded, as the
-  place for the burst sizes still being measured on real players. *Why not
-  within the head of a reader from the start:* that is how the rescans and the probes read, and
-  they close a moment later.
-  *Alternatives:* decoding the first seconds of a file at its probe (the probe of the file about
-  to play reads exactly like the rescans of the 23 others; in the traces of an album's start it
-  came 1.7 s and two files before the play handle, and at the next track the play handle came 0.08
-  to 0.4 s after the probe's close, so keeping the probe's decode-ahead going through that gap
-  gains at most that, against up to 8 s of decoding for every head); requiring the longer head
-  before a reader from the start begins its decode-ahead on a slow machine (measured: worse for a
-  DSF probe followed by its play handle, whose first reads the probe's decode-ahead had decoded;
-  audio held after 2 s fell from 3.2 to 2.7 s); keeping decoded heads in a file on disk, so that
-  a mount's first start finds them too (not done: [deployment](deployment.md#starting-playback-on-a-slow-cpu));
-  rules per player.
+  decode-ahead. *Why the other heads:* a player that re-reads the heads one file at a time, each
+  closed before the next opened, opens its track only after five to seven of them, so each re-read
+  past the first 1 MiB started its own decode-ahead and waited for it (about 250 ms per file on the
+  Atom) though the kept heads held every frame it read. *Why closed readers count:* the next file
+  is opened 20 to 100 ms after the last one closes. *Why 2 s, not 1 s:* with 1 s the next file's
+  reader started its decode-ahead anyway. A look at a file's tag counts as a read of its head.
+  *Why measured and not a setting:* the same build runs on desktops that decode 6-channel DST many
+  times faster than it plays and on the Atom at 1.8 times (1.07 for 6-channel WAV); a machine fast
+  enough changes nothing but the head rule, and a measured rate follows the load it is under.
+  *Why 3.5:* the fastest sustained start the player research traced (mpv, 30 s at 3.5 times real
+  time); FFmpeg's `-re` bursts 0.5 s. It is an option because other players' bursts are not
+  measured yet. *Why the decode-ahead goes to its end at once on a slow machine:* a player that
+  fills its buffer faster than the machine decodes waits for every frame not decoded ahead.
+  Measured, it is neutral, since a CPU slower than the player can only serve it at its own speed;
+  the head rule is what saved CPU (16 to 27 % in replays with re-reads). It stays, bounded, as the
+  place for the burst sizes still being measured on real players. *Why not within the head of a
+  reader from the start:* that is how the rescans and the probes read, and they close a moment
+  later. *Alternatives:* decoding the first seconds of a file at its probe (it gains little against
+  up to 8 s of decoding for every head); requiring the longer head before a reader from the start
+  begins its decode-ahead on a slow machine (measured: worse for a DSF probe followed by its play
+  handle); keeping decoded heads in a file on disk, so that a mount's first start finds them too
+  (not done: [deployment](deployment.md#starting-playback-on-a-slow-cpu)); rules per player.
   *Trade-off:* a second player starting beside one that plays reads its first 2 MiB without
-  read-ahead; on a slow machine a reader that reads past 2 MiB and stops without closing has up to 8 s decoded for nothing
-  (it stops after 2 s without reads); the speed is only known after the first decodes, so a
-  mount's first start is served as on a fast machine.
+  read-ahead; on a slow machine a reader that reads past 2 MiB and stops without closing has up to
+  8 s decoded for nothing (it stops after 2 s without reads); the speed is only known after the
+  first decodes, so a mount's first start is served as on a fast machine.
+
 
 **What a DSF header read still costs, and why it stays.** The 256 KiB the kernel reads hold
 the track's first frames (about 28 in stereo), and the first page itself holds 4004 bytes of
 the first frame, so a DSF tag walk reads audio sectors: 3.7 calls to the image per file on
-average, all at the track's start. The options of #32 were measured:
+average, all at the track's start. The options were measured:
 
 - *Answer the header from a cache of track-start audio:* the kernel never asks for the header
   alone. With `max_readahead` at 4, 16 or 64 KiB or the default 128 KiB, it still asked for
@@ -1930,9 +1751,9 @@ average, all at the track's start. The options of #32 were measured:
 - *Accept the rest:* chosen. The WAV files hold no audio in their first 256 KiB (the `JUNK`
   chunk), so their header and tags still read nothing.
 
-**What the kernel sends (#210).** sacdfs asks for 1 MiB of read-ahead (`MAX_READ`), and the kernel
+**What the kernel sends.** sacdfs asks for 1 MiB of read-ahead (`MAX_READ`), and the kernel
 grants the 128 KiB it offered, so reads through the page cache arrive 128 KiB at a time whatever
-the reader asks for: 25 441 of the 25 465 requests of a straight read of a plain DSD area. Only
+the reader asks for. Only
 root can raise it, by the mount's `/sys/class/bdi/*/read_ahead_kb`; that is untested, so nothing
 here recommends it. Other options, measured on a trivial pass-through file system of the same
 bytes, or ruled out:
@@ -1946,7 +1767,7 @@ bytes, or ruled out:
 - *Splice:* fuser 0.18 replies by `writev` and has no way to reply from a pipe, and the kernel would
   copy into the page cache anyway. Not measured.
 
-### The file server's process (#362)
+### The file server's process
 
 A file opened by a network file server's process is behind a network client from its first read
 (above). FUSE gives the process of each request as a number in the PID namespace of the process
@@ -1963,12 +1784,12 @@ that mounted it, and 0 for a process outside that namespace. So:
 - **The container image**, sacdfs with its own Samba and NFS-Ganesha: one namespace, so the
   number resolves.
 
-**Decision:** a reader whose process is 0 is judged by the order of its reads, as before #362.
+**Decision:** a reader whose process is 0 is judged by the order of its reads, as before.
 *Why not count it as behind a network client:* a local player outside the container would be too,
 and then it would read for throughput beside an earlier player until its reads paused, and a
 local scanner would need to get 32 MiB ahead of playing time first. *Trade-off:* copies served by
 an NFS server outside sacdfs's container, whose reads arrive in order, count as players by their
-pace, as on 0.6.3.
+pace.
 
 ## Kernel caching
 
@@ -1979,7 +1800,7 @@ opened with `keep_cache`, and the kernel's page cache serves repeated reads. Rea
 shows), and up to 64 background requests are allowed. The filesystem is mounted `ro`,
 `nodev`, `nosuid`, `noexec`.
 
-**Requests per listing (#205).** Samba serves the share from the mount, and up to 0.4.1 a listing
+**Requests per listing.** Samba serves the share from the mount, and before these changes a listing
 through it cost about three requests per entry: an `ACCESS` for nearly every SMB request (Samba
 changes directory each time), a `LOOKUP` per entry, and the same again 2 s later. Three changes:
 
@@ -1991,35 +1812,33 @@ changes directory each time), a `LOOKUP` per entry, and the same again 2 s later
   entry's attributes and TTL, the same as its `lookup` would, so a server that lists a folder and
   then looks at each entry sends no `LOOKUP` per entry. With `AUTO` the kernel asks for it only
   when lookups follow listings, as libfuse does by default. Art in an area comes with a zero timeout, as from
-  its `lookup` (#235), so the kernel still asks about it each time. A name whose node was just let go of
-  (#237) is left out of that page of the listing, and shows again in the next; short of memory the
+  its `lookup`, so the kernel still asks about it each time. A name whose node was just let go of
+  is left out of that page of the listing, and shows again in the next; short of memory the
   listing fails with `ENOMEM`, as `readdir` does.
 - **Track files keep the 24-hour TTL in an area** even though the area is re-read for its art: the
-  art never changes a track's name, number or attributes. Since #95 every area holding an image has
+  art never changes a track's name, number or attributes. Every area holding an image has
   an art watch, so every track's name was looked up again on any listing more than 2 s after the
   last, which nothing else needed.
 
-*Measured* with the kernel's `fuse:fuse_request_send` tracepoint through the container's Samba 4.24.7
-and the Linux kernel client, 95 images, 2,412 entries: a first `ls -lR` 6,897 requests on 0.4.1 and
-1,765 after, a repeat 30 s later 6,469 and 1,555 ([deployment](deployment.md#what-a-listing-costs-over-smb)).
+Through the container's Samba, a first `ls -lR` over 95 images (2,412 entries) dropped from 6,897 requests to 1,765, and a repeat 30 s later from 6,469 to 1,555 ([deployment](deployment.md#what-a-listing-costs-over-smb)).
 *Left after that:* per folder, an `OPENDIR`/`RELEASEDIR` pair, two listing reads, a `STATFS` from
 Samba's reopening of the folder's path handle, and a `LOOKUP` for a folder that is re-read. Two more
-changes (#205, after 0.5.0):
+changes:
 
 - **The kernel keeps every listing until it changes.** A folder is opened with `FOPEN_CACHE_DIR`, and
   with `FOPEN_KEEP_CACHE` when its listing is still the one an earlier open was told of, so a folder
-  listed again costs an `OPENDIR`/`RELEASEDIR` and no read. Up to 0.5.0 only folders that are never
-  re-read were kept, and since #95 nearly every area is re-read for its art. Each listing remembers
+  listed again costs an `OPENDIR`/`RELEASEDIR` and no read. Before this only folders that are never
+  re-read were kept, and nearly every area is re-read for its art. Each listing remembers
   whether an open has offered it to the kernel. A folder that is re-read is compared with its source
   at the open (at most once per refresh interval, on a request thread, as its listing was), and a
   listing made again is new, so the open drops what the kernel holds and it lists again. *Why this is
   safe:* the kernel fills its cache only after the open, from the folder's current listing, and a
   listing that changes after that is a new one, which the next open sees; whatever the kernel holds at
   an open that keeps came from the listing that open checked. A page of `READDIRPLUS` that left out a
-  name (#237) also makes the next open drop the cache. *Trade-off:* the open of a re-read folder now
+  name also makes the next open drop the cache. *Trade-off:* the open of a re-read folder now
   goes to a request thread instead of being answered on fuser's own; a stalled source then times out
   the open instead of the listing that follows it. *Why not the folder's mtime:* the kernel also drops
-  its copy when the folder's mtime moves, but an area's does not move when its art does (#235).
+  its copy when the folder's mtime moves, but an area's does not move when its art does.
 - **Samba's `STATFS` per folder.** Samba reopens a folder it lists through `/proc/self/fd/N` with
   `openat2(RESOLVE_NO_XDEV)`; the link leads out of `/proc`'s mount, so that always fails with `EXDEV`,
   and before retrying without the flag Samba calls `fstatfs` to see whether the folder is an automount
@@ -2035,7 +1854,7 @@ changes (#205, after 0.5.0):
   kernel client kept a leased folder's listing for as long as it went on using it: a new image did not
   show while its folder was listed every few seconds, and showed after 45 s without a listing. *Trade-off:*
   about 2 % more SMB2 requests from that client for a repeated `ls -lR` (5 % for `find`), none more to
-  sacdfs. *Why not `kernel change notify`, or FUSE invalidations from sacdfs (#325):* Samba breaks a
+  sacdfs. *Why not `kernel change notify`, or FUSE invalidations from sacdfs:* Samba breaks a
   directory lease only for changes made through Samba; inotify answers change-notify requests and never
   breaks a lease, and FUSE has no way to raise inotify for an entry the daemon adds. Tried: with leases
   and `kernel change notify = yes`, the Linux client missed a new image for over 155 s on the sacdfs
@@ -2043,70 +1862,57 @@ changes (#205, after 0.5.0):
   Windows misses it too with leases on, so leases stay off, at the cost of about four folder opens per
   file in a Windows thumbnail pass (#312).
 
-*Measured* with fuser's request log through the container's Samba 4.24.7 (the Linux kernel client in a
-VM, 93 images with their art, 357 folders, 2,484 entries): an `ls -lR` repeated 30 s later costs 2,776
-requests on 0.5.0 and 2,010 now, a stat-only rescan 2,345 and 1,582, with the same names, sizes, times and
-bytes ([deployment](deployment.md#what-a-listing-costs-over-smb)).
+Together these cut an `ls -lR` repeated 30 s later from 2,776 requests to 2,010 and a stat-only rescan from 2,345 to 1,582, with the same names, sizes, times and bytes ([deployment](deployment.md#what-a-listing-costs-over-smb)).
 
 *Not done:* answering `OPENDIR` with `ENOSYS` (the kernel then stops sending `OPENDIR` and `RELEASEDIR`
 for the mount, the last per-folder pair). The kernel would then keep every listing until the folder's
 mtime moved, with nothing to ask sacdfs at the open, and an area's mtime doesn't move when its art does.
-Making it move would change the times every client sees and Roon's rescans follow (#123). The pair is
+Making it move would change the times every client sees and Roon's rescans follow. The pair is
 answered from memory for a folder that is never re-read, and does the refresh check for one that is.
 
 Tests: `tests/probes.rs` `a_listing_repeated_later_asks_for_no_track_again` and
 `a_repeated_listing_comes_from_the_kernel_until_the_folder_changes`.
 
-Art in an area is the exception to the long cache (#235). A listing is made again at most once per
+Art in an area is the exception to the long cache. A listing is made again at most once per
 refresh interval, so for up to that long it can name a file that was replaced or removed, and
-`cover.jpg` (an alias of whichever image is picked, #148) can stand for a file that has just gone.
+`cover.jpg` (an alias of whichever image is picked) can stand for a file that has just gone.
 A lookup of such a name therefore compares the source file with what was listed (one `fstatat`); if
-it changed, or an open finds it changed (served as it is now, #628) or gone (a file gone since the
+it changed, or an open finds it changed (served as it is now) or gone (a file gone since the
 kernel was told of it is `ESTALE`, so the kernel looks the name up again), a counter moves and every area reads its art again
 at its next look, whatever its directory's time. Replies for these names carry a zero timeout, so the
 kernel asks again each time and never keeps a number whose file is gone. *Why not keep the old
-inode for `cover.jpg`:* the alias is the same node as the image's other name (the same inode, #148),
+inode for `cover.jpg`:* the alias is the same node as the image's other name (the same inode),
 and a second, stable inode would break that. *Why not serve the old bytes:* once a file is replaced
 there is nothing to read them from, and the sizes the kernel holds would clip the new bytes.
 *Cost:* one extra `LOOKUP` and `fstatat` per access to an art file in an area.
 
-Two kinds of probe are answered so that the kernel stops asking (#61):
+Two kinds of probe are answered so that the kernel stops asking:
 
 - **Missing names** get a negative entry (inode 0, cached for the same 24 hours) instead of
   `ENOENT`. Players, file managers and SMB clients look for `cover.jpg`, `folder.jpg`,
   `desktop.ini` and the like in every folder, again and again; the kernel now answers the
   repeats itself. *Why it is safe:* a directory's listing is made once per mount and never
-  changes, so a name missing from it stays missing (except in a folder that is re-read, #101, whose entries are remembered for the refresh interval only). Lookups of `.` and `..` (the NFS export
+  changes, so a name missing from it stays missing (except in a folder that is re-read, whose entries are remembered for the refresh interval only). Lookups of `.` and `..` (the NFS export
   code's) still fail with `ENOENT` when the inode is unknown, so a handle to something gone
-  still gets `ESTALE`. Measured with fuser's request log on a 24-track area: three `stat`s of
-  each of four missing names sent 3 `LOOKUP`s each before, 1 after.
-- **Extended attributes (#61, #174):** `getxattr` answers `ENOSYS` and `listxattr` an empty
+  still gets `ESTALE`.
+- **Extended attributes:** `getxattr` answers `ENOSYS` and `listxattr` an empty
   list, at once, without touching the tree. The kernel remembers `ENOSYS` for the whole mount
   and answers every later `getxattr` itself, with `EOPNOTSUPP`: one request in all. An empty
   list is an answer about one file, so each `listxattr` reaches sacdfs: one per entry of an
-  `ls -l`, about 4 µs each (10 runs of `ls -lR` over the corpus's 1245 entries: 27 ms against
-  22 ms, debug build).
+  `ls -l`, about 4 µs each.
   - *Why not `ENOSYS` for `listxattr` too, as from 0.1.1 to 0.4.0-rc.3:* NFS-Ganesha forwards
     an NFSv4.2 client's `LISTXATTRS` to the mount, turns `EOPNOTSUPP` into `NFS4ERR_NOTSUPP`,
     and the Linux NFS client returns that as its kernel-internal `ENOTSUPP` (524), which `ls`
-    printed as "Unknown error 524" for every entry of `ls -l` and `getfattr -d` (#174). With
+    printed as "Unknown error 524" for every entry of `ls -l` and `getfattr -d`. With
     an empty list, Ganesha answers `LISTXATTRS` with an empty list. `security.selinux` is not
     involved: the client's own security module answers it, locally and over NFS.
   - *Why not `ENODATA` for `getxattr`, as in 0.4.0-rc.4:* like the empty list, it is an
-    answer about one file, and Samba asks on its open and ACL paths for every file. A Roon
-    force rescan through the container's Samba, counted with fuser's request log, sent
-    21,767 `GETXATTR` on rc.4 (19,483 for `security.capability`, about 3.4 per file, and
-    1,142 each for `system.posix_acl_access` and `system.posix_acl_default`), 35,892
-    requests in all, against 0 `GETXATTR` and 14,970 in all on rc.3; an hour with no scan
-    still sent 1,314. `LISTXATTR` stayed at 0 on both. On the corpus, `getfattr -n` on every
-    file sends one `GETXATTR` per call with `ENODATA` (914 for `security.capability`, 1245
-    for `user.x` each pass) and 1 in all with `ENOSYS`. A local `smbclient` listing and read
-    did not show this: it does not take those paths.
+    answer about one file, and Samba asks on its open and ACL paths for every file. A Roon force rescan through the container's Samba sent 21,767 `GETXATTR` with `ENODATA` and 35,892 requests in all, against 0 and 14,970 with `ENOSYS`.
   - *Why not configure Ganesha instead:* Ganesha 9.16 (the image's) has no setting that stops
     it advertising or forwarding xattrs for an FSAL_VFS export (its export options cover ACLs
     and security labels only), and dropping NFSv4.2 would break the documented `vers=4.2`
     mount.
-  - *POSIX ACLs (#439):* sacdfs asks for `FUSE_POSIX_ACL` at `init`, so the kernel answers
+  - *POSIX ACLs:* sacdfs asks for `FUSE_POSIX_ACL` at `init`, so the kernel answers
     `system.posix_acl_access` and `system.posix_acl_default` with `ENODATA` ("no ACL"), on
     6.1 as on current kernels. NFS-Ganesha's FSAL_VFS, built with POSIX ACL support as in the
     image, reads the access ACL, and a directory's default ACL, of every object whose
@@ -2131,26 +1937,24 @@ Two kinds of probe are answered so that the kernel stops asking (#61):
   - *Known limit:* a named lookup over NFS (`getfattr -n user.x`) still gets
     `NFS4ERR_NOTSUPP` and prints "Unknown error 524"; locally it says "Operation not
     supported". `ls -l`, `getfattr -d` and file reads over NFS print no error.
-  - *Measured* with fuser's request log on the corpus (914 files, 331 folders): a `stat` and
-    `open` of every file, twice, sends no xattr request; `ls -lR` and `getfattr -R -d` send
-    1245 `LISTXATTR` each and no `GETXATTR`. Tests: `tests/probes.rs` checks at most one
+  - Tests: `tests/probes.rs` checks at most one
     `GETXATTR` for a mount (two `ls -l` and `getfattr -n` of two names on every file, twice);
     the CI share test runs `ls -lR` over SMB and NFS and `getfattr -R -d` over NFS, and fails
     on any error line.
 
-**Filesystem size (#62, #217).** `statfs` reports the total size of the image files found at mount,
+**Filesystem size.** `statfs` reports the total size of the image files found at mount,
 all of it used (0 free, 0 available), the number of entries made so far as inodes, and 0 free
 inodes. With no images (or none readable) it reports the size of the filesystem holding SOURCE,
 read again at most once a minute on a request thread, so a stalled source never holds up a `statfs`
-reply. *Why not 0:* `df` showed a 0-byte filesystem before #62, and SMB clients were told 0
-bytes total and free, which some treat as a broken share. *Why the images' total (#217):* it is
+reply. *Why not 0:* `df` showed a 0-byte filesystem before this, and SMB clients were told 0
+bytes total and free, which some treat as a broken share. *Why the images' total:* it is
 what the share holds. It used to be the source filesystem's capacity, which said 45.9 TB against 3.12
 TB of listed files, and looked like a huge full disk. It takes one `stat` per image at mount, just
 after the scan has done the same. *Why not the sum of the files' sizes:* the tree is made lazily, so
 it is known only for the folders listed so far; it would grow while a client browses, and opening every
 image at mount to know it costs a TOC read per image. *Why 0 free, not the source's real free
 space:* the same as ISO 9660 and squashfs report; nothing can be written, and a non-zero value would
-say otherwise. Roon and Plex have run with 0 free since #62, and whether they care about a
+say otherwise. Roon and Plex have run with 0 free, and whether they care about a
 non-zero value hasn't been tested, so this keeps what has been run. Measured with the real free space:
 `df` showed 58 % used and clients a normal disk, and writes were refused all the same.
 *Trade-off:* images added later count from the next mount, because counting them would mean walking the
@@ -2158,7 +1962,7 @@ source each time; and 100 % used remains, though it's the convention for read-on
 comes from `nix` (MIT, already a dependency of fuser, with the same `fs` feature), not `libc`: sacdfs
 keeps `unsafe` to its daemonising code.
 
-**Read-only attribute (#217).** The container's Samba has `map readonly = yes`, so each file and folder
+**Read-only attribute.** The container's Samba has `map readonly = yes`, so each file and folder
 carries the DOS read-only attribute, worked out from its mode with no extra request to sacdfs. *Why:*
 the share is read-only and gvfs's `can-write` comes only from this attribute. The volume was already flagged
 `FILE_READ_ONLY_VOLUME` (from the read-only FUSE mount), which gvfs can't see, as libsmbclient doesn't pass it on.
@@ -2166,13 +1970,13 @@ the share is read-only and gvfs's `can-write` comes only from this attribute. Th
 result on a mount with no write bits. *Trade-off:* folders get it too, as Samba can't separate them; a
 plain `cp` on the Linux client keeps the missing write bit; and Windows and macOS haven't been tested.
 
-## The core and its front ends (#22, piece A)
+## The core and its front ends
 
 sacdfs is split in two: a **core** that knows nothing of FUSE, and a **front end** per platform that
 takes requests from the operating system and hands them to the core. When the split was made the only
 front end was Linux FUSE (fuser). The split is the first step of native macOS and Windows support
 ([#22](https://github.com/dsd-toolbox/sacdfs/issues/22)): a WinFsp front end (Windows, piece B) and a
-local NFS front end (macOS, piece C, #420) call the same core, and the core's tests cover all of
+local NFS front end (macOS, piece C) call the same core, and the core's tests cover all of
 them. *Why split first:* the tree, attributes, reads, caching, PCM, tags and the lookup worker were
 never Linux-specific, but the code that answers requests mixed them with fuser's types, so a second
 front end would have copied it. *No behaviour change:* the Linux mount answers every request as
@@ -2187,7 +1991,7 @@ these requests, by inode number:
 | Request | Answer |
 |---|---|
 | `lookup(parent, name)` | `Lookup::Found` (TTL, attributes, generation) or `Lookup::Missing` (a negative entry and how long it holds) |
-| `getattr(ino, fh)` | TTL and attributes; a file open since its image was removed is answered from its handle (#153) |
+| `getattr(ino, fh)` | TTL and attributes; a file open since its image was removed is answered from its handle |
 | `open(ino)` | a file handle (a `u64`) |
 | `read(ino, fh, offset, size)` | the bytes, fewer only at the end of the file |
 | `release(fh)` | closes the handle |
@@ -2209,8 +2013,7 @@ WinFsp).
 Also in the core, unchanged: the tree (`tree`, `names`, `ident`, `sidecar`), reading (`track`,
 `engine`, `dsf`, `wav`, `pcm`, `disc`, `handles`, `index_cache`), tags and lookups (`tags`,
 `lookup`), memory (`memory`), the request pools (`vfs::Workers`), the watchdog (`watchdog`, whose
-replies are now any `Fail`, not fuser's types) and the hung-image read cap (`vfs::ImageReads`,
-#241).
+replies are now any `Fail`, not fuser's types) and the hung-image read cap (`vfs::ImageReads`).
 
 ### What stays in the Linux front end
 
@@ -2219,17 +2022,17 @@ replies are now any `Fail`, not fuser's types) and the hung-image read cap (`vfs
 - the `Filesystem` callbacks, each a few lines that convert fuser's types and call `Volume`;
 - `INIT`: `max_readahead`, `max_background`, `readdirplus`, export support;
 - the FUSE caching flags: `FOPEN_KEEP_CACHE` on files, `FOPEN_CACHE_DIR` on folders;
-- extended attributes: `getxattr` answers `ENOSYS` and `listxattr` an empty list (#174), a
+- extended attributes: `getxattr` answers `ENOSYS` and `listxattr` an empty list, a
   policy about how the Linux kernel and Samba behave;
 - the decoding of open flags (a write open is `ReadOnly`) and access masks;
 - the mount: options, `allow_other`, the mount helper checks (`startup`), the daemon (fork,
   `setsid`, the readiness pipe, `sd_notify`), signals, unmounting and detaching, the mount table
-  checks (#51, #54) and the stop grace (#276).
+  checks and the stop grace.
 
 ### Decisions for the other front ends
 
 These are decided now, so that pieces B and C fit the API rather than change it. Each follows a
-pitfall in #22.
+pitfall in [#22](https://github.com/dsd-toolbox/sacdfs/issues/22).
 
 - **Handles.** The core hands out a `u64` per open file, never reused while the mount runs, and
   identifies files and folders by inode number. A front end with per-open contexts (WinFsp's
@@ -2244,7 +2047,7 @@ pitfall in #22.
   must answer before they return (WinFsp, and the libfuse API under FUSE-T) waits for its reply
   on a one-shot channel; one that can answer later (WinFsp's `STATUS_PENDING` for reads) passes
   its own reply. A reply dropped without an answer must answer `Io`, as fuser's do, so that a
-  request whose job never ran is not left open. *Why:* the stall protections (#63, #72, #241) are about the source, not the
+  request whose job never ran is not left open. *Why:* the stall protections are about the source, not the
   kernel interface, and would otherwise be rebuilt per platform.
 - **Names: case and normalisation.** The core stays case-sensitive and byte-exact, and serves
   names precomposed (NFC), as on Linux today. Windows (case-insensitive de-duplication, reserved
@@ -2267,7 +2070,7 @@ pitfall in #22.
 - **Owners.** `Attr` carries the uid and gid given at construction; WinFsp maps them to its
   own security descriptor.
 
-### The platform layer (#419, #420)
+### The platform layer
 
 What differs between operating systems is in one module, `sacdfs::platform`. The rest of the
 core calls its functions and has no `cfg` of its own for them. Each function means the same on
@@ -2290,7 +2093,7 @@ Where a system has no equivalent yet, the function documents its fallback and ne
 | `open_regular` (images, `verify`) | `O_NONBLOCK` open, `fstat`, then blocking again | same | open, then the regular-file check |
 | `Dir`, `open_root`, `open_dir_at`, `stat_at`, `open_file_at`, `read_link_at` (sidecars) | `openat` from an `O_PATH` descriptor | a read-only descriptor (no `O_PATH`) | by path, checking each folder for a reparse point; not race-free like `openat` |
 | `next_hole`, `next_data` (sparse areas) | `SEEK_HOLE`, `SEEK_DATA` | same | `FSCTL_QUERY_ALLOCATED_RANGES` |
-| `hole_bound` (holes on a share, #451) | NFS or SMB by `fstatfs` (once per device): size less `st_blocks` | NFS or SMB by `f_fstypename` | none (holes always looked for) |
+| `hole_bound` (holes on a share) | NFS or SMB by `fstatfs` (once per device): size less `st_blocks` | NFS or SMB by `f_fstypename` | none (holes always looked for) |
 | `fs_size` (`statfs` without images) | `statvfs` | same, with a 32-bit `fsblkcnt_t` | `GetDiskFreeSpaceExW`'s total, in 4096-byte blocks |
 | `lower_thread_priority` (lookup worker) | nice 19, idle I/O class | `PRIO_DARWIN_BG` | `THREAD_MODE_BACKGROUND_BEGIN` |
 | `cache_home` (seek index default) | `$XDG_CACHE_HOME`, else `~/.cache` | same | `%LOCALAPPDATA%` |
@@ -2298,11 +2101,11 @@ Where a system has no equivalent yet, the function documents its fallback and ne
 | `writable` (`--musicbrainz`'s tags folder) | `access(W_OK)` | same | the folder isn't read-only |
 | `sacdfs_mounts` (`verify` refuses extracts on a mount) | FUSE mounts named `sacdfs` in `/proc/self/mountinfo` | none found yet | none found yet |
 | `fd_dir` (`verify --report /dev/stdout`) | `/proc/PID/fd` | `/dev/fd` | none: a report path is always a file |
-| `process_name` (network-server pacing, #362) | `/proc/PID/status` and `comm` | none: the read order alone tells | none: the read order alone tells |
+| `process_name` (network-server pacing) | `/proc/PID/status` and `comm` | none: the read order alone tells | none: the read order alone tells |
 
 - **What stays a fallback on Windows:** confined sidecar opens go by path. `NtCreateFile`
   relative to a folder handle, with `FILE_FLAG_OPEN_REPARSE_POINT`, would make them race-free
-  like `openat` (#419).
+  like `openat`.
 - **Dependencies:**
   - `nix` and `signal-hook` are Unix-only.
   - `fuser` is Linux-only. On macOS it needs libfuse at build time, and it supports neither
@@ -2342,13 +2145,13 @@ system's differences can be read and reviewed in one place, and the Linux code i
 code that was there before. *Alternative:* a crate per platform; with this little code, a module
 is enough.
 
-## The NFS front end (#420)
+## The NFS front end
 
 macOS has no FUSE layer in sacdfs. `sacdfs-nfs` (feature `nfs`, `src/nfs/`) serves the
-[`Volume`](#the-core-and-its-front-ends-22-piece-a) over NFSv3, and the system's own NFS client
+[`Volume`](#the-core-and-its-front-ends) over NFSv3, and the system's own NFS client
 mounts it: on macOS as the user, with nothing to install and no security setting changed. Linux
 can use it too, for NFS clients without FUSE. *Why not FUSE-T, macFUSE or FSKit:* the comparison
-is in #420. FUSE-T is itself an NFS server on loopback, closed source and licensed per use;
+is in [#420](https://github.com/dsd-toolbox/sacdfs/issues/420). FUSE-T is itself an NFS server on loopback, closed source and licensed per use;
 macFUSE needs a kernel extension or GUI approval; FSKit needs an app extension, signing and GUI
 approval.
 
@@ -2410,23 +2213,18 @@ approval.
   unmounts the folder itself, which also ends a mount left behind; `soft` failed every read
   after 6 to 8 s on macOS 27.2, whatever `timeo` and `retrans` said), `rsize=1048576` and
   `rdirplus`. On Linux: `soft,timeo=10,retrans=30`.
-- **Signing and notarisation: Developer ID from 0.8.0.** The maintainer chose Developer ID signing
+- **Signing and notarisation: Developer ID from 0.8.0.** The project's choice is Developer ID signing
   and notarisation, so a browser download starts like any other signed program and the guide's
   quarantine step is only for older releases. The release job `macos-sign` (tag runs only, in
   the environment `release`, which allows only `v*` tags and waits for its reviewer) imports
   the certificate into a temporary keychain, signs both programs with the hardened runtime and
   a secure timestamp, sends them to `notarytool` with an App Store Connect API key, requires
   the verdict Accepted and `codesign --check-notarization` on each, then packs the archive and
-  runs the mount test on it. Without the secrets it fails and nothing is published. Through
-  0.7.2 the archives held binaries signed ad hoc by the linker (which Apple Silicon needs to
-  run them) and nothing more. The options that were weighed:
+  runs the mount test on it. Without the secrets it fails and nothing is published. The options that were weighed:
   - *Unsigned (through 0.7.2):* free. Files fetched with `curl` aren't marked by macOS and run; a browser
     download needs `xattr -d com.apple.quarantine` first (the guide says so).
   - *Developer ID signing and notarisation:* an Apple Developer Program membership (99 USD a
-    year; the account's name is what macOS shows users). The release job would import the
-    certificate into a temporary keychain, sign with the hardened runtime and a timestamp, and
-    send each archive to `notarytool` with an App Store Connect API key, all three kept as
-    secrets. A bare binary can't carry the notarisation ticket (only an app, a
+    year; the account's name is what macOS shows users).  A bare binary can't carry the notarisation ticket (only an app, a
     disk image or an installer package can), so Gatekeeper checks it online on first run;
     a `.pkg` installer would carry it.
   - *Homebrew:* a formula in a tap of this project's, building from source or fetching the
@@ -2444,13 +2242,12 @@ at least 4 and at most 16, growing when busy), lookups, listings, opens and the 
 attributes to another (`sacdfs-meta`, 4, growing too). A worker decodes, copies or loads, and
 replies, so a slow read or listing never blocks the others. DST frames are decoded, and frames
 converted to PCM, on a separate pool (`--threads`, `src/decode_pool.rs`), with `DstDecoder`s and
-`Converter`s (one per channel count) taken from pools shared by its threads (#150).
+`Converter`s (one per channel count) taken from pools shared by its threads.
 
-- *Why the decoder pool is not a rayon pool (#493):* an idle rayon worker goes on looking for
+- *Why the decoder pool is not a rayon pool:* an idle rayon worker goes on looking for
   jobs, stealing from the other workers and yielding, for about 32 rounds before it sleeps. The
   request thread hands the pool frames as it demultiplexes them, so the decoder threads kept
-  running dry: on a 20-thread hybrid CPU, 6-channel DST reads retired about 3.3T instructions for
-  about 1.8T of decoding, and the spinning took cycles from the SMT siblings doing the work. The
+  running dry, and the spinning took cycles from the SMT siblings doing the work. The
   decoder pool's idle threads sleep on a condition variable at once. Jobs come from one queue in
   order; a scope (`DecodePool::scope`) runs on the request thread and returns when its jobs
   have run, carrying a job's panic back to it. *Trade-off:* a job waits for the kernel to wake
@@ -2462,29 +2259,26 @@ converted to PCM, on a separate pool (`--threads`, `src/decode_pool.rs`), with `
 - Every read runs under `catch_unwind`, so even an unexpected panic becomes an I/O error on
   that read.
 - So does every FUSE callback, on fuser's own threads, where the requests answered from memory
-  (lookups and attributes of known entries, cached listings, `statfs`) are answered inline
-  (#389). fuser 0.18 catches no panic, and one on its thread ended the session: the mount was
+  (lookups and attributes of known entries, cached listings, `statfs`) are answered inline.
+  fuser 0.18 catches no panic, and one on its thread ended the session: the mount was
   gone for every client. Now the callback's reply, dropped unsent as the panic unwinds, is
   answered `EIO` by fuser, an error line is logged, and the mount stays. A test makes each kind
   of inline callback panic through a test-only hook (`fuse::tests`).
 
-### A stalled source (#63, #72)
+### A stalled source
 
 A source can stop answering without failing: a hung NFS or SMB share, a disk retrying a bad
 sector, a disk that spins up. A thread that reads it then blocks in the kernel, for as long
 as the source takes, and nothing in sacdfs can stop it. Two things keep that from hanging
 everything:
 
-- **Nothing that reads the source runs on fuser's threads** (#63). *Why:* `lookup` and
+- **Nothing that reads the source runs on fuser's threads**. *Why:* `lookup` and
   `readdir` used to load TOCs there, so four listings of a hung share stopped every other
   request of the mount, even of directories listed long before. *Trade-off:* a lookup or
   listing now costs a handover to another thread; the kernel keeps entries and attributes
   for a day (for the refresh interval on a re-read tree), so few requests pay it, and `getattr` of a
   node made already (the most frequent request, from `ls -l` and every scanner) is still
-  answered in place. Measured on the bench images (186 files, a desktop test machine, under the bench
-  lock, two runs each): a cold walk of the whole mount, every lookup, listing and TOC load,
-  took 11.4 and 12.6 ms before, 14.0 and 12.2 ms after; a warm `stat` 0.91 and 1.29 µs
-  before, 1.28 and 1.29 µs after. Both within the noise.
+  answered in place. Measured on the bench images (186 files): a cold walk of the whole mount and a warm `stat` cost the same before and after, within the noise.
 - **The request pools grow** when a request is queued and no thread is free, to at most 64
   threads each; a spare thread with nothing to do for 10 s ends. *Why:* a thread blocked on
   a stalled source is lost until the source answers. A fixed pool lost its threads one by
@@ -2502,9 +2296,8 @@ everything:
   pool thread waiting for its own decoding runs other queued jobs meanwhile (work stealing), so
   while WAV reads demultiplexed on the pool (until 0.4.1-rc.2), one could take up a read of the
   stalled image on top of a healthy read, which then could not return until the source
-  answered, whatever the number of threads. A soak found it: 1 read of 320,656 on a healthy disc
-  failed with `EIO`, in the same second as a stall. *Trade-off:* a frame to convert reaches
-  the pool through its shared queue, not a worker's own (see [performance](performance.md#history)).
+  answered, whatever the number of threads.  *Trade-off:* a frame to convert reaches
+  the pool through its shared queue, not a worker's own (see [performance](notes/performance-measurements.md#history)).
 - **The watchdog fails what waits too long** (`--request-timeout`, 30 s by default, 0 for
   none; `src/watchdog.rs`). Each request handed over has its reply in a slot that the
   request thread takes when done, and that one watchdog thread, checking a few times per
@@ -2513,8 +2306,8 @@ everything:
   thread, and replies `EIO`. The request thread, when it finishes, finds the slot empty and
   only logs. *Why fail rather than wait:* fuser has no `FUSE_INTERRUPT` (fuser#14), so a
   request sacdfs is stuck on stays open for as long as the source hangs, and an SMB server
-  re-exporting the mount keeps its client waiting with interim answers: #72 waited 6 h. An
-  error lets the client retry or give up, and sacdfs logs what was stuck, which #72 lacked.
+  re-exporting the mount keeps its client waiting with interim answers: one client waited 6 h. An
+  error lets the client retry or give up, and sacdfs logs what was stuck, which that case lacked.
   libfuse 3.18 ("request timeouts"), JuiceFS 1.3 and macFUSE 5.5 (`daemon_timeout`) added
   the same. *Why `EIO`, not `EAGAIN`:* `EIO` is what a failing disk gives, and every client
   handles it; some programs retry a blocking read's `EAGAIN` at once, which would spin on a
@@ -2526,7 +2319,7 @@ everything:
   asks again for the page its failed read-ahead held, and programs retry a short read.
 - A listing that timed out goes on loading on its thread; when the source answers, the
   directory is loaded, and the next listing is immediate.
-- The root's `getattr` starts a sweep of the source for changes (#123). It does not wait for
+- The root's `getattr` starts a sweep of the source for changes. It does not wait for
   a sweep already running (held up by a stalled source, say): it answers with the times
   known, and the running sweep moves them when it is done.
 - **Every failed request is logged, rate-limited
@@ -2534,17 +2327,17 @@ everything:
   with `EIO`, or with the errno of a failed source read, logs a `warn` line through
   `src/errlog.rs` (`errlog::failed`). The line gives the image, track, inode and offset of a
   read, or the sidecar file, and the cause. This covers a failed decode or source read, a
-  panic, a read refused under the #241 cap, a timeout, and a request whose job ended without
+  panic, a read refused under the hung-image cap, a timeout, and a request whose job ended without
   an answer. fuser would answer that last one with `EIO` when its reply was dropped, and log
   only the request number, so the watchdog's slot answers it instead, saying what the request
   was. Other errnos are answers, not failures: `ENOENT`, `ENOTDIR`, `EISDIR`, `EROFS`,
   `EACCES`, `ESTALE` and `ENOSYS`. A read of a handle that isn't open (`EBADF`) is
-  logged as well. `ENOMEM` is logged when the refusal starts (#237). *Why a
+  logged as well. `ENOMEM` is logged when the refusal starts. *Why a
   rate limit:* a damaged image or a hung share fails every read, and clients retry, so a line
   per read would flood the log and bury the first line. One line per key (the image, the
   sidecar, or the request's description) per minute; the next line of that key says how many
   were left out. *Why per key and not one limit for all:* the line that matters can be a
-  healthy image's single failure while another image fails over and over (#339), and one
+  healthy image's single failure while another image fails over and over, and one
   shared limit would drop it. A cap of 50 lines a minute in all keeps a whole share failing
   from flooding the log; past it, the next line logged says how many others were left out.
   *Trade-off:* the second failure of an image within a minute has no line of its own, only a
@@ -2574,7 +2367,7 @@ everything:
   could make `01 - x\u{202E}vaw.exe.dsf` show in a file manager as ending in another
   extension. *Why not tags:* a tag is shown as a field, not as a name with an extension, and it
   stays what the disc holds, as extractors write it, so that `verify` and `tags import` still
-  compare equal; WAV INFO leaves them out as part of its Windows-1252 text (#444). *Trade-off:*
+  compare equal; WAV INFO leaves them out as part of its Windows-1252 text. *Trade-off:*
   a track whose title has one gets a new name once, which a player sees as a removal and an
   addition. Of SACD's character sets only ISO 8859-1 holds one (the soft hyphen), so this is
   rare outside crafted discs.
@@ -2582,10 +2375,7 @@ everything:
   ([#241](https://github.com/dsd-toolbox/sacdfs/issues/241)).** The watchdog replies `EIO` but can't
   free the thread, which stays blocked until the source answers, so each retry by a client took
   one more, and they needn't be simultaneous. At 64 threads, a read of any image waited for a
-  thread and the watchdog failed it. Up to 0.4.1, on 2 decoder threads with clients looping
-  `read()` on the stalled image: 8 WAV clients at the default 30 s timeout reached 64 threads in
-  362 s, 8 clients at a 2 s timeout in 23 to 26 s in either format, and 1 WAV client at 2 s in
-  142 s; healthy reads then failed. Now each image's unfinished reads are counted
+  thread and the watchdog failed it. Before the cap, 8 clients looping `read()` on a stalled image reached 64 threads in 362 s at the default 30 s timeout (23 to 26 s at a 2 s timeout), and healthy reads then failed. Now each image's unfinished reads are counted
   (`ImageReads` in `src/vfs/image_reads.rs`), with when each was asked for. Once 4 of them
   (`HUNG_READS_PER_IMAGE`) are older than the request timeout, and so failed already, a new read
   of that image is answered `EIO` on fuser's thread at once and takes no request thread. When a
@@ -2612,26 +2402,26 @@ off rayon's global pool:* a listing opens its images in parallel there (`sacdfs-
 the watchdog fails them; listings of directories made already, and reads, are not affected.
 A follow-up can give TOC loads a growing pool like the request pools.
 
-**Audit of every wait on the read path (#72).** Looking for a wait that a missed wakeup or a
+**Audit of every wait on the read path.** Looking for a wait that a missed wakeup or a
 lost reply could make endless:
 
 | Wait | Bounded by | Finding |
 |---|---|---|
 | A request job queued for a request thread (`mpsc` receive) | a free thread | the pool was fixed: threads blocked on the source starved every later request. Now it grows, and the watchdog bounds the wait |
 | A read waiting for its file's demultiplexer (`Reader::stream`), held by an earlier read or the file's read-ahead | that holder's decode, or its source I/O | bounded unless the holder blocks on the source; the waiter is now failed by the watchdog |
-| A read waiting for the DST pool (`DecodePool::scope`) | the decode jobs, which always complete (a panic is carried back to the caller) | no lost wakeup: each job counts itself done under the scope's lock after it ran, and the scope waits on a condition variable for that count to reach zero. This audit noted that the PCM path demultiplexed inside the pool, holding a decoder thread on a stalled source, and missed that a thread waiting in the pool can take up such a job on top of another read; the PCM path now demultiplexes on the request thread, so these jobs never wait for the source |
+| A read waiting for the DST pool (`DecodePool::scope`) | the decode jobs, which always complete (a panic is carried back to the caller) | no lost wakeup: each job counts itself done under the scope's lock after it ran, and the scope waits on a condition variable for that count to reach zero. The PCM path demultiplexes on the request thread, so these jobs never wait for the source |
 | The frame cache, its slab pool, the open-image cache (`handles`) | short critical sections | none of them is held across source I/O or another wait (the image `stat` and `open` run outside the lock) |
 | Read-ahead | nothing waits for it, except through `Reader::stream` above | |
 | The kernel's own read of a page that a failed or abandoned read-ahead held | the request for it, which the watchdog bounds | |
 
 No missed wakeup or lost reply was found: every endless wait was a wait for the source, or for
-a lock or thread held by something waiting for the source. What held #72's read is still not
+a lock or thread held by something waiting for the source. What held that 6 h read is still not
 known (its images were on local disks); the watchdog bounds it and its log line says what it
 was waiting on, for the next occurrence.
 
 ### Open images
 
-The handle an image's TOC was read through is kept (`handles.rs`, #26), and every audio read
+The handle an image's TOC was read through is kept (`handles.rs`), and every audio read
 of the disc uses it; a closed one is opened again on the next read, and refused if the
 image's size changed since the TOC was read, or if it is another file (device and inode, or
 modification time) whose TOC bytes differ from the ones the TOC was read from. The handles live in one least-recently-used
@@ -2670,12 +2460,11 @@ open would. A disc that is dropped closes its handle.
   *Cost:* none on a read or an open of an unchanged file (a comparison of the `fstat` already
   made); a changed file costs one more read of the TOC (6 to 8 calls), not counted as audio
   reads. Each mount pays for the SHA-256 of the TOC bytes as they are read: 110,600 bytes on a
-  corpus image, 0.05 ms on a Zen 2 core, 4 % of the corpus plain-DSD row of the by-mount
-  benchmark and nothing a real track shows (#589). *Why it stays:* the bytes must be hashed as
+  corpus image, 0.05 ms on a Zen 2 core, and nothing a real track shows. *Why it stays:* the bytes must be hashed as
   they are read, because the file at the path may be replaced before anything reads them
   again; keeping them instead would hold 110 KB for every mounted disc, and a hash that is
   not cryptographic would let a crafted image pass as the disc it replaces.
-- *Noticing an in-place rewrite (#588):* a rewrite of the image's own bytes changes neither
+- *Noticing an in-place rewrite:* a rewrite of the image's own bytes changes neither
   its folder's modification time nor, with `--inplace` or `dd`, its inode, so nothing in the
   folder watch shows it. Three checks do, all looking at the image file as the TOC check above
   does. (1) A disc looks at its file's size, modification time and *change time* (`ctime`, which
@@ -2700,7 +2489,7 @@ open would. A disc that is dropped closes its handle.
   re-read of the TOC and no more. *Not covered:* an in-place rewrite that keeps the TOC bytes
   (the same disc with other audio: a re-encode with the same layout), and a rewrite that
   keeps size, times and TOC; the mount shows the old audio until the next rewrite that changes
-  the TOC or a remount. *Not done:* the sweep for scanners (#123) looks at folders only, so
+  the TOC or a remount. *Not done:* the sweep for scanners looks at folders only, so
   the folders above a rewritten image show a new modification time only when someone lists them.
   *Cost:* none on a read (an atomic load and the process clock; one `stat` a second when
   reading, as before), 6 to 8 small reads every 30 s per image on a network filesystem.
@@ -2713,7 +2502,7 @@ open would. A disc that is dropped closes its handle.
 ### Concurrent reads of one image
 
 A handle is an `Arc<File>` read with positional reads (`pread`), through scarletbook's
-`ReadAtReader` over `disc::Source` (#28, #46). Each cursor reads through a clone of the library
+`ReadAtReader` over `disc::Source`. Each cursor reads through a clone of the library
 disc's `Image` (no I/O, no lock: a position of its own), and each call takes the cached handle,
 so reads of one disc by several players, a tagger and read-ahead run at once.
 
@@ -2722,23 +2511,23 @@ so reads of one disc by several players, a tagger and read-ahead run at once.
   often a disk seek: a tagger's or a second player's read would wait behind the first
   player's for the whole round trip. Measured: with a lock, a tagger's worst file over NFS
   took 38 to 163 ms, without it 7 to 13 ms
-  ([performance.md](performance.md#concurrency-and-memory)).
+  ([performance.md](notes/performance-measurements.md#concurrency-and-memory)).
 - *Why the handle per call, not one per cursor or thread:* cursors live as long as their open
   file; per call, the bound on open images (`--max-open-images`) still holds between reads, and
   an evicted handle closes when the last read through it ends. The image clones a cursor holds
   keep no file open.
 - Images in 2064-byte raw sectors are read through a buffer per clone (scarletbook's), so
   each call allocates it again; the straight-read figures show no cost.
-- *Decision (#28, 2026-11-02): this is the whole of #28's step 1; no disc per worker thread and
+- *Decision: no disc per worker thread and
   no further change.* Measured with 1, 4 and 8 readers at full speed, readers of one DST image
   reach the same aggregate as readers of different images, and the CPU per MB does not grow
-  with the readers ([performance.md](performance.md#concurrency-and-memory)): the limit is the
+  with the readers ([performance.md](notes/performance-measurements.md#concurrency-and-memory)): the limit is the
   decoder's CPU, not the read path. *Why not hold a `Disc` clone per worker:* it would only
   save the clone of an `Image` per cursor (no I/O) and the handle lookup per call, neither of
   which shows in the figures, and would pin a file per worker past the `--max-open-images`
   bound. *Alternatives considered:* a lock-free handle fast path per source (no measured
   contention on the cache's lock, so more code for nothing); the library's `parallel`
-  cursor window (more memory per open file, see the PCM and memory notes of #28).
+  cursor window (more memory per open file).
 
 ## The upsampled view (`--upsample`)
 
@@ -2794,29 +2583,29 @@ An opt-in view that shows each image's first stereo area as DSD128 and DSD256 DS
 ## PCM conversion
 
 The DSD-to-PCM conversion behind the WAV files is the `dsd2pcm` crate, through `sacdfs::pcm`,
-which maps sacdfs's options to it and feeds it the engine's frames. From #84 to 0.8.0 it was
+which maps sacdfs's options to it and feeds it the engine's frames. Up to 0.8.0 it was
 scarletbook-rs's `scarletbook-pcm`, whose output dsd2pcm's `fast` filter reproduces byte for byte
 ([why the switch](#why-dsd2pcm)); since 0.9.0 the default is dsd2pcm's `precise` filter, and
 `--pcm-filter fast` selects the old one. Its measured quality is in [pcm-quality.md](pcm-quality.md), the speed in
-[performance.md](performance.md#converter-throughput). Each decision below says why, the
+[performance.md](notes/performance-measurements.md#converter-throughput). Each decision below says why, the
 alternatives and the trade-off.
 
-**Output.** sacdfs offers these outputs (maintainer decisions, with their reasons, in #11 and #5):
+**Output.** sacdfs offers these outputs (the reasons are in [#11](https://github.com/dsd-toolbox/sacdfs/issues/11) and [#5](https://github.com/dsd-toolbox/sacdfs/issues/5)):
 - 24-bit PCM at 176.4 kHz (DSD64 ÷ 16, the default), 88.2 kHz (÷ 32) or 352.8 kHz (÷ 8);
 - a pass band to 40 kHz (the default, fully attenuated by 48 kHz), to 30 kHz (attenuated by 36 kHz), or a wide 80 kHz (176.4 and 352.8 kHz only, attenuated by the Nyquist frequency at 176.4 kHz);
 - a gain, 0 dB by default, where 100 % DSD modulation is full scale.
 
-**Why scarletbook-pcm (#84).** The maintainer's decision (2026-11-01) was to keep scarletbook-rs's clean converter, measure it against sacdfs's own, and switch when it is within the 15 % offload leeway and meets the targets above.
+**Why scarletbook-pcm.** The decision was to keep scarletbook-rs's clean converter, measure it against sacdfs's own, and switch when it is within the 15 % offload leeway and meets the targets above.
 - **0.5.2 did not:**
   - it was 33 to 46 % slower with the default filter;
   - its wide filter folded 88.2-96 kHz back below Nyquist at 176.4 kHz;
   - its 30 kHz filter stopped from 38 kHz;
   - DSD silence did not convert to exact zero.
 - **0.5.3 fixed all four** (scarletbook-rs#170 to #173), so sacdfs's own converter, about 1 600 lines, was deleted.
-- *Alternative:* keep sacdfs's converter (ported from pysacd's), which has a flatter pass band (±0.00003 against ±0.004 dB) and a 4 dB lower noise floor. Both differences are far inside the targets (a measurement, not a listening test), and the code would be maintained twice, which the maintainer wants to avoid.
+- *Alternative:* keep sacdfs's converter (ported from pysacd's), which has a flatter pass band (±0.00003 against ±0.004 dB) and a 4 dB lower noise floor. Both differences are far inside the targets (a measurement, not a listening test), and the code would be maintained twice, which the project wants to avoid.
 - *Trade-off:* the WAV files' samples changed (by less than -72 dB against the signal in the audio band), so their output version moved to 3 ([identity](#file-identity-and-nfs-export)): new mtimes and generations, so copies and library scanners pick up the new bytes.
 
-<a id="why-dsd2pcm"></a>**Why dsd2pcm (after 0.8.0).** dsd2pcm ports scarletbook-pcm 0.7.0's filters and frame-run interface (MIT OR Apache-2.0) and gives the same bytes on every SIMD level; its `fast` filter reads at least as fast as scarletbook-pcm on the tracks measured ([performance](performance.md#wav-throughput-by-filter)). The swap in `sacdfs::pcm` is mechanical: the same `Run`, `PcmOut::S24le` and per-frame clip counts. With dsd2pcm's `fast` filter the WAV bytes equal scarletbook-pcm 0.7.0's (the pinned hashes in `tests/pcm.rs` are unchanged, and the corpus and eight real discs match in every configuration). *Why `precise` is the default (0.9.0):* the maintainer's rule that quality, not reproducibility of computed audio, is the default: the filter measures about 20 dB lower distortion and noise at about 1.8 times the CPU time ([pcm-quality](pcm-quality.md#precise-and-fast)), so `WAV_VERSION` moved to 6 and WAV files' bytes and times changed; the DSF files' bytes and times did not (the version step stays 25,203 s, pinned by a test). *Alternative:* `fast` as the default, to keep the bytes: rejected, since the output is deterministic within a release and the quality gain is measured. *Why no automatic choice of filter by CPU:* the speed figures on slow NAS CPUs are not in yet; until they are, the option is explicit (`--pcm-filter fast`).
+<a id="why-dsd2pcm"></a>**Why dsd2pcm (after 0.8.0).** dsd2pcm ports scarletbook-pcm 0.7.0's filters and frame-run interface (MIT OR Apache-2.0) and gives the same bytes on every SIMD level; its `fast` filter reads at least as fast as scarletbook-pcm on the tracks measured ([performance](notes/performance-measurements.md#wav-throughput-by-filter)). The swap in `sacdfs::pcm` is mechanical: the same `Run`, `PcmOut::S24le` and per-frame clip counts. With dsd2pcm's `fast` filter the WAV bytes equal scarletbook-pcm 0.7.0's (the pinned hashes in `tests/pcm.rs` are unchanged, and the corpus and eight real discs match in every configuration). *Why `precise` is the default (0.9.0):* the project's rule that quality, not reproducibility of computed audio, is the default: the filter measures about 20 dB lower distortion and noise at about 1.8 times the CPU time ([pcm-quality](pcm-quality.md#precise-and-fast)), so `WAV_VERSION` moved to 6 and WAV files' bytes and times changed; the DSF files' bytes and times did not (the version step stays 25,203 s, pinned by a test). *Alternative:* `fast` as the default, to keep the bytes: rejected, since the output is deterministic within a release and the quality gain is measured. *Why no automatic choice of filter by CPU:* the speed figures on slow NAS CPUs are not in yet; until they are, the option is explicit (`--pcm-filter fast`).
 - *Alternative:* stay on scarletbook-pcm. It is maintained with scarletbook, but its speed is not sacdfs's to tune, and sacdfs's WAV path is where a slow NAS spends its CPU.
 - *Trade-off:* one more dependency to track; scarletbook stays for parsing and DST.
 
@@ -2842,26 +2631,26 @@ alternatives and the trade-off.
 - `convert(prev, cur, next, out)` writes frame `cur`'s interleaved 24-bit little-endian PCM (`frame_bytes()` long) and returns the clip count. `None` neighbours are silence.
 - `convert_run(prev, frames, next, out, clips)` converts consecutive frames: the same bytes as `convert` on each, plus each frame's clip count.
 - `convert_f32` gives the same samples as floats, for tools and tests.
-- `try_convert` and `try_convert_run` are the same, but return `ConvertError` if dsd2pcm refuses the conversion. On failure, all four leave `out` all zeros, never what it held before. *Why (#388):* the engine converts into reused slots of its frame cache, which may hold another frame's audio. It uses the `try_` forms and fails the read with `EIO`, so nothing from a failed run is served or cached. The lengths sacdfs passes make a failure impossible today. The check is there in case the converter adds one.
+- `try_convert` and `try_convert_run` are the same, but return `ConvertError` if dsd2pcm refuses the conversion. On failure, all four leave `out` all zeros, never what it held before. *Why:* the engine converts into reused slots of its frame cache, which may hold another frame's audio. It uses the `try_` forms and fails the read with `EIO`, so nothing from a failed run is served or cached. The lengths sacdfs passes make a failure impossible today. The check is there in case the converter adds one.
 - `new` never fails. A configuration that `PcmConfig::validate` refuses (the wide filter at 88.2 kHz) is converted with `PcmConfig::effective` instead, 40 kHz, which `config()` reports. *Why:* a panic in a FUSE worker is an I/O error at best; options are checked once, with `validate`, when the mount starts.
 - A short frame (which the decoder never makes) is padded with silence.
 
-## Client-side start-up over NFS from hard disks (#71)
+## Client-side start-up over NFS from hard disks
 
 **Decision:** no code change; tuning guidance in the deployment guide
 ([client-side](deployment.md#client-side-images-on-hard-disks-over-nfs)), and a proposal to
-state the concurrency target of #6 as *no read over 50 ms while playing*, with start-up
+state the concurrency target of [#6](https://github.com/dsd-toolbox/sacdfs/issues/6) as *no read over 50 ms while playing*, with start-up
 judged by the cold-seek target.
 
 - **Why:** the measurement on an emulated hard disk
-  ([performance](performance.md#client-side-where-the-slow-reads-come-from-71)) found every
+  ([performance](notes/performance-measurements.md#client-side-where-the-slow-reads-come-from-71)) found every
   read over 20 ms in a player's start-up, when it fills its buffer after a cold seek; while
   playing, no read took over 0.5 ms. The slow start-up reads are the disk seeks of four cold
   starts at once, queued on one disk. A player is not yet playing then, so they delay its
   start but cannot cause a dropout.
 - **Alternatives measured:** a larger NFS client read-ahead and other `rsize` values (worse),
   `nconnect` (no change: one disk), `--threads 4` (lower worst read, slower start-ups),
-  `--cache-mb 1024` (no change). *Not tried:* read-ahead in a reader's first 1 MiB, which #78
+  `--cache-mb 1024` (no change). *Not tried:* read-ahead in a reader's first 1 MiB, which was
   removed for library scanners; at start-up it would add reads to the same disk queue, which
   is what costs.
 - **Trade-off:** four players started at the same instant from one hard disk still wait up to
@@ -2869,7 +2658,7 @@ judged by the cold-seek target.
   reads still take 40 to 57 ms when four start together: the start-ups' round trips and
   decoding. Shortening that would mean fewer dependent reads of the image per cold seek,
   which is scarletbook's seeking (#28).
-- **Maintainer direction:** performance and latency are key requirements.
+- **The project's direction:** performance and latency are key requirements.
 
 ## Performance basis
 
@@ -2887,7 +2676,7 @@ The container image (`Containerfile`, [deployment.md](deployment.md)) runs sacdf
 servers that share its mount, Samba (SMB) and NFS-Ganesha (NFSv4), in one container. The
 decisions, each with its reason:
 
-- **Server-side is the primary deployment** (#17): sacdfs's reads of the images stay on the
+- **Server-side is the primary deployment**: sacdfs's reads of the images stay on the
   NAS, so a seek costs sacdfs's few milliseconds there plus about one network round trip,
   where a client-side mount pays a round trip for every read of the image. Any client
   system works, over SMB or NFS.
@@ -2905,11 +2694,11 @@ decisions, each with its reason:
   loaded on the host (a container can't load one), a rootful and in practice privileged
   container, and shares kernel state with the host's own NFS service. NFS-Ganesha needs only
   `CAP_DAC_READ_SEARCH`, for `open_by_handle_at(2)`. sacdfs's decoding, not the server, sets
-  the speed. Both servers rely on sacdfs's persistent file identity (#18) for file handles
+  the speed. Both servers rely on sacdfs's persistent file identity for file handles
   that survive a restart; CI checks this with NFS-Ganesha.
 - **Privileges:** `/dev/fuse` and `CAP_SYS_ADMIN` for FUSE, `CAP_DAC_READ_SEARCH` for NFS
   only (`NFS=0` drops the need), and on AppArmor hosts `apparmor=unconfined`, since Docker's
-  default profile forbids `mount(2)`. No `--privileged`. Since 0.6.4 (#386) the container drops
+  default profile forbids `mount(2)`. No `--privileged`. The container drops
   the runtime's default capabilities and adds back seven, and the entry point starts each program
   with `setpriv` and only its own share in its bounding set: sacdfs `SYS_ADMIN` and
   `DAC_OVERRIDE`, smbd `SETUID`, `SETGID` and `NET_BIND_SERVICE`, NFS-Ganesha `DAC_READ_SEARCH`
@@ -2937,15 +2726,13 @@ decisions, each with its reason:
 - **If one process stops, the container stops**, so the runtime's restart policy restarts
   all three together instead of leaving a server sharing an empty directory.
 
-## Start-up on a NAS (#282)
+## Start-up on a NAS
 
 Most people who start sacdfs by hand run it on a NAS over SSH, and are not Linux users. The
-first problems they meet used to end in messages that pointed the wrong way: without FUSE
-loaded (Synology DSM before `modprobe fuse`) sacdfs said `cannot mount on /volume1/sacd: No such
-file or directory`, twice, blaming a folder that exists; the "still mounted" hint suggested
-`fusermount3 -u`, which ADM, DSM and QuTScloud don't have; and a root mount without
-`--allow-other` worked for root while every share and app got "Permission denied", with nothing
-in sacdfs's log.
+first problems they meet (FUSE not loaded, as on Synology DSM before `modprobe fuse`; no
+`fusermount3` on ADM, DSM and QuTScloud; a root mount without `--allow-other`, which works for
+root while every share and app gets "Permission denied") must each end in a message that says
+what to do.
 
 ### Checks before mounting
 
@@ -2970,9 +2757,8 @@ works. Instead, the errors met at mount time are put in plain words: fusermount'
 module (Docker's default AppArmor profile forbids mounting); sacdfs reads its own security label
 to name AppArmor or SELinux and the option that lifts it.
 
-A mount that fails in the background was printed twice: by the waiting parent, which the
-daemon tells, and by the daemon itself, whose standard error is still the terminal then. The
-daemon now stays quiet once it has told the parent.
+A mount that fails in the background is reported once, by the waiting parent, which the daemon
+tells; the daemon then stays quiet.
 
 The unmount hints name a command that exists on the system: `umount` for root (always there,
 and the only one on DSM, ADM and QuTScloud), else the helper found (`fusermount3 -u`, or
@@ -3013,16 +2799,15 @@ not help Samba guests or app users, which are neither.
 of a root-only mount's files is no longer limited to root. The container already ran with
 `--allow-other`; it keeps passing it.
 
-## Release binaries and image (#44)
+## Release binaries and image
 
 `.github/workflows/release.yml` builds, tests and publishes a release on a `v*` tag, and does
 everything but publish when run by hand or on a pull request that changes it (a dry run).
 The checklist is in [release.md](release.md). The decisions, each with its reason:
 
-- **glibc 2.17 through zig (#244), not static musl, not container-only.** *Why:* the release
+- **glibc 2.17 through zig, not static musl, not container-only.** *Why:* the release
   binary built on UBI 8 needed glibc 2.28, and QNAP's QuTScloud 5.2.9 has glibc 2.21: the binary
-  stopped at start (`symbol statx, version GLIBC_2.28 not defined`). The maintainer chose to build
-  against glibc 2.17's symbols, the oldest Rust's std supports, with
+  stopped at start (`symbol statx, version GLIBC_2.28 not defined`). The release builds against glibc 2.17's symbols, the oldest Rust's std supports, with
   [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild): zig, as the linker, links
   against the symbol versions of the glibc named in the target (`x86_64-unknown-linux-gnu.2.17`)
   whatever the build system's glibc, so the build runs on the runner and no old build image is
@@ -3032,21 +2817,13 @@ The checklist is in [release.md](release.md). The decisions, each with its reaso
   only a weak reference that Rust's std falls back from. CI fails the build if the binary needs a
   newer glibc symbol than 2.17.
 
-  Measured on the benchmark host (real discs, stereo area read straight through a fresh mount,
-  `--index-cache off`, image warm in the page cache, 6 alternating rounds, medians, ratio to the
-  glibc 2.28 build of the same commit; peak = the sacdfs process's VmHWM). The served bytes were
-  identical across all builds:
-
-  | | DST, DSF | DST, WAV | plain DSD, WAV | plain DSD, DSF | peak MiB |
-  |---|---|---|---|---|---|
-  | glibc 2.28 build | 8.52 s | 9.38 s | 7.74 s | 2.54 s | 43-59 |
-  | **glibc 2.17 build (zig)** | 0.99x | 1.00x | 1.03x | 0.91x | 43-59 |
-  | static musl, musl's malloc | 1.29x | 1.25x | 1.31x | 2.58x | 40-55 |
-  | static musl + mimalloc | 1.00x | 1.00x | 0.95x | 0.93x | 161-273 |
-  | static musl + jemalloc (1 arena, decay 0) | 1.05x | 1.05x | 1.34x | 1.92x | 45-70 |
+  On the benchmark host (real discs, stereo area read straight through a fresh mount) the glibc
+  2.17 build ran within 0.91x to 1.03x of the glibc 2.28 build of the same commit, with the same
+  peak memory (43 to 59 MiB) and identical served bytes; the static musl builds are compared in
+  the next paragraph. The runs are in [performance-measurements](notes/performance-measurements.md).
 
   *Alternatives:* **static musl** (runs on any Linux, with or without a C library): with musl's
-  malloc 1.25 to 2.6 times slower (an earlier round, on UBI 10 and UBI 8 builds, gave 1.3 to 1.65);
+  malloc 1.25 to 2.6 times slower;
   with mimalloc as fast, but 3.5 to 4.6 times the peak memory, too much under a NAS's memory
   limit; with jemalloc set for low memory, 1.34 to 1.92 times slower on plain DSD discs; and in
   every case a C allocator in the build and glibc's tuning gone. **Container only on such
@@ -3056,16 +2833,15 @@ The checklist is in [release.md](release.md). The decisions, each with its reaso
   glibc 2.17 stay unsupported. Kernels before 4.18 (RHEL 7's 3.10) are untested.
 - **Three builds: generic x86-64, x86-64-v3 and aarch64,** `-C target-cpu` always explicit on
   x86_64, never a toolchain's default. Generic runs everywhere and already converts with AVX2 where
-  the CPU has it (#23); v3 compiles the rest of sacdfs and scarletbook for AVX2 as well. The
+  the CPU has it; v3 compiles the rest of sacdfs and scarletbook for AVX2 as well. The
   v3 build is tested on the runner only if its CPU is x86-64-v3, and the release stops
   otherwise.
-- **32-bit x86 (#488): static `i686-unknown-linux-musl`, `-C target-cpu=pentium4`.** *Maintainer
-  decision:* official builds for 32-bit Atom NAS units, after a user ran test builds on an ASUSTOR
-  AS-302T (#456). *Why this target:* it is the build those test runs used, and a static binary
+- **32-bit x86: static `i686-unknown-linux-musl`, `-C target-cpu=pentium4`.** *Decision:* official builds for 32-bit Atom NAS units, after a user ran test builds on an ASUSTOR
+  AS-302T. *Why this target:* it is the build those test runs used, and a static binary
   runs whatever C library and glibc version 32-bit NAS firmware ships; Pentium 4 means SSE2 at
   most, which every 32-bit Atom has (SSE3 and SSSE3 code appears only in the crypto crates'
   CPU-checked paths). *Trade-off accepted:* musl's malloc, measured above at 1.25 to 2.6 times
-  slower on x86_64 and, in the #456 test builds, 3.5 to 4.2 % slower than glibc on full-track DST
+  slower on x86_64 and, in the test builds, 3.5 to 4.2 % slower than glibc on full-track DST
   reads; there is no other build these systems can run. Tested like the others (the whole suite on
   the x86_64 runner, which runs it natively), and the packaged binary must serve the corpus with
   the x86_64 build's bytes. No installer or image support: the installer still stops on 32-bit
@@ -3097,23 +2873,22 @@ The checklist is in [release.md](release.md). The decisions, each with its reaso
   and `id-token` alone in crates.io's), which run only when
   `github.ref_type == 'tag'`. No caches (nothing a pull request writes can reach a release
   build), no persisted credentials, actions pinned by SHA.
-- **crates.io (#155):** final versions only (a crates.io version can never be deleted or
+- **crates.io:** final versions only (a crates.io version can never be deleted or
   reused, only yanked; release candidates are tested from the GitHub release), after the
   GitHub release, through trusted publishing: the `crates-publish` job has `contents: read`
   and `id-token: write`, and no crates.io token is stored in the repository. A version already on crates.io is skipped, because trusted publishing
-  cannot create a crate and the first version (0.4.0) is published by hand. The package
+  cannot create a crate. The package
   holds only `src/`, Cargo.toml, Cargo.lock, README.md, COPYING and CHANGELOG.md (`include`).
 
-## Tag layer (#81)
+## Tag layer
 
 User tags are kept in a tags directory and merged into the TOC's tags when a track file is
 made (`src/tags.rs`, `dsf::tagged`); `sacdfs tags import` fills it from extracts
-(`src/tags_cli.rs`). *Why it matters:* storage reclamation (#82). A library check found that
+(`src/tags_cli.rs`). *Why it matters:* storage reclamation. A library check found that
 deleting extracts would lose user genres (TCON) on 827 of 1,066 files, embedded art on 33 and
 MusicBrainz IDs on 26.
 
-- **A tags directory, one TOML file per disc, named by the disc's TOC identity.** *Maintainer
-  decision (#81, 2026-11-01):* a tags directory with one file per disc, keyed by the disc's TOC
+- **A tags directory, one TOML file per disc, named by the disc's TOC identity.** *Decision:* a tags directory with one file per disc, keyed by the disc's TOC
   identity; the images' dataset stays read-only. *Why:* edits survive renames and moves, and
   two copies of a disc share them; the images stay read-only; sacdfs does not depend on beets.
   *Alternatives:* a file next to each ISO (needs a writable image dataset), the beets
@@ -3126,12 +2901,12 @@ MusicBrainz IDs on 26.
   scarletbook gives the same key, and any copy of the same pressing does too. Text is left out
   so that a TOC text decoding fix can't move a key. *Trade-off:* two pressings with identical
   numbers would share a file; with sector-exact track positions that needs the same master.
-- **Out of band only; no writable mount.** *Maintainer decision:* out-of-band only,
+- **Out of band only; no writable mount.** *Decision:* out-of-band only,
   through `sacdfs tags import` from extracts, beets-pysacd export, and a CLI/TOML for hand edits;
   the mount stays read-only, and a writable mount is not planned. *Why:* taggers rewrite whole
   multi-gigabyte files; accepting that over FUSE, NFS and SMB is a lot of risk for what the
   importer and beets already give.
-- **Art only when named.** *Maintainer decision:* art is embedded only when a disc's tags file names an
+- **Art only when named.** *Decision:* art is embedded only when a disc's tags file names an
   image, and with no tags file the output stays byte-identical. The picture is an `APIC` front cover
   appended to scarletbook's tag (as `Tags::Raw`), at most 960 KiB, since scarletbook caps a tag
   at 1 MiB. *Trade-off:* the tag is held in memory per listed track file, so a picture costs
@@ -3147,16 +2922,16 @@ MusicBrainz IDs on 26.
   they are written as the TOC's are, in sacdfs's frame order; `TXXX` too. Other frames (`UFID`,
   `COMM`, other text frames) and the picture are appended after them. Levels: album, area
   album, track, area track; the later wins. An `album` from the tags file gets no multichannel
-  suffix (#97 hook): the user named it.
+  suffix: the user named it.
 - **Reading:** a tags file is read when a track file is made, that is when its area is first
   listed, and kept while its mtime and size are unchanged. A file that does not parse (unknown
   key or section) is ignored with a warning, so a typo never changes the served files. The
   warning gives the line and column, not the text there. Files over 4 MiB, links and anything
   but a regular file are not read.
-- **Live reload (maintainer requirement: pruning scanners such as Roon must see tag edits).** On a
-  directory SOURCE (a watching tree, #101), adding, editing or removing a tags file changes the
+- **Live reload (requirement: pruning scanners such as Roon must see tag edits).** On a
+  directory SOURCE (a watching tree), adding, editing or removing a tags file changes the
   affected files' tags, size, mtime and generation and moves the mtime of the image's folder,
-  its area folders and every folder above, exactly as a new sidecar does (#123), within the
+  its area folders and every folder above, exactly as a new sidecar does, within the
   refresh interval (2 s). The sweep (`Tree::sweep`, run when the root's attributes are asked
   for) looks at the tags files of the images: one `stat` of the tags directory, one per tags
   file known, and a listing of the directory only when its mtime moved (a file added or
@@ -3166,7 +2941,7 @@ MusicBrainz IDs on 26.
   number (`Tree::renew`), and a file whose tag is the same keeps its node, so open files and
   caches stay as they are. A file open while its tag changes fails its next read, and its
   close, with `EIO` once the kernel sees the new generation, through any lookup or listing of it
-  by any client (#339). The kernel takes a known number with a new generation for a new file and
+  by any client. The kernel takes a known number with a new generation for a new file and
   marks the old inode bad (`fuse_iget` in `fs/fuse/inode.c`, "nodeid was reused"). It fails the
   old descriptor itself, with no request to sacdfs, so sacdfs logs nothing. Reopening reads the
   new file. *Alternatives, not taken:* keeping the generation would leave NFS handles and the
@@ -3198,20 +2973,19 @@ MusicBrainz IDs on 26.
   untagged served file (so nothing the TOC already says is copied) and the front cover. Values
   shared by every track of an area become area-album values, shared by both areas album
   values. Existing tags files keep their values (hand edits win), and files are written
-  through a rename. *Why reuse verify:* the maintainer asked for verify's matching, and it is the
+  through a rename. *Why reuse verify:* verify's matching is the
   proof the extract may be deleted.
 
-### Discs without text (#185)
+### Discs without text
 
 Some real discs have little or no text in their TOC, so 0.4.0 served `01.wav` with an empty title
-and no album name, and players filed them under "Various Artists". Phase 1 of #185 fills the gaps
+and no album name, and players filed them under "Various Artists". Phase 1 fills the gaps
 with no network and no stored state; the lookups of its later phases write tags files instead.
 
 - **Titles.** A track without a title gets the title `Track NN` and the file name
   `NN - Track NN.dsf`. Titles stay per area: a stereo area's title does not fill a multichannel
   track, since nothing says the two areas hold the same tracks in the same order.
-- **Album and artist from the path.** `fallback.rs` holds the rule. *Maintainer decision (the phase
-  split was delegated):* this part is always on and never uses the network. *Why so narrow:* a
+- **Album and artist from the path.** `fallback.rs` holds the rule. *Decision:* this part is always on and never uses the network. *Why so narrow:* a
   wrong artist is worse than a blank one, because a player then files the disc under someone else.
   So only a shape that can't be read another way counts (`Artist - YYYY - Album [...]` in the
   image's or the folder's name), or two names that agree (a `YYYY - Album [...]` folder, with an
@@ -3227,13 +3001,13 @@ with no network and no stored state; the lookups of its later phases write tags 
   images gives them all one album name, as a set's discs share theirs.
 - **Who wins.** The disc's own text, then a tags file over all of it, an empty value included:
   the fill-in is made before the overrides are applied (`dsf::tagged`). An album from the path
-  takes the multichannel suffix (#97) as the disc's own does. The artist is set, as both TPE1 and
+  takes the multichannel suffix as the disc's own does. The artist is set, as both TPE1 and
   TPE2, only if the disc has no artist text at all, so that a disc naming some performers isn't
   split by a guess on the others.
-- **File names stay the disc's.** A tags file changes tags, not names, as before (#81): a track
+- **File names stay the disc's.** A tags file changes tags, not names, as before: a track
   given a title there keeps the name `NN - Track NN`. *Why:* a name that follows the tags file
   would move a file when a tag is edited, and players would see a removal and an addition. Lookups
-  keep to this ([Looking tags up](#looking-tags-up-185-phase-2)).
+  keep to this ([Looking tags up](#looking-tags-up)).
 - **Path safety.** What comes from the path goes only into tags, never into a path of the mount;
   a name that isn't valid UTF-8 or holds control characters gives nothing to the patterns, and
   the plain name goes through `names::sanitize`.
@@ -3241,19 +3015,17 @@ with no network and no stored state; the lookups of its later phases write tags 
   counts as one output version past its format's (`ident::file_version`), which moves its mtime
   by one step and changes its generation; other files keep theirs, byte for byte. Folders move one
   step if they have an image below (`ident::newest_offset`, `ident::FILLED_STEP`), and that includes
-a folder newer than its images, whose own time would otherwise hide the move; folders with only
-sidecars below stay. *Why:* as with tags files, only those files'
+  a folder newer than its images, whose own time would otherwise hide the move; folders with only
+  sidecars below stay. *Why:* as with tags files, only those files'
   bytes change, and a bump of `DSF_VERSION`/`WAV_VERSION` would make every scanner re-read, and a
   player like Plex or Roon possibly re-analyse, every file of a large library for a few tracks. *Why
   all folders:* whether a disc has text takes its TOC, and the mount reads no TOC, only a small probe of each
-  image (#175); a
-  scanner that prunes unchanged folders (#123) would never reach the disc otherwise. *Measured:* before the folders newer than their images moved too, 24 of 259 changed files on the
+  image; a
+  scanner that prunes unchanged folders would never reach the disc otherwise. *Measured:* before the folders newer than their images moved too, 24 of 259 changed files on the
   0.4.0 survey library had a folder above them that kept its time. *Trade-off:* a
   pruning scanner walks all its folders once after the upgrade, and a folder can show a time up to
   one step (7 hours) newer than anything below it, or ahead of the clock just after a change. Files keep their inode numbers, so a rename
-  is only a new name for the same number. `golden_dsf_corpus` hashes paths and header sizes, so
-  its value moved without a version bump, this once; the audio was compared with 0.4.0's on the
-  pull request.
+  is only a new name for the same number.
 - **`verify` and `tags import`** compare an extract with the tag without the fill-in from the path
   (`TrackFile::stored_frames`). *Why:* text that happens to match the folder's name is still lost
   if the extract goes and the folder is later renamed, so `verify` reports it and `import` keeps it.
@@ -3263,7 +3035,7 @@ sidecars below stay. *Why:* as with tags files, only those files'
   reporting a loss that isn't one. *Trade-off:* a title set by hand to exactly `Track 03` on track 3
   isn't imported, and is served the same anyway. `Track 3`, or `Track 03` on another track, is kept.
 
-### Looking tags up (#185, phase 2)
+### Looking tags up
 
 `sacdfs tags fetch IMAGE...` looks a disc up on MusicBrainz and writes to its tags file
 (`src/lookup.rs`, `src/lookup/mb.rs`). It runs on demand, never in the FUSE path; the mount's
@@ -3289,17 +3061,14 @@ schedules it, or turns on `--musicbrainz`.
   (5 s mean, 15 s per track). A name says less (3 s, 6 s). Durations alone say least, and the fuzzy
   lookup returns near misses on purpose, so only the same master should fit (1 s, 2.5 s, 4 tracks at
   least). *Measured:* on 60 real discs with their text hidden, of 100 media whose titles agreed with
-  the disc, 72 were within the first limits chosen (6 s, 3 s) and 90 within these; the worst track
-  was 10 to 20 s off on 15 and over 30 s on 4, and many were off by a similar 2 to 5 s on every track,
-  which is what a different split of pauses between tracks would give (the cause wasn't checked). Releases with other tracks were over 60 s off. Going from 6 s and 3 s to
-  15 s and 5 s took discs with at least one matched area from 35 to 44 of 60, every one right by hand; by
-  name, on 30 discs, 4 s and 2 s to 6 s and 3 s took them from 11 to 15, and wider gained none. *Not
-  measured:* the limits for durations alone, since the run ended before that step, on the service's
-  503s. *Trade-off:* a wrong release with the same number, the same track count and tracks within
-  15 s would pass; none was seen. Real discs still refused: 16 of 60, 8 with no release found, 5 on ISRCs
-  that disagree and 3 on durations.
-- **ISRCs that disagree still refuse, also by number.** The maintainers decided this under the maintainers'
-  delegation, after real discs. *Why:* a wrong tag written to a library costs more than a disc left
+  the disc, 72 were within the first limits chosen (6 s, 3 s) and 90 within these. Going from 6 s and
+  3 s to 15 s and 5 s took discs with at least one matched area from 35 to 44 of 60, every one right
+  by hand; by name, on 30 discs, 4 s and 2 s to 6 s and 3 s took them from 11 to 15, and wider
+  gained none. *Not measured:* the limits for durations alone. *Trade-off:* a wrong release with the
+  same number, the same track count and tracks within 15 s would pass; none was seen. Real discs
+  still refused: 16 of 60, 8 with no release found, 5 on ISRCs that disagree and 3 on durations.
+  The run is in [design history](notes/design-history.md).
+- **ISRCs that disagree still refuse, also by number.** Decided after real discs. *Why:* a wrong tag written to a library costs more than a disc left
   unmatched, and the sample is small. *Measured:* without the rule, 49 of 60 discs matched against 44, and
   the 5 extra were right by hand. *Alternative:* no refusal at the number step, where the number and
   durations already agree. *Trade-off:* those discs need tags by hand, and the command says so; a name
@@ -3316,7 +3085,7 @@ schedules it, or turns on `--musicbrainz`.
   albums. An area that doesn't fit the release its sibling matched is left alone and gets no second
   lookup by a weaker way.
 - **Who wins.** A value anywhere in the tags file, in any spelling (`TIT2`, `title`) and empty ones
-  included, because hand edits win (#81); then the disc's text, since a label's own text may be
+  included, because hand edits win; then the disc's text, since a label's own text may be
   correct where a database romanises it; then the lookup. *Alternative:* the lookup replacing disc
   text. *Trade-off:* a disc with bad text keeps it unless it is edited by hand. Values go at the
   least specific level that says them, so a later edit at a more specific one wins as levels do.
@@ -3338,7 +3107,7 @@ schedules it, or turns on `--musicbrainz`.
   the two apart needs a path that may have changed.
 - **A busy service.** *Why it needs care:* on real discs the service answered 503 "currently busy",
   with a `Retry-After` of 0, about once in 20 requests of an evening, so a large library meets it
-  in every run. `Retry-After` is obeyed in full up to an hour (it was cut to 60 s, which asked early); a
+  in every run. `Retry-After` is obeyed in full up to an hour; a
   429 waits at least 60 s. A disc with no answer is followed by a wait of 1, 2, 4 and 8 minutes and
   is asked about again at the end of the run; 5 in a row end it, about a quarter of an hour of outage.
   A 403 or a request to wait over an hour ends the run at once. *Alternatives:* waiting without
@@ -3360,18 +3129,18 @@ schedules it, or turns on `--musicbrainz`.
   release; `deny.toml` now allows ISC (rustls's and ring's parts) and CDLA-Permissive-2.0
   (webpki-roots's data), both compatible with GPL-3.0-or-later. In a mount it runs only with `--musicbrainz`.
 
-### Looking tags up in the background (#185, phase 4 for MusicBrainz)
+### Looking tags up in the background
 
 `--musicbrainz` runs the lookup above inside the mount (`src/lookup/worker.rs`): one thread goes
 through the mount's images and calls the same code as `tags fetch` for each disc that needs it.
 
 - **Why now, before the AcoustID phase.** The plan put the in-process worker after phase 3's soak
-  numbers; the maintainers scheduled its MusicBrainz part for 0.5.0. *Why:* that soak bounds
+  numbers; its MusicBrainz part was scheduled first. *Why:* that soak bounds
   fingerprinting, which decodes audio for seconds of CPU per track. The MusicBrainz worker decodes
   nothing: it reads TOCs and makes at most 1 request per second. *Alternative:* wait for phase 3.
   *Trade-off:* the in-process AcoustID switch still waits for its soak, and the worker will gain it
   only then.
-- **The in-process AcoustID switch (`--musicbrainz=acoustid`, step 2 of #296).** The worker takes
+- **The in-process AcoustID switch (`--musicbrainz=acoustid`, step 2).** The worker takes
   an optional `acoustid::Session` and calls the same `fetch_one` as `tags fetch --acoustid`, so
   the bounds are that command's: one disc and one `fpcalc` at a time, 120 s of PCM per track, the
   daily budget and its state in the tags directory (shared with the command), the request pace
@@ -3380,26 +3149,25 @@ through the mount's images and calls the same code as `tags fetch` for each disc
   relaxed store per 100 ms), and a disc the budget leaves out is kept as `deferred` in the
   worker's state and looked at again after a day rather than 30. *Why per track, not per second
   of audio:* a track's decode is bounded (120 s of audio, seconds of CPU at nice 19 and idle I/O)
-  and stopping it midway would throw its fingerprint away. *Basis:* the owner accepted the mock
+  and stopping it midway would throw its fingerprint away. *Basis:* the project accepted the mock
   soak (`scripts/soak.py --acoustid-every`) as step 1's soak for the pipeline; the real service,
   an application key and real discs remain unmeasured and are written as such in the user guide
   and the changelog. *Undo:* drop `acoustid` from `parse_musicbrainz`; nothing else is reached.
-- **AcoustID fingerprinting is not part of 0.6.0 (#185 closed; the rest is #296, milestone Later).**
-  The maintainer delegated the split. *Why:* it needs two things that are not code: an AcoustID API key
+- **AcoustID fingerprinting is a separate piece of work, not part of 0.6.0.** *Why:* it needs two things that are not code: an AcoustID API key
   (an external account), and a Chromaprint source. The choices are the C library (a new native
   dependency, against the glibc-2.17 baseline), `fpcalc` as a run-time program, or a Rust port. Each
-  needs a decision of its own, and a soak that proves the maintainer's CPU, memory and thread bounds
+  needs a decision of its own, and a soak that proves the project's CPU, memory and thread bounds
   before the in-process switch. The other lookups already match the discs in the real-disc sample that
   carry no text (19 of 21, by number), so the fingerprint is a last resort for a small group.
   *Alternatives:* ship `tags fetch --acoustid` now with `fpcalc` required on `PATH` (rejected: nobody
-  can use it without a key, and the dependency choice would be made by default); keep #185 open
+  can use it without a key, and the dependency choice would be made by default); keep the lookup work open
   (rejected: it would hold a milestone for the last 5% of discs). *Trade-off:* a disc with no number,
   no usable name and no matching durations keeps its generated names (`Track NN`, folder-derived
-  album) until #296 ships; hand tags (`tags import`, beets-pysacd) still work for it.
+  album) until fingerprinting ships; hand tags (`tags import`, beets-pysacd) still work for it.
 - **Never in the FUSE path.** The worker shares no lock with the serving side. It reads TOCs with
   its own disc handles, without the seek index cache, and writes only the tags file, through the
   same atomic rename as `tags fetch`; the mount then picks the file up as it does a hand edit
-  (#81: the files' tag and mtime change, their folders' mtimes move). Its thread runs at nice 19
+  (the files' tag and mtime change, their folders' mtimes move). Its thread runs at nice 19
   and in the idle I/O class, where the kernel allows. *Alternative:* look discs up as their folders
   are listed. *Trade-off:* a disc's tags change some time after it was first shown, so a scanner
   sees it twice; the mtime move makes the second look happen.
@@ -3427,13 +3195,13 @@ through the mount's images and calls the same code as `tags fetch` for each disc
   none is left half-written or as a temporary file. A request under way isn't waited for: it can
   take a minute, and the unmount shouldn't.
 
-## Verifying extracts (`sacdfs verify`, #80)
+## Verifying extracts (`sacdfs verify`)
 
-The maintainer's aim for sacdfs is reclaiming storage (#82): people delete the DSF and DFF files
+The aim is reclaiming storage: people delete the DSF and DFF files
 they extracted from their images and keep one copy of each disc, the image. `sacdfs verify`
 gives the per-file proof that this loses no audio, and lists what it would lose in tags. It
 never deletes anything; the user acts on its report. The method is the one a one-off run on
-the maintainer's NAS already used.
+a NAS already used.
 
 - **A subcommand, `sacdfs verify`, not a separate binary.** *Why:* one binary to install,
   ship and package: the release archives, the container image and the packaging all carry
@@ -3466,28 +3234,27 @@ the maintainer's NAS already used.
   misnumbered file still matches. A file that matches nothing gets the nearest track by length
   in its reason, since a track-boundary difference (pauses included or not) is the usual
   cause.
-- **Separate trees by prefix mapping (`--map FROM TO`).** *Why:* the two layouts the maintainer's
-  library and common practice use are extracts next to the image and a mirror tree; a prefix
+- **Separate trees by prefix mapping (`--map FROM TO`).** *Why:* the two layouts in common use are extracts next to the image and a parallel tree; a prefix
   map covers the second without guessing from names. Matching by disc text or digest across
   the whole library would cost a decode of every disc per unmatched file.
 - **Statuses.** IDENTICAL, DIFFERENT (same shape, other audio), NO-MATCH, UNSUPPORTED (a
   valid file that can't be compared: DST-compressed DFF, which would need a DST decoder for
   the extract side, an SACD format concern that belongs to scarletbook), ERROR (truncated,
-  broken, unreadable) and NOT-COMPARABLE for FLAC and WAV (#80: a CD-layer rip isn't in the
+  broken, unreadable) and NOT-COMPARABLE for FLAC and WAV (a CD-layer rip isn't in the
   image, and another converter's PCM never matches sacdfs's bit for bit). A truncated file is
   an ERROR, not DIFFERENT: it isn't a valid file of other audio.
 - **What a deletion loses.** The extract's ID3 frames (v2.2 to v2.4) are compared with those
   of sacdfs's tag for the matched track, by frame and value; the ones sacdfs lacks are
   grouped as MusicBrainz IDs, art, ReplayGain and other frame names. DFF text chunks
   (DIIN/DITI, DIIN/DIAR) are compared with the title and artist. *Why:* the user's decision is
-  "delete, or move these tags first" (to a tag layer, #81), so the report says which.
-- **A track total is not a loss (#99).** `TRCK` of `n/N` against a served `n` (or `0n`) is
+  "delete, or move these tags first" (to a tag layer), so the report says which.
+- **A track total is not a loss.** `TRCK` of `n/N` against a served `n` (or `0n`) is
   the same information when `N` is the track count of the served track's area; a different
   number or a different total is still reported. *Why:* sacdfs knows the total from the TOC, so
   nothing is lost, and 241 of 1,066 IDENTICAL extracts on a real library were reported as
   losing it. Option 2 of the issue (serving `n/N`, a tag-byte change and output version bump)
   was not taken: verify's rule fixes the report without changing any served byte.
-- **Images in subfolders (#98).** An extract belongs to the nearest folder above it that holds
+- **Images in subfolders.** An extract belongs to the nearest folder above it that holds
   images; when there is none, to every folder of images up to two levels below its own folder
   (`Album/Album (SACD ISO)/disc.iso`), and all their tracks are candidates, as for several
   images in one folder. *Why:* a common download layout; 17 of a real library's extracts that
@@ -3495,7 +3262,7 @@ the maintainer's NAS already used.
   never changes. The limit of two keeps a file at the top of a big library from trying the whole
   library; a match still needs the same audio, so a wider net cannot misreport. NO-MATCH now
   says the subfolders were searched and points to `--map`.
-- **Pause-kept extracts (#93), `IDENTICAL-PAUSE`.** When no track has the extract's length but
+- **Pause-kept extracts, `IDENTICAL-PAUSE`.** When no track has the extract's length but
   one within 60 s of it does, the shorter stream (extract or served track) is looked for inside
   the longer: a 1024-frame needle of non-idle audio from the short one is searched for in the
   first `difference + needle` bytes of the long one (the offset can't exceed the difference),
@@ -3503,8 +3270,7 @@ the maintainer's NAS already used.
   is measured by region. *Why this way:* the long stream is read once more at most (the search
   stops early), no offset is guessed, and a hash decides, so a false hit cannot match. Silence
   is the exact DSD idle pattern (0x69 and its rotations), or no 4096-sample window with an
-  imbalance of ones and zeros over 4 (two bits, -60.2 dB; one bit is -66.2 dB). *Why:* the
-  a maintainer's survey of a real library (844 extra regions) found 538 non-silent regions reading
+  imbalance of ones and zeros over 4 (two bits, -60.2 dB; one bit is -66.2 dB). *Why:* a survey of a real library (844 extra regions) found 538 non-silent regions reading
   exactly the one- or two-bit values, noise-shaper residue and not content; exact idle patterns
   alone would clear only a third of the files. A short last window is judged by the same
   absolute imbalance. The cases: extract = track plus silent pauses (head, tail or both);
@@ -3516,7 +3282,7 @@ the maintainer's NAS already used.
   pauses (the issue's option 2) is not done here, and sacdfs keeps serving the TOC's length.
   *Trade-off:* a track that is entirely idle pattern has no needle, so is not compared this
   way; extras over 60 s are different recordings, not pauses (the longest seen is 24 s).
-- **Gapless chains (#442), `IDENTICAL-CHAIN`.** `sacd_extract -z` writes an area as one chain
+- **Gapless chains, `IDENTICAL-CHAIN`.** `sacd_extract -z` writes an area as one chain
   of DSF files without padding: each file but the last ends on a whole block and the rest opens
   the next, and when a file's audio ends exactly on a block, it ends one block earlier. So no
   file but the area's last can match a track. After every file is checked, the DSF files of a
@@ -3547,7 +3313,7 @@ the maintainer's NAS already used.
   size and modification time (except ERROR rows) and checks the rest. At the end the report is
   written sorted to `FILE`, at once. *Trade-off:* a resumed row isn't re-checked if only the
   image changed; deleting the report starts afresh.
-- **A partial result never looks whole (#196).** `verify` is what a user trusts before deleting
+- **A partial result never looks whole.** `verify` is what a user trusts before deleting
   extracts, and a panic in a worker used to end that worker unnoticed: exit status 0, and the
   file (with one thread, every later file) left out of the report. Now a panic is that file's
   ERROR row, and a run with fewer rows than files fails. `FILE` exists only after a finished
@@ -3564,18 +3330,21 @@ the maintainer's NAS already used.
 - **Hostile input.** Extracts are untrusted like images: every size in a DSF or DFF header is
   checked against the file's length before use, chunk walks are bounded, and the readers are
   fuzzed in the unit tests by truncating and corrupting every header byte, and by the fuzz
-  targets `verify_container` and `verify_id3` (#161). The DSF and DFF
+  targets `verify_container` and `verify_id3`. The DSF and DFF
   readers are container parsing written here from the published format descriptions; no SACD
   parsing or DST code is involved on the extract side.
-
 ## Testing
+
+The test suites, the leak tools, the soak, fuzzing and the real-disc and container tests are
+described in [development.md](development.md), and the release plan is in
+[test-plan.md](test-plan.md). This section keeps the decisions on how the tests are built and what
+they do not cover.
 
 - **Unit tests:** DSF header and tag layout, offset-to-frame mapping (including the padded
   last block and every channel count 1 to 6), name sanitising; proptest of the offset
   mapping. Fuzzing the image layer's parsers is scarletbook's job.
-- **Fuzzing (#161).** `fuzz/` has cargo-fuzz targets for what sacdfs adds on top of the
-  library: tags files, sidecar paths, names, disc text, the tag and header writers, the tree, the
-  `verify` readers and reports, MusicBrainz responses, the NFS server's decoding (`nfs_rpc`), and the audio read path (`read_path`, #390); fuzz/README.md lists them.
+- **Fuzzing.** `fuzz/` has cargo-fuzz targets for what sacdfs adds on top of the
+  library; [fuzz/README.md](../fuzz/README.md) lists them.
   They check more than "no panic": a name the kernel accepts, a tag with its true size,
   nothing read from outside SOURCE. `read_path` damages a corpus image (plain DSD or DST, each
   sector size), reads its DSF and WAV files at offsets and lengths from the input, on readers
@@ -3590,74 +3359,45 @@ the maintainer's NAS already used.
   nightly toolchain, which stays away from sacdfs's build and locked dependencies.
   *Alternative:* longer runs on every pull request, rejected by the CI speed rule.
   *Trade-off:* 60 s per target finds only the easy bugs, so a weekly run goes on for 20 minutes
-  per target from the corpus the last one left. *32-bit x86 (#498):* a second job runs the same
+  per target from the corpus the last one left. *32-bit x86:* a second job runs the same
   targets built for `i686-unknown-linux-gnu`, since sizes folded into a 32-bit `usize` overflow
-  where 64-bit builds can't (#457, the listing budget in #488), and the saved regressions alone
+  where 64-bit builds can't, and the saved regressions alone
   only test what was already found. *Why not the release's `i686-unknown-linux-musl`:*
   libFuzzer is C++ and cargo-fuzz links it against the target's glibc and libstdc++; the code
-  under test has the same 32-bit sizes either way. sacdfs builds there since #498, where 32-bit
+  under test has the same 32-bit sizes either way. sacdfs builds there, where 32-bit
   glibc's `off_t` and `rlim_t` are 32 bits (a hole search past 2 GiB is `EOVERFLOW` in that
   build only). *Why without AddressSanitizer:* Rust doesn't offer it for i686. Overflow checks,
   panics and the targets' own checks still fail the run. *Why no seccomp filter in that job's
   container:* the runner's Docker profile answers 32-bit `socketpair` with `ENOSYS`, so the NFS
   target's runtime can't start; the job runs only our own build, with a read-only token.
   *Trade-off:* memory errors in unsafe code are caught by the 64-bit job only.
-- **The corpus.** Integration tests run against the synthetic CC0 conformance corpus of
-  [sacd-spec](https://github.com/aclater/sacd-spec) (copied into `tests/corpus/` with its
-  licence). `tests/corpus.rs` reads every case through the tree and readers without
-  mounting, twice: with the default seeking, and with every read that does not continue its
-  cursor starting a new one, provisionally wherever the library allows (`Tuning::exhaustive`),
-  and no frame cache, so that seeking is exercised on the small corpus images too (hostile
-  timelines included), and reads every frame of every file alone from a fresh reader. `tests/mount.rs` mounts the corpus with the binary, reads every file through
-  the kernel and compares per-channel hashes with the corpus manifest, then remounts and
-  compares scattered reads on fresh opens; it also checks background mode, read-only refusal
-  and unmounting by SIGTERM and SIGINT.
-- **Persistent seek index:** unit tests of the file format (round trip; another size, mtime,
-  path or area shape misses; every single damaged byte and every truncation is rejected; an
-  area over its bound is not written; proptest of random and damaged files, with the checksum
-  recomputed after the damage so that the parser itself is fuzzed), of the directory (private
-  mode, LRU trimming, symbolic links and oversized files not read). `tests/index_cache.rs`
-  saves the seek hints of a straight read and seeks into every corpus case, then reads every
-  frame alone and random ranges with them loaded, each frame also from a fresh tree so that
-  only the loaded index is known, and requires the bytes of a straight read; the same with
-  damaged entries (proptest of the saved indexes' bytes changed at random) and with a stale one
-  (audio sectors moved under an entry with the image's path, size and mtime), which must cost
-  only speed; and a changed size or mtime misses. `tests/mount_index.rs` mounts, seeks,
-  unmounts, remounts and seeks again through the kernel: the same bytes, with no more calls to
-  the image and no more bytes read (on the small corpus image a cold seek is already one call).
+- **The corpus and the kernel.** Integration tests run against the synthetic CC0 conformance corpus
+  of [sacd-spec](https://github.com/aclater/sacd-spec) (copied into `tests/corpus/` with its
+  licence). `tests/corpus.rs` reads every case through the tree and readers without mounting,
+  twice: with the default seeking, and with every read that does not continue its cursor starting
+  a new one and no frame cache, so that seeking is exercised on the small corpus images too
+  (`Tuning::exhaustive`); `tests/mount.rs` mounts the corpus and compares what the kernel serves,
+  per channel, with the corpus manifest.
+- **A damaged or stale cache must cost only speed.** The seek index tests (`tests/index_cache.rs`,
+  `tests/mount_index.rs`) damage every single byte, truncate, and move audio sectors under an entry
+  with the image's path, size and mtime, and require the bytes of a straight read; the checksum is
+  recomputed after the damage so that the parser itself is fuzzed.
 - **Against scarletbook's exact reading:** `tests/library_index.rs`: every frame and random
   ranges of every corpus case read through sacdfs equal reads through a complete library index
-  and a straight library read; provisional library readings on an image made for it (late audio
-  sectors written again near an area's start) differ from the exact ones and are all refuted;
-  an ignored test, `real_discs`, does the same on local real discs (`scripts/real-discs.sh DIR`).
+  and a straight library read; provisional library readings on an image made for it differ from
+  the exact ones and are all refuted. An ignored test, `real_discs`, does the same on local real
+  discs (`scripts/real-discs.sh DIR`).
 - **DSF header reads:** `tests/dsf_header.rs` reads every DSF file of the corpus as the
   kernel does for a tagger (128 KiB at 0, 128 KiB at 128 KiB, the tag's page): none of the
   reads starts read-ahead, and a player reading on starts it exactly at 256 KiB.
-- **Open images:** unit tests of the handle cache (reuse, the bound, idle closing, a new
-  handle after a change of size, of modification time or of the file, and none within the
-  check interval). `tests/handles.rs` walks the whole corpus with at most 3 images open,
-  reading every file whole and then pieces of all files interleaved (so that handles are
-  closed and opened again mid-file), and requires the bytes of a walk with every image open
-  and never more than 3 image descriptors in `/proc/self/fd`; and mounts the corpus with
-  `--max-open-images 2`, reads the start, middle and end of every file through the kernel,
-  and checks sacdfs's own descriptors.
-- **Concurrent reads:** `tests/concurrent.rs` reads every file of every corpus disc on 4
-  threads per disc at once (each with its own readers, in another order and piece size), all
-  discs together, every read searching, no frame cache and at most 2 images open, and
-  requires the bytes of a straight read.
+- **Open images and concurrent reads** (`tests/handles.rs`, `tests/concurrent.rs`) require the bytes
+  of a straight read with at most 2 or 3 images open and 4 threads per disc, so that handles closed
+  and opened again mid-file, and readers in another order and piece size, change nothing.
 - **WAV files:** `tests/wav.rs`, every check written against the converter's API only, so that
   it holds for any converter whose output for a frame depends only on that frame and its two
-  neighbours. At every rate, every WAV file of every corpus case parses (RIFF, fmt, data,
-  INFO, ID3), has the exact size, channel mask and sample count, carries the DSF file's tag,
-  reads the same in odd chunk sizes, and holds exactly its positions of a reference stream of
-  the whole area (scanned from the area's first sector and converted frame by frame with a
-  fresh converter); the area's files concatenated equal the same positions of that stream
-  (gapless). Random ranges (proptest) and every frame on its own, with the exhaustive search
-  and no cache, equal the straight read. Listing and reading the header and tags of every file
-  reads no audio sector and fills no cache; a sequential read makes about as many calls to the
-  image as the DSF file's. `tests/mount.rs` reads every WAV file through the kernel and
-  compares it with the library, and checks `--format` and `--pcm-*`. An ignored test,
-  `real_discs`, runs the stream check on local real discs (`scripts/real-discs.sh DIR`).
+  neighbours: every WAV file holds exactly its positions of a reference stream of the whole area
+  (converted frame by frame with a fresh converter), and the area's files concatenated equal the
+  same positions of that stream (gapless).
 - **The converter:** `tests/pcm.rs` and the unit tests of `src/pcm.rs` (quality against the
   targets, silence, determinism, pinned hashes), black-box on scarletbook-pcm; see
   [pcm-quality.md](pcm-quality.md).
@@ -3665,45 +3405,20 @@ the maintainer's NAS already used.
   the mask and type with the manifest's channel count and configuration (written out in the
   test, not taken from sacdfs or scarletbook): stereo, 3/2 and 5.1, and six unspecified
   combinations.
-- **File identity:** unit tests (`src/ident.rs`, `src/tree.rs`): the bit layout; a pinned key;
-  forced collisions, which fall back the same way whatever the walk order; the same numbers on
-  every tree, listed in any order; the same numbers for images, areas and files with and
-  without `--flatten`; every number found from a fresh tree that knows only the number,
-  opening only the images on its way, and numbers that name nothing not found; PCM options
-  change the WAV files' generations only; a changed mtime changes every file's generation.
-  `tests/export.rs` mounts through the kernel: the whole corpus has distinct numbers, the same
-  after a remount, and with `--flatten` the same for what is still shown; directory handles
-  (`name_to_handle_at`) kept across a restart of sacdfs open again (`open_by_handle_at`, which
-  sends `.` and `..`) and list the same entries; file handles kept across a restart read on
-  where they were, and a changed image's go stale. Opening file handles needs
-  `CAP_DAC_READ_SEARCH` in the initial user namespace, so CI's `nfs` workflow runs these tests
-  as root; directory handles also open in a container (`--cap-add DAC_READ_SEARCH`).
-- **NFS export:** `tests/nfs-loopback.sh` (CI, in a privileged Fedora container with the
-  runner's nfsd) exports a mount with the kernel NFS server, mounts it over loopback NFSv3,
-  reads half of each of several files through open descriptors with `O_DIRECT` (so no read
-  is answered from the client's cache), restarts sacdfs, and reads the rest through the same
-  descriptors; then changes an image and requires `ESTALE` from its open file.
-- **Container:** the `container` workflow builds the image, serves the corpus, mounts it over
-  SMB and NFS with the kernel clients from a client container, and checks every track's
-  per-channel hashes and every WAV header (`deploy/check-share.py`); a second run checks user
-  access (guests refused), `--format dsf` and `--flatten`; in between, a client reads half of
-  a file over each protocol, the container restarts, and it reads the rest through the same
-  open file.
-- **Real discs** (locally, not in CI; the discs can't be published). The same per-channel
-  SHA-256 check over the `Stereo` and `Multichannel` directories of five real discs, against
-  reference hashes made from `pysacd-extract` output: 93 of 93 tracks in 7 areas identical,
-  with no warnings logged. Their WAV files: all 93 equal their positions of a reference
-  stream of the whole area (`real_discs` in `tests/wav.rs`); FFmpeg (`ffprobe`) and Python's
-  `wave` read all 93 at every rate, with the expected duration, rate, channels, layout
-  (stereo, 5.0, 5.1), `pcm_s24le` and tags; libsndfile reads every WAV file of the corpus,
-  its samples equal to the raw bytes; a sparse 4.76 GB six-channel RF64 file reads in FFmpeg
-  and libsndfile.
+- **File identity:** unit tests of `src/ident.rs` and `src/tree.rs` (forced collisions fall back the
+  same way whatever the walk order; every number is found from a fresh tree that knows only the
+  number), and `tests/export.rs` through the kernel: numbers survive a remount, and directory and
+  file handles kept across a restart open again, while a changed image's go stale. Opening file
+  handles needs `CAP_DAC_READ_SEARCH` in the initial user namespace, so CI's `nfs` workflow runs
+  these tests as root.
+- **NFS export, container and real discs** are checked by `tests/nfs-loopback.sh`, the `container`
+  workflow and local tests on five real discs (not in CI: the discs can't be published); see
+  [development.md](development.md#container-tests-in-ci) and
+  [development.md](development.md#real-disc-tests).
 
+### Looking tags up by audio fingerprint
 
-### Looking tags up by audio fingerprint (#296, step 1)
-
-`sacdfs tags fetch --acoustid` (`src/lookup/acoustid.rs`, `src/lookup/fingerprint.rs`) is step 1 of
-#296: out of process, run by hand or from cron. Step 2, the switch on the `--musicbrainz` worker,
+`sacdfs tags fetch --acoustid` (`src/lookup/acoustid.rs`, `src/lookup/fingerprint.rs`) is step 1: out of process, run by hand or from cron. Step 2, the switch on the `--musicbrainz` worker,
 waits for step 1's soak.
 
 - **Chromaprint is `fpcalc`, run as a program.** *Why:* the release's binaries link only glibc and
@@ -3723,15 +3438,14 @@ waits for step 1's soak.
 - **The audio:** DSD to 88.2 kHz PCM through the same converter as the WAV files (30 kHz band),
   the channels averaged, then a 127-tap windowed-sinc low-pass at 4.8 kHz and decimation by 8.
   Chromaprint looks at about 28 Hz to 3.5 kHz, so the filter's band is enough, and its stop band
-  keeps what would fold under 5.5 kHz out. *Why not the mount's frame cache:* the bound of #185 says a
-  decoder of its own; this also keeps the serving side's memory and locks untouched.
+  keeps what would fold under 5.5 kHz out. *Why not the mount's frame cache:* the bound says a decoder of its own; this also keeps the serving side's memory and locks untouched.
 - **Memory:** a frame of DSD and PCM before and after the one converted, the filter and a second
   of output: 688 KiB of heap at the peak for two minutes of a DST stereo track, the same as for one
-  second (tests/acoustid_memory.rs, under dhat; the test's ceiling is #185's 32 MiB).
+  second (tests/acoustid_memory.rs, under dhat; the test's ceiling is the 32 MiB bound).
 - **Which releases:** each track's AcoustID results of score 0.5 or more give recordings and their
   releases. The 5 releases holding the most tracks, and more than half of those AcoustID knows,
   are read from MusicBrainz, and a medium must have more than half of those recordings at the same
-  positions ("in order", #185). Then the checks of every step: track count, durations
+  positions ("in order"). Then the checks of every step: track count, durations
   (`Step::Fingerprint`: 6 s per track, 3 s mean, as a name, since the recordings are known and the
   durations only tell editions apart; judged, no real disc tested), and agreement of the text.
   Ties go to the medium holding the most recordings. Like a name, a fingerprint finds the album,
@@ -3741,7 +3455,7 @@ waits for step 1's soak.
 - **Tracks under 10 s are left out.** `fpcalc` gives no fingerprint for under about 3 s of audio
   (measured: 1 and 2 s of noise fail, 3 s gives an 18-character fingerprint), and a few seconds
   identify little. They count as unknown, so a disc of short tracks needs the others to agree.
-- **Bounds (#185's, for step 1):**
+- **Bounds (for step 1):**
   - one disc at a time on the command's thread; the process at nice 19 and the idle I/O class,
     inherited by `fpcalc`;
   - a wait while the 1-minute load average is over `--max-load` (default: the CPU count). *Not
@@ -3763,29 +3477,26 @@ waits for step 1's soak.
     so stopping loses nothing;
   - a line per disc (tracks, seconds of audio, CPU seconds) and the counters at the end (queued,
     fingerprinted, skipped, left for another day, tracks, requests, CPU seconds).
-- **Not yet done, before #296 closes:** a live run with an application key (the only key on hand
+- **Not yet done:** a live run with an application key (the only key on hand
   is a user key, which AcoustID refuses for lookups: checked, error code 4), and the soak of 300
   or more discs while serving reads. Both need the key. The request's form follows AcoustID's
   documentation (`meta=recordings+releaseids`); the parser reads `results[].recordings[].releases[].id`
   and was tested on recorded answers of that shape only.
 
-### Leaks (#151)
+### Leaks
 
-The maintainer asked for leak tracing and profiling: sacdfs runs for days on a NAS. How to run
+sacdfs runs for days on a NAS, so it is traced and profiled for leaks. How to run
 each tool is in [development.md](development.md).
 
 - **On every PR: `tests/no_growth.rs`, a dhat-rs test.** It runs mount cycles in-process
   and requires the heap left after each unmount to stay flat.
   - *Why in-process:* dhat counts only its own process's allocations, so the filesystem
     runs on a fuser background session in the test.
-  - *Why mount cycles, not hours:* the maintainer asked that CI not take too long. The test
-    takes about 14 s on the CI runners, and the `tests` job grew from 2 min 23 s to
-    2 min 51 s on main to 3 min 12 s on the PR's first run. That is under the 1-minute budget
-    the maintainer set.
+  - *Why mount cycles, not hours:* CI must not take too long. The test takes about 14 s on the CI runners, under the project's 1-minute budget for it.
   - *Why 16 KiB of slack:* a deliberately leaked tree per cycle adds about 40 KiB a cycle,
     while the measured noise is 32 bytes.
   - *Alternatives:* a counting global allocator written in the test. Rejected because it
-    needs `unsafe`, and dhat-rs is the tool #151 names.
+    needs `unsafe`, and dhat-rs is the tool named for the job.
 - **Off PR CI:**
   - `scripts/soak.py`: hours of churn on a test host, plus 20 minutes weekly in
     `.github/workflows/leaks.yml`.
@@ -3802,22 +3513,18 @@ each tool is in [development.md](development.md).
   boundary of ours to instrument. Rust's LeakSanitizer
   needs a nightly compiler, and clang's `-shared-libasan` route does not instrument Rust.
   memcheck works with the stable toolchain and follows child processes.
-- **Found: every WAV file's header was kept whole in memory**, 256 KiB per listed WAV file,
-  almost all of it the `JUNK` padding's zeros. massif put 522 MiB of a 40-minute soak's 635 MiB
-  heap at `wav::header`. The fix landed through #150 at the same time, so this PR has none. On
-  the five gate discs (93 WAV files), the resident memory after listing everything fell from
-  32.3 MB to 8.8 MB, which is about 5 GB less for a 1,000-disc library after a full scan.
-- **Found, filed and fixed separately: #153.** Nodes, and with them discs, of removed or
-  renamed images stayed in the tree for good. With every added album under a new name, the
-  soak grew from 135 to 394 MiB in 19 minutes. *Why not fixed here:* it needed a design
-  change in the tree, in another branch; #163 fixed it. The soak's default churn (a new name
-  for every added album) covers it from then on. `--churn-slots K` (names reused) checks
-  everything else in isolation.
+- **What the leak work found.** Two leaks, both fixed. Every listed WAV file kept its whole
+  256 KiB header in memory, almost all of it the `JUNK` padding's zeros: on the five test discs
+  (93 WAV files) the resident memory after listing everything fell from 32.3 MB to 8.8 MB, about
+  5 GB less for a 1,000-disc library after a full scan. And nodes, with them discs, of removed or
+  renamed images stayed in the tree for good. The soak's default churn (a new name for every
+  added album) covers the second; `--churn-slots K` (names reused) checks everything else in
+  isolation.
 - **Why massif, not heaptrack.** heaptrack is not in UBI, and the Red Hat-first rule applies.
   massif, in UBI 10's valgrind, gives the same two answers: what is live at the end, and how
   each site grew. The container is `scripts/leak-check.Containerfile`.
 
-### Oldest distributions (#58)
+### Oldest distributions
 
 *Why:* the install docs ([binary.md](install/binary.md#binaries)) promised RHEL 8, Debian 10, Ubuntu 20.04 and Fedora 29 for the 0.4.1 builds (glibc 2.28), but CI tests only
 a current runner (`fusermount3` 3.18, a current kernel), and the reviewed changelogs of other
@@ -3827,27 +3534,23 @@ and kernels before 4.20 have neither `FOPEN_CACHE_DIR` nor `max_pages`. A glibc 
 shows that the binary loads, not that it mounts.
 
 *How:* the generic x86-64 release build (built on UBI 8, as `release.yml` built it before
-the glibc 2.17 builds of #244, `-C target-cpu=x86-64`), in a fresh VM of each distribution's last point release, from its
+the glibc 2.17 builds, `-C target-cpu=x86-64`), in a fresh VM of each distribution's last point release, from its
 cloud image, as an ordinary user with the distribution's own `fuse3` package and its stock
 kernel. The source is a real hybrid disc image, attached read-only. Per distribution:
 
 - mount with `-f` and in the background, then with `--allow-other` in both modes (first
   refused without `user_allow_other` in `/etc/fuse.conf`, with fusermount3's message, then
   set);
-- the listing (24 files: names and sizes) and SHA-256 of a stereo DSF file, its WAV file
-  and a multichannel DSF file, equal to the same files read on a current system from the
-  same image; through `--allow-other` mounts, read as root; a private mount refuses root;
-- SIGTERM while a file is open (4 MiB read through it): the mount is detached at once,
-  sacdfs serves the open file until it is closed, then exits; with the file kept open past `--stop-grace`, it exits after the grace, the file then fails, and the mount point is a plain directory (`mount::a_held_open_file_does_not_keep_sacdfs_after_sigterm`);
-- `fusermount3 -u`: sacdfs exits;
-- the INIT negotiation from fuser's debug log (`RUST_LOG=fuser::session=debug`).
+- the listing (24 files) and SHA-256 of a stereo DSF file, its WAV file and a multichannel DSF file,
+  equal to the same files read on a current system from the same image; a private mount refuses root;
+- SIGTERM while a file is open: the mount is detached at once, sacdfs serves the open file until it is
+  closed, then exits; with the file kept open past `--stop-grace`, it exits after the grace
+  (`mount::a_held_open_file_does_not_keep_sacdfs_after_sigterm`);
+- `fusermount3 -u`: sacdfs exits; and the INIT negotiation from fuser's debug log.
 
-| Distribution | Kernel | `fusermount3` | glibc | INIT: enabled | Result |
-|---|---|---|---|---|---|
-| RHEL 8.10 | 4.18.0-553.el8_10 | 3.3.0 | 2.28 | `ASYNC_READ`, `EXPORT_SUPPORT`, `BIG_WRITES`, `MAX_PAGES` | 21/21 |
-| Fedora 29 | 4.18.16-300.fc29 | 3.6.2 | 2.28 | `ASYNC_READ`, `EXPORT_SUPPORT`, `BIG_WRITES` | 21/21 |
-| Debian 10 | 4.19.0-27-cloud | 3.4.1 | 2.28 | `ASYNC_READ`, `EXPORT_SUPPORT`, `BIG_WRITES` | 21/21 |
-| Ubuntu 20.04.6 | 5.4.0-216 | 3.9.0 | 2.31 | `ASYNC_READ`, `EXPORT_SUPPORT`, `BIG_WRITES`, `MAX_PAGES` | 21/21 |
+All four passed every check (21 of 21 each): RHEL 8.10 (kernel 4.18, `fusermount3` 3.3.0, glibc
+2.28), Fedora 29 (4.18, 3.6.2, 2.28), Debian 10 (4.19, 3.4.1, 2.28) and Ubuntu 20.04.6 (5.4, 3.9.0,
+2.31).
 
 The kernels without `max_pages` (Fedora 29's and Debian 10's; RHEL 8 has it backported)
 cap a request at 128 KiB instead of 1 MiB, and those without `FOPEN_CACHE_DIR` ignore the

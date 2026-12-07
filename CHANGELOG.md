@@ -225,7 +225,7 @@ exact; and the version string.
   a 1.0 version, with the Rust API frozen under Semantic Versioning, and 1.0.1 is 1.0.0 released
   again so that `scarletbook-ffi` 1.x reaches crates.io
   ([release notes](https://github.com/aclater/scarletbook-rs/releases/tag/v1.0.1)). No API change:
-  only the version moves. The corpus and eight real discs are byte-identical to 0.7.0's, so `DSF_VERSION` and `WAV_VERSION` stay, and whole-area reads on an i9-13900H take the same time ([figures](docs/performance.md#by-scarletbook-release-101)). `scarletbook-pcm` is outside the freeze and keeps 0.7.0; it does not
+  only the version moves. The corpus and eight real discs are byte-identical to 0.7.0's, so `DSF_VERSION` and `WAV_VERSION` stay, and whole-area reads on an i9-13900H take the same time ([figures](docs/notes/performance-measurements.md#by-scarletbook-release-101)). `scarletbook-pcm` is outside the freeze and keeps 0.7.0; it does not
   depend on `scarletbook`, so the build holds one copy of each.
 
 - **scarletbook 1.0.2 (`=1.0.2`).** A documentation and comments release of scarletbook: no code,
@@ -265,7 +265,7 @@ exact; and the version string.
   files and eight real discs are byte-identical to 0.6.1's, so `DSF_VERSION` and `WAV_VERSION`
   stay. Whole-area reads on an i9-13900H take the same time as on 0.6.2 and 2 to 12 % less
   than on 0.5.9, on P-cores and E-cores alike
-  ([figures](docs/performance.md#by-scarletbook-release-070-596)).
+  ([figures](docs/notes/performance-measurements.md#by-scarletbook-release-070-596)).
 
 - **The installer on TrueNAS points to the catalog app.** It names Apps, Discover Apps,
   search sacdfs, Install, as the [TrueNAS guide](docs/install/truenas-scale.md) does, instead
@@ -740,7 +740,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   restart, open files included, and the volume's size is the images' total, as on Linux. With
   a MOUNTPOINT it mounts and, when stopped, unmounts. The protocol layer is vendored from
   nfsserve 0.11.0 (BSD-3-Clause), with bounded decoding and a fuzz target
-  ([design](docs/design.md#the-nfs-front-end-420)). Part of #420.
+  ([design](docs/design.md#the-nfs-front-end)). Part of #420.
 - **macOS: mount sacdfs on a Mac (#420).** `sacdfs-nfs SOURCE MOUNTPOINT` mounts with the Mac's
   own NFS client, as the user, with nothing else installed, and takes the same options as the
   Linux mount. `--launch-agent` writes a launchd agent that mounts at each login. Built from source for now
@@ -771,7 +771,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   `fuser` is Linux-only and `nix` and `signal-hook` are Unix-only. The Linux mount moved to
   `src/linux_main.rs`. On other systems the `sacdfs` binary runs `verify` and `tags` and
   doesn't mount
-  ([design](docs/design.md#the-platform-layer-419-420)).
+  ([design](docs/design.md#the-platform-layer)).
 - **The mount options and start-up steps that every front end shares are in the library
   (`sacdfs::serve`).** The Windows and macOS front ends take the same options, defaults and help
   text as the Linux mount. The Linux `--help` is unchanged.
@@ -791,7 +791,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   32 MiB, 0.6.3 and main are 5 to 11 % faster than 0.4.1. The larger cache takes about 16 MiB
   more, which the memory watch gives back above 85 % of the limit. `SACDFS_CACHE_MB` or
   `--cache-mb` still set it
-  ([performance](docs/performance.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
+  ([performance](docs/notes/performance-measurements.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
 - **The security policy says more about disclosure and about how a report is handled.**
   [SECURITY.md](SECURITY.md) now has the terms of coordinated disclosure (private until a fixed
   release or 90 days, a CVE when warranted), what to do when GitHub's private reporting can't
@@ -861,7 +861,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   SMB on 4 cores, a second player starting with four copies beside a first: worst read 517 ms,
   median 171 (0.6.3: 1,210 and 749; 0.6.2: 727 and 695), and with no copies on 2 slow cores 38 ms
   (0.6.3: 218). The other cells are unchanged within the spread of the runs
-  ([performance](docs/performance.md#a-second-player-beside-copies-and-copies-behind-nfs-363-362)).
+  ([performance](docs/notes/performance-measurements.md#a-second-player-beside-copies-and-copies-behind-nfs-363-362)).
 - **A player beside copies starting on a busy server no longer waits for them to be told apart
   (#362).** A reader not yet judged reads ahead little beside a player (#363), so on a busy
   server copies that started beside a player read no faster than it in their first half second,
@@ -873,9 +873,9 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   and 361), and the copies never counted as players for their whole run (0.6.3: 2 runs of 7).
   Over SMB, a second player starting with four copies beside a first on 4 cores: 142 ms and 136
   (main 2,498 and 753, 0.6.3 1,933 and 1,208). Other cells are level within the spread of the
-  runs ([performance](docs/performance.md#a-player-beside-copies-starting-on-a-busy-server-362)).
+  runs ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-starting-on-a-busy-server-362)).
   A file server in a PID namespace sacdfs can't see still counts by the order of its reads
-  ([design](docs/design.md#the-file-servers-process-362)).
+  ([design](docs/design.md#the-file-servers-process)).
 - **Copies served by a network file server count as behind a network client from their first
   read (part of #362).** A file opened by Samba (`smbd`), NFS-Ganesha (`ganesha.nfsd`), the
   kernel's NFS server (`nfsd`) or `ksmbd` is read for a network client, whatever the order of its
@@ -1139,7 +1139,7 @@ stalls the player for seconds, as 0.6.2 does.
   CPU. Still stalls there (four copies at real time need more than those cores). Slower: a second
   player starting beside four copies on 4 cores waits longer for its first reads than on 0.6.2
   (worst 1.3 s against 0.8 s; 0.6.1 2.6 s). Over NFS, copies whose reads reach sacdfs in order
-  are not covered ([performance](docs/performance.md#a-player-beside-copies-on-a-slow-server-357)).
+  are not covered ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-on-a-slow-server-357)).
   Audio bytes are unchanged: only when frames are decoded ahead changes.
 
 ### Changed
@@ -1150,7 +1150,7 @@ stalls the player for seconds, as 0.6.2 does.
   unchanged. `cache=none` cuts it to 99 KB, with a round trip per player read; the share setting
   `smb2 max read = 262144` does what `rsize` does for every Linux client. No default changed. New
   `scripts/tag-scan.py` repeats the scan
-  ([performance](docs/performance.md#client-settings-on-a-nas-062), deployment, Linux client and
+  ([performance](docs/notes/performance-measurements.md#client-settings-on-a-nas-062), deployment, Linux client and
   Navidrome guides, clients).
 
 - **A tag scan through a Linux SMB mount with default settings uses 2–10 % more CPU than on
@@ -1228,7 +1228,7 @@ longer than on 0.6.1 (#357); it stalls on 0.6.1 too.
   23.06 s), six channels 73.84 s (81.41 s, 75.60 s). Local reads take no new rule (and were not
   affected by #323's). The change decides only when frames are decoded ahead, not what they hold.
   Needs a soak in the next release
-  ([performance](docs/performance.md#a-player-beside-copies-starting-together-271)).
+  ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-starting-together-271)).
 - **`sacdfs-ctl start` could report a start that worked as a failure.** It looked at the new process's
   name right after starting it; before `setsid` had started sacdfs, the name was still the shell's, so a
   slow first start (seen right after the binary was replaced) gave "sacdfs did not mount", removed the
@@ -1347,7 +1347,7 @@ could stall a player beside four starting copies (#338); 0.6.1 keeps 0.6.0's pac
   file's header and tags. `cache=none` on the client mount, or `oplocks = no` on the share,
   brings it down to the direct mount's cost; `smb2 max read = 262144` halves it. Copies and
   playback were measured with each. The defaults are unchanged
-  ([performance](docs/performance.md#a-players-import-over-smb-266), Navidrome guide).
+  ([performance](docs/notes/performance-measurements.md#a-players-import-over-smb-266), Navidrome guide).
 
 ## [0.6.0] - 2026-11-10
 

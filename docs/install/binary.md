@@ -125,7 +125,7 @@ Each [release](https://github.com/dsd-toolbox/sacdfs/releases) has these builds:
   already uses AVX2 where the CPU has it.
 - `sacdfs-<version>-x86_64-v3-linux.tar.gz`: for x86-64-v3 CPUs (AVX2, BMI2, FMA: most Intel and
   AMD CPUs since about 2015, the Intel N100 family included), with all of sacdfs built for them:
-  DST areas read 10 to 18 % faster ([performance](../performance.md#straight-reads)). On an older
+  DST areas read 10 to 18 % faster ([performance](../notes/performance-measurements.md#straight-reads)). On an older
   CPU it stops with an illegal-instruction error. `grep -qw avx2 /proc/cpuinfo && echo v3` tells.
 - `sacdfs-<version>-aarch64-linux.tar.gz`: 64-bit ARM.
 - `sacdfs-<version>-i686-linux.tar.gz`: 32-bit x86, from 0.7.1 ([32-bit x86](#32-bit-x86)).
@@ -151,7 +151,7 @@ with the same bytes as on a current system, and on QNAP's QuTScloud 5.2.9 (glibc
 [qnap.md](qnap.md)). The 0.4.1 builds (glibc 2.28) were tested on the oldest of RHEL 8, Debian 10,
 Ubuntu 20.04 and Fedora 29 with their own kernels (4.18 to 5.4) and `fusermount3` (3.3 to 3.9):
 mounting in the foreground and background, with and without `--allow-other`, identical reads, and a
-clean stop on SIGTERM with a file open ([testing](../design.md#oldest-distributions-58)).
+clean stop on SIGTERM with a file open ([testing](../design.md#oldest-distributions)).
 
 **With `gh` instead of `curl`,** and checking where it was built (for the other builds, write
 `x86_64-v3` or `aarch64` for `x86_64`):

@@ -27,7 +27,7 @@ The plan's client and regression tables carried one result column per release wh
 | foobar2000 | 2 | SMB 3 | Windows VM | 0.4.1-rc.1 | Carried over from rc.1 (see [results](#results-041-rc2-gate-2026-11-06)) | Not run on 0.5.0 |
 | JRiver Media Center | 2 | SMB 3 | Windows VM, trial | 0.4.1-rc.1, partial | Carried over from rc.1 (see [results](#results-041-rc2-gate-2026-11-06)) | Not run on 0.5.0 |
 | Kodi, Gerbera (DLNA), Strawberry | 2 | Mount and shares | Containers or VMs | Kodi 21.3 on main (November 2026), Windows WinFsp and SMB; Gerbera and Strawberry **never** | Never run | Not run on 0.5.0 |
-| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder **never**; players scripted ([macOS players](#macos-players)), not yet run | A baseline exists on 0.4.0 (restart and listing counts, `mount_smbfs`, in [#204](https://github.com/dsd-toolbox/sacdfs/issues/204) and [#205](https://github.com/dsd-toolbox/sacdfs/issues/205)); not run on rc.2. Those two issues also record an rc.1 re-run of the same two checks | Not run on 0.5.0 |
+| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder **never**; players scripted ([macOS players](../test-plan.md#macos-players)), not yet run | A baseline exists on 0.4.0 (restart and listing counts, `mount_smbfs`, in [#204](https://github.com/dsd-toolbox/sacdfs/issues/204) and [#205](https://github.com/dsd-toolbox/sacdfs/issues/205)); not run on rc.2. Those two issues also record an rc.1 re-run of the same two checks | Not run on 0.5.0 |
 | macOS, native: `sacdfs-nfs` mounted by the Mac's own NFS client (#420). Still to check by hand: the Finder, Quick Look, "Connect to Server" (`nfs://localhost:PORT/`), players (Audirvana, Roon Bridge, Swinsian), sleep and wake, a real login and logout with the launch agent, the Intel archive on a Mac, macOS older than 15, speed against Linux on real discs | 2 | Local NFSv3 on 127.0.0.1 | `tests/macos-nfs.sh` in the release run on GitHub's macOS 26 (Apple Silicon) and macOS 15 (Intel) runners; the rest needs a Mac with a screen (a VM with graphics or a test Mac) | 0.7.0-rc.1: 910 of 910 corpus files identical to Linux, NFC and NFD lookups, writes refused, a read across a restart ([macos.md](../install/macos.md)); hand checks above **never** | — | — |
 | Sonos, using the music-library share | 3 | SMB | Needs the maintainer; record its format and protocol limits | **Never** | Never run | Not run on 0.5.0 |
 | Phones and hardware streamers (WiiM, Bluesound, others) | 3 | SMB, NFS, UPnP | No hardware to automate | **Never** | Never run | Not run on 0.5.0 |
@@ -124,7 +124,7 @@ rc.3 adds the fix for [#238](https://github.com/dsd-toolbox/sacdfs/issues/238) (
 held decoder threads), after the rc.2 2-hour soak failed on it. The shipped code changed since rc.2 only
 where WAV reads are demultiplexed, so a full soak ran and the clients that read WAV were re-run. The
 final 0.4.1 tag carries only the version change on top of rc.3, so under the
-[soak rule](#when-a-soak-is-needed) it needs no soak of its own.
+[soak rule](../test-plan.md#when-a-soak-is-needed) it needs no soak of its own.
 
 **Soak, rc.3 with rc.2 running beside it on the same machine under the same load.** Rig A is a 12-core
 AMD laptop, rig B a 16-core AMD desktop, rig C a 14-core Intel machine. "Unexpected" counts read errors
@@ -144,7 +144,7 @@ would mean a leak and a new candidate, and a flat line would mean a one-time ste
 flat: on rig A at about 155 MiB from hour 3 to the end. The check itself was not changed, and the gate
 was counted as passed on those long runs. Steps of this size also appear on rc.2 and 0.4.0, in both
 directions. **Unexplained then, explained later:** the steps are the host's memory reclaim (see
-[Soak memory steps (#247)](#soak-memory-steps-247)); the level gap on rig A is the malloc heap's live
+[Soak memory steps (#247)](#soak-memory-steps)); the level gap on rig A is the malloc heap's live
 data (same section). No soak covers a long hang with retrying clients
 ([#241](https://github.com/dsd-toolbox/sacdfs/issues/241)).
 
@@ -216,7 +216,7 @@ What was run on 0.6.0-rc.1 (tag `v0.6.0-rc.1`), with 0.5.0 as the baseline. Anyt
 - **Resources.** No thread spike (peaks 83 and 72 against 79 and 73 on 0.5.0, all under the spike line), at most 19 fds, and the cache stayed flat.
 - **The failed check.** The "unexpected read errors" check failed on both versions, with 2 to 6 errors per run. All of them are `ESTALE` on replaced art on the art-churn album (#279), the designed behaviour; none was on an audio file. This is not a regression.
 
-**Not run on 0.6.0-rc.1:** Roon and Plex at scale (the re-scan on upgrade and rollback in step 2 and 5 of [Upgrade and rollback](#upgrade-and-rollback) was run on the binary only, with no Roon or Plex), foobar2000, JRiver, and the Tier 2 tools.
+**Not run on 0.6.0-rc.1:** Roon and Plex at scale (the re-scan on upgrade and rollback in step 2 and 5 of [Upgrade and rollback](../test-plan.md#upgrade-and-rollback) was run on the binary only, with no Roon or Plex), foobar2000, JRiver, and the Tier 2 tools.
 
 ## Results: 0.6.1 gate (on main)
 
@@ -539,7 +539,7 @@ Not run on macOS: request counts per workload, a restart with a file open, Finde
 | Replaced covers (ESTALE, #279) | 3 | 1 | 4 | 4 |
 
 - No remount failed, and the watchdog failed every stall.
-- The laptop rc's peak is the highest of the four: one step of about 3.5 MiB near the end of the run, flat afterwards, within the limits (see [Soak memory steps (#247)](#soak-memory-steps-247)). On the desktop the rc ran slightly below 0.6.2 in every period.
+- The laptop rc's peak is the highest of the four: one step of about 3.5 MiB near the end of the run, flat afterwards, within the limits (see [Soak memory steps (#247)](#soak-memory-steps)). On the desktop the rc ran slightly below 0.6.2 in every period.
 - No unexplained EIO (#339) appeared: every EIO was on the stalled image. Log messages are the same kinds on both versions.
 - These are not the images of the 0.6.2-rc.1 soak, so compare these numbers within this table only.
 

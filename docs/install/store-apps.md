@@ -33,7 +33,7 @@ The template does not make the container privileged. It passes the device and ca
 
 ## TrueNAS: the catalog app
 
-Directory: [deploy/truenas/sacdfs/](../../deploy/truenas/sacdfs/), in the layout of the
+Directory: [deploy/truenas/sacdfs/](../../deploy/truenas/sacdfs), in the layout of the
 `ix-dev/community/<app>` folders of the TrueNAS apps catalog (`app.yaml`, `ix_values.yaml`,
 `questions.yaml`, `templates/docker-compose.yaml`, test values). The form asks for the folder
 that holds your images (read-only), the ports, an optional SMB user and password, NFS clients,

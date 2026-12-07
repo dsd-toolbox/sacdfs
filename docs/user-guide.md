@@ -230,10 +230,10 @@ The same tracks converted to 24-bit PCM:
   earlier). The converter takes about 1.8 times the CPU time with `precise`; a whole-track WAV
   read with `precise` was, against 0.8.0 on an i9-13900H, 12 % slower on DST discs and 38 % slower on
   plain DSD (indicative, see
-  [performance](performance.md#wav-throughput-by-filter)). Measured figures for both:
+  [performance](notes/performance-measurements.md#wav-throughput-by-filter)). Measured figures for both:
   [pcm-quality.md](pcm-quality.md#precise-and-fast). sacdfs does not choose between them by
   itself: pick `fast` where the CPU cannot keep up with `precise` (see
-  [performance](performance.md#wav-throughput-by-filter)).
+  [performance](notes/performance-measurements.md#wav-throughput-by-filter)).
 - **Band limit:** band-limited to 40 kHz by default, following Daniel Weiss's practice, which
   keeps DSD's ultrasonic noise out of the playback chain; 30 kHz with `--pcm-cutoff 30`; or
   about 80 kHz with `--pcm-cutoff wide`, which lets more of the ultrasonic band, and of DSD's
@@ -1231,7 +1231,7 @@ answers, up to its rate and lead, so a slower mount gets fewer requests, as from
 network player of #456, each with the command that derives it from a trace in
 `tests/fixtures/traces` (the `player-*` traces are the read research of #456, recorded on a fast
 CPU and anonymised). The CI stall gate replays them
-([performance.md](performance.md#the-ci-stall-gate)).
+([performance.md](notes/performance-measurements.md#the-ci-stall-gate)).
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
