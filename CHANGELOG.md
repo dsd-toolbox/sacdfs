@@ -54,118 +54,84 @@ The upsampled view. The pre-releases 0.10.0-rc.1 (never published) and 0.10.0-rc
 <!-- docs-lint: ignore changelog-format -- a release candidate sits below its release, with the same x.y.z -->
 ## [0.10.0-rc.2] - 2026-11-30
 
-A pre-release, the first of 0.10.0 that was published. Its only change from the tag 0.10.0-rc.1 (which
-was made but whose release run failed on a test, so nothing was published) is the no-growth check of the
-upsampled view (`tests/upsample_memory.rs`), which now lets the garbage of the thread pool's queues be
-collected before it reads the heap and gives the engine's pools back at the end of each cycle, and stays
-exact; and the version string.
+A pre-release of 0.10.0, the first of its candidates that was published. What it adds is under 0.10.0.
 
 ## [0.9.1] - 2026-11-27
 
 ### Added
 
-- **A seccomp deny-list after the mount.** Once sacdfs has mounted, it refuses itself (with `EPERM`)
-  the system calls an attacker would use to leave a container or widen rights: `open_by_handle_at`,
-  the mount calls, `ptrace`, `bpf`, `keyctl`, `kexec_*`, the module loaders, `pivot_root`, `setns` and
-  `unshare`, `clone` with a namespace flag and `clone3`, and `umount2` once the daemon has dropped its capability;
-  another system call ABI is killed. Everything else is allowed. Not installed on ARM until it has run on ARM hardware. See [Privileges](docs/deployment.md#privileges).
+- **A system-call filter after the mount.** Once sacdfs has mounted, it refuses itself the system
+  calls it never needs and an attacker would use to leave a container or widen rights; any other
+  system call interface ends the process. It is not installed on ARM until it has run on ARM
+  hardware. See [Privileges](docs/deployment.md#privileges).
 
 ### Changed
 
-- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64 and aarch64; both are advisory (their findings are printed, not gated) until a release's packages pass them. Refs #72.
-- **sacdfs drops CAP_SYS_ADMIN once it has mounted.** With the unmount helper armed, the daemon cuts every thread
-  to `CAP_DAC_OVERRIDE` (or `CAP_DAC_READ_SEARCH`, only where `CAP_DAC_OVERRIDE` is not held), sets `no_new_privs`
-  and the securebits `NOROOT`: it can no longer mount, unmount, `ptrace` its helper or regain a capability through
-  an exec. The stop goes through the helper. It keeps the capability where no helper is armed (Linux before 4.11),
-  on ARM (built and tested on GitHub's arm64 runners, not yet run on ARM hardware of our own; the 0.9.0 note on
-  ARM testing applies, and no filter is installed there), and with `SACDFS_KEEP_SYS_ADMIN=1` (an escape hatch for this release).
-  The entry point and the shipped systemd unit add `CAP_SETPCAP` to sacdfs's bounding set for it. See
+- **sacdfs drops `CAP_SYS_ADMIN` once it has mounted.** It keeps only the file-read capability it
+  needs, cannot gain privileges again, and can no longer mount, unmount or trace its helper. The
+  stop goes through a small helper process that does the unmount, also when sacdfs crashes, and
+  never waits for a stuck sacdfs. sacdfs keeps the capability where no helper can run (Linux
+  before 4.11), on ARM, and with `SACDFS_KEEP_SYS_ADMIN=1`, an escape hatch for this release. The
+  entry point and the shipped systemd unit add `CAP_SETPCAP` for this. See
   [Capabilities](docs/deployment.md#capabilities).
-- **Unmount helper.** A sacdfs that runs with `CAP_SYS_ADMIN` now forks a small helper before
-  any thread exists, which does the unmount on a stop (`MNT_DETACH`, through a descriptor of the
-  mount point, after checking that it is still the FUSE mount it was armed for) and detaches the
-  mount if the daemon crashes. It never asks the daemon, so a stuck daemon does not hold up the
-  unmount. It runs under its own seccomp filter. It is what lets the daemon drop `SYS_ADMIN` (above).
-- **The repository's `install.sh` needs `--version`.** A copy from a clone or from main has no release
-  or checksums built in, and its default was an old release (0.6.0); without `--version` it now stops
-  before downloading and names the release's own `install.sh`. A released `install.sh` is unchanged.
-- **The entry point warns about open shares.** At every start (the first run of the entry point), a log
-  line says when SMB lets guests in because neither `SMB_USER` nor the new `SMB_GUEST=1` is set, and when
-  `NFS_CLIENTS` is unset or contains `*`. Nothing else changes: both stay open by default in this
-  version. `SMB_GUEST=1` keeps guest access on purpose and ends the warning. A later version will
-  not start SMB or NFS in those cases. See "Who can reach the shares" in docs/deployment.md.
-- **Docs: macOS and a container restart (#624).** The SMB restart table records the drop on 0.8.0 and
-  0.7.2 and on macOS 15.7.7, the one-off empty read, and the unexplained drops without a restart.
-- **scarletbook 1.1.1 (was 1.0.2).** Two fixes to provisional seeking: no more fallback to an exact scan of the
-  area where the bit rate rises (#434), and a track's head, opened from a saved seek index, begins at the track's
-  start instead of at the previous track's tail (#437). They change which sectors are read, never the frames.
-- **No performance claim for this release.** The stereo and corpus timing comparison against 0.9.0 was not
-  valid on this run (the benchmark could not tell a doubling from noise there), so none is made; the
-  multichannel comparison is valid and shows no slowdown. A valid stereo run follows.
-- **Deploy files name the tag; the digest follows.** The Compose file, the Unraid template and the TrueNAS
-  app name the image `0.9.1` in this release; a follow-up change pins them by the digest of that image once
-  it is published, as for 0.9.0. A tag can move; a digest cannot.
+- **The repository's `install.sh` needs `--version`.** A copy from a clone or from main has no
+  release or checksums built in, and its default was an old release (0.6.0). Without `--version` it
+  now stops before downloading and names the release's own `install.sh`. A released `install.sh` is
+  unchanged.
+- **The container entry point warns about open shares.** At every start, a log line says when SMB
+  lets guests in because neither `SMB_USER` nor the new `SMB_GUEST=1` is set, and when `NFS_CLIENTS`
+  is unset or contains `*`. Both stay open by default in this version; a later version will not
+  start SMB or NFS in those cases. `SMB_GUEST=1` keeps guest access on purpose and ends the
+  warning. See "Who can reach the shares" in [docs/deployment.md](docs/deployment.md).
+- **scarletbook 1.1.1 (was 1.0.2).** Seeking in a track no longer falls back to an exact scan of
+  the area where the bit rate rises (#434), and a track's start, opened from a saved seek index,
+  begins at the track's start instead of the previous track's tail (#437). The frames are
+  unchanged.
+- **The deploy files name the image by its tag** (`0.9.1`): the Compose file, the Unraid template
+  and the TrueNAS app. A follow-up change pins them by digest, as for 0.9.0.
+- Linux aarch64 builds and the arm64 image are tested only on GitHub's own arm64 build machines,
+  not yet on ARM hardware.
 
 ### Fixed
 
-- **A reader of folder art no longer gets `EIO` while the art is replaced (#631).** The kernel
-  was told a new generation for the art's node number whenever its source file changed, and
-  took the number for another file: it marked the old inode bad, and every reader holding it
-  (open, `fstat`, read, `close`) failed with `EIO`, a replace by rename included. The kernel is now
-  told one generation per art file ([design](docs/design.md), "Changes while mounted"); the
-  generation in network file handles is unchanged.
-- **A reader of folder art no longer gets `ESTALE` while the art is rewritten in place
-  (#628).** An open that found the source changed since the lookup failed, relying on the
-  kernel's one retry; a second change in that time (a truncate, then a write) reached the
-  reader. The open now serves the file as it is, read directly. A network file handle to the
-  old file still gets `ESTALE`. Stress script: `scripts/art-replace-stress.py`.
-- **Release hash lists stop on an unreadable file.** The release checks that compare what the
-  mount serves with what another build serves listed the files with a `find | while` loop, so a
-  directory `find` could not enter was skipped without an error and a short list passed. They now
-  use `.github/scripts/hash-tree.sh`, which fails on anything it cannot list or read
-  (`tests/hash-tree.sh` tests it).
+- **A reader of folder art no longer gets `EIO` while the art is replaced (#631).** A replace by
+  rename could make the kernel treat the art as another file, so every reader holding it failed.
+  The generation in network file handles is unchanged ([design](docs/design.md), "Changes while
+  mounted").
+- **A reader of folder art no longer gets `ESTALE` while the art is rewritten in place (#628).**
+  An open that met two changes in a row (a truncate, then a write) failed; it now serves the file
+  as it is. A network file handle to the old file still gets `ESTALE`.
 
 ## [0.9.0] - 2026-11-25
 
 ### Added
 
-- **WAV quality comparison per release.** `suites/sacdfs.toml` (dsd-measure 0.1.2, pinned)
-  measures the WAV view against the previous release; the first page is
-  [docs/quality/0.9.0.md](docs/quality/0.9.0.md).
+- **A WAV quality comparison per release.** The WAV view is measured against the previous release;
+  the first page is [docs/quality/0.9.0.md](docs/quality/0.9.0.md).
 
 ### Changed
 
-- **ARM testing.** Linux aarch64 builds and the arm64 image are built and tested in CI on
-  GitHub's native arm64 runners (the test suite, the container's SMB and NFS checks and the release
-  builds), not under emulation. The tests have not yet been run on ARM hardware of our own; that
-  is planned for when our ARM test machine arrives.
-
-- **WAV conversion by dsd2pcm 0.2; `--pcm-filter precise|fast` (#599).** The conversion behind
-  the WAV files is now the `dsd2pcm` crate (`=0.2.0`, from crates.io) instead of scarletbook-pcm 0.7.0. It has two filters, chosen with `--pcm-filter`
-  (`-o pcm_filter=` as a mount option, `SACDFS_PCM_FILTER` in the container): `precise`, the
-  default, and `fast`, which gives scarletbook-pcm 0.7.0's bytes. **The default WAV output
-  changes.** With `precise`, the 1 kHz test tone measures 141.9 to 145.0 dB SINAD instead of
-  116.0 to 122.1 dB, the 20 Hz to 20 kHz noise floor is 22.3 to 32.5 dB lower, and the worst
-  alias image at 88.2 and 176.4 kHz is 26.7 to 47.5 dB lower
-  ([quality page](docs/quality/0.9.0.md)). The converter takes about 1.8 times the CPU time of
+- **Linux aarch64 builds** and the arm64 image are tested on GitHub's native arm64 build machines,
+  not under emulation, but not yet on ARM hardware.
+- **WAV conversion by dsd2pcm 0.2; `--pcm-filter precise|fast` (#599).** The conversion behind the
+  WAV files is now the `dsd2pcm` crate, with two filters chosen by `--pcm-filter` (`-o pcm_filter=`
+  as a mount option, `SACDFS_PCM_FILTER` in the container): `precise`, the new default, and `fast`,
+  the filter of 0.8.x and earlier. **The default WAV output changes.** With `precise`, the 1 kHz
+  test tone measures 141.9 to 145.0 dB SINAD instead of 116.0 to 122.1 dB, the 20 Hz to 20 kHz noise
+  floor is 22.3 to 32.5 dB lower, and the worst alias image at 88.2 and 176.4 kHz is 26.7 to 47.5 dB
+  lower ([quality page](docs/quality/0.9.0.md)). The converter takes about 1.8 times the CPU time of
   `fast`; against 0.8.0 on an i9-13900H, a whole-track WAV read with `precise` was 12 % slower on
-  DST discs and 38 % slower on plain DSD. Use `--pcm-filter fast` for the old samples and the old speed.
-  The 32-bit x86 (i686) build defaults to `fast`, because the Atom-class NAS CPUs it runs on
-  spend most of their time on DST decoding already; `--pcm-filter precise` selects the other
-  filter there. x86_64 and aarch64 default to `precise`. sacdfs does not otherwise choose the
-  filter by CPU.
-  **Times and generations.** `WAV_VERSION` moves to 6, so every WAV file shows a time 7 hours
-  later and has a new NFS generation. The filter is part of the options that move a WAV file's
-  time: `fast` shows a time 7 hours later than `precise`, the same on every build. The DSF
-  files' times do not move, and neither do the folders' of a `--format dsf` mount: the
-  output-version step stays 25,203 s (a test pins the DSF times to 0.8.0's, and the corpus shows
-  the same times, sizes and entries on 0.8.0 and 0.9.0). Where WAV files are shown, the folders
-  above them move 7 hours with them.
+  DST discs and 38 % slower on plain DSD. Use `--pcm-filter fast` for the old samples and the old
+  speed. The 32-bit x86 build defaults to `fast`, because the Atom-class NAS CPUs it runs on spend
+  most of their time on DST decoding already; `--pcm-filter precise` selects the other filter there.
+  x86_64 and aarch64 default to `precise`.
+  **File times.** Every WAV file shows a time 7 hours later and a new NFS generation, so players
+  and taggers see the change; `fast` shows a time 7 hours later than `precise`. The DSF files'
+  times do not move. Where WAV files are shown, the folders above them move 7 hours with them.
   **Not changed:** DSF, DFF and ISO output (byte-identical on the test corpus in every
-  configuration and on eight real discs), the WAV header and channel mask (from the disc's
-  loudspeaker layout; dsd2pcm 0.2's own change of its WAV channel mask does not reach sacdfs), and
-  the fingerprint of `tags fetch --acoustid`, which keeps the `fast` filter. With `--pcm-filter fast`
-  the corpus's 455 WAV files per configuration equal the previous build's, byte for byte.
+  configuration and on eight real discs), the WAV header and channel mask, and the fingerprint of
+  `tags fetch --acoustid`, which keeps the `fast` filter. With `--pcm-filter fast` the WAV files
+  equal the previous release's byte for byte on the test corpus.
   Details: [PCM quality](docs/pcm-quality.md#what-changed-in-090).
 
 ## [0.8.0] - 2026-11-24

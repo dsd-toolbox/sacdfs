@@ -55,11 +55,10 @@ of the collapsed folders all show in the one that is kept, next to `Stereo`.
 ## The upsampled view (`--upsample`)
 
 With `--upsample dsd128` or `dsd256` (or both), each image's first stereo area also appears as
-`Stereo [DSD128]` and/or `Stereo [DSD256]`. In an image's folder, the areas are:
+`Stereo [DSD128]` and/or `Stereo [DSD256]`, next to `Stereo` and `Multichannel`:
 
 - `Stereo`: `01 - Title.dsf`, `01 - Title.wav`, and so on;
-- `Stereo [DSD128]`: `01 - Title.dsf`, and so on (with `dsd128`);
-- `Stereo [DSD256]`: `01 - Title.dsf`, and so on (with `dsd256`);
+- `Stereo [DSD128]` and `Stereo [DSD256]`: `01 - Title.dsf`, and so on;
 - `Multichannel`: as before.
 
 The files have the same names, in the same order, as the DSF files of `Stereo`, and the same tag
@@ -67,23 +66,24 @@ The files have the same names, in the same order, as the DSF files of `Stereo`, 
 only for the stereo area: no WAV files and no multichannel folders in this version. A file's size is
 exact before anything is converted, so listing and `stat` convert nothing: a DSD128 file is twice the
 size of its DSD64 DSF (plus rounding up to whole blocks of the DSF format), a DSD256 file four times.
-Without `--upsample` none of this exists: no folder, no file, nothing is changed ([user
-guide](user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
+Without `--upsample` none of this exists: no folder, no file, nothing is changed ([user guide](user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
 
 ## Formats and quality
 
-The **DSF files** (DSD64, 2.8224 MHz, 1 bit) hold each track's audio byte-identical to what
-the reference extractors (pysacd's `pysacd-extract`, scarletbook's `bench decode`) write, with
-an ID3v2.4 tag from the disc's text. The **WAV files** are the same tracks converted to 24-bit
-PCM at 176.4 kHz (or 88.2 or 352.8 kHz), band-limited to 40 kHz by default (30 kHz, or about
-80 kHz with `--pcm-cutoff wide`), gapless from one track to the next, with the same tag in an
-`id3 ` chunk and a `LIST`/`INFO` chunk; channel masks follow the disc's speaker layout
-(stereo, 5.0, 5.1), and files over 4 GiB are RF64. The conversion is the `dsd2pcm`
-crate, with its `precise` filter by default or `--pcm-filter fast` (scarletbook-pcm 0.7.0's output, byte for byte).
-The `fast` pass band is flat to ±0.004 dB and its stopband at least 109 dB down; the `precise` figures are in
-[docs/quality/0.9.0.md](quality/0.9.0.md). DSD silence comes out as digital silence ([docs/pcm-quality.md](pcm-quality.md)). Sizes are exact; listing, `stat`
-and reading a WAV file's header or tags never decode anything. Details, and how taggers and
-scanners are served: [user guide](user-guide.md#formats).
+- **DSF files:** DSD64 (2.8224 MHz, 1 bit). Each track's audio is byte-identical to what the
+  reference extractors (pysacd's `pysacd-extract`, scarletbook's `bench decode`) write, with an
+  ID3v2.4 tag from the disc's text.
+- **WAV files:** the same tracks as 24-bit PCM at 176.4 kHz (or 88.2 or 352.8 kHz), band-limited
+  to 40 kHz by default (30 kHz, or about 80 kHz with `--pcm-cutoff wide`) and gapless from one
+  track to the next. The tag is in an `id3 ` chunk and a `LIST`/`INFO` chunk; channel masks follow
+  the disc's speaker layout (stereo, 5.0, 5.1); files over 4 GiB are RF64.
+- **Conversion:** the `dsd2pcm` crate, with its `precise` filter by default or
+  `--pcm-filter fast`, the filter of 0.8.x and earlier. The `fast` pass band is flat to
+  ±0.004 dB and its stopband at least 109 dB down. The `precise` figures are in
+  [the 0.9.0 quality page](quality/0.9.0.md), and DSD silence comes out as digital silence
+  ([PCM quality](pcm-quality.md)).
+- **Sizes** are exact: listing, `stat` and reading a WAV file's header or tags never decode
+  anything. More, and how taggers and scanners are served: [user guide](user-guide.md#formats).
 
 ## See also
 
