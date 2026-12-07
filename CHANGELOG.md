@@ -16,7 +16,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
-- `--musicbrainz=acoustid`: the mount's background lookup can identify discs by audio fingerprint (AcoustID) when no barcode, name or track times find them, as `sacdfs tags fetch --acoustid` does. It needs your own AcoustID application key (`ACOUSTID_API_KEY`) and `fpcalc`, fingerprints at most 20 discs a day and only while nobody is playing, and the mount refuses to start without the key or `fpcalc`. Off by default. Tested so far only against a local stand-in for the service, not the real one. (#296) See [the user guide](docs/user-guide.md#by-audio-fingerprint---acoustid).
+- `--musicbrainz=acoustid`: the mount's background lookup can identify discs by audio fingerprint (AcoustID) when no barcode, name or track times find them, as `sacdfs tags fetch --acoustid` does. It needs your own AcoustID application key (`ACOUSTID_API_KEY`) and `fpcalc`, fingerprints at most 20 discs a day and only while nobody is playing, and the mount refuses to start without the key or `fpcalc`. Off by default. Tested so far only against a local stand-in for the service, not the real one. (#296) See [the user guide](docs/tags.md#by-audio-fingerprint---acoustid).
 - The upsampled view (`--upsample`) is now built for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86-64, with the same options. Not yet tested on a Mac. Windows still refuses `--upsample`. (#23) See [the user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample).
 
 ### Changed
@@ -619,7 +619,7 @@ once. The gate results are in docs/test-plan.md ("Results: 0.7.0 gate").
   last ending on a whole DSF block, are now joined and compared with the served tracks joined;
   when they match, each is `IDENTICAL-CHAIN` and counts as reclaimable. A chain of the other
   pause mode says which `--pauses` to use. With a stream report, NO-MATCH and DIFFERENT rows now
-  come last ([user guide](docs/user-guide.md#before-you-delete-extracts)).
+  come last ([verify reference](docs/verify.md)).
 
 ### Changed
 - **Format characters escaped and kept out of names (#448).** `sacdfs-nfs`, `sacdfs tags` and
@@ -1545,7 +1545,7 @@ What to do, or what you may see, after the move from 0.4.1 to 0.5.0.
   writes nothing and says why, and the exit status is 2. Values in a tags file win, and the disc's
   own text stays. Nothing goes on the network unless you run this command, or turn on
   `--musicbrainz` (below). It sends the numbers, names or times to MusicBrainz, at no more than 1 request per second
-  (docs/user-guide.md, "From MusicBrainz"). Run on 9 real discs by barcode or catalogue number: 7
+  (docs/tags.md, "From MusicBrainz"). Run on 9 real discs by barcode or catalogue number: 7
   matched the right release (checked by hand), and 2 are not on MusicBrainz and were refused.
 - **`--musicbrainz`: the mount looks up discs without text by itself, in the background** (#185,
   MusicBrainz part of phase 4; `SACDFS_MUSICBRAINZ=1` in the container, with `SACDFS_LOOKUP_NAME` and
@@ -1561,7 +1561,7 @@ What to do, or what you may see, after the move from 0.4.1 to 0.5.0.
   them matched, every tags file byte for byte what `tags fetch` writes (checked by hand in phase 2),
   and the other 372 were not asked about. A restart asked nothing. Listings and reads through the
   mount kept the latency of a mount without the option while it ran
-  ([user guide](docs/user-guide.md#in-the-background---musicbrainz)).
+  ([tags page](docs/tags.md#in-the-background---musicbrainz)).
 
 ### Changed
 

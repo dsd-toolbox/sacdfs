@@ -2,9 +2,11 @@
 
 # sacdfs user guide
 
-How to use sacdfs: its options, the files it shows, how taggers and players are served, and
-what to do when something goes wrong. Installing is in the [install guides](install/README.md) (without a container:
-[binary.md](install/binary.md)), running it on a NAS in [deployment.md](deployment.md).
+How to use sacdfs once it is installed: mount your images, what appears, the options you will
+use, playing from it, and what to do when something goes wrong. Installing is in the
+[install guides](install/README.md) (without a container: [binary.md](install/binary.md)),
+running it on a NAS in [deployment.md](deployment.md). Your own tags and MusicBrainz lookup are
+in [tags.md](tags.md), checking extracts before you delete them in [verify.md](verify.md).
 
 ## Quick start
 
@@ -20,6 +22,15 @@ fusermount3 -u ~/sacd
 `~/music/sacd-images` is one `.iso` image or a directory searched recursively for them. Add
 `-f` to stay in the foreground and see the log, `--flatten` to drop the folders that hold
 nothing but one image, and `--format dsf` if a library scanner should see only the DSF files.
+
+## Playing
+
+Any player that reads DSF or WAV files can play from the mount: open the track files in
+`Stereo` or `Multichannel`. Music servers and network players read the mount through your
+file sharing (SMB or NFS) or run on the same machine. [clients.md](clients.md) lists what was
+tried with each and the setting that matters. A program that reads every file of a library
+(a scanner, a loudness analysis) should be pointed at `--format dsf`
+([library scanners](#tagging-behaviour)), since it would otherwise convert every WAV file.
 
 ## Options
 
@@ -58,8 +69,8 @@ path: any character in the path, a comma included, is then safe. `-v` logs the s
   made); `-vv` logs debug detail. `RUST_LOG` (for example `RUST_LOG=sacdfs=debug`) overrides
   both.
 - `--allow-other` lets users other than the one who mounted read the files, which a media
-  server running as its own user, or an NFS or SMB server sharing the mount, needs. From 0.6.0
-  it is the default when sacdfs runs as root (the mount is read-only; the reasons are in
+  server running as its own user, or an NFS or SMB server sharing the mount, needs. It is the
+  default when sacdfs runs as root (the mount is read-only; the reasons are in
   [design.md](design.md#other-users-on-by-default-as-root)), and `--allow-other=no` turns it
   off. For other users it stays off unless asked for, and FUSE allows it only with
   `user_allow_other` in `/etc/fuse.conf`.
@@ -82,18 +93,15 @@ path: any character in the path, a comma included, is then safe. `-v` logs the s
   listed and between reads, so that a seek does not have to open it again (a round trip or two
   on a network share). The least recently used image is closed when the limit is reached, and
   any image unused for 5 minutes is closed.
-- Open files in all: at start sacdfs raises its own limit on open files to the most the system
-  allows it (the hard limit, `ulimit -Hn`), and warns in the log if that is below 4096; `-v`
-  logs the limit and how it is shared out. Image files kept open (`--max-open-images`) are
-  held to half of the limit less 128, with a warning. Open sidecar files (cover art, a
-  booklet) are bounded by what is left: the limit, less the image files and 128, between 8
-  and 4096. An open past that bound fails with "too many open files" for the program that
-  asked, and a rate-limited warning in the log, so open sidecars never take the files the
-  images need. An image that fails to open for a passing reason (too many open files, short
-  of memory, an I/O error) is left out of its folder only for a while: the folder is listed
-  again a second after, then after waits that double up to a minute while it keeps failing.
-  An image that fails with an I/O error three times in a row (a failing disk, say) is left
-  out like a damaged one, until its file changes or sacdfs restarts.
+- Open files in all: at start sacdfs raises its limit on open files to the hard limit
+  (`ulimit -Hn`) and warns in the log if that is below 4096; `-v` logs the limit and how it is
+  shared out. Open images are held to half of the limit less 128, and open sidecar files (cover
+  art, a booklet) to what is left, between 8 and 4096, so sidecars never take the files the images
+  need. An open past the bound fails with "too many open files" and a rate-limited warning. An
+  image that fails to open for a passing reason (too many open files, short of memory, an I/O
+  error) is left out of its folder for a while, and is tried again after waits that double up to a
+  minute. One that fails with an I/O error three times in a row (a failing disk, say) is left out
+  like a damaged one, until its file changes or sacdfs restarts.
 - `--request-timeout SECS` (default 30, `0` for none): a request (a read, a lookup, a
   listing) that has waited this long for the source, because a share or disk stopped
   answering, fails with an I/O error and a warning in the log, instead of hanging the program
@@ -124,19 +132,17 @@ near a place read before needs one read of the image instead of three or four. T
 most when the images are on a network share, where each read is a round trip.
 - One small file per image (a few KB per area), named by a hash of the image's path, never the
   path itself; 32 MiB in all, the least recently used files removed first. Written every 30
-  seconds if something changed, and at unmount. It never leaves the machine. sacdfs 0.2 writes
-  a new format and ignores 0.1's files (and 0.1 ignores 0.2's): each costs only a cold seek.
+  seconds if something changed, and at unmount. It never leaves the machine.
 - An image whose size or modification time changes misses its entry. A loaded entry is
   checked as it is used, so a stale or damaged cache can only make a seek slower, never wrong.
   Deleting the directory is always safe.
-- `--index-cache off` starts every mount with an empty index (used for measurements).
+- `--index-cache off` starts every mount with an empty index.
 
 **Unmounting.** `umount MOUNTPOINT` as root; as another user `fusermount3 -u MOUNTPOINT` (`fusermount -u` with FUSE 2); or SIGINT (Ctrl-C), SIGTERM or SIGHUP to sacdfs.
 If files are still open, or an NFS server still exports the mount, the mount is detached
 instead, as `umount -l` would: it disappears at once, the open files still read, and sacdfs
 stops when the last one is closed, or when `--stop-grace` seconds (10 by default) have passed.
-Unmounted from outside, sacdfs exits with status 0 too (before #322 a detach could end it with
-"Software caused connection abort" and status 1).
+Unmounted from outside, sacdfs exits with status 0 too.
 
 ### Stopping with files open
 
@@ -174,37 +180,17 @@ FMA where the CPU has them, SSE2 on 32-bit x86, portable code otherwise, with th
 
 ### Slow CPUs and players starting a track
 
-Many players read a track faster than real time while they start it, to fill their buffer:
-mpv about 3.5 times for its first 30 s, and FFmpeg-based players (Kodi, Jellyfin, Plex, VLC, many
-network players) after a probe of the file's head. Some re-read the heads of every file in the
-folder at the same moment. sacdfs measures, as it serves, how fast it decodes each format and
-channel count. Where that is slower than `--start-burst` (3.5 times real time by default), as for
-multichannel DST on a 32-bit Atom NAS, it decodes the start of a playing track
-(`--start-burst-secs`, 8 s by default, within a quarter of the cache) without waiting for the
-player's reads, unless another file's head was read in the last second: a player that re-reads
-the album's heads as it starts a track (seen on a Zidoo) asks for its track only as fast as those
-re-reads are answered, so they must not wait behind it (#512). The decode-ahead then stays a
-slice ahead of the reads, and runs on once the re-reads stop. The decoded heads of files that
-players read again stay in the cache on any machine (#456), except while a copy or a checksum
-reads files at full speed.
-
-On any machine, a reader of a file's head gets no read-ahead while another file starts or plays,
-and does not start its own decode-ahead while another file starts. A reader of a file's head from
-its start does neither while another file's head was read in the last 2 s either: a player
-re-reading the album's heads one file at a time, which opens its track only after several of them
-(#456). A read of frames already in the cache never waits for a decode-ahead.
-
-On a machine slower than `--start-burst`, when a player has read the head of one file (as the #456
-player does for the track it shows when it lists an album) and the mount then has no read for 2 s,
-sacdfs decodes the heads of the other files of that folder in the background, as far as that read
-went, and keeps them (#510). The first start after a mount then finds them decoded. It stops at the
-next read of any file, stays within the heads kept through an idle release (half the cache, at most
-32 MiB), and does not run after reads of several files, which is what a library scan does. The
-read trace shows `warm r=N start`, `done` or `stopped: a read`. A machine that decodes faster
-than `--start-burst` changes nothing else. `--start-burst 0` turns the slow-machine part off. The
-log's read trace (`-vv`) shows `slow: to frame N at once` when it applies, and `slow: paused at N,
-heads read` when re-reads hold it back. What it measured:
+Many players read a track faster than real time while they start it, to fill their buffer: mpv
+about 3.5 times for its first 30 s, and FFmpeg-based players (Kodi, Jellyfin, Plex, VLC, many
+network players) after a probe of the file's head. Some also re-read the heads of every file in
+the folder at that moment. On a CPU that decodes a format more slowly than `--start-burst`
+allows (3.5 times real time by default, as with multichannel DST on a 32-bit Atom NAS), sacdfs
+decodes the first seconds of a starting track ahead of the player's reads, and, once the mount
+has been idle for 2 s, decodes the heads of the album's other files in the background, so the
+first start finds them ready. `--start-burst 0` turns this off. The read trace (`-vv`) shows
+where it applies. The measurements are in the
 [deployment guide](deployment.md#starting-playback-on-a-slow-cpu).
+
 
 ## Formats
 
@@ -268,18 +254,17 @@ mp3tag), plus a `LIST`/`INFO` chunk (title, artist, album, track number, date, g
 software that reads only that, such as Windows Explorer and Windows Media Player. INFO text is
 Windows-1252, the code page Windows reads it in, so accented Latin text shows correctly; a field
 with characters outside it (Japanese, Chinese, Korean, Cyrillic, Greek ...) is left out of INFO
-and is only in the `id3 ` chunk. Both come after the audio. sacdfs 0.2 changed the TCOP of discs
-with a copyright text, so those files show a new modification time once.
+and is only in the `id3 ` chunk. Both come after the audio.
 
 **Multichannel copies have their own album name.** The album tag of the files in a disc's
 `Multichannel` folder (DSF and WAV) ends in ` (Multichannel)`, so "Album" is the stereo copy
-and "Album (Multichannel)" the multichannel one. *Why:* in client tests, Navidrome, LMS, MPD
+and "Album (Multichannel)" the multichannel one. *Why:* Navidrome, LMS, MPD
 and MinimServer all showed a disc's two copies as one album, either merged (each track up to
 four times) or as two albums with the same name. Stereo files are unchanged. Only tags change: the audio is the same, and `sacdfs verify`
 compares audio only, so extracts of multichannel tracks still verify. `--no-multichannel-album-suffix`
 (`SACDFS_MC_ALBUM_SUFFIX=0` in the container) leaves the album as the disc has it. Switching
 it does not change the files' modification times, so restart the mount and have your player
-rescan. A disc's [tags file](#your-own-tags---tags) that names the album wins, and gets no
+rescan. A disc's [tags file](tags.md#your-own-tags---tags) that names the album wins, and gets no
 suffix.
 
 **Discs without text.** Some discs carry little or no text. sacdfs then fills the gaps, always,
@@ -303,48 +288,42 @@ with no network and nothing stored:
   the separator is ` - ` with its spaces, and trailing `[...]` groups leave the album. Only the
   table's shapes count. The year isn't used as a date. Disc text always comes first: a disc with
   an album and no artist keeps its album. A disc that names any performer gets no artist.
-- Your own [tags file](#your-own-tags---tags) wins over all of this, an empty value included.
+- Your own [tags file](tags.md#your-own-tags---tags) wins over all of this, an empty value included.
   It changes the tags, not the file names: a track you give a title there stays
   `NN - Track NN.dsf`.
-- To look a disc's real names up, run [`sacdfs tags fetch`](#your-own-tags---tags), which writes
+- To look a disc's real names up, run [`sacdfs tags fetch`](tags.md#your-own-tags---tags), which writes
   them to its tags file. That's on demand and the only part of sacdfs that uses the network.
 - These files show a new modification time once, and so does every folder with a disc below it ([Times, sizes and free
   space](#times-sizes-and-free-space)). Moving the image to another folder can change what it's
   called; to keep a name for good, put it in a tags file. The audio is unaffected.
 
 **Upgrading from 0.4.0 with beets-pysacd.** sacdfs 0.4.1 names a track without a title
-`NN - Track NN.dsf`; 0.4.0 named it `NN.dsf`. Albums that beets-pysacd 0.2.0 or 0.2.1 catalogued
-on a 0.4.0 mount (`sacd-migrate --catalogue --mount`) still point at the old names, and running
-`beet update` after the upgrade removes their items, along with any fields you set on them.
+`NN - Track NN.dsf`; 0.4.0 named it `NN.dsf`. Albums catalogued on a 0.4.0 mount with
+beets-pysacd 0.2.0 or 0.2.1 still point at the old names, and `beet update` would remove their
+items and any fields you set on them. Back up your beets `library.db`, upgrade and mount again,
+install [beets-pysacd 0.2.2](https://pypi.org/project/beets-pysacd/0.2.2/) or later, and move the
+items before any `beet update`. `--mount` is where sacdfs is mounted, `--source` the images
+folder sacdfs was given, and the last argument the images to check; add `--flatten` to both
+lines if your mount uses it:
 
-1. Before upgrading, back up your beets `library.db`.
-2. Upgrade sacdfs and mount it again. Do not run `beet update` yet.
-3. Install [beets-pysacd 0.2.2](https://pypi.org/project/beets-pysacd/0.2.2/) or later.
-4. See which items would move, then move them. With the mount from the
-   [quick start](#quick-start), where `~/sacd` is the mount and `~/music/sacd-images` the
-   images folder you gave sacdfs:
+<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
+```sh
+beet sacd-migrate --mount ~/sacd --source ~/music/sacd-images ~/music/sacd-images
+beet sacd-migrate --apply --mount ~/sacd --source ~/music/sacd-images ~/music/sacd-images
+```
 
-   <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
-   ```sh
-   beet sacd-migrate --mount ~/sacd --source ~/music/sacd-images ~/music/sacd-images
-   beet sacd-migrate --apply --mount ~/sacd --source ~/music/sacd-images ~/music/sacd-images
-   ```
+The first line shows what would move. Items keep their ids, added dates and other fields, and
+nothing on the mount changes. If `beet update` has already removed them, restore the backup and
+run the second line; cataloguing again restores the albums but not fields set by hand. This
+migration was tested on a simulated mount only.
 
-   `--mount` is where sacdfs is mounted, `--source` is the images folder or image sacdfs was
-   given, and the last argument is the images to check (one or more images or folders). Add
-   `--flatten` to both lines if your mount uses it.
-
-Items keep their ids, added dates and other fields; nothing on the mount is changed. If
-`beet update` has already removed them, restore the backup and then run step 4; cataloguing
-again restores the albums but not fields set by hand. *(Tested on a simulated mount, not on a
-real one.)*
 
 Plex shows the suffix only with "Prefer local metadata" on in the library's settings; by
 default it uses the matched release's title for both copies (see the deployment guide,
 "Multichannel copies and music servers").
 
 The filesystem is read-only, so tags cannot be edited in place: your own tags go in a tags
-directory ([below](#your-own-tags---tags)), or in a tagger's own database.
+directory ([tags.md](tags.md#your-own-tags---tags)), or in a tagger's own database.
 
 **What reading tags costs:**
 - `ls -l`, `stat` and directory listings never read audio: sizes are exact and known from
@@ -355,7 +334,6 @@ directory ([below](#your-own-tags---tags)), or in a tagger's own database.
 - A DSF file's audio starts at byte 92, and the kernel reads at least 128 KiB from the start
   of a file whatever was asked for, so reading a DSF file's header decodes the track's first
   quarter second or so (about 220 KB of the image). Reading its tag decodes almost nothing.
-  A tag walk of 93 DSF files took 0.09 s from a local disk.
 - Neither starts read-ahead: sacdfs decodes ahead only once a reader reads on into the audio.
 
 **Library scanners.** A program that reads every audio file of a library (fingerprinting,
@@ -365,320 +343,26 @@ mount twice: one mount for them, one with WAV files for players.
 
 **MPD, moOde, Volumio and Jellyfin.** Use `--format dsf` for any mount that MPD (which moOde
 and Volumio run) or Jellyfin scans. Jellyfin's ffprobe reads 5 MB of each stereo WAV and 12 to
-14 MB of each 5.1 WAV (a first scan 27 to 58 % slower); for MPD: MPD plays DSF natively. Its first database scan probes about 5 MB of every WAV
-file through FFmpeg, so every WAV file is converted for that probe: in a test the
-first scan took 0.34 s for 93 files with `dsf` and 3.6 s with `dsf,wav` (about 10 times as long), and
-a library of 1,000 discs would cost about an hour of CPU. The same happens after any MPD
+14 MB of each 5.1 WAV (a first scan 27 to 58 % slower). MPD plays DSF natively, but its first
+database scan probes about 5 MB of every WAV file through FFmpeg, so every WAV file is converted
+for that probe: the first scan of 93 files took 0.34 s with `dsf` and 3.6 s with `dsf,wav`
+(about 10 times as long), and a library of 1,000 discs would cost about an hour of CPU
+([the MPD notes](clients.md#mpd)). The same happens after any MPD
 database rebuild. Incremental `mpc update` reads nothing. If a player needs WAV files, mount
 twice as above. Jellyfin's LUFS normalisation and Plex's nightly deep analysis read every
 file in full; turn them off, or use `--cache-mb 16`.
 
 ## Your own tags (`--tags`)
 
-The tags from the disc's TOC are often thin: no genre, no MusicBrainz IDs, no art, names as
-the label typed them. A **tags directory** holds your own, one small TOML file per disc, and a
-mount with `--tags DIR` (`SACDFS_TAGS` in the container) serves them in the DSF and WAV files.
-The mount stays read-only; the files are edited out of band.
+A mount with `--tags DIR` serves your own tags, one TOML file per disc, in the DSF and WAV
+files. `sacdfs tags import` copies them from extracts you already have, and `sacdfs tags fetch`
+and `--musicbrainz` look discs with little text up on MusicBrainz, and on AcoustID by audio
+fingerprint. All of it is in [Tags and MusicBrainz lookup](tags.md).
 
-- **One file per disc, named by its disc key**, `DIR/<key>.toml`. The key is a hash of the
-  disc's table of contents, not of its path, so renaming or moving the image keeps its tags,
-  and two copies of one disc share them. `sacdfs tags key [--tags DIR] IMAGE...` prints it
-  (with `--tags`, also the file's path and whether it exists).
-- **A disc without a file is unchanged** by this layer, byte for byte, and so is a track the
-  file sets nothing for. A changed file gets a new size, a modification time no older than the tags
-  file, and a new NFS generation, so players and `rsync` see it.
-- **When edits show:** when SOURCE is a directory, adding, editing or removing a tags file
-  shows within a few seconds, without a remount: the files' tags, sizes and modification
-  times change, and so do the modification times of the disc's folders and every folder above,
-  so players that skip unchanged folders (Roon) find the edit on their next scan. Edits made
-  while sacdfs is stopped show after the mount the same way (sacdfs keeps which disc each image
-  is in its cache directory). With a single image as SOURCE, remount after editing.
-- **Files open during an edit:** a file a player has open when its tags change fails with an
-  I/O error at its next read once anything looks it up or lists its folder again, because the kernel drops the
-  old version of the file. Opening it again reads the new one.
-
-Each file holds its own copy of a cover. Under a [memory limit](deployment.md#under-a-memory-limit), that
-means few images stay listed, and going through the library takes longer. A disc listed again reads its
-cover again, so a cover edited during a mount can show then; edit the tags file too, or remount, to
-make sure players see the change.
-
-```toml
-[album]                         # every file of the disc
-genre = "Jazz"
-art = "cover.jpg"               # a JPEG or PNG in the tags directory, embedded (APIC)
-"TXXX:MusicBrainz Album Id" = "4c6c..."
-
-[track.3]                       # track 3, both areas
-title = "Corrected Title"
-"UFID:http://musicbrainz.org" = "a1b2..."
-
-[multichannel.album]            # one area only: [stereo.*] or [multichannel.*]
-album = "Album Name (5.1)"
-
-[stereo.track.3]
-"TXXX:replaygain_track_gain" = "-6.20 dB"
-```
-
-- **Keys:** `title`, `artist`, `album`, `album_artist`, `composer`, `genre`, `date`, `track`
-  (`n` or `n/N`), `disc` (`n` or `n/N`), `publisher`, `copyright`, `isrc` (or their ID3 ids,
-  `TIT2`, `TCON` ...), and any ID3 frame as `sacdfs verify` names it: a text frame (`TBPM`),
-  `TXXX:description`, `COMM:description`, `UFID:owner`. An empty value removes the item.
-  Levels apply in the order `[album]`, `[<area>.album]`, `[track.N]`, `[<area>.track.N]`; the
-  later wins. `N` is the track's number, 1 to 255, with no sign or leading zeros (`[track.3]`,
-  not `[track.03]`): a section that writes it another way is not applied, while the rest of the
-  file is; the log has a warning that names the section, and `sacdfs tags import` lists it as
-  `not applied:`. A file with an unknown key or section is ignored, with a warning in the log.
-- **Art** is embedded only when the file names a picture with `art`, up to 960 KiB (the
-  tag's limit is 1 MiB). The name is a plain file name, with no folder or drive, in the tags
-  directory. Folder art passes through either way ([Sidecar
-  files](#sidecar-files-art-scans-playlists)).
-- **Album name:** an `album` the file sets gets no ` (Multichannel)` suffix: you named it. Put
-  a name for the multichannel copy in `[multichannel.album]`.
-
-**From extracts: `sacdfs tags import`.** Before deleting extracts, copy what their tags have
-and sacdfs's lack into the tags directory:
-
-<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
-```sh
-sacdfs tags import --tags ~/music/sacd-tags --map ~/music/dsf ~/music/sacd-images \
-    ~/music/sacd-images ~/music/dsf
-```
-
-It runs `sacdfs verify` with the same arguments (`SOURCE`, `EXTRACTS`, `--map`, `--output`,
-`--resume` ...) and reads the tags of the IDENTICAL and IDENTICAL-PAUSE files only: the frames
-a deletion would lose, and the front cover. A value every track of an area shares goes in
-`[stereo.album]` or `[multichannel.album]` (in `[album]` when both areas share it), the rest
-per track; the picture becomes `<key>.jpg` or `.png`. A tags file that exists keeps its
-values; only keys it lacks are added, so run it again after more extracts are matched. It
-writes nothing but the tags directory (verify's report goes to `DIR/.last-import.tsv` unless
-`--output` says otherwise); the extracts and images are only read. Binary frames other than
-the picture (`PRIV`, `RVA2`, `GEOB` ...) cannot be kept; the summary lists them. DFF text
-chunks are not imported.
-
-It writes only what the mount uses: a picture of up to 960 KiB; per track, values of up to
-16 KiB, 64 keys and 32 KiB of text in all (the tag sacdfs builds holds at most 1 MiB, with the
-picture and the disc's own text); and up to about 2 MiB of text per disc, since every track's
-tag is built from that tags file. A value over a limit is left out whole, never cut; so is a
-picture import cannot read (anything but a plain JPEG or PNG). Each
-picture or value left out is listed as `not kept:`, with its extract and disc: keep those
-extracts, as their tags file lacks it. A disc whose tags file, with what import adds, would be
-over 3 MiB gets nothing added and is listed as `not kept:` too; the file is left as it was.
-The summary lists at most 32 `not kept:` lines and counts the rest.
-
-**Exit status:** 0 when every extract was handled, as `sacdfs verify` means it: each DSF and DFF
-file matched and its tags were read (a FLAC or WAV file can't be compared, and doesn't count
-against this). 2 when any extract didn't match or couldn't be checked, when a tag or tags file
-couldn't be read or written, when a picture or value was not kept, or when a tags file it read has a
-section that is not applied: what could be done was done, the rows are in the report, and the
-summary says how many were left out. 1 when the import couldn't run or didn't finish.
-
-**From beets:** beets-pysacd writes tags files from its matches (beets-pysacd#38).
-
-**From MusicBrainz: `sacdfs tags fetch`.** For a disc with little or no text, this looks it up and
-writes what it finds to its tags file:
-
-<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
-```sh
-sacdfs tags fetch --tags ~/music/sacd-tags --dry-run ~/music/sacd-images/disc.iso   # look first
-sacdfs tags fetch --tags ~/music/sacd-tags ~/music/sacd-images/disc.iso
-sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations ~/music/sacd-images/*.iso
-```
-
-A disc that none of the steps below identifies can be identified by its audio with `--acoustid`
-([below](#by-audio-fingerprint---acoustid)).
-
-It and the mount's `--musicbrainz` ([below](#in-the-background---musicbrainz)) are the only parts of
-sacdfs that use the network, and nothing is sent unless you run this command or turn that option
-on. Steps run in this order, and the first one that finds a match or
-an ambiguity ends the lookup:
-
-| Step | Needs | Sent to MusicBrainz | A track may be off by, and the mean over the disc |
-|---|---|---|---|
-| Barcode or catalogue number (always) | a number in the disc's album or disc catalogue field | the numbers | 15 s, 5 s |
-| `--lookup-name` | an album and an artist, from the disc's text or the [image's path](#tagging-behaviour) | those names | 6 s, 3 s |
-| `--lookup-durations` | 4 tracks or more | the tracks' start times | 2.5 s, 1 s |
-
-- **What makes a match:** a release that carries the number or the names searched for, with a
-  medium of the same track count on which every track fits, and no more ISRCs that disagree than
-  agree. A set's discs are told apart by the disc's own set number, if it has one.
-- **What it refuses:** when no release fits, or when several fit and differ in any album, artist
-  or track text, it writes nothing and says why, with the release IDs, so you can check them on
-  musicbrainz.org. A wrong match is worse than none, so expect refusals. Box sets holding the
-  same disc, or two discs with the same durations, are refused unless the disc's set number
-  settles it. To use such a match, copy what you want into the tags file by hand.
-- **What it writes:** `album`, `album_artist`, `title` and `artist`, and the MusicBrainz IDs
-  (`TXXX:MusicBrainz Release Group Id`, `UFID:http://musicbrainz.org`). With a number it also
-  writes `date` and `TXXX:MusicBrainz Album Id`. A name or durations find the album but not the
-  pressing, so those two are left out, and so is any ID that several matching releases don't share.
-- **What it leaves alone:** the disc's own text is kept, so a disc with text gets only the IDs. A
-  value already in the tags file wins, at any level, an empty one included. Comments in that file
-  aren't kept, as with `tags import`, since the file is written anew. `Track NN` stored by an
-  earlier `tags import` isn't taken for an edit and is replaced, so a title you set by hand to exactly
-  that text is too.
-- **ISRCs that disagree refuse a release,** even when its titles and durations fit, since it may be
-  another edition. The command says so; `--lookup-name` may find a release that fits, or you can write
-  the disc's tags by hand. On real discs this refused 5 of 60 that all proved right on checking, and
-  `--lookup-name` found nothing for any of the 5, so expect to write those by hand.
-- **File names don't change:** a track stays `NN - Track NN.dsf`, with the new title in its tag,
-  so that a player's history of the file isn't moved a second time. Files whose tags changed get a
-  new modification time, and folders move, as with any edit of a tags file.
-- **A multichannel album name** gets ` (Multichannel)` as the mount's does; with
-  `--no-multichannel-album-suffix` on your mount, pass the same option here.
-- **Once per disc:** a disc whose tags hold a release group ID isn't asked about again, even if one
-  of its areas didn't fit. Remove that line to ask again.
-- **Rate:** at most 1 request per second, so a disc takes a few seconds and a popular album's name
-  search up to about half a minute. Run one at a time: two at once would exceed the rate.
-- **When the service is busy:** MusicBrainz answers 503 now and then (about 1 request in 20 on the
-  evening it was first run on real discs). Each request gets 5 tries, at growing waits, or as long
-  as a `Retry-After` asks, up to an hour. A disc that gets no answer waits for the next one (1
-  minute, then 2, 4 and 8), and gets a second try at the end of the run. 5 discs in a row without an
-  answer end the run, and so does a 403, or a request to wait over an hour. Running it again asks
-  nothing about the discs already matched. The retries were tested with recorded answers, not with a
-  real outage.
-  The User-Agent names sacdfs and its project URL, with nothing about you; MusicBrainz also sees your
-  IP address, as any site does.
-
-**Exit status:** 0 when every image matched or was already looked up. 2 when any was refused or
-failed, or an area didn't fit the release its other area matched; what could be written was. A
-tags file that doesn't parse is left as it is, and nothing is asked for that disc.
-
-Tested on real discs with their text hidden, which showed no wrong match: by number on 60 discs, of
-which 44 got tags for at least one area, and by name on 30, of which 15 did. 19 of 21 discs without
-text matched, and their folder names agreed. `--lookup-durations` alone matched only 2 real discs that
-were checked, both right, so its limits are still a judgement.
-
-### By audio fingerprint: `--acoustid`
-
-`sacdfs tags fetch --acoustid` (or `--lookup-acoustid`) is the last resort, for discs with no
-barcode or catalogue number, no usable name and no matching durations. Only when the other steps
-find nothing, not even an ambiguity, it fingerprints the first two minutes of each track of the
-stereo area and looks the fingerprints up in [AcoustID](https://acoustid.org), which names the
-MusicBrainz recordings. The release holding the most of those recordings, at their places on the
-disc, then goes through the same checks as the other steps.
-
-<!-- docs-run: skip="uses a personal account, key or password, so it cannot run unattended" -->
-```sh
-export ACOUSTID_API_KEY=...   # your own application key, see below
-sacdfs tags fetch --tags ~/music/sacd-tags --acoustid --dry-run ~/music/sacd-images/disc.iso
-sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --acoustid ~/music/sacd-images/*.iso
-```
-
-- **What it needs:** Chromaprint's `fpcalc` program (Fedora: `dnf install chromaprint-tools`;
-  RHEL 10: `chromaprint-tools` from EPEL 10, untested; Debian and Ubuntu:
-  `libchromaprint-tools`, untested), on `PATH` or given with `--fpcalc PATH` (as root, give the full path, e.g. `--fpcalc /usr/bin/fpcalc`, rather than trust `PATH`). The container image
-  doesn't include it ([why](deployment.md#acoustid-and-the-container)). And an AcoustID **application** key of your own: sign in at acoustid.org and
-  register an application ("New application"); the key it shows goes in `ACOUSTID_API_KEY`, or in
-  a file named by `--acoustid-key-file FILE`. A user key (the one acoustid.org shows for
-  submitting fingerprints) is refused for lookups, and the run says so. sacdfs ships no key.
-- **What is sent to AcoustID** (api.acoustid.org, over HTTPS): your key, and for each track of the
-  stereo area 10 s long or more (shorter ones are left out) its Chromaprint fingerprint (made from its first two minutes at most, a compact
-  summary from which the audio can't be rebuilt) and its length in seconds. Nothing else: no
-  names, no paths, no catalogue numbers. MusicBrainz is then asked for the releases AcoustID named,
-  by ID, as in the other steps. AcoustID also sees your IP address, as any site does.
-- **What makes a match:** more than half of the tracks AcoustID knows must be, on a medium of the
-  release, the same recordings at the same places; then the release must pass the other steps'
-  checks, with each track within 6 s and the mean within 3 s (a judgement: no real disc has
-  tested these limits yet). Of several such releases, the one holding the most recordings wins; if
-  those left disagree in any text, nothing is written. A multichannel area isn't fingerprinted: it
-  may take the release its stereo area's audio names, if its own tracks fit it.
-- **What it writes:** as a match by name: the names, the release group and recording IDs, and no
-  date or release ID, since a fingerprint finds the recordings, not the pressing.
-- **How hard it works:** one disc at a time, on one thread, at the lowest CPU priority (nice 19) and
-  the idle I/O class; `fpcalc` inherits both. The audio is decoded as it is fingerprinted, a
-  second at a time, with a decoder of its own, in under 1 MiB of memory (32 MiB is the bound the
-  tests enforce). While the 1-minute load average is over `--max-load` (default: the number of
-  CPUs), it waits; on macOS and Windows, which have no `/proc/loadavg`, it doesn't. At most `--acoustid-budget` discs a day are fingerprinted (default 20); the rest
-  are left for the next run, which makes it suited to a daily cron job. At most 2.5 requests a
-  second go to AcoustID (it allows 3), each with a timeout and up to 4 tries; a refused key ends
-  the run.
-- **What it keeps:** the day's count, and what became of each disc fingerprinted, in
-  `.acoustid-state` in the tags directory (by a hash of the image's path, with its size and
-  modification time). A disc fingerprinted without a match isn't fingerprinted again for 30 days,
-  unless its image changes; a match is also in its tags file, so it isn't asked about again at all.
-  Within a run, each answer is kept, so nothing is asked twice. `--dry-run` counts against the
-  budget but keeps no verdict. Runs on the same tags directory (a cron job and a mount with
-  `--musicbrainz=acoustid`) share the count: each reads and writes the file under the lock
-  `.acoustid-state.lock` beside it. On Windows nothing is locked, so two runs at once there can
-  pass the budget.
-- **Stopping:** Ctrl-C or SIGTERM stops at the next second of audio or the next disc: nothing is
-  written for a disc half done, its budget is given back, and the next run starts where this one
-  stopped. A second Ctrl-C ends the run at once. On Windows the first Ctrl-C ends the run at once,
-  and the CPU seconds read 0.
-- **What it says:** a line per disc fingerprinted (tracks, seconds of audio, tracks AcoustID knows,
-  releases read, the time and CPU seconds), and at the end `acoustid: N queued, N fingerprinted,
-  N skipped, N left for another day; N tracks, N requests; N CPU seconds`.
-
-This step was tested with synthetic discs, a stand-in for `fpcalc` and recorded answers, and the
-real `fpcalc` on synthetic audio; it has not yet been run against AcoustID with an application key
-or on real discs. To fingerprint inside a mount, see
-[`--musicbrainz=acoustid`](#in-the-background---musicbrainz).
-
-### In the background: `--musicbrainz`
-
-With `--musicbrainz`, the mount does the same lookup by itself, for the discs that need it:
-
-<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
-```sh
-sacdfs --tags ~/music/sacd-tags --musicbrainz ~/music/sacd-images ~/music/sacd
-sacdfs --tags ~/music/sacd-tags --musicbrainz=name,durations ~/music/sacd-images ~/music/sacd
-```
-
-- **Which discs:** those with a track that has no title, or no album or artist, on the disc or in
-  its tags file. A disc with all of that is not asked about, so on most libraries only a few discs
-  are. The steps, the limits and what is written are those of `tags fetch` above;
-  `--musicbrainz=name`, `=durations` or `=name,durations` add the same steps, and the multichannel album follows
-  the mount's `--no-multichannel-album-suffix`.
-- **When:** 30 s after the mount, one disc after another on a single thread, then once an hour for
-  what's left or new to it. At most 1 request per second, with the same waits and retries as
-  `tags fetch` when the service is busy; 5 discs in a row without an answer end that round until
-  the next, and a 403, or a request to wait over an hour, stops lookups for a day.
-- **No read waits for it.** Listings, reads and tags are served exactly as without it; the lookup
-  runs beside them, and reads only the TOCs of images at the lowest CPU and I/O priority.
-- **What you see:** a match is written to the disc's tags file, and the mount serves it as any edit
-  of that file: the files' tags change, and their modification time and their folders' move, so
-  scanners read them again (with a single image as `SOURCE`, at the next mount). File names stay
-  `NN - Track NN`, as with `tags fetch`.
-- **Once per disc:** a match stays in the tags file. Which discs had nothing missing or found no
-  match is kept in the seek index cache directory (`--index-cache`), so a restart doesn't ask again.
-  A disc without a match is asked about again after 30 days, since MusicBrainz grows; an image that
-  changes is looked at anew. With `--index-cache off` this is kept only until the mount stops.
-- **Hand edits win,** as with `tags fetch`: a value in the tags file is never replaced.
-- **The tags directory must be writable,** or the mount refuses to start and says so.
-- **The log** has a line for each disc it asked about, with the match or the reason there is none,
-  and a summary after each round: `musicbrainz: pass done: ...` (at `-v`).
-- **What is sent:** the disc's catalogue numbers, and with the two options the album and artist
-  names or the tracks' start times, to musicbrainz.org over HTTPS, with the User-Agent above.
-  Nothing is sent without `--musicbrainz`.
-- **Don't run `tags fetch` on the same discs while it runs:** each keeps to 1 request per second on
-  its own, so the two together would exceed it.
-- **By audio fingerprint, `--musicbrainz=acoustid`** (also `=name,durations,acoustid`): a disc that
-  no other step identifies is fingerprinted and looked up in AcoustID, as `tags fetch --acoustid`
-  does ([above](#by-audio-fingerprint---acoustid)): the same key (`ACOUSTID_API_KEY` in the mount's
-  environment), `fpcalc` on the `PATH`, the same matching, what is sent, the budget of 20 discs a
-  day and the `.acoustid-state` file, which the two share. Without the key or a working `fpcalc`
-  the mount refuses to start. It runs on the lookup's one thread at the lowest priority, and before
-  each track it waits until no client has read audio for 10 s and the load average is under the
-  number of CPUs; a track under way (at most 120 s of audio) is not interrupted. A disc the day's
-  budget leaves out is asked about again the next day. A disc this mount had already found no
-  match for before you turned it on waits its 30 days. The summary after each round adds
-  `acoustid: so far in this mount: N queued, N done, ...` with the CPU seconds.
-  It has been soaked only against a local stand-in for AcoustID and MusicBrainz, on the synthetic
-  test images: never against the real service, with an application key, or on real discs.
-
-Tested on a sample of 395 real images: the first round took about 4 minutes and 111 requests. 23
-discs lacked text and were asked about; 19 matched, each tags file byte for byte what `tags fetch`
-writes for it, and the other 372 discs weren't asked about. After a restart, nothing was read or
-asked. Listings and reads through the mount, and a first walk of the whole tree, took as long as on
-a mount without the option while the lookups ran.
-
-As with `verify`, a directory named `tags` in the current directory must be given as `./tags`
-to mount it.
 
 ## Listening in DSD128 and DSD256 (`--upsample`)
 
-The upsampled view is in 0.10.0 and later; the 0.9.1 image does not have it.
-
-**Platforms.** Linux x86_64 (0.10.0 and later). macOS, `sacdfs-nfs`, Apple Silicon and Intel: the same options, built in since 0.10.2, not yet tested on a Mac. Windows (`sacdfs-win.exe`): not available, and `--upsample` is refused at start. Linux aarch64: not available.
+**Platforms.** Linux x86-64 (0.10.0 and later), and macOS (`sacdfs-nfs`, Apple Silicon and Intel; 0.10.2 and later, not yet tested on a Mac), with the same options. Not Windows (`sacdfs-win.exe` refuses `--upsample` at start) and not Linux aarch64. Stereo discs and DSF files only.
 
 For a DAC or a listener who prefers DSD128 or DSD256 to DSD64, sacdfs can show each disc's stereo
 area also as DSD128 and DSD256 files, made from the disc's DSD64 by the
@@ -698,7 +382,7 @@ is given up when another client waits for the turn and nobody has read from it f
 30 seconds without a read otherwise: nothing partial is kept. A conversion that has been read from in the last 5 seconds is not given up
 for another client's: that client's read waits for its turn, for at most `--upsample-wait` seconds, and then fails with an I/O error and a line in the log. A conversion that is not far enough along when a read needs it makes the read wait in the same way.
 
-**How long it takes depends on your CPU.** A conversion keeps a core busy; `--upsample-renders`
+**Speed depends on your CPU.** A conversion keeps a core busy; `--upsample-renders`
 sets how many run at once (default 1). Try one album before relying on it, and watch for waits in
 the log.
 
@@ -715,8 +399,7 @@ sacdfs runs as; sacdfs refuses to start (and says why) if it does not, if it is 
 inside the mount point, or if there is not the room. Nothing in it is read from or written through a link, and
 nothing that is not sacdfs's own is touched.
 
-**What it does not do (yet).** It is for Linux x86_64 and macOS only (see Platforms above); stereo
-and DSF only; with `--tags`, a change of a tags file shows in the view after a remount, not at once.
+**Limits.** With `--tags`, a change of a tags file shows in the view after a remount, not at once.
 
 ## Sidecar files: art, scans, playlists
 
@@ -736,7 +419,7 @@ DSF files you extracted and keep only the images.
 - `default`: `jpg,jpeg,png,webp,m3u,m3u8,Artwork/,Scans/` (the default of the option);
 - `-item` removes an item, `none` empties the list. So `--sidecars default,cue,Covers/` adds to
   the default, `--sidecars default,-webp` removes from it, `--sidecars jpg,png` replaces it,
-  and `--sidecars none` shows only the audio, as sacdfs 0.1.0 did.
+  and `--sidecars none` shows only the audio.
 
 `.iso` cannot be an item: images are shown as their audio. Audio files (DSF, DFF, FLAC) are
 not in the default on purpose: extracted copies next to the images would show up twice in a
@@ -745,18 +428,18 @@ player, once as the extract and once as sacdfs's file.
 **Where they appear.**
 - Next to the image's folder: `SOURCE/Artist/Album/folder.jpg` is
   `MOUNTPOINT/Artist/Album/folder.jpg`, beside `MOUNTPOINT/Artist/Album/disc/`.
-- **Folder art is also inside each area folder** (#95): the images among the sidecars
+- **Folder art is also inside each area folder:** the images among the sidecars
   (`jpg`, `jpeg`, `png`, `webp`; not playlists, scans folders or other files) also show in
   `Stereo/` and `Multichannel/` of every image in the folder, after the tracks, so that
   Lyrion Music Server, MPD, MinimServer and Plex, which look for folder art only in the
   audio file's own folder, find it. When the art has no file named `cover.*`, one of the images
   is also listed as `cover.jpg` (or `cover.png`, `cover.webp`; `folder.*` is preferred, then
-  `front.*`, then the first by name), because MPD looks only for that name (#148). It is the
+  `front.*`, then the first by name), because MPD looks only for that name. It is the
   same file with a second name: the same inode
   number, so a server that walks both sees one image. While a cover is replaced (a new file
   moved over the old one, one written in place, or one added and another removed), the art in
   the areas, `cover.jpg` included, goes on answering and shows the new file as soon as it is
-  there (#235): the art is compared with its source file on each lookup, and the kernel is not
+  there: the art is compared with its source file on each lookup, and the kernel is not
   allowed to remember it, so there is no second in which the name is missing. No audio file
   changes, only the art is added to the listing. It follows `--sidecars`: an extension you remove (`default,-webp`)
   is not shown in either place, and `none` shows no art at all. A name that a track file
@@ -784,7 +467,7 @@ through a linked folder, and folder links are not followed at all. Every sidecar
 folder at a time without following links, so nothing changed in `SOURCE` after the mount can
 lead sacdfs outside it.
 
-**Changes.** New and removed sidecar files appear without a remount (#101). When a folder is
+**Changes.** New and removed sidecar files appear without a remount. When a folder is
 listed or looked into, and its folder in `SOURCE` has a different modification time than at the
 last reading (checked at most every 2 seconds), sacdfs reads that folder again: new images,
 sidecar files and sidecar folders show, removed ones go. Entries that did not change keep
@@ -806,8 +489,8 @@ the [container](deployment.md) does this for you, with SMB as well.) Inode numbe
 what each entry is (its source path, or the image, area, track and format), not from the order
 sacdfs finds things, so they are the same on every mount, and clients keep working, open files
 included, after sacdfs restarts. `/etc/exports` needs an `fsid` (a FUSE mount has no device
-number of its own), and sacdfs `--allow-other`, even when sacdfs runs as root (from 0.6.0,
-the default as root):
+number of its own), and sacdfs `--allow-other`, even when sacdfs runs as root (the
+default as root):
 
 ```text
 /srv/sacd  192.0.2.0/24(ro,fsid=4242,no_subtree_check)
@@ -815,8 +498,7 @@ the default as root):
 
 Without `--allow-other` an NFS client cannot read the mount: with these export options (root
 squashing is the default), a sacdfs run as root and an NFS client mounting as root, listing the
-mount failed with "Permission denied"; with `--allow-other`, all files read correctly (TOS 7.0
-in a VM, NFSv3).
+mount failed with "Permission denied"; with `--allow-other`, all files read correctly (NFSv3).
 
 - To restart sacdfs under an export, stop the NFS server first, then start it again after
   the new mount is up (`systemctl stop nfs-server`, restart sacdfs, `systemctl start
@@ -845,7 +527,7 @@ in a VM, NFSv3).
   `--pcm-filter` or `--pcm-gain` shows a later time (by up to 14 hours, a different time for every filter, cutoff and
   0.01 dB of gain), and a sacdfs release that changes the bytes of a format moves that
   format's times forward again; one that changes only some files' tags moves only those
-  (0.4.1, [discs without text](#tagging-behaviour)). rsync, Plex, Roon and other tools that compare size and time
+  ([discs without text](#tagging-behaviour)). rsync, Plex, Roon and other tools that compare size and time
   therefore see a change of options or of output as a change of the file, and copy or
   re-analyse it. The same options always show the same times, across remounts and restarts.
   `--pcm-rate` changes the files' size instead. With the default options, the times are the
@@ -853,15 +535,14 @@ in a VM, NFSv3).
   With non-default options, a file whose image changed in the last few hours can show a
   time slightly in the future (up to 14 hours ahead with `fast` or another non-default option); tools such as `tar` may warn about it.
 - **Folder times and library scanners.** A folder shows the newest time of anything shown
-  below it, at any depth (from 0.4.1, with a disc below it, 7 hours later than that, so a folder
-  can show a time up to 7 hours ahead of a file you just added): a new or changed playlist, scan or image, or a sacdfs release that
+  below it, at any depth (a folder with a disc below it shows a time 7 hours later than that, so it
+  can be up to 7 hours ahead of a file you just added): a new or changed playlist, scan or image, or a sacdfs release that
   moves the files' times, moves every folder above it up to the mount's root. Roon and other
   scanners that skip folders whose time did not change therefore find the change with a plain
   rescan; no Force Rescan is needed. A change made while mounted shows within about 2 seconds of
   the next look at the mount's root. Only the times move: folders keep their inode numbers, so
   NFS clients keep working. The same source always shows the same folder times, across
-  remounts. After upgrading to 0.2.0, an existing Roon library sees every album as modified
-  once.
+  remounts.
 - **`df` and free space.** The mount reports the total size of the images found at mount, all of
   it used: `df` shows that size with 0 available, as for a read-only medium. Images added later
   count from the next mount. With no images it reports the size of the filesystem holding
@@ -870,148 +551,15 @@ in a VM, NFSv3).
   locally and over NFS. Asking for one by name (`getfattr -n user.x`) says "Operation not
   supported" locally (the kernel answers this itself after the first request). Over NFS
   that shows as "Unknown error 524": a known limit, kept because the alternative made Samba
-  ask sacdfs for attributes on every file opened (#174). `ls -l` over NFS shows no error.
+  ask sacdfs for attributes on every file opened. `ls -l` over NFS shows no error.
 
 ## Before you delete extracts
 
-If you extracted DSF or DFF files from your images before (with `sacd_extract`, pysacd or
-another tool), sacdfs can replace them: it serves every track from the image on demand.
-`sacdfs verify` tells you, file by file, whether that is safe. It reads the extracts and the
-images and writes a report; **it never deletes, moves or changes a file.**
+`sacdfs verify` tells you, file by file, whether the DSF or DFF files you extracted from your
+images are safe to delete, since sacdfs serves every track from the image on demand. It never
+deletes, moves or changes a file. The statuses and the report are in
+[Before you delete extracts: sacdfs verify](verify.md).
 
-```text
-sacdfs verify [OPTIONS] SOURCE [EXTRACTS]...
-```
-
-`SOURCE` is the image file or directory of images, as for mounting. `EXTRACTS` are files or
-directories searched recursively for `.dsf`, `.dff`, `.flac` and `.wav` files; without them,
-`SOURCE` itself is searched, for extracts kept next to their images. Nothing needs to be
-mounted: the files sacdfs would serve are read in-process, through the same code as a mount.
-
-| Verify option | Meaning |
-|---|---|
-| `--map FROM TO` | Extracts under `FROM` belong to the images under `TO`, a directory in `SOURCE`; for extracts kept in a tree of their own that mirrors the images' folders. Repeat it for more trees; the longest `FROM` that applies wins. |
-| `-o`, `--output FILE` | Write the report to `FILE` instead of standard output. |
-| `--pauses MODE` | Compare with the files sacdfs serves with `--pauses MODE`: `dropped` (the default) or `kept`, for extracts that hold each track's pause. |
-| `--resume` | With `-o`: keep the rows of an earlier report at `FILE` for files whose size and modification time haven't changed, except ERROR rows, and check only the rest. A row checked with another `--pauses` mode is checked again, as is every row of a report from 0.6.5 or earlier, which doesn't record the mode. In a folder where a DSF or DFF file changed, its NO-MATCH, DIFFERENT and IDENTICAL-CHAIN rows are checked again too, since a gapless chain is checked as a whole. An interrupted run leaves every row it finished in `FILE.partial`, so `--resume` picks up where it stopped. |
-| `--threads N` | Files checked at once, and DST decoder threads; `0` (the default) means one per CPU. |
-| `--cache-mb N` | Size of the cache of decoded frames, in MiB (default `64`). |
-| `-q`, `--quiet` | No progress line on standard error. |
-| `-v`, `--verbose` | Log more; `RUST_LOG` overrides it. |
-
-**How a file is matched.** An extract belongs to the images in its folder, or in the nearest
-folder above it that holds images (after `--map`). Among the tracks sacdfs shows for those
-images, the candidates are those with the extract's channel count and samples per channel;
-the track whose number the file name starts with is tried first. The audio is compared by the
-SHA-256 of the raw DSD: the samples the header counts, interleaved, earliest sample first,
-whatever the container (DSF or DFF), bit order, block size, padding or tags. Only candidates
-are decoded, so a library is read about once.
-
-**The statuses.**
-
-| Status | Meaning | Delete? |
-|---|---|---|
-| `IDENTICAL` | sacdfs serves the same audio (the `image`, `area` and `track` columns say which track). | Safe for the audio; see `loses` for tags. |
-| `IDENTICAL-PAUSE` | The extract is a served track plus pauses: the track's audio is inside it with silence before and/or after, up to 60 s in all, or it is a track cut short where sacdfs serves only silence beyond the end. The reason says what surrounds the track and how it was measured. | Safe for the audio: the silence is not served, nothing else is lost. |
-| `IDENTICAL-CHAIN` | The extract is one file of a gapless chain (`sacd_extract -z`): with the other files of the chain, it holds the audio of consecutive served tracks, joined, give or take silence at the ends. The reason names the files and the tracks. | Safe for the audio: sacdfs serves all of it, in its tracks. |
-| `DIFFERENT` | A track of the same length and channels exists, but its audio differs. | Keep it. |
-| `NO-MATCH` | No track of those images has the file's channel count and length, or the file isn't at SACD's 2.8224 MHz, or no image is in its folder, above it, or in its subfolders (two levels down). The reason names the nearest track by length. It also holds a track plus audio that is not silence (a hidden track, applause, the next track's start), or a track cut short with audio missing: the reason gives the length and level of the extra audio. | Keep it. |
-| `UNSUPPORTED` | A file that can't be compared, such as a DST-compressed DFF; the reason says why. Decompress it (to a plain DSD DFF or DSF) and check again. | Keep it. |
-| `ERROR` | The file is truncated, broken or unreadable, or sacdfs could not read its track. | Keep it until you know why. |
-| `NOT-COMPARABLE` | FLAC or WAV. A CD-layer rip isn't in the SACD image at all, and a PCM conversion of the SACD layer made by another converter never matches sacdfs's WAV bit for bit. | Your call: sacdfs's WAV replaces it only if you prefer it. |
-
-**Pauses and silence.** Extracts made with the pauses kept (`sacd_extract -b`, `pysacd-extract -b`)
-hold the track plus the pause audio before or after it, and older extractors drop the last frame
-of a disc or side. verify looks for the served track inside such an extract (or the extract
-inside the served track) and measures the audio outside the common part, per region. A region is
-**silence** if it is the DSD idle pattern exactly, or the balanced residue of a noise shaper: no
-window of 4096 samples with more than two bits of imbalance between ones and zeros, that is,
-at or below -60.2 dB (one bit reads -66.2 dB). When everything extra is silence the status is
-`IDENTICAL-PAUSE`; otherwise `NO-MATCH` with the length and level of the extra audio (a level
-above -60.2 dB). A person decides about those. Up to 60 s of difference in length is
-considered; sacdfs does not serve pauses, so deleting an `IDENTICAL-PAUSE` extract drops its
-silence. The summary counts these files in the reclaimable space.
-
-**Gapless chains.** Extracts written as one chain without padding (`sacd_extract -z`, with or
-without `-b`) end on a whole DSF block (4096 bytes per channel), all but the last, and carry the
-rest of their track into the next file, so no file of the chain but the area's last matches a
-track on its own. verify finds them: DSF files in one folder whose names start with consecutive
-track numbers, of one channel count, each but the last a whole number of blocks. It joins their
-audio and compares it with the served tracks of those numbers, of one area, joined, under the
-rules for pauses and silence above. When they match, every file of the chain is
-`IDENTICAL-CHAIN`, and its row names its own track; the `sha256` column holds the digest of the
-whole chain. Otherwise each file keeps its own status, and the reason says what the chain lacks or
-holds besides. A chain of only some of an area's tracks lacks audio when its last track ends on a
-whole block: `sacd_extract` holds that block back for a next file that it doesn't write, so it is
-in no file, and the files are reported `NO-MATCH` ("they lack audio sacdfs serves").
-
-A chain made with `-z -b` holds every pause, which sacdfs serves only with `--pauses kept`, and
-one made with `-z` alone holds none. When a chain matches only in the other mode, the reason says
-so; check it again with that `--pauses`. ([#442](https://github.com/dsd-toolbox/sacdfs/issues/442))
-
-**What a deletion would lose.** The `loses` column lists what the extract's tags hold that
-sacdfs's own tag for the track doesn't: `musicbrainz` (MusicBrainz IDs), `art` (embedded
-pictures), `replaygain`, and `other=` with the frame names (a changed title shows up as
-`TIT2`, a genre as `TCON`; at most 32 names of up to 128 characters, then `+N more`). sacdfs's tags come from the disc's text only, so anything a
-tagger added is listed here. The same information written another way doesn't count: an
-ID3v2.3 date (`TYER` and `TDAT`, day and month in either order) that sacdfs's `TDRC` holds, a disc number of `1/1` (sacdfs
-leaves it out for a single disc), a track number with the total (`3/12`) where sacdfs has `3` and 12 is the area's track count, a `PERFORMER` that is sacdfs's artist, empty frames. The
-summary counts the IDENTICAL files that lose each kind.
-
-**The report** is tab-separated, one row per file, with a header row: `status`, `path`,
-`bytes`, `mtime`, `image`, `area`, `track`, `channels`, `samples`, `sha256` (of the
-compared audio), `loses`, `reason` and `pauses` (the `--pauses` mode the file was checked with;
-reports from 0.6.5 and earlier lack this column, and are still read). Tabs, newlines and backslashes in fields are
-escaped (`\t`, `\n`, `\\`), as are other control characters and bytes of a path that
-aren't UTF-8 (`\xNN`). The summary goes to standard error: counts and bytes by status, the
-reclaimable bytes (the IDENTICAL files), and the tags they carry. With no `-o`, or a stream,
-the `NO-MATCH` and `DIFFERENT` rows come last, after the gapless chains are checked.
-
-**Exit status:** 0 when every DSF and DFF file is IDENTICAL, 2 when any is not, 1 when the
-check couldn't run or didn't finish.
-
-**A report under its own name is a finished one.** A file that can't be checked, for any reason,
-gets an ERROR row. While a run is under way its rows go to `FILE.partial`, and `FILE` appears only
-when every file has been checked. Once the run has started writing, a report already at `FILE`
-moves to `FILE.previous` (the log says so), and is removed when the run finishes. So after a run
-that stopped, there is no `FILE`:
-
-- `FILE.partial` holds what it had checked. `--resume` picks up from there.
-- `FILE.previous` is the last finished report, from before that run. Rows in it may be out of date:
-  look at it, or rename it back, knowing that. `--resume` uses its rows only for files with the
-  same size and modification time.
-
-A run that fails before it starts writing (a bad path, for example) leaves `FILE` as it was. A
-run without `--resume` starts `FILE.partial` afresh. With no `-o`, or with `-o` naming a descriptor
-(`/dev/stdout`, `/dev/stderr`, `/dev/fd/N`, even if it is redirected to a regular file) or a named
-pipe, the rows are written as they are made, after whatever is there, and only the exit status
-says whether the run finished; `--resume` has nothing to read there. A symbolic link to a pipe or
-a device counts as a file: it is replaced by the report.
-
-Examples:
-
-<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
-```sh
-# Extracts next to the images; then list what is safe to delete.
-sacdfs verify -o report.tsv ~/music/sacd-images
-awk -F'\t' '$1 == "IDENTICAL" && $11 == "" {print $2}' report.tsv
-
-# Extracts in a folder per artist and album under ~/music/dsf/, images likewise under ~/music/sacd-images/.
-sacdfs verify -o report.tsv --map ~/music/dsf ~/music/sacd-images ~/music/sacd-images ~/music/dsf
-```
-
-Notes:
-- A directory named `verify` given as `SOURCE` to mount needs a path (`./verify`):
-  `sacdfs verify ...` is always this command.
-- Only `.dsf`, `.dff`, `.flac` and `.wav` files are looked at. Folder art, playlists and other
-  files are not audio: they are counted in the summary ("not audio, not checked"), never
-  listed in the report, and never touched. sacdfs passes its sidecar files through itself
-  ([Sidecar files](#sidecar-files-art-scans-playlists)), so those next to the images stay
-  where they are.
-- A sacdfs mount can't be given as `EXTRACTS` (its files are what verify compares with), and
-  mounts inside `EXTRACTS` are skipped.
-- A file sacdfs's tree leaves out (a track it can't play, a damaged image) has no candidate:
-  NO-MATCH or ERROR, never IDENTICAL.
 
 ## Images that change, and damaged images
 
@@ -1079,7 +627,7 @@ WantedBy=multi-user.target
 ```
 
 sacdfs unmounts on SIGTERM, which is how systemd stops it, so the unit has no `ExecStop`
-(`fusermount3` there failed under SELinux on Fedora 44 and left the unit "failed" after every
+(`fusermount3` there fails under SELinux on Fedora and leaves the unit "failed" after every
 stop). `CacheDirectory=sacdfs` gives the service `/var/cache/sacdfs` for the seek index cache
 (a service has no `HOME`, so sacdfs would otherwise run without one).
 
@@ -1090,12 +638,9 @@ recipe too ([deployment guide, systemd unit](deployment.md#systemd-unit)).
 `systemctl enable --now sacdfs`, `journalctl -u sacdfs` for the log. Services that read the
 mount should say `After=sacdfs.service` and `Requires=sacdfs.service`. A container that
 bind-mounts the mount point must bind its parent directory instead
-([deployment guide](deployment.md#media-servers-in-containers-on-a-client-host)). This
-recipe was run in a Fedora 44 VM: mounted from fstab and from the unit, after a reboot, with
-`log_file` and the journal. Up to 0.5.0, a service running as root mounted without
-`allow_other`, so other users saw "Permission denied" on the mount; from 0.6.0 root's mount
-lets them read it (`--allow-other=no` keeps it to root). A service that runs as a user needs
-`--allow-other` and `user_allow_other` in `/etc/fuse.conf` when other users read it.
+([deployment guide](deployment.md#media-servers-in-containers-on-a-client-host)). A service that runs as root lets other users read the mount
+(`--allow-other=no` keeps it to root). A service that runs as a user needs `--allow-other` and
+`user_allow_other` in `/etc/fuse.conf` when other users read it.
 
 ## Troubleshooting
 
@@ -1110,10 +655,9 @@ goes to the journal: `journalctl -u sacdfs`.
 - **`fusermount3: command not found`, or `failed to open /dev/fuse`:** install FUSE 3
   (package `fuse3`). In a container, pass `--device /dev/fuse --cap-add SYS_ADMIN`. Root mounts
   without a helper. Where only FUSE 2 is installed (package `fuse`; Synology DSM, for one), sacdfs
-  mounts and, from 0.5.0, unmounts through its `fusermount` instead; 0.4.1 and earlier mounted that
-  way but couldn't unmount on SIGTERM and left the mount behind.
+  mounts and unmounts through its `fusermount` instead.
 - **`fusermount3: option allow_other only allowed if 'user_allow_other' is set in
-  /etc/fuse.conf`** (from 0.6.0: "--allow-other, for a user other than root, needs the line
+  /etc/fuse.conf`** (or "--allow-other, for a user other than root, needs the line
   `user_allow_other` in /etc/fuse.conf"): add that line to `/etc/fuse.conf`, or drop
   `--allow-other`.
 - **`Transport endpoint is not connected`:** sacdfs was killed (or crashed) without
@@ -1135,7 +679,7 @@ goes to the journal: `journalctl -u sacdfs`.
   out; a damaged image may be too. `-v` logs why. Images added after mounting appear without a
   remount. A file that is not an SACD image yet (a download still filling a file made at full
   size, or a copy in progress) appears within about 2 seconds of the write that makes it one
-  (the refresh interval; 2.0 s measured through a real mount, #175).
+  (the refresh interval).
 - **A track is missing:** a track the disc cannot play (empty, or running past the end of the
   image) is left out; `-v` logs the reason.
 - **`--pcm-cutoff wide needs --pcm-rate 176400 or 352800`:** 88.2 kHz cannot hold the wide
@@ -1185,64 +729,26 @@ milliseconds since the mount started; times in a line are milliseconds too.
 
 Ten minutes of 6-channel DSF read in 128 KiB requests log about 10,000 trace lines (1.2 MB);
 `-vv` adds about as many lines from the FUSE library, one per request.
+To replay a recorded trace against another mount, see
+[trace replay](notes/trace-replay.md).
 
-**Replaying a trace.** `scripts/trace-replay.py` sends the opens, reads and closes of a trace
-to another mount with the trace's timing: each request as long after the last reply its file had
-as in the trace, so a faster mount gets the next one sooner. It prints the read times of one
-open file (`--play`, its `r=` number) and how a player buffering it would have fared: when its
-audio could start and how long it stalled. `--help` says how traced files map to the mount's.
 
-<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
-```sh
-sacdfs -vv --log-file /tmp/sacdfs-trace.log /music/Example.iso /mnt/sacd   # then play
-scripts/trace-replay.py /tmp/sacdfs-trace.log --play 12                     # the trace's own numbers
-scripts/trace-replay.py /tmp/sacdfs-trace.log /mnt/sacd --play 12           # replayed on a mount
-scripts/trace-replay.py /tmp/sacdfs-trace.log --anonymise session.trace.gz  # no names or paths
-```
+## What has been tested
 
-`--anonymise` also rounds each file's size up to a multiple of 64 MiB (`--round BYTES`; 0 keeps
-the exact sizes), because an album's exact file sizes can tell which disc it is. A read in the
-first half of a file keeps its offset; one in the second half keeps its distance from the end,
-rounded up to 4 KiB, so a tail read stays the tail and a replay maps it as before. A trace whose
-reads of a file come from both ends to within 64 MiB of each other would show the size where
-they meet, so it is refused: anonymise a shorter part of the log.
+- **fstab and systemd:** run in a Fedora VM: mounted from fstab and from the unit, after a
+  reboot, with `log_file` and the journal.
+- **NFS export:** NFSv3 clients against a TOS 7.0 VM, with and without `--allow-other`.
+- **Beets migration:** a simulated mount only, not a real one.
+- **Upsampled view on macOS:** not tested on a Mac yet.
 
-`tests/fixtures/traces/session-456.trace.gz` is one recorded session, anonymised: a network
-player on a 32-bit Atom NAS starting 6-channel DSF and WAV tracks from stopped (#456). `session-456-b.trace.gz` is
-a later one on the same NAS with #489: four 6-channel WAV starts, three of them while the player
-re-read the heads of all 24 files of the album. Its WAV header length can't be inferred from it;
-replay it with `--wav-audio-start 268864`. `session-456-c.trace.gz` is a third, with #502:
-three starts of the same 6-channel WAV file, each while the player re-read the heads and tails of
-the album's other files (`--wav-audio-start 268864` too). `session-456-d.trace.gz` is a fourth, with `--format dsf` and #509: a
-6-channel DSF start while the player re-read the other 11 files' heads, taking turns with them
-(#512). `session-456-f.trace.gz`, with 0.7.2, is a 6-channel DSF start right after the player
-listed the album (#591); it and later traces have rounded sizes.
-
-**Player profiles.** `--profile` prints what a trace shows of one player's start, as JSON: its
-probe handles' reads, where its playing handle's first read lands and how big its reads are, how
-fast it reads at first (`rate`, times real time) and how far ahead of playback (`lead`, seconds),
-and the heads and tails of the folder's other files it re-reads meanwhile (`rescan`), and
-whether it takes turns with those re-reads (`turns`: most of its track's reads come right after a
-re-read's reply, so it gets its track no faster than they are answered; `--player` then reports
-`rescan_ms`, their mean time in its first 6 s).
-`--player PROFILE MOUNT` acts that player out against a mount: it reads as fast as the mount
-answers, up to its rate and lead, so a slower mount gets fewer requests, as from a real player.
-`tests/fixtures/players` holds profiles of ffmpeg, ffprobe then ffmpeg, mpv, GStreamer, VLC and the
-network player of #456, each with the command that derives it from a trace in
-`tests/fixtures/traces` (the `player-*` traces are the read research of #456, recorded on a fast
-CPU and anonymised). The CI stall gate replays them
-([performance.md](performance.md#the-ci-stall-gate)).
-
-<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
-```sh
-scripts/trace-replay.py tests/fixtures/traces/player-mpv-wav.trace.gz --play 0 --profile --wav-audio-start 264000
-scripts/trace-replay.py --player tests/fixtures/players/zidoo-wav.json /mnt/sacd
-```
+Per-client results are in [clients.md](clients.md).
 
 ## See also
 
 - [Options](options.md)
 - [What the mount shows](layout.md)
+- [Tags and MusicBrainz lookup](tags.md)
+- [Verify extracts](verify.md)
 - [Clients](clients.md)
 - [Install guide](install/README.md)
 
