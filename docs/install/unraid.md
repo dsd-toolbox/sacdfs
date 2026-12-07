@@ -26,7 +26,7 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
    *You should see* the download finish without an error.
 3. **Add the container.** Docker, **Add Container**, and under **Template** pick `sacdfs` (in the "User templates" group).
 <!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
-4. **Fill in the form.** Set **SACD images** to your share (for example `/mnt/user/music`). Set **SMB user** and **SMB password**: without them the share is open, read-only, to the whole network. Set **NFS clients** (for example `192.168.1.0/24`) to limit NFS. Leave the rest.
+4. **Fill in the form.** Set **SACD images** to your share (for example `/mnt/user/music`). Set **SMB user** and **SMB password**: without them the share is open, read-only, to the whole network. Set **NFS clients** to your network (your server's address with the last number replaced by `0/24`) to limit NFS. Leave the rest.
 5. **Apply.** *You should see* a container named `sacdfs` that shows a health status after its start period (up to 5 minutes).
 6. **Stop it with the container's Stop** (or `docker stop sacdfs`) when you need to: the template gives it 30 seconds to unmount. [Why not a forced kill](docker-podman.md#update).
 
