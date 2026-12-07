@@ -140,5 +140,49 @@ class DigestPins(unittest.TestCase):
         self.assertEqual(out, [])
 
 
+CHANGELOG = """# Changelog
+
+## [Unreleased]
+
+## [0.9.2] - 2026-12-06
+
+## [0.9.1] - 2026-12-04 [YANKED]
+
+## [0.9.0] - 2026-11-25
+"""
+
+
+class Changelog(unittest.TestCase):
+    def problems(self, published, text=CHANGELOG):
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "CHANGELOG.md").write_text(text)
+            os.chdir(d)
+            try:
+                out = []
+                drift.check_changelog("0.9.2", published, out)
+                return out
+            finally:
+                os.chdir(old)
+
+    def test_a_yanked_version_needs_no_release(self):
+        self.assertEqual(self.problems({"0.9.0": "2026-11-25"}), [])
+
+    def test_a_yanked_version_with_a_release_is_reported(self):
+        out = self.problems({"0.9.0": "2026-11-25", "0.9.1": "2026-12-04"})
+        self.assertEqual(len(out), 1)
+        self.assertIn("0.9.1 is marked [YANKED]", out[0])
+
+    def test_an_unmarked_version_without_a_release_is_reported(self):
+        out = self.problems({"0.9.0": "2026-11-25"}, CHANGELOG.replace(" [YANKED]", ""))
+        self.assertEqual(len(out), 1)
+        self.assertIn("0.9.1 has no published release", out[0])
+
+    def test_a_wrong_date_is_reported(self):
+        out = self.problems({"0.9.0": "2026-11-24"})
+        self.assertEqual(len(out), 1)
+        self.assertIn("0.9.0 dated 2026-11-25, released 2026-11-24", out[0])
+
+
 if __name__ == "__main__":
     unittest.main()
