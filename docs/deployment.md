@@ -2,11 +2,11 @@
 
 # Deploying sacdfs on a NAS
 
-The reference for running sacdfs in a container on a NAS: what each part does, every setting, and why.
+The reference for running sacdfs as a container or a service on a NAS: what each part does, privileges, every setting, memory limits, the shares, logging and upgrades.
 
 > **Installing?** Start with the short [install guides](install/README.md): one per NAS system
 > and music server, with numbered steps and a check that it works. This page is the
-> reference behind them: every setting, and why.
+> reference behind them. If something fails, see [Troubleshooting](troubleshooting.md).
 
 sacdfs can run in two places ([#17](https://github.com/dsd-toolbox/sacdfs/issues/17)):
 
@@ -15,9 +15,9 @@ sacdfs can run in two places ([#17](https://github.com/dsd-toolbox/sacdfs/issues
   phones, network players) sees ordinary DSF and WAV files. A seek costs sacdfs's few
   milliseconds on the NAS plus about one network round trip, because sacdfs's own reads of
   the image stay on the NAS: 5 to 6 ms for a cold seek over SMB on a gigabit LAN
-  ([performance](performance.md#nas-container-server-side)). On a NAS with hard disks it is
+  ([performance](notes/performance-measurements.md#nas-container-server-side)). On a NAS with hard disks it is
   15 to 22 ms when the NAS has that part of the image cached, and 31 to 61 ms when it must
-  read it from its disks ([on a NAS](performance.md#on-a-nas-server-side-21-part-2)).
+  read it from its disks ([on a NAS](notes/performance-measurements.md#on-a-nas-server-side-21-part-2)).
 - **On a Linux client (client-side).** sacdfs runs on the client and reads the images from a
   network share, as in the [user guide](user-guide.md). Every read of an image is then a
   network round trip; [over NFS from hard disks](#client-side-images-on-hard-disks-over-nfs),
@@ -27,16 +27,20 @@ sacdfs can run in two places ([#17](https://github.com/dsd-toolbox/sacdfs/issues
   server ([user guide](user-guide.md#sharing-the-mount-over-nfs)).
 
 sacdfs also runs **locally**, on the Linux machine that holds the images, as in the
-[user guide's quick start](user-guide.md#quick-start): a cold seek returns in about 2 ms, a
-WAV seek in under 3 ms. On a Windows PC it runs as `sacdfs-win`
+[user guide's quick start](user-guide.md#quick-start). On a Windows PC it runs as `sacdfs-win`
 ([windows.md](install/windows.md)), and on a Mac as `sacdfs-nfs`
-([macos.md](install/macos.md)); see [Platforms](../README.md#platforms). How
-fast each way is, against the project's targets: [performance.md](performance.md).
+([macos.md](install/macos.md)); see [Platforms](../README.md#platforms). How fast each way is,
+against the project's targets: [performance.md](performance.md).
 
-This guide covers the first: the container image in this repository (`Containerfile`), how
-to run it with Docker, Podman or Compose and on TrueNAS SCALE, and how clients mount its
-shares. The clients tested so far, with the settings that worked for each, are in
+This page covers the first: the container image in this repository (`Containerfile`), how to run it
+with Docker, Podman or Compose, on TrueNAS SCALE, or without a container under systemd, and how
+clients mount its shares. The clients tested so far, with the settings that worked for each, are in
 [clients](clients.md).
+
+**Tested.** Where a section depends on a test, it says which version and on what. The container was
+tested on current kernels only; the release binary on kernels back to 4.18. What was not tested is
+named where it matters: macOS and Windows clients on physical hardware, rootless Podman for NFS,
+and the same-host recipe on most NAS systems.
 
 ## What the container does
 
@@ -116,7 +120,7 @@ the build uses the toolchain's default target and the WAV converter (dsd2pcm) pi
 code its CPU supports. On x86_64 the build compiles sacdfs for generic x86-64, whose converter
 already uses AVX2 where the CPU has it. On a NAS with an AVX2 CPU (most Intel and AMD CPUs since about 2015, including the
 Intel N100 family), `--build-arg RUSTFLAGS="-C target-cpu=x86-64-v3"` builds all of sacdfs
-for it ([performance.md](performance.md#converter-throughput)). Don't use that build on an
+for it ([performance.md](notes/performance-measurements.md#converter-throughput)). Don't use that build on an
 older CPU: it stops with an illegal-instruction error.
 
 To install the image on a NAS that cannot build, push it to a registry the NAS can pull from,
@@ -127,15 +131,10 @@ or move it as a file: `podman save sacdfs | gzip > sacdfs.tar.gz`, then
 
 - **Build stage: UBI 10** (`registry.access.redhat.com/ubi10/ubi`), with RHEL 10's Rust
   toolchain from UBI's AppStream repository (Rust 1.92; sacdfs needs 1.85). Red Hat first.
-- **Runtime stage: Fedora 44** (`registry.fedoraproject.org/fedora:44`), for Samba,
-  NFS-Ganesha and `fusermount3`. What was tried first, and why it doesn't work:
-  - *UBI 10:* its repositories carry `fuse3`, but neither Samba nor an NFS server (no
-    `samba`, `nfs-utils` or `nfs-ganesha`).
-  - *RHEL 10's full repositories:* they have Samba and `nfs-utils`, but need a subscription.
-    A public image built from them couldn't be redistributed, and neither CI nor most NAS
-    owners can build it.
-  - *NFS-Ganesha* is not in RHEL at all.
-  - Fedora carries all three; CentOS was not needed.
+- **Runtime stage: Fedora 44** (`registry.fedoraproject.org/fedora:44`), for Samba, NFS-Ganesha and
+  `fusermount3`. UBI 10 has `fuse3` but no Samba or NFS server, RHEL 10's full repositories need a
+  subscription (a public image built from them couldn't be redistributed), and NFS-Ganesha is not in
+  RHEL at all; Fedora carries all three ([design](design.md#deployment-on-a-nas-the-container)).
 - sacdfs links only glibc and libgcc_s, so the binary built on UBI 10 (glibc 2.39) runs on
   Fedora's newer glibc.
 - The image brings its own `fusermount3` (Fedora 44's); only the FUSE side of the kernel
@@ -144,14 +143,15 @@ or move it as a file: `podman save sacdfs | gzip > sacdfs.tar.gz`, then
   the container itself was tested on current kernels only.
 - Both bases are pinned by digest in `Containerfile`, so a rebuild gets the same base until
   the pin is updated (Dependabot proposes updates).
-- **The runtime stage upgrades the base's packages at build time** (`dnf upgrade`, #399), as it
+
+- **The runtime stage upgrades the base's packages at build time** (`dnf upgrade`), as it
   installs Samba and the rest: the pin fixes the starting point, not the package versions, so an
-  image gets Fedora 44's updates when it is built. Before 0.6.4 the base's own packages stayed as
-  old as the pin, and a scan of the 0.6.3 image found 39 known vulnerabilities with fixes in Fedora
-  44's updates: 16 High (pcre2) and 23 Medium (dnf5, libgcc and libstdc++, libmodulemd, tpm2-tss).
-  None were in Samba, NFS-Ganesha or fuse3. An image built with the upgrade had none (grype,
-  database of 2026-11-14). The image is about 35 MB larger uncompressed, because the upgraded
-  files are stored again on top of the pinned base layer; the files themselves take 4 MB less.
+  image gets Fedora 44's updates when it is built. A scan of the 0.6.3 image, built without the
+  upgrade, found 39 known vulnerabilities with fixes in Fedora 44's updates (16 High, 23 Medium),
+  none in Samba, NFS-Ganesha or fuse3. An image built with the upgrade had none (grype, database of
+  2026-11-14). It is about 35 MB larger uncompressed, because the upgraded files are stored again on
+  top of the pinned base layer.
+
 - A weekly workflow (`image-scan.yml`) scans the latest published image and fails on High or
   Critical findings that have a fix ([development.md](development.md)).
 
@@ -324,12 +324,12 @@ rootless Podman, SMB works, but NFS does not: `open_by_handle_at(2)` needs
 `CAP_DAC_READ_SEARCH` in the host's user namespace, which a rootless container doesn't have.
 Run it rootful (`sudo podman ...`) for NFS, or set `NFS=0` (and leave out `DAC_READ_SEARCH`).
 
-**Where this was checked** (0.6.4 development, #386): the CI share test on GitHub's Ubuntu
-runners (Docker and rootful Podman, AppArmor; x86_64 and arm64), and Fedora 44 in a VM with
-SELinux enforcing (Docker 29 and rootful Podman 6, `docker compose` and `podman-compose`,
-rootless Podman for SMB): SMB as guest and as a user, NFS, every DSF and WAV file of the corpus
-against its manifest, writes refused, a restart with files held open, a stop with files held
-open, the health check, and the Compose file brought up and stopped eight times.
+**Where this was checked** (0.6.4): the CI share test on GitHub's Ubuntu runners (Docker and
+rootful Podman, AppArmor; x86_64 and arm64), and Fedora 44 in a VM with SELinux enforcing (Docker 29
+and rootful Podman 6, `docker compose` and `podman-compose`, rootless Podman for SMB): SMB as guest
+and as a user, NFS, every DSF and WAV file of the corpus against its manifest, writes refused, a
+restart and a stop with files held open, the health check, and the Compose file brought up and
+stopped eight times.
 
 ## Settings
 
@@ -357,9 +357,9 @@ All settings are environment variables.
 | `SACDFS_START_BURST_SECS` | (8) | `--start-burst-secs`: seconds of audio decoded ahead when a track starts playing |
 | `SACDFS_THREADS` | (one per CPU, at most one per 64 MiB of a limit) | `--threads`: DST decoder threads. On a NAS that also serves other things, fewer threads keep decoding from crowding them out |
 | `SACDFS_MAX_OPEN_IMAGES` | (64) | `--max-open-images`: image files kept open between reads |
-| `SACDFS_REQUEST_TIMEOUT` | (30) | `--request-timeout` in seconds: a read, lookup or listing that waits longer for the images (a stalled disk or share) fails with an I/O error, and is logged, instead of hanging the SMB or NFS client; `0` waits for good. See [Troubleshooting](#troubleshooting) |
+| `SACDFS_REQUEST_TIMEOUT` | (30) | `--request-timeout` in seconds: a read, lookup or listing that waits longer for the images (a stalled disk or share) fails with an I/O error, and is logged, instead of hanging the SMB or NFS client; `0` waits for good. See [Troubleshooting](troubleshooting.md) |
 | `SACDFS_STOP_GRACE` | (10) | `--stop-grace` in seconds: after the stop signal sacdfs serves files still held open on the mount (by a player on the same host, say; the SMB and NFS servers are stopped first) for this long, then exits anyway. `0` waits for the last file. Keep the container's stop timeout (30 s in the compose files and the Unraid template) above this plus 10 s for the servers |
-| `SACDFS_MOUNT_TIMEOUT` | `300` | seconds the container waits for sacdfs to mount (it lists every image first, so a large library on a slow disk takes longer) before it exits with an error; a whole number from 1 to 86400. Keep the health check's start period (300 s in the image, the compose file and the commands in this guide) at least as long if you raise it. See [Troubleshooting](#troubleshooting) |
+| `SACDFS_MOUNT_TIMEOUT` | `300` | seconds the container waits for sacdfs to mount (it lists every image first, so a large library on a slow disk takes longer) before it exits with an error; a whole number from 1 to 86400. Keep the health check's start period (300 s in the image, the compose file and the commands in this guide) at least as long if you raise it. See [Troubleshooting](troubleshooting.md) |
 | `SACDFS_INDEX_CACHE` | `/cache` | `--index-cache` directory (keep it on a volume so it survives updates); `off` keeps none (`--index-cache off`) |
 | `SACDFS_VERBOSE` | `1` | `0` warnings only, `1` (`-v`), `2` (`-vv`) |
 | `SMB` | `1` | `0` to turn the SMB server off |
@@ -399,15 +399,17 @@ which is all a read-only share needs.
 
 ### Memory
 
-The default cache of 32 MiB (`SACDFS_CACHE_MB`, `--cache-mb`, since #150) suits a NAS, and is 16 MiB under a memory limit below 256 MiB ([Under a memory limit](#under-a-memory-limit)). The cache holds
+The sizing figures in this section were measured on 0.4.1; later versions use the same or less
+(measurements: [record](notes/deployment-measurements.md)).
+
+The default cache of 32 MiB (`SACDFS_CACHE_MB`, `--cache-mb`) suits a NAS, and is 16 MiB under a memory limit below 256 MiB ([Under a memory limit](#under-a-memory-limit)). The cache holds
 decoded frames so that a client re-reading the same part of a file does not decode it again;
 players read ahead, so a small cache costs little. 32 MiB is the smallest size that reads,
-seeks and scans within 5 % of a 256 MiB cache ([performance](performance.md#cache-size-150));
+seeks and scans within 5 % of a 256 MiB cache ([performance](notes/performance-measurements.md#cache-size-150));
 at 16, several fast readers of one image are about 10 % slower, and below that WAV straight
 reads slow down several times.
 
-Peak resident memory of sacdfs with the bench images (five discs, 186 files), measured on the
-build of #150:
+Peak resident memory of sacdfs with the bench images (five discs, 186 files):
 
 | `SACDFS_CACHE_MB` | import replay (Roon's reads: 768 KiB at the start, 36 KiB at the middle, 33 KiB at the end of each file) | Plex-like scan (the first and last 128 KiB of every file) |
 |---|---|---|
@@ -416,35 +418,16 @@ build of #150:
 | `256` | 108 MiB | 66 MiB |
 | `256` with 0.3.0 | 134 MiB | 103 MiB |
 
-Peak resident memory by workload on the six synthetic bench discs (103 files per format, default
-cache, a fresh mount, one run each, a 32-thread host), 0.4.0 against 0.4.1-rc.1 (#211):
-
-| Workload | 0.4.0 | 0.4.1-rc.1 |
-|---|---|---|
-| Plex-like scan, WAV (first and last 128 KiB of each file) | 30 MiB | 32 MiB |
-| Import replay, DSF | 47 MiB | 49 MiB |
-| Import replay, WAV | 49 MiB | 49 MiB |
-| Full read of the 14 stereo files of one DST disc as WAV (2.97 GiB), one reader | 64 MiB | 66 MiB |
-| the same, 4 readers | 76 MiB | 85 MiB |
-| Full read of the same files as DSF (1.98 GiB), 4 readers | 50 MiB | 54 MiB |
-
-The longer read-ahead and grouped decoding after 0.4.1 (#210) add 6 to 10 MiB to whole-file reads:
-on a real stereo DST disc of 14 files, DSF 45 → 55 MiB with one reader and 49 → 59 MiB with four,
-WAV 66 → 72 and 76 → 84 MiB. The planning figure below still holds.
-
-So on this small library a scan that only reads the ends of files stays under 50 MiB, but a scan that reads whole files,
-which a media server does when it re-analyses or upgrades its library, does not: more readers at
-once hold more frames, and WAV holds more than DSF. Real servers on a NAS showed more: 160 MB for
-a Plex upgrade scan that read 18.25 GiB over 801 opened files, 85 MB for a Roon import after an
-upgrade and 72 MB after 2.4 days of Roon running. These are for a small library: with the
-default cache, one scanning server peaks near 100 MiB on a library of about 400 images, four
-scanners at once add about 30 MiB (so about 130 MiB), and every image beyond about 400 adds about
-53 KiB (see [Small NAS: sizing](#small-nas-sizing)). The rise from 0.4.0 here is 0 to 9 MiB
-(single runs, within their noise), so it is not new in 0.4.1. On the 32-thread host of these
-runs the process keeps 70 threads after a listing in both versions (the extra walker threads of
-#175 are not among them); the count depends on the host: 23 to 27 on 2 to 4 CPUs
-(0.4.1-rc.1, container limits). After 60 s without reads the cache and the decoders are given
-back, and on these small libraries memory falls to 9 to 20 MiB.
+A scan that reads only the ends of files stays under 50 MiB on a small library. A scan that reads
+whole files, which a media server does when it re-analyses or upgrades its library, holds more:
+more readers at once hold more frames, and WAV holds more than DSF. Real servers on a NAS showed
+160 MB for a Plex upgrade scan that read 18.25 GiB over 801 opened files, 85 MB for a Roon import
+after an upgrade and 72 MB after 2.4 days of Roon running. With the default cache, one scanning
+server peaks near 100 MiB on a library of about 400 images, four scanners at once add about 30 MiB
+(so about 130 MiB), and every image beyond about 400 adds about 53 KiB (see
+[Small NAS: sizing](#small-nas-sizing)). Reading whole files holds 6 to 10 MiB more since 0.4.1
+(longer read-ahead); the planning figure still holds. The process keeps 70 threads after a listing on
+a 32-thread host and 23 to 27 on 2 to 4 CPUs.
 
 The cache's memory is its limit (its frames live in their own memory mappings, which never pass
 `SACDFS_CACHE_MB`), and the rest of sacdfs takes about 13 MiB here, a little more for each
@@ -453,7 +436,7 @@ without reads sacdfs gives the cache and its decoders back: about 11 MiB idle on
 library like the bench discs (see
 [design](design.md#memory-the-default-cache-and-the-fixed-overhead-150)). With no memory limit,
 what the listing holds is not given back, so the idle size grows with the library: 39 MiB at 10
-minutes idle on a 395-image library (0.4.1-rc.1). Limiting open images
+minutes idle on a 395-image library (0.4.1). Limiting open images
 (`SACDFS_MAX_OPEN_IMAGES`) makes no measurable difference: an open image costs about 30 KB.
 
 ### Under a memory limit
@@ -473,7 +456,7 @@ limit, none of this applies.
 An option you set yourself always wins. *Why 32 MiB from 256 MiB up (#271):* through the Linux
 kernel SMB client, 16 MiB made whole-file WAV copies 12 to 31 % slower than 32 at limits of 256
 and 512 MiB, and a player beside four copies on 2 slow cores stalled longer
-([performance](performance.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
+([performance](notes/performance-measurements.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
 The larger cache takes about 16 MiB more, which the memory watch below gives back above 85 % of
 the limit. Below 256 MiB, 16 MiB was kept; it wasn't measured there.
 
@@ -483,7 +466,7 @@ are dropped. sacdfs keeps only their names, about 3.5 KiB per image, and reads t
 next time anything of the image is asked for. A client sees the same names, inode numbers, sizes
 and times, and the same bytes. An image with a file open stays. So a smaller budget makes going
 back over the library slower; it doesn't change what's served. See the
-[design](design.md#memory-a-budget-for-listings-237) for why.
+[design](design.md#memory-a-budget-for-listings) for why.
 
 **At startup**, if the whole library listed in memory wouldn't fit, sacdfs says so in the log,
 with the size that would fit:
@@ -511,11 +494,10 @@ that goes on taking whatever is freed can still get something killed: a test pro
 refilling the limit to 94% was killed first, and in one run of two the servers were too, and the
 container stopped.
 
-**What was measured, sacdfs mounted directly.** sacdfs under a memory limit, with its client in the
-same limit, listing and stating every file while a paced reader played a 6-channel WAV. Synthetic
-libraries of links to real discs, about 25 files per image; single runs on busy machines, so the
-times only show scale. Peak is sacdfs's anonymous memory. The 0.4.0 and 0.4.1-rc.2 columns were
-measured on another machine than the other two.
+**What was measured** (sacdfs under a memory limit with its client in the same limit, listing and stating
+every file while a paced reader played a 6-channel WAV; synthetic libraries of links to real discs, single
+runs on busy machines, so the times show scale only; the tables and the rest are in
+[the record](notes/deployment-measurements.md#memory-under-a-limit)):
 
 | Limit | Images | 0.4.0 | 0.4.1-rc.2 | 0.4.1-rc.3 | With the budget |
 |---:|---:|---|---|---|---|
@@ -524,91 +506,36 @@ measured on another machine than the other two.
 | 256 MiB | 20,000 | killed after about 83,000 of 495,874 files | killed after about 80,000 | killed after about 84,000 | 171 MiB |
 | 512 MiB | 5,000 | 310 MiB | 314 MiB | 316 MiB | 203 MiB |
 
-The player had no late read in the runs with the budget, and nothing was refused. Starting again and
-listing 5,000 images at 256 MiB with the seek index kept between runs worked 3 times out of 3, and
-was killed 4 times out of 4 on 0.4.1-rc.2.
-
-Over a library past its budget, a second pass reads TOCs again, so it takes longer: at 5,000 images
-and 512 MiB, 3.0 s against 2.8 s on 0.4.1-rc.3. Those TOCs were in the page cache. On a slow disk with
-nothing cached a second pass could take about as long as the first; that hasn't been measured. A
-library that fits its budget isn't affected: at 1,600 images and 256 MiB, second passes took 0.2 s,
-and 0.4 s on 0.4.1-rc.3.
-
-**The container, 256 MiB, default settings.** With a client in user space over SMB and a paced
-6-channel WAV reader over SMB, NFS on but not in use, on a busy machine:
-
-| Images | Files listed | Errors | Peak of the whole limit | Time | Player's worst read |
-|---:|---:|---:|---:|---:|---:|
-| 5,000 | 123,974 | 0 | 146 MiB | about 3 min | 141 ms |
-| 20,000 | 495,874 | 0 | 195 MiB | about 11 min | 56 ms |
-
-With the same client, the 0.4.1-rc.3 image at 5,000 images was killed after about 61,000 files.
-
-**Fast readers.** 16 or 64 unpaced readers of 6-channel WAVs during a listing, with the readers' own
-memory outside the limit, sacdfs mounted directly at 256 MiB, 3 rounds each. Peak of the whole limit:
-
-| Images | 16 readers | 64 readers |
-|---:|---:|---:|
-| 5,000 | 146 to 148 MiB | 159 to 162 MiB |
-| 20,000 | 193 to 197 MiB | 193 to 197 MiB |
-
-No errors and no kills. Reading a WAV on its request thread (0.4.1-rc.3) made no difference beyond the
-spread here, measured at a cache of 16 MiB. The 20,000-image runs passed 75% once, and listings shrank. With the readers' own memory
-inside the limit, which took about 150 MiB, new listings failed with `ENOMEM` for a while, and nothing
-was killed.
-
-**`--tags`.** With a text tags file for each of 382 discs and 5,000 images at 256 MiB, the tree, numbers,
-sizes and times, and a file's bytes read after its image was dropped, were the same as with no bound. With
-a 400 KiB cover in every disc's tags as well, listing worked with no errors, at a peak of 218 MiB, but took about 68 s
-a pass against about 3 s without tags, on a busy machine: dropped images read their covers again and copy
-them into each file's tag. Every file holds a copy of its cover, so an image of 25 files holds about 10 MiB
-more, and few images stay listed. Under a limit with `--tags`, sacdfs keeps blocks from 128 KiB up
-in mappings of their own, since the heap otherwise kept over 100 MiB of freed covers.
-
-**After a kill.** With `--restart=always` and a client listing without a pause, killing sacdfs in a container at 256 MiB
-with 5,000 images restarted it once. It served again about 2 s later, and stayed up through about 70 s more of the same
-listing, with no restart loop. The kill was a `kill -9` for the test, not one for lack of memory: at 40 MiB, with the startup warning
-saying it could be killed, 18 passes of a client listing the library (no reads) got no kill to test with.
-
-**Lower limits.** With 5,000 images, listing worked at 128 and 96 MiB. At 64 MiB, of three runs one worked,
-one stopped short with `ENOMEM` for its listings, and one was killed, as the startup warning says can
-happen at that size. Pressure from something else in the limit also works as described: with
-another process holding 205 MiB of a 256 MiB limit, new listings failed with `ENOMEM`, sacdfs and the
-player carried on, and once that process ended every file listed again.
-
-**Real SMB and NFS clients at once.** Linux kernel clients, SMB 3.1.1 and NFS 4.2 mounted on the container's host, each
-listing and stating the whole library at the same time at 256 MiB, with a paced 6-channel WAV reader over NFS. The libraries
-were links to 5 discs, about 37 files per image; single runs on a busy machine.
-
-| Images | Files per client | Errors | Peak of the whole limit | sacdfs / NFS-Ganesha / Samba | Player's worst read |
-|---:|---:|---:|---:|---|---:|
-| 5,000 (2 passes) | 186,000 | 0 | 180 MiB | 122 / 51 / 13 MiB | 63 ms |
-| 20,000 | 744,000 | 0 | 193 MiB | 135 / 51 / 13 MiB | 63 ms |
-
-Nothing was killed, the player had no late read, and a file read the same on both clients after its image had been dropped,
-through a new open and through an NFS handle kept open.
-
-**What a client sees when a request is refused.** `ENOMEM` reaches a local client as is. Samba and NFS-Ganesha pass it on as a
-server error, and the Linux clients report `Remote I/O error` (`EREMOTEIO`), at once and with no retry. With something else holding
-the limit above 93%, a listing of an image not yet listed failed that way on both clients, as did a new open over SMB. A new open over NFS still
-worked, as NFS-Ganesha kept the file open already. In the run where the servers stayed up, a read of a file open before the shortage went on working
-on both clients, and every request worked again once the memory was back. Other clients weren't tested.
-
-**Many fast readers on real clients: a known limit.** Unpaced readers of 6-channel WAVs, half over each kernel client, at
-256 MiB, 90 s, 3 rounds. 4 readers peaked at 120 MiB and 8 at 166 MiB, with no errors. With 16, the kernel killed Samba's process for
-the client in every round: Samba held over 100 MiB of reads, which sacdfs can't free. Readers got errors, and the container stayed
-up. The 0.4.1-rc.3 image at the same 16 readers stopped within seconds, 2 runs of 2. For that many fast readers, raise the limit. Many fast
-SMB readers in a user-space client, up to 16, didn't show this.
+- **In the container at 256 MiB, default settings,** with a client in user space over SMB: 5,000 images
+  (123,974 files) listed with no errors at a peak of 146 MiB for the whole limit, and 20,000 images
+  (495,874 files) at 195 MiB, the player's worst read 141 and 56 ms. With real kernel SMB and NFS clients
+  listing the library at once, 20,000 images: nothing killed, a peak of 193 MiB (sacdfs 135, NFS-Ganesha
+  51, Samba 13).
+- **Lower limits.** With 5,000 images, listing worked at 128 and 96 MiB. At 64 MiB, of three runs one
+  worked, one stopped short with `ENOMEM`, and one was killed, as the startup warning says can happen.
+- **A refused request.** `ENOMEM` reaches a local client as is. Samba and NFS-Ganesha pass it on as a
+  server error, and the Linux clients report `Remote I/O error` (`EREMOTEIO`), at once and with no retry.
+  A file already open goes on being read, and everything works again once memory is back.
+- **Many fast readers on real clients: a known limit.** At 256 MiB, 4 unpaced readers of 6-channel WAVs
+  peaked at 120 MiB and 8 at 166 MiB, with no errors. With 16, the kernel killed Samba's process for the
+  client in every round, because Samba held over 100 MiB of reads, which sacdfs can't free. Readers got
+  errors and the container stayed up. For that many fast readers, raise the limit.
+- **`--tags` with cover images.** With 400 KiB covers in every disc's tags, a listing at 5,000 images
+  and 256 MiB took about 68 s a pass against about 3 s without tags, at a peak of 218 MiB, because dropped
+  images read their covers again and copy them into each file's tag.
+- **After a kill** (`--restart=always`, 5,000 images, 256 MiB) sacdfs served again about 2 s later, with no
+  restart loop. Over a library past its budget a second pass reads TOCs again: 3.0 s against 2.8 s at
+  5,000 images and 512 MiB; on a slow disk with nothing cached it could take as long as the first pass
+  (not measured).
 
 ### Small NAS: sizing
 
-What a small NAS needs for the container, measured on 0.4.1-rc.1 (single runs), before listings had a budget; the container runs of the budget are in [Under a memory limit](#under-a-memory-limit), and CPU limits weren't re-run for it. The container
-was limited to 2 or 4 CPUs of Gracemont E-cores (rig A below, about 2.7 GHz under load) and
-to the memory below; SMB was over loopback, and the library was on network-attached disks. The
-figures are container limits, not whole-box RAM: a NAS's own services need their share, and
-whole-box sizes were not tested. The current `main` has #224, which matched or beat these
-memory figures in what was re-measured (a real library listed in 33.8 MiB against 38.5; 5,000
-images at 274 MiB against 275), but the limits below were not re-run on it.
+What a small NAS needs for the container, measured on 0.4.1 (single runs; the container runs of the
+listing budget are in [Under a memory limit](#under-a-memory-limit), and CPU limits weren't re-run for
+it). The container was limited to 2 or 4 CPUs of Gracemont E-cores (about 2.7 GHz under load) and to the
+memory below; SMB was over loopback, and the library was on network-attached disks. The figures are
+container limits, not whole-box RAM: a NAS's own services need their share, and whole-box sizes were
+not tested.
 
 | | CPUs | Limit for sacdfs plus Samba | Library |
 |---|---|---|---|
@@ -634,402 +561,69 @@ MiB at 1,600 images).
   cache 8). 96 MiB played, but a whole-file scan killed it. 64 MiB was killed during playback.
   Do not size a container to these floors.
 
-**Playback.** Two rigs were measured, both on E-cores (Gracemont), and they differ by a constant
-factor. Rig A is the E-cores of a mobile Intel Core i9 at about 2.7 GHz under load, with the
-container on the same host and SMB over loopback (0.4.1-rc.1, and rc.3 for the scan cells below).
-Rig B is the E-cores of a 15 W Intel Core i5 in a NAS, with a client on another host over wired SMB
-(0.4.1-rc.2 and rc.3). Neither is an N100; the figures above were first described as N100-class,
-which was wrong. Between rc.1 and rc.2 nothing changed on the read or decode path, and the headroom
-on rig B is 0.77 to 0.78 times that of rig A in each of the four cells compared (2 and 4 cores, DSF and
-WAV), so the difference is the CPU, not the release.
+**Playback.** One player reading as fast as it can, default cache, no other load, in times real time
+(the page cache does not change it). Two machines, both on E-cores, differ by a constant factor: A is a
+mobile Intel Core i9's E-cores, with the container on the same host; B is a 15 W Intel Core i5's E-cores
+in a NAS, with a client on another host over wired SMB. Neither is an N100. On 2 E-cores and 256 MiB,
+stereo and 6-channel DST, DSF and WAV, one or two players and no other load had no late reads with a
+0.25 s buffer.
 
-- **Late reads.** On 2 E-cores and 256 MiB, stereo and 6-channel DST, DSF and WAV, with one or two
-  players and no other load, had no late reads with a 0.25 s buffer (rig A, rc.1). The second
-  player of a pair re-read a position the first test had read, so for that case only the second
-  player's reads are a first read.
-- **Headroom** (one player reading as fast as it can, default cache, no other load; page cache does
-  not change it, because a reader of that speed passes through far more data than the cache
-  holds):
-
-  | 6-channel | 2 cores, 256 MiB, rig A | 4 cores, 512 MiB, rig A | 4 cores, 512 MiB, rig B | 2 cores, 256 MiB, rig B |
-  |---|---|---|---|---|
-  | DSF | 11.8 times real time | 22.0 | 17.1 | 9.1 |
-  | WAV | 9.7 | 18.3 | 14.1 | 7.5 |
-
-  Rig A: rc.1, single runs. Rig B: rc.2, single runs.
-
-**Whole-file scans, 0.4.1-rc.3 and earlier (#230).** On a fresh cache, whole-file WAV scans starved a 6-channel WAV player; the section after this one has the fix. "Scan" means
-a client that reads whole files, such as a library import that copies or fingerprints them; a scan
-that reads only the start, middle and end of each file does not (the player stayed within 0.2 s).
-It happens on 2 cores and on 4 cores, with the default cache of 32 MiB
-([#230](https://github.com/dsd-toolbox/sacdfs/issues/230)). Speed relative to real time is the figure to
-read; "seconds behind" is capped by the 30 s test length. rc.3, a fresh container per condition, the
-scanners never reading the player's track, one 30 s read of a position not read before, medians
-and ranges of 3 rounds:
-
-| 6-channel WAV player | Cache | 2 cores, 256 MiB, rig A | 4 cores, 512 MiB, rig A | 4 cores, 512 MiB, rig B |
+| 6-channel | 2 cores, 256 MiB, A | 4 cores, 512 MiB, A | 4 cores, 512 MiB, B | 2 cores, 256 MiB, B |
 |---|---|---|---|---|
-| 1 whole-file scanner | 32 (default) | 0.47 times real time (range 0.46 to 0.48) | 1.00 (0.96 to 1.00), 3.4 s behind | 0.66 (0.65 to 0.93) |
-| | 16 | 0.46 (0.46 to 0.52) | 0.99 (0.95 to 1.00), 2.8 s behind | 0.66 (0.65 to 0.66) |
-| | 8 | 1.00 (1.00 to 1.00) | 1.00, 0.0 s behind | 1.00 |
-| 4 whole-file scanners | 32 (default) | 0.28 (0.26 to 0.31) | 0.43 (0.39 to 0.45) | 0.38 (0.29 to 0.39) |
-| | 16 | 0.36 (0.29 to 0.80) | 0.94 (0.77 to 1.00) | 0.58 (0.56 to 0.59) |
-| | 8 | 0.97 (0.95 to 0.98), 1.3 s behind | 1.00, 0.1 s behind | 1.00, 0.1 s behind |
+| DSF | 11.8 | 22.0 | 17.1 | 9.1 |
+| WAV | 9.7 | 18.3 | 14.1 | 7.5 |
 
-A stereo DSF player with 4 whole-file scanners on 4 cores stayed at 1.01 times real time and at
-most 0.3 s behind at every cache size, on both rigs. Rig B's runs had a heavily loaded client
-(load average 40 to 135 on the client host), so the default-cache cells there carry more spread;
-the cache-8 cells at 1.00 do not depend on it. Out-of-memory kills: none. Rig B on 2 cores was not run on rc.3; on rc.2 at the default cache it
-was 0.45 times real time with one scanner and 0.28 with four, and other caches were not tried.
+**Whole-file scans beside a player.** Through 0.4.1, a client that read whole files (a library import
+that copies or fingerprints them) starved a 6-channel WAV player on 2 and on 4 cores: with 4 scanners
+the player ran at 0.28 to 0.43 times real time at the default cache. Since 0.5.0 sacdfs lets the player
+go first: a 6-channel WAV player beside 1 or 4 whole-file scanners holds real time (1.00 times, at most
+0.75 s behind on a NAS with a Core i5-1235U, over SMB and NFS; one run of seven with four scanners on 2
+cores fell to 0.88 times), and a scan alone runs as fast. A player that buffers ahead (8, 32 or 64 MiB
+read at once, then in real time) counts as a scanner until its pace settles and is not hurt. Roon, Plex
+and other real players doing the same were not tested. The scan runs are in
+[the record](notes/deployment-measurements.md#small-nas-sizing-the-rigs-and-the-whole-file-scan-runs).
 
-On those versions, a smaller cache removed the starvation in these runs: `SACDFS_CACHE_MB=8` (`--cache-mb 8`) kept the
-player at real time with 1 and with 4 scanners on 2 and on 4 cores, on both rigs. `16` is not
-enough on rig B or on 2 cores. It costs speed for everyone else. Measured on rc.3 on rig A, 3 rounds each, fresh container, medians
-(range within 2 for scans and 0.4 for headroom): with 4 cores, whole-file WAV scans run at 61 MB/s
-at cache 32 and 16 and 23 MB/s at cache 8, and a 6-channel WAV reader reading as fast as it can
-reaches 18.9 times real time at 32, 18.8 at 16 and 7.0 at 8. With 2 cores: scans 34, 33 and 14 MB/s;
-headroom 9.9, 9.9 and 4.3 times real time. Cache 16 therefore costs nothing measurable, but
-starvation is only partly cured by it (table above). On rc.1 the same figures were about 61 and 22
-MB/s and 18 and 7 times real time.
-The earlier version of
-this section gave 0.31 s behind with one scanner and 11.2 s with four on 4 cores at the default
-cache; both were taken with a player re-reading a position it had read before, and the 0.31 s was
-wrong (see the table).
+**Idle.** sacdfs used 0.007 % of a CPU and woke 1.5 times a second; 5 minutes of `strace` showed no
+image reads and no metadata calls, so sacdfs itself does not keep a disk awake. Not tested: a connected
+client that polls listings, and `--tags`. The cache and decoder memory is given back after 60 to 75 s of
+idle; the memory of the listing is not, beyond its budget under a limit (39 MiB idle at 10 minutes on a
+395-image library).
 
-Not re-run on rc.3: the no-load headroom table above (rc.1 and rc.2 figures), rig B's cost of cache 8, and the 128 MiB and 96 MiB memory floors.
-
-**Whole-file scans beside a player, fixed (#230).** sacdfs now lets the player go first. Measured on
-another rig than A and B above, so compare within this table: 6-channel WAV player, whole-file WAV
-scanners, a fresh container each time, a track the scanners never read; 3 runs each, medians, on E-cores
-of a mobile Core i9, the images on a NAS's hard disks over NFS. Player speed relative to real time, and
-the most it fell behind in 30 s:
-
-| Scanners | Cores, memory | 0.4.1, cache 32 MiB | This version, cache 32 MiB | This version, cache 8 MiB |
-|---|---|---|---|---|
-| 1 | 2, 256 MiB | 0.52×, 14.3 s | 1.00×, 0.48 s | 1.00×, 0.07 s |
-| 4 | 2, 256 MiB | 0.31×, 20.9 s | 1.00×, 0.29 s | 1.00×, 0.19 s |
-| 1 | 4, 512 MiB | 1.00×, 0.13 s | 1.00×, 0.02 s | 1.00×, 0.00 s |
-| 4 | 4, 512 MiB | 0.42×, 17.5 s | 1.00×, 0.45 s | 1.00×, 0.02 s |
-| Scan alone, 2 / 4 cores | | 33.3 / 61.1 MB/s | 39.5 / 67.8 MB/s | 28.5 / 55.6 MB/s |
-| Scan beside the player, 1 scanner, 2 / 4 cores | | 30.7 / 56.8 MB/s | 34.6 / 60.3 MB/s | 25.8 / 49.9 MB/s |
-
-The 0.4.1 container passes `--cache-mb 32` unless `SACDFS_CACHE_MB` is set, so it used 32 MiB under
-these limits. At 8 MiB the player holds real time too, but scans run 18 to 28 % slower than at 32 (on
-0.4.1-rc.3 they ran at 15.2 and 23.9 MB/s).
-
-**From 0.5.0 to 0.6.4 the default under a memory limit up to 512 MiB was 16 MiB**, and since then it
-is 16 MiB only below 256 MiB ([design](design.md#memory-a-budget-for-listings-237);
-over SMB, 16 made copies 12 to 31 % slower and a player beside them stall longer). Locally it held the player as 32 does, and a
-scan alone ran as fast, in about 16 MiB less. Measured on the same machine's P-cores (2 cores: one
-physical core with its SMT sibling; 4 cores: two), client on other cores, same method, 3 runs each:
-
-| Scanners | Cores, memory | Cache 16 MiB | Cache 32 MiB |
-|---|---|---|---|
-| 1 | 2, 256 MiB | 1.00×, 0.36 s | 1.00×, 0.23 s |
-| 4 | 2, 256 MiB | 1.00×, 0.50 s | 1.00×, 0.93 s |
-| 1 | 4, 512 MiB | 1.00×, 0.01 s | 1.00×, 0.01 s |
-| 4 | 4, 512 MiB | 1.00×, 0.09 s | 1.00×, 0.27 s |
-| Scan alone, 2 / 4 cores | | 44.5 / 81.4 MB/s | 44.7 / 81.2 MB/s |
-| Peak anonymous memory of the container (sacdfs and Samba), scan alone, 2 / 4 cores | | 38 / 42 MiB | 54 / 58 MiB |
-
-Beside a player, four scanners on 4 cores read 71.5 MB/s between them at 16 against 81.3 at 32; with
-one scanner, 71.2 against 72.7. With four scanners on 2 cores, 2 of about 2,100 player reads were more
-than 0.5 s late at 16, and 47 at 32; none more than 1 s.
-
-Stereo DSF with four scanners held real time on every version and cache here. At 32 MiB, a reader
-counts as a player only after 0.5 s: with four scanners on 2 cores the player fell up to 0.72 s behind
-and up to 15 of about 700 reads were more than 0.5 s late, so a player with a buffer under 1 s may
-still hear a gap; at 8 and 16 MiB almost none were (above). Memory at the floors is [#231](https://github.com/dsd-toolbox/sacdfs/issues/231).
-
-**On a NAS's own CPU, client on another host (0.5.0).** The published 0.5.0 and 0.4.1 images as an app on a
-NAS with a Core i5-1235U, pinned to 2 or 4 of its E-cores at 256 or 512 MiB and the default cache,
-images on its hard disks, the client on another machine over the LAN, over SMB and NFSv4 (a user-space client). The NAS
-also ran its usual apps (load average 2 to 7), so the figures are from a shared machine. Same
-method as above, 3 to 7 runs per cell, medians (range); speed relative to real time and the most behind:
-
-| 6-channel WAV player | 0.4.1 (cache 32) | 0.5.0 (cache 16) |
-|---|---|---|
-| Alone, 2 cores | 1.00×, 0.15 s | 1.00×, 0.14 s |
-| 1 whole-file scanner, 2 cores, SMB | 0.39×, 18.4 s | **1.00×, 0.48 s** (at most 0.60 s) |
-| 1 whole-file scanner, 2 cores, NFS | 0.36×, 19.2 s | 1.00×, 0.66 s |
-| 4 whole-file scanners, 2 cores, SMB | 0.35×, 19.8 s | 1.00×, 0.75 s; 1 run of 7 0.88×, 3.6 s |
-| 4 whole-file scanners, 2 cores, NFS | | 1.00×, 0.59 s (at most 1.00 s) |
-| 1 whole-file scanner, 4 cores, SMB | 0.65×, 10.6 s | 1.00×, 0.28 s |
-| 4 whole-file scanners, 4 cores, SMB | 0.35×, 19.5 s | 1.00×, 0.10 s |
-| 4 whole-file scanners, 4 cores, NFS | 0.38×, 18.6 s | 1.00×, 0.23 s |
-| Scan alone, 2 / 4 cores (MB/s) | 25.9 / 49.4 | 29.1 / 52.3 |
-| 6-channel WAV read flat out, 2 / 4 cores | 7.5× / 14.3× | 8.2× / 14.4× |
-
-In most 0.5.0 runs the player's worst moment was its first half second, before it counts as a
-player. The one slow run, with four scanners on 2 cores, came while the NAS's other apps were busy.
-That is a case beyond what a 1 s buffer is promised for. **Players that buffer ahead** (8, 32 or 64 MiB
-read at once, then at real time) count as scanners until their pace settles and are not hurt by it: with
-one scanner on 2 cores they never ran short (0.5.0: at most 0.61 s behind a playout started at their
-first read; 0.4.1: 14.8 s with 8 MiB). A second, ordinary player beside a buffering player and a scanner
-held real time on 0.5.0 (1.00×, 0.56 s) and fell to 0.34× on 0.4.1. Not tested: Roon, Plex or other
-real players doing the same.
-
-**Idle.** sacdfs used 0.007 % of a CPU and woke 1.5 times a second, and 5 minutes of `strace`
-showed no image reads and no metadata calls, so sacdfs itself does not keep a disk awake. Not
-tested: a connected client that polls listings, and `--tags`. The cache and decoder memory is
-given back after 60 to 75 s of idle; the memory of the listing is not, beyond its budget under a
-limit (39 MiB idle at 10 minutes on a 395-image library).
-
-**Mount time.** On an emulated single disk (one request at a time, 15 ms per seek, 120 MB/s)
-with nothing cached, mounting a library of 122,676 files took 194 s. That is a model, not a real
-disk, but it is longer than the 60 s the container used to wait. The container now waits for
-`SACDFS_MOUNT_TIMEOUT` seconds (default 300; [#232](https://github.com/dsd-toolbox/sacdfs/issues/232)).
+**Mount time.** On an emulated single disk (one request at a time, 15 ms per seek, 120 MB/s) with
+nothing cached, mounting a library of 122,676 files took 194 s. That is a model, not a real disk, but
+it is longer than the 60 s the container used to wait, so the container now waits for
+`SACDFS_MOUNT_TIMEOUT` seconds (default 300).
 
 ### Starting playback on a slow CPU
 
-On a CPU that decodes multichannel DST only about twice as fast as it plays (a 32-bit Atom NAS,
-[#456](https://github.com/dsd-toolbox/sacdfs/issues/456)), playback holds once it runs, but starting
-a track from stopped used to glitch for a few seconds: the player asks for its first seconds as
-fast as it can, to fill its buffer, and sacdfs decoded them a read at a time and then in one 2 s
-batch that held the player's next read for about a second. Pausing and resuming did not glitch,
-because the buffer was full by then.
+On a CPU that decodes 6-channel DST only about twice as fast as it plays (a 32-bit Atom NAS), playback
+holds once it runs, but starting a track from stopped can glitch for a few seconds: the player asks for
+its first seconds as fast as it can, to fill its buffer. sacdfs decodes the start of a track ahead:
+once a player that began at the start of a file reads on past its first 1 MiB, the next frames, up to 8 s
+of audio (`--start-burst-secs`), are decoded in slices on all decoder threads. Where it measures that it
+decodes slower than `--start-burst` (3.5 times real time), the run goes to the end at once. A library
+scan or a tagger, which reads a file's head and leaves, starts none.
 
-Since #481 sacdfs decodes the start of a track ahead ([design](design.md#read-ahead)): once a
-player that began at the start of a file reads on past its first 1 MiB, the next frames, up to 8 s
-of audio, are decoded in slices on all decoder threads, and each read waits only for its slice.
-A library scan or a tagger, which reads a file's head and leaves, starts none.
+- **What it did:** on two E-cores limited to 0.45 of a CPU (6-channel DST at about 2 times real time, as
+  the Atom does), the seconds of playback stalled in the first 25 s fell from 5.6 to 14.9 s to 0.2 to
+  0.9 s for DSF, and from 7.4 to 8.6 s to 0.1 to 0.3 s at 0.54 of a CPU; WAV from 14.3 to 16.1 s to 3.6
+  to 9.5 s.
+- **`--threads`** sets how many frames decode at once: on a 2-core Atom with Hyper-Threading, 4 is right.
+  It does not start while another reader is playing, so a second player starting beside a first is not
+  helped.
+- **`--cache-mb`:** the decode-ahead stays within a quarter of the cache. At the default 32 MiB that is
+  about 4 s of 6-channel DSF and the full 8 s of stereo; `--cache-mb 64` or 128 gives 6-channel files
+  all 8 s. With a cache under about 7 MiB (6 channels, 4 threads) it is off.
+- **6-channel WAV on such a CPU** is made at only 1.05 to 1.4 times real time, so its start still
+  stalls: a CPU that decodes slower than a player asks can only serve it at its own speed. Serve `dsf`
+  there (6-channel DSF decodes at 1.7 to 1.9 times), or set `--pcm-rate 88200` (21 s of audio in 13.3 s
+  against 15.1 s), and see [Players that scan the library](#players-that-scan-the-library-mpd-moode-volumio-jellyfin-plex).
+- **Keeping the heads:** the idle release keeps the most recently read file heads (up to half the cache
+  and at most 32 MiB), because a player re-reads the album's heads at each track start; memory pressure
+  still drops them. The first start after a mount decodes the heads once.
 
-Measured on 2 Gracemont E-cores (Core i9-13900H) limited to 0.45 of a CPU, which decodes 6-channel
-DST at about 2 times real time as the Atom does, `--threads 4`, default cache, a 6-channel DST
-DSF track, read locally through the mount by a player that reads in order at 8 times real time
-until it holds 4 s of audio (8 s for the last row), then at real time; playback starts at 0.5 s of
-audio, and a stall is when it has caught up with the reads. Medians of 5, main against #481:
-
-| Reads of | Audio by 1 s | Audio by 2 s | Worst read | Stalled |
-|---|---|---|---|---|
-| 64 KiB | 0.62 → 1.30 s | 3.03 → 3.41 s | 0.94 → 0.69 s | 0.38 → 0 s |
-| 256 KiB | 0.62 → 1.24 s | 2.97 → 3.34 s | 0.91 → 0.62 s | 0.26 → 0 s |
-| 1 MiB | 0.50 → 0.99 s | 2.48 → 2.97 s | 1.05 → 0.79 s | 0 → 0 s (playback starts at 1.46 → 0.93 s) |
-| 256 KiB, 8 s burst | 0.62 → 1.24 s | 2.72 → 2.97 s | 0.96 → 0.74 s | 0.34 → 0 s |
-
-The first read takes as long as before (28 to 36 ms for 64 KiB, about 100 ms for 256 KiB, about
-0.42 s for 1 MiB, which is 37 frames to decode). Through Samba (the 0.6.3 container image with the
-binary under test, the same cores at 0.5 of a CPU, a client reading one request at a time over
-loopback SMB, the 8 s burst profile, medians of 3): audio by 1 s 0.62 → 1.36 s with 256 KiB reads
-and 0.50 → 0.99 s with 1 MiB reads; worst read 0.85 → 0.33 s and 0.93 → 0.71 s; stalled 0.13 → 0 s
-with 256 KiB reads, and not at all with 1 MiB reads either way. Neither a real player nor an Atom
-was measured.
-
-**Tuning.** The decode-ahead stays within a quarter of the cache: at the default 32 MiB that is
-about 4 s of 6-channel DSF and the full 8 s of stereo. A larger cache (`--cache-mb 128`,
-`SACDFS_CACHE_MB=128`) lets 6-channel files have all 8 s: with it, the worst reads of the table
-were 0.23 to 0.75 s, against 0.89 to 1.13 s on main with the same cache. With a cache too small for
-a slice and 32 frames (under about 7 MiB for 6 channels at 4 threads), it is off.
-`--threads` sets how many frames decode at once: on a 2-core Atom with Hyper-Threading, 4 is
-right. It does not start while another reader is playing, so a second player starting beside a
-first one is not helped; at most two run at once.
-
-What else was checked, main against #481 (medians of 3 unless said): on 4 P-cores with no limit,
-the same player had the same audio over time, worst read 24 to 37 → 3 to 28 ms; straight reads of
-a whole 6-channel DST track as DSF and WAV took 8.07 → 8.10 s and 10.10 → 10.15 s, and its first
-128 MiB on the slow cores 33.5 → 32.2 s; a library import's reads (768 KiB heads) of 94 files on
-12 threads, one at a time and 8 at once, and on the slow cores, took the same CPU (4.14 → 4.13 s,
-4.33 → 4.34 s, 13.5 → 13.5 s); 32 readers at once of each file's first 2 MiB took 18.5 → 19.2 s of
-CPU (within the spread) and peaked at 100 → 96 MiB; under a 128 MiB limit on the slow cores they
-ran without a kill (peak 68 → 68 MiB), and under 256 MiB the player gained as in the table.
-The bytes served are unchanged: 910 corpus files and 94 files of 3 real discs, DSF and WAV, hash the
-same as on main.
-
-**A player that probes first (#456).** A read trace from the Atom NAS (a network player over SMB,
-`-vv`) showed why it still glitched: before it plays a track, the player opens it a few times
-and reads its first 1.5 MiB, and those pages stay in the kernel's page cache, so the playing
-open's reads reached sacdfs only from 1.5 MiB on, and the decode-ahead, which wanted a first read
-at the start, never ran. Since #456 it starts for a first read within its frames once that open
-has read past 256 KiB and the file's first 1 MiB of audio. Replayed with
-`scripts/trace-replay.py` (the trace's opens, reads and closes, the probes of the album's other
-tracks with them, each request sent as long after the last reply as in the trace), on the same
-slow cores with `--threads 4` and `--cache-mb 64` as the NAS ran, medians of 3, main against #456;
-a player is assumed to hold what the probes read, start at 0.5 s of audio and stall when it has
-played all it got:
-
-| Start of | Worst read | Audio by 1 s | Audio by 2 s | Stalled |
-|---|---|---|---|---|
-| DSF, after a probe that read its head | 1.07 → 0.10 s | 1.30 → 2.23 s | 2.72 → 3.59 s | 0.03 → 0 s |
-| DSF, its head read 40 s before | 1.10 → 0.24 s | 1.36 → 1.80 s | 2.35 → 3.28 s | 0.31 → 0 s |
-| WAV, beside the probes of 11 other tracks | 1.57 → 0.34 s | 0.13 → 0.13 s | 0.26 → 0.22 s | 10.3 → 9.8 s |
-| WAV, the same, another album | 1.76 → 0.44 s | 0.17 → 0.17 s | 0.42 → 0.42 s | 8.3 → 8.4 s |
-| WAV, beside probes that read the tag after the head | 0.71 → 0.14 s | 0.13 → 0.13 s | 0.88 → 1.21 s | 4.8 → 4.8 s |
-
-The trace's own numbers on the NAS were close to main's here: a worst read of 1.0 and 1.2 s for
-the DSF starts, 1.7 s for the WAV starts, and 7.5 and 5.7 s stalled for the WAV ones. The 6-channel
-DSF starts lose their one-second wait. The 6-channel WAV starts keep stalling, with a shorter worst
-read: these cores make 6-channel 176.4 kHz WAV at 1.4 times real time (21 s of audio read straight
-in 15.1 s; 13.3 s at `--pcm-rate 88200`, and 10.6 s for the DSF file), and the player went on
-reading the heads of the album's other tracks, DSF and WAV, for 15 s after it started, which the
-same cores decoded too. On the NAS each second of that WAV took 0.9 to 1 s to make while it did.
-In the replay, only the DSF starts played without a stall. In the last row the probes read each
-file's head, then its tag, then more of the head: on main the tag read ended their decode-ahead
-before it began, now five of them start one and stop at their close, and sacdfs's CPU over the
-replay was the same (5.4 → 5.2 s).
-
-What else was checked, main against #456, medians of 3: on the slow cores, the first 128 MiB of
-the 6-channel DST track as DSF took 33.3 → 31.0 s, a library import's reads of 94 files the same
-CPU (13.8 → 13.8 s), and 32 readers of each file's first 2 MiB under a 128 MiB limit ran without a
-kill (55.1 → 53.7 s of CPU, peak 69 → 71 MiB). On 4 and 12 cores of a Ryzen 9 3950X: straight
-reads of the whole track as DSF and WAV took 6.56 → 5.76 s and 7.75 → 6.98 s (the read-ahead
-decisions in the trace were the same line for line; the difference is in the builds), the import's
-reads one file at a time and 8 at once took the same CPU (3.48 → 3.49 s, 3.21 → 3.21 s), and 32 at
-once 14.1 → 13.5 s, peak 99 → 99 MiB. Against 0.6.5 on those 4 cores (release builds, a fresh
-mount each, medians of 6), every corpus DSF file read whole took 0.185 s on 0.6.5, 0.187 s on main
-and 0.191 s with #456 (0.183 to 0.219 s over all runs), and the 6-channel and stereo DST tracks as
-WAV 7.29, 7.03 and 7.05 s and 1.98, 1.90 and 1.95 s. The bytes served are unchanged: 910 corpus files and 94 files
-of 3 real discs, DSF and WAV, hash the same as on main.
-
-**Right behind the decode-ahead (#456).** A second trace from the NAS, with #489, had four
-6-channel WAV starts and no DSF one. The decode-ahead started on all four; the NAS made that WAV at
-1.06 to 1.09 times real time and 6-channel DSF at 1.8 to 1.9, so the player read right behind it
-for its first 5 s, each second read waiting 0.15 to 0.35 s. When it ended, at a quarter of the
-64 MiB cache (5.3 s of audio), the next window went in slices, but a read halfway through it
-planned another, decoded in one batch beside it, and two reads waited about 1 s. Three of the
-starts came while the player re-read the heads of all 24 files of the album (11 to 26 MB of
-audio to decode); during those the player read its playing file slowly itself. Since #502 one
-window in slices runs at a time there, and the windows stay in slices while the player is that
-close and reads at less than 4 times real time. On the same E-cores at 0.45 of a CPU (6-channel
-WAV at 1.05 times real time) and 0.52 (DSF at 1.7), `--threads 4`, `--cache-mb 64`, a reader
-taking each 128 KiB as soon as the last arrived, from the start of a 6-channel track, for 15 s of
-audio, 3 runs each, main against #502: WAV worst read 1.02 to 1.23 → 0.39 to 0.42 s (main's always
-at 6.1 s of audio, then 2 to 5 more over 0.5 s; none over 0.5 s with #502), 15 s of audio in 14.1
-→ 14.5 s (median); DSF worst read 0.72 to 0.76 → 0.21 to 0.23 s (main's at 9.2 s). A whole
-6-channel track read as WAV and DSF on 4 P-cores took 18.2 to 18.3 s on both. The 6-channel WAV
-starts on such a CPU still read at the speed it decodes: that is the CPU's limit, not the
-read-ahead's.
-
-**A player that re-reads the album's heads (#456).** A third trace (with #502) had three starts of a
-6-channel track, each with the player re-reading the heads and tails of the album's other 22
-files: 13 to 15 MB in the first 10 s, about 3.5 to 4 s of the Atom's decoding, since the playing
-track's read-ahead had evicted them. The playing file's own reads were answered in about 1 ms
-from its second second, yet the player asked for half real time until about 9 s (2.3 s of audio
-after 8 s): it waits for those head reads, which were slow while the CPU was busy. A copy of the
-album as plain DSF files plays without glitches there because a head read from disk needs no
-CPU. Since #456 the frames a read takes from a file's first 2 MiB of audio or its last frame
-stay in the cache within half of it. Measured with a client that plays track 1 of a 6-channel
-album over one connection, taking turns with re-reads of the heads (DSF and WAV, as in the
-trace) of tracks 2 to 12, on the same E-cores (0.45 and 0.54 of a CPU: 6-channel WAV at 1.05 and
-1.3 times real time, DSF at 1.4 and 1.85), `--threads 4`, `--cache-mb 64`: a first start with the
-heads already read, 150 MB more of the track, then the measured start, 2 runs each, main against
-#456, seconds of playback stalled in its first 25 s: DSF 5.6 to 14.9 → 0.2 to 0.9 (0.45) and 7.4
-to 8.6 → 0.1 to 0.3 (0.54); WAV 14.3 to 16.1 → 3.6 to 9.5 and 5.8 to 7.3 → 0.5 to 2.3. With no
-re-reads beside it, the same client stalled 0 s for DSF and at most 0.4 s for WAV on main. The
-first start after a mount still decodes the heads once.
-
-**Head readers and the measured decoding speed (#504, #503).** sacdfs now measures how fast it
-decodes each format and channel count. A reader of a file's first 2 MiB gets no read-ahead while
-another file starts or plays, and a reader from the start does not begin its decode-ahead within
-that head while another file's runs; that is what the album re-reads above had cost. Where the
-measured speed is below `--start-burst` (3.5 times real time), a starting track's decode-ahead
-goes to its end at once. Replays of the three anonymised traces (`scripts/trace-replay.py`, the
-playing file and every file opened from 3 s before it to 20 s after), on the same E-cores at
-0.45 of a CPU, `--threads 4`, `--cache-mb 64`, medians of 3, main with #508 against #504, for the
-first 15 s of the playing file:
-
-| Start of | Worst read | Stalled | sacdfs CPU over the replay |
-|---|---|---|---|
-| WAV, folder re-read beside it (first trace) | 0.74 → 0.67 s | 6.8 → 6.2 s | 13.8 → 11.6 s |
-| DSF, after its probe (first trace) | 0.26 → 0.14 s | 0.13 → 0 s | 8.8 → 8.8 s |
-| WAV, album start with re-reads (second trace) | 0.47 → 0.39 s | 6.9 → 6.9 s | 15.0 → 11.8 s |
-| WAV, the next start (second trace) | 0.40 → 0.34 s | 4.8 → 4.8 s | 8.7 → 7.3 s |
-| WAV, first start (third trace) | 0.46 → 0.46 s | 7.4 → 6.8 s | 13.3 → 11.3 s |
-| WAV, second start (third trace) | 0.61 → 0.54 s | 7.2 → 7.1 s | 15.5 → 11.3 s |
-
-The stalls are mostly the traced player's own pace, which the replay keeps: it asked for its
-track slowly while it re-read the heads. sacdfs spends 16 to 27 % less CPU where the player re-read
-heads, and reads over 1 s, which main had in a few runs of other rounds (1.3 to 2.0 s), did not
-occur. A second round on
-2 cores of a Ryzen 9 3950X limited to 0.16 and 0.21 of a CPU (6-channel WAV at 1.04 times real time,
-DSF at 1.78) gave the same picture. With `--start-burst 0` (the head rule alone) the replays were
-within the runs' spread of the default: the decode-ahead to its end at once neither helped nor hurt
-measurably here. Nor did it for players reading at 3.5 times real time from the start of a track
-(an mpv-like reader, and FFmpeg's probe followed by a play handle from where the probe stopped):
-on that CPU 6-channel WAV held 15.2 to 15.6 s of audio after 15 s and DSF 27.4 to 28.6 s, main and
-#504 alike. A CPU that decodes slower than a player asks can only serve it at its own speed;
-what sacdfs can do there is spend nothing else.
-
-**A player that takes turns with its re-reads (#512).** A fourth trace (with #509, `--format dsf`)
-showed a few seconds of silence at each start of a 6-channel DSF track. The player sends its
-track's next read only after a re-read of another file's head is answered (75 to 99 % of its track
-reads came within 20 ms of such a reply), so it gets its track no faster than the re-reads. The
-run to the end above decoded 7 s of the track at once just then, and the re-reads took 250 to
-610 ms instead of 60 to 130; the track came at about 0.3 times real time for 5 s. The run to the
-end now waits while another file's head was read in the last second, and the decode-ahead stays
-paced. Replayed on two E-cores of an i9-13900H at 0.45 of a CPU (6-channel DSF at about 1.7 times
-real time), `--threads 4 --cache-mb 64 --format dsf`, a fresh mount each, the player's profile from
-that trace with its turns (`tests/fixtures/players/zidoo-turns-dsf.json`), 5 runs each, medians,
-main against #512: re-reads in its first 6 s 104 → 79 ms, audio it held after 2 s 1.49 → 2.17 s
-and after 5 s 2.72 → 4.21 s (0.74 s of it from the probe), stalled in the first 15 s 2.34 → 2.42 s.
-On the stall gate's synthetic disc at 0.39 of a CPU: 119 → 86 ms
-for this player, 147 → 105 ms for the WAV one. A whole 6-channel track read as WAV and DSF on 4
-P-cores took the same time (15.06 → 15.08 s, medians of 5). Bytes are unchanged: 910 corpus files
-and 94 files of 3 real discs, i686 and x86_64.
-**Heads kept through the idle release (#510).** The kept heads went with the rest of the cache
-when a mount had been idle for a minute (#150). The #456 player re-reads the album's heads at each
-track start, and people take longer than a minute between albums or before picking a track
-again: in the user's round-4 log every start found them gone, and decoded them again while the
-track started. The idle release now keeps the most recently read heads, up to half the cache and
-at most 32 MiB; memory pressure still drops them. Replayed on two E-cores of an i9-13900H at 0.45 of
-a CPU, `--threads 4 --cache-mb 64 --format dsf`, i686 builds, the turn-taking player's profile
-(`zidoo-turns-dsf`) on a fresh mount, then again after 90 s idle, 5 runs each over two builds of
-this change, main against #510. The start after the idle release: stalled in its first 15 s
-5.7 to 6.6 → 0 s, audio held after 5 s 2.8 to 3.4 → 6.2 to 6.6 s, its re-reads 112 to 132 → 23
-to 32 ms. The first start after the mount is unchanged (stalled 5.8 to 6.7 s on both): its heads
-are not decoded yet. An idle mount holds the kept heads: after that start, at `--cache-mb 64`,
-the process held 72 MiB once idle on main and 107 MiB with #510 (the bound is half the cache and
-32 MiB; at the default 32 MiB cache, 16). Bytes are unchanged: 910 corpus files and 94 files of 3
-real discs, i686 and x86_64.
-
-**Starts after the idle release (#518).** With the heads kept, the user's next log still showed about 2 s of
-silence at each later start, though every head the player re-read was in the cache. From its second start on, the
-player re-reads the other files' heads one file at a time, each closed before the next opens, and opens its track
-only after five to seven of them. Each re-read past the first MiB started a decode-ahead of that file and then
-waited for it, about 250 ms per file on the Atom (3.6 to 3.7 s per start in all), and each decode-ahead decoded on
-past the kept head after its file closed. The track opened 1.5 to 1.9 s after the probe; in one start, two plain
-read-aheads of re-read files ran on after they closed and the track's own read of a kept head waited 2 s. Now a
-reader of a file's head from its start does not start a decode-ahead or read ahead within its first 2 MiB while
-another file's head was read in the last 2 s, and a read of cached frames never waits for a decode-ahead.
-Replayed on two E-cores of an i9-13900H at 0.45 of a CPU, `--threads 4 --cache-mb 64 --format dsf`, i686 builds,
-the real 6-channel disc, 4 rounds of the stall gate, medians, main → this change: the player's profile opening its
-track after five heads (`zidoo-turns-warm-dsf`), started again 80 s after a first start on the same mount, opened
-its track 2.32 → 0.28 s after the probe, with re-reads of 25 → 14 ms and no stall either way; the first start on
-the mount reached its track's first read 8.0 to 8.4 → 5.0 s after the probe. The first-start profile with a fixed
-open (`zidoo-turns-dsf`): stalled in its first 15 s 6.25 → 4.62 s, audio held after 5 s 3.34 → 3.62 s, re-reads
-115 → 101 ms. ffprobe-then-ffmpeg and mpv: unchanged. A window of 1 s (as for #512) was not enough: cold heads took
-up to 1.4 s each there, and the first-start profile got slightly worse (stalled 6.03 → 6.58 s). Bytes are unchanged:
-910 corpus files and 94 files of 3 real discs, i686 and x86_64.
-
-**The first start after a mount (#510).** The #456 player probes the track it shows when it lists the album, and the
-user starts playback later; that first start re-read every other file's head, all misses, before the track opened.
-Now, once one file's head was probed and the mount has had no read for 2 s, the folder's other heads are decoded in
-the background as far as the probe read, until the next read. Replayed on two E-cores of an i9-13900H at 0.45 of a
-CPU, `--threads 4 --cache-mb 64 --format dsf`, i686 builds, the real 6-channel disc, 4 rounds of the stall gate,
-medians, main → this change, the player's probe at the listing and its start (`zidoo-turns-warm-dsf@probe:D`) D s
-later on the same mount: D = 30 s: track opened 4.27 → 0.44 s after its probe, stalled in its first 15 s
-2.54 → 0 s, audio held after 5 s 3.83 → 7.64 s, re-reads 80 → 15 ms; D = 120 s (past the idle release): 4.09 →
-0.26 s, 4.04 → 0 s, 2.04 → 6.31 s, 103 → 17 ms; D = 4 s (warming stopped by the start after 2 of 13 files): opened
-4.17 → 2.16 s, stall 2.66 → 2.55 s; D = 1 s and the first-start profile with a fixed open (`zidoo-turns-dsf`):
-unchanged, no warming. The start after the idle release, ffprobe-then-ffmpeg and mpv: unchanged. sacdfs CPU per run
-9.3 → 12.2 s at D = 30 s (the heads of the album's 13 other files, about 3 s). Library scans (ffprobe, TagLib,
-Audio::Scan and MPD patterns, and one reading 1.6 MiB of every file) over three real discs: no warming, CPU
-unchanged. Paced scans with 3 s between files: ffprobe and Audio::Scan patterns did not warm; the 1.6 MiB-per-file
-one did, and took less CPU (18.8 to 19.1 → 16.8 to 17.0 s), since what it warmed was what it read next. On 4
-P-cores without a quota nothing warms and nothing changed. Bytes are unchanged: 910 corpus files and 94 files of 3
-real discs, i686 and x86_64.
-
-Machines that decode fast are unchanged: on 4 cores of the Ryzen with no limit, a whole
-6-channel track read as WAV and DSF took 12.71 s (main before #508), 12.76 s (#508) and 12.68 s
-(#504), medians of 5; on all 32 threads 3.80, 3.82 and 3.82 s. The CPU of library scans of the 3
-real discs was the same (Jellyfin-style probes 8.08 s, MPD 7.88, the player's re-reads 5.08,
-tag readers 0.51 and 0.21 s), and on the limited cores too (16.3, 15.9, 9.5, 0.96, 0.45 s, against
-16.3, 16.0, 9.5, 0.98, 0.46 s). The bytes served are unchanged: 910 corpus files and 94 files of 3
-real discs, DSF and WAV, i686 and x86_64, hash the same as on main.
-
-Keeping decoded heads in a file on disk, so that the first start after a mount finds them too,
-was not built: the re-reads at that start cost what #508's first start costs (about 3.5 to 4 s
-of the Atom's CPU for a 12-track 6-channel album), and a file of decoded audio is a new on-disk
-format to bound, check and keep safe for a gain on one start per mount.
+Neither a real player nor an Atom was measured; the replays used traces from one. The measurements are
+in [the record](notes/slow-cpu-playback.md).
 
 ## Running it
 
@@ -1087,11 +681,11 @@ sacdfs is in the community train of the TrueNAS apps catalog: install it from Ap
 Apps ([guide](install/truenas-scale.md#install-from-the-apps-screen)). The steps below are the
 custom-app route, for settings the catalog form doesn't have.
 
-These steps follow TrueNAS SCALE 24.10 ("Electric Eel") and later, whose apps run on Docker.
-They were tested on TrueNAS SCALE 25.10 with the published 0.1.0 image (#21). The app was
-installed through the API call behind "Install via YAML", with the YAML below and other ports
-(step 2). Both shares served a 154-image library, and the app turned healthy within a minute.
-The names of screens and fields may differ between releases.
+These steps follow TrueNAS SCALE 24.10 ("Electric Eel") and later, whose apps run on Docker. They were
+tested on TrueNAS SCALE 25.10 with the published 0.1.0 image, installed through the API call behind
+"Install via YAML" with the YAML below and other ports (step 2): both shares served a 154-image
+library, and the app turned healthy within a minute. The names of screens and fields may differ
+between releases.
 
 1. **The image.** Use the published one, `ghcr.io/dsd-toolbox/sacdfs:<version>`. TrueNAS
    cannot build images: for a build of your own, build it elsewhere (above) and push it to
@@ -1184,70 +778,39 @@ the capabilities.
 
 ### Roon on the same NAS
 
-Tested with Roon Server's official image (`ghcr.io/roonlabs/roonserver`) as a TrueNAS app with
-host networking, on the same NAS as sacdfs.
+The steps are in the [Roon guide](install/roon.md). What to know when Roon runs as an app on the same
+NAS as sacdfs (tested with Roon Server's official image as a TrueNAS app with host networking):
 
-- **Why a container-network address:** Roon's "Add network share" has no port field, so it
-  needs SMB on port 445, which TrueNAS's own SMB service already holds. Give sacdfs a fixed
-  address on a Docker network of its own instead. Roon, on the host network, reaches it there
-  on 445:
-
-  <!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
-  ```yaml
-  services:
-    sacdfs:
-      # ... as above, without the 445 port mapping ...
-      networks:
-        sacd:
-          ipv4_address: 172.29.42.10
-      environment:
-        SACDFS_FORMATS: dsf        # Roon plays DSD and converts to PCM itself
-        SACDFS_FLATTEN: "1"
-        SMB_USER: music
-        SMB_PASSWORD: change-me
-  networks:
-    sacd:
-      ipam:
-        config:
-          - subnet: 172.29.42.0/24
-  ```
-
-  Pick a subnet that nothing else on the NAS uses. In Roon, add the network share
-  <!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
-  `\\172.29.42.10\sacd` with `SMB_USER` and its password.
-- **Roon's container needs the right to mount SMB.** Roon on Linux mounts a network share with
-  the kernel's CIFS client inside its own container. Without the right to mount, it fails with
-  `could not mount ...; tried SMB versions 3, 2.1, 2.0, 1.0` and `Unable to apply new
-  capability set`.
-  - Fix it by adding `cap_add: [SYS_ADMIN, DAC_READ_SEARCH]` and
-    `security_opt: [apparmor=unconfined]` to the **Roon** app. Roon then mounts the share and
-    logs `[roon/cifs] Connected`.
-  - This gives Roon's container the same rights as sacdfs's. That's a trade-off: it is
-    Roon's own way of reading network shares.
-- **Show DSF only.** With both formats, every track appears twice in Roon. Roon plays DSD
-  natively and converts it to PCM where an endpoint needs that.
-- **Discs you have also extracted.** If the same disc is also in your library as extracted
-  files, Roon merges the two into one album and plays whichever copy it makes primary,
-  hiding the other. In the maintainer's test it chose sacdfs's copy for some albums and the
-  library's for others. So beside existing extracts you aren't always playing from sacdfs.
-  Removing the extracts (the space sacdfs saves) removes the ambiguity.
-- **Folder art** works: `folder.jpg`, `cover.jpg` and the other sidecar files next to the
-  images are on the share, byte for byte, so Roon shows your own art instead of falling back
-  to its online art (#79). With `SACDFS_FLATTEN: "1"` the art of a disc's folders sits next
-  to its `Stereo` and `Multichannel` folders. `SACDFS_SIDECARS` changes which files pass.
-  The cover images are also inside each `Stereo` and `Multichannel` folder, so servers that
-  look only beside the audio find them (#95); a cover that is not named `cover.*` is also shown as
-  `cover.jpg` (or `.png`, `.webp`) there, which MPD needs (#148). Images, covers and playlists added to or removed
-  from the share later show up within a few seconds, with no restart (#101).
-- **Playlists** work: an `.m3u` or `.m3u8` file next to the images is on the share, so Roon,
-  which imports playlist entries only from inside the same storage location, imports it
-  (#75). Write its entries as relative paths inside the share, as sacdfs names its files
-  (`Album/Stereo/01 - Title.dsf` with `--flatten`, for a playlist in the artist's folder);
-  sacdfs never rewrites them.
-- **Roon's background audio analysis** reads every track in full, so sacdfs decodes each one
-  as Roon adds it. On a NAS-class CPU, multichannel DST areas decode at about 40× real time.
-  Expect a burst of CPU load after adding a large library, or set the analysis speed lower in
-  Roon's settings.
+- **Why a container-network address:** Roon's "Add network share" has no port field, so it needs SMB on
+  port 445, which TrueNAS's own SMB service already holds. Give sacdfs a fixed address on a Docker
+  network of its own (a `networks:` entry with an `ipv4_address` on a subnet nothing else on the NAS
+  uses); Roon, on the host network, reaches it there on 445 (the example address is in the guide).
+- **Roon's container needs the right to mount SMB.** Roon on Linux mounts a network share with the
+  kernel's CIFS client inside its own container. Without the right it fails with `could not mount ...;
+  tried SMB versions 3, 2.1, 2.0, 1.0` and `Unable to apply new capability set`. Add
+  `cap_add: [SYS_ADMIN, DAC_READ_SEARCH]` and `security_opt: [apparmor=unconfined]` to the **Roon** app;
+  Roon then logs `[roon/cifs] Connected`. This gives Roon's container the same rights as sacdfs's: a
+  trade-off, and Roon's own way of reading network shares.
+- **Show DSF only** (`SACDFS_FORMATS: dsf`). With both formats, every track appears twice in Roon, which
+  plays DSD natively and converts it to PCM where an endpoint needs that.
+- **Discs you have also extracted.** If the same disc is also in your library as extracted files, Roon
+  merges the two into one album and plays whichever copy it makes primary, hiding the other. In a test it
+  chose sacdfs's copy for some albums and the library's for others. Removing the extracts (the space
+  sacdfs saves) removes the ambiguity.
+- **Folder art** works: `folder.jpg`, `cover.jpg` and the other sidecar files next to the images are on
+  the share, byte for byte, so Roon shows your own art instead of its online art. With
+  `SACDFS_FLATTEN: "1"` the art of a disc's folders sits next to its `Stereo` and `Multichannel` folders.
+  `SACDFS_SIDECARS` changes which files pass. The cover images are also inside each `Stereo` and
+  `Multichannel` folder, so servers that look only beside the audio find them; a cover that is not named
+  `cover.*` is also shown as `cover.jpg` (or `.png`, `.webp`) there, which MPD needs. Images, covers and
+  playlists added to or removed from the share later show up within a few seconds, with no restart.
+- **Playlists** work: an `.m3u` or `.m3u8` file next to the images is on the share, so Roon, which imports
+  playlist entries only from inside the same storage location, imports it. Write its entries as relative
+  paths inside the share, as sacdfs names its files (`Album/Stereo/01 - Title.dsf` with `--flatten`, for a
+  playlist in the artist's folder); sacdfs never rewrites them.
+- **Roon's background audio analysis** reads every track in full, so sacdfs decodes each one as Roon adds
+  it. On a NAS-class CPU, multichannel DST areas decode at about 40 times real time. Expect a burst of CPU
+  load after adding a large library, or set the analysis speed lower in Roon's settings.
 
 ### Players on the same host (no SMB hop)
 
@@ -1313,17 +876,11 @@ the host:
   mount --make-rshared /volume1/sacdfs-mnt
   ```
 
-  Run on ASUSTOR ADM 5.1.4 in a VM, with ADM's own BusyBox `mount`; there is no Docker in that VM, so
-  each side was played by a plain mount namespace, not by a container: sacdfs (the 0.4.1 release
-  binary, as root) in a namespace of its own, with the host directory bound at another path and made
-  `rshared` there, as the container's `/srv` is; and a player in a second namespace made with
-  `unshare -m --propagation slave`, with the host directory bound in it. Without the workaround,
-  neither the host directory nor the player ever showed the mount (0 entries for 40 s). With it, the
-  host directory showed the mount's two disc folders, and so did the player, from 2 s after sacdfs
-  started; after sacdfs was stopped with SIGTERM and started again, the host directory went empty
-  and then showed the tree again, the player read the tree throughout, and a DSF file read through
-  the player had the same SHA-256 as through the host directory. Not run: Docker or Podman on such a
-  host, and the workaround at boot.
+  Run on ASUSTOR ADM 5.1.4 in a VM with plain mount namespaces (no Docker there): without it, neither
+  the host directory nor the player ever showed the mount; with it, both showed the tree from 2 s after
+  sacdfs started and across a stop and start, and a DSF file read through the player had the same SHA-256
+  as through the host directory. Not run: Docker or Podman on such a host, and the workaround at boot
+  ([record](notes/deployment-measurements.md#the-workaround-where-propagation-is-not-shared)).
 
 With Docker or Podman (on SELinux hosts add `--security-opt label=disable` to both). These options
 were run with `sudo podman run` on Fedora 45, with Jellyfin as the player; Docker was run through the
@@ -1399,18 +956,16 @@ volumes:
 ```
 
 Without `start_interval`, the player waits for sacdfs's first regular health check, up to 30 s (the
-interval) after the mount: that follows from Docker's health check rules and was not timed. With Docker
-Engine 25 or later and a Compose that accepts it, uncomment `start_interval`:
-the check then runs every 2 s while sacdfs starts, so the player starts a few seconds after the mount.
-It is commented out because an older Compose refuses the whole file: Compose 2.17.3 and 2.19.1 (from
-the Docker 20.10 and 24.0 CLI images) stop with "services.sacdfs.healthcheck Additional property
-start_interval is not allowed", and 2.29.1 (Docker 25.0 CLI image) accepts it; NAS systems often lag
-behind Docker's releases. With the line commented out, `docker compose config` accepts the file on all
-three, and so does the older `docker-compose` 1.27.4 and 1.29.2. This file, with `start_interval`, and a small test library
-(8 images, 230 DSF files), was installed on TrueNAS SCALE
-25.10.7 as one custom app (the API call behind "Install via YAML") with the 0.4.1 image: sacdfs
-mounted, Navidrome was ready 4 s later, and its first scan found all 230 files. After the app was
-stopped and started, its first scan found all 230 again. On TrueNAS, changing sacdfs's image in that app recreated both containers.
+interval) after the mount. With Docker Engine 25 or later and a Compose that accepts it, uncomment
+`start_interval`: the check then runs every 2 s while sacdfs starts, so the player starts a few seconds
+after the mount. It is commented out because an older Compose refuses the whole file (Compose 2.17.3 and
+2.19.1 stop with "services.sacdfs.healthcheck Additional property start_interval is not allowed"; 2.29.1
+accepts it), and NAS systems often lag behind Docker's releases. With the line commented out,
+`docker compose config` accepts the file on all three, and on `docker-compose` 1.27.4 and 1.29.2. The file
+was installed on TrueNAS SCALE 25.10.7 as one custom app with a small test library (8 images, 230 DSF
+files) and the 0.4.1 image: sacdfs mounted, Navidrome was ready 4 s later and its first scan found all
+230 files, and again after the app was stopped and started. On TrueNAS, changing sacdfs's image in that
+app recreated both containers.
 
 **Two separate TrueNAS apps** work the same way (tested: a sacdfs app and a player app binding the
 same dataset), but TrueNAS doesn't order separate apps at boot. TrueNAS's catalog apps (Plex,
@@ -1451,54 +1006,17 @@ starts there again, or `umount -l` removes it.
   made in the host directory first. Started first with an empty `sacd`, it found all 93 tracks once
   sacdfs ran and the library was scanned again.
 
-**Direct mount or SMB on the same NAS: what it costs.** The direct mount imports faster, and the
-NAS does far less work for it. Navidrome 0.64.2 imported a library and a reader read whole files, once
-through the direct mount and once through sacdfs's own SMB share, mounted by the Linux kernel client
-(`ro,guest,vers=3.1.1`, defaults otherwise) in a container on the same NAS. NAS: TrueNAS SCALE
-25.10.7, 10 cores, hard-disk pool. Image: 0.4.1, `SACDFS_FLATTEN=1`, DSF and WAV. Medians of 3 rounds,
-alternating direct and SMB, with the range in brackets.
-
-| Library, 416 images (9,822 DSF and WAV files, 442 albums) | Direct mount | SMB |
-|---|---|---|
-| Full import (Navidrome scan of an empty database) | **45.1 s** (44.3 to 45.1) | 61.8 s (61.6 to 62.8) |
-| Data sacdfs served for it | **5.4 MB** | 5,802 MB (5,415 to 5,802) |
-| Read by sacdfs from the images for it | **5.6 MB** | 3,917 MB |
-| CPU time: sacdfs / Samba / Navidrome | **3.2 / 0 / 83 s** | 223 / 27 / 95 s |
-| First byte of a stereo DSF track (open and first 64 KiB; DSD and DST discs) | **1.6 ms** (0.7 to 2.0) | 25.7 ms (24.8 to 27.8) |
-| Whole stereo DSF track | **85 MB/s** (80 to 91) | 54 MB/s (53 to 56) |
-| First byte of a 6-channel WAV track | **0.5 ms** (0.3 to 0.5) | 12.1 ms (8.0 to 15.9) |
-| Whole 6-channel WAV track | **126 MB/s** (121 to 128) | 102 MB/s (96 to 103) |
-| sacdfs CPU time per GB read (the WAV's decoding dominates) | **84 s** | 103 s, and Samba 1.4 s |
-
-| Test set, 18 images (460 files, 20 albums) | Direct mount | SMB |
-|---|---|---|
-| Full import | **2.29 s** (2.29 to 2.29) | 3.32 s (3.31 to 3.57) |
-| Data sacdfs served for it / CPU time of sacdfs and Samba | **0.2 MB / 0.15 s** | 271 MB / 11.0 s and 1.3 s |
-| First byte, stereo DSF from a plain DSD disc / 6-channel WAV from a DST disc | **1.3 / 0.8 ms** | 12.6 / 7.5 ms |
-| Whole file, the same | **241 / 119 MB/s** | 200 / 98 MB/s |
-
-- **Why SMB costs so much more on import.** A player reads only a file's header and tags to import
-  it, a few hundred bytes. Through the direct mount sacdfs serves just that. The kernel SMB client
-  reads ahead in large blocks, so for each file sacdfs reads and serves about 600 KB, and decodes it
-  for the WAV and DST files: 1,000 times the data and 70 times sacdfs's CPU time for the import.
-  Smaller SMB read sizes may lower that; not tested.
-- **Playback.** Both routes read faster than any track plays: a stereo DSF track at 64 fs plays at
-  about 0.7 MB/s, a 6-channel WAV (24-bit, 176.4 kHz, the default) at about 3.2 MB/s. Through the direct mount a
-  file opens and starts 10 to 25 times sooner, which shows as a quicker start and seek in players.
-- **How it was measured.** Every run used a new app: a new sacdfs container with an empty index
-  cache, a new Navidrome with an empty database, and (SMB) a new kernel mount, so no page cache of
-  sacdfs's files carried over. On the library, measurements began once sacdfs was idle after
-  mounting (it works in the background for up to about 75 s after mounting a large library); on the
-  test set, 10 s after. Each run read different tracks, never
-  read before in the test. The NAS's ZFS cache was not dropped: a warm-up import before the rounds put
-  the images' headers in it for every run alike, and the tracks read came from the disks. CPU time and
-  bytes are from `/proc` of the sacdfs, smbd and Navidrome processes; the kernel SMB client's own CPU
-  time is not counted. The NAS ran its other apps, idle (Roon and Plex read nothing during the runs). Load
-  before each library run was 1.3 to 2.6, with 90 s between runs; the test set's runs ran back to
-  back (load up to 5.6, mostly from the run before).
-- **Not measured:** Plex, Roon and Jellyfin this way; playback through a player's own streaming (the
-  reads here are file reads); 0.5.0's change to SMB listings (#205), which these 0.4.1 numbers
-  predate. Over SMB from another machine the LAN adds its own round trip on top of the SMB figures.
+**Direct mount or SMB on the same NAS.** The direct mount imports faster, and the NAS does far less work
+for it. Navidrome 0.64.2 imported a library of 416 images (9,822 DSF and WAV files) in 45.1 s through the
+direct mount and 61.8 s through sacdfs's own SMB share on the same NAS (TrueNAS SCALE 25.10.7, hard-disk
+pool, 0.4.1). SMB made sacdfs serve 5,802 MB for the import against 5.4 MB, with 223 s of sacdfs CPU
+against 3.2 s: the kernel SMB client reads ahead in large blocks, so for each file sacdfs reads and serves
+about 600 KB and decodes it for the WAV and DST files, where a player needs only a few hundred bytes of
+header and tags. A file opens and starts 10 to 25 times sooner through the direct mount (first byte of a
+stereo DSF track 1.6 ms against 25.7 ms). Both routes read faster than any track plays (a stereo DSF track
+at 64 fs plays at about 0.7 MB/s, a 6-channel 176.4 kHz WAV at about 3.2 MB/s). Not measured: Plex, Roon
+and Jellyfin this way, and playback through a player's own streaming. The tables and method are in
+[the record](notes/deployment-measurements.md#direct-mount-or-smb-on-the-same-nas).
 
 ### Multichannel copies and music servers
 
@@ -1525,7 +1043,9 @@ setting for this; the stereo and multichannel files already have different album
 ## Mounting the shares on clients
 
 `nas` is the address or name of the container (or of its alias address). The SMB share is
-`sacd` and the NFS export `/sacd` (`SHARE_NAME`).
+`sacd` and the NFS export `/sacd` (`SHARE_NAME`). The step-by-step guides are
+[Linux](install/linux-client.md), [macOS](install/macos.md) and [Windows](install/windows.md); this
+section keeps the reference behind them.
 
 ### Linux
 
@@ -1550,19 +1070,18 @@ sudo mount -t cifs //nas/sacd /mnt/sacd -o ro,guest,vers=3.1.1
 sudo mount -t cifs //nas/sacd /mnt/sacd -o ro,credentials=/root/.sacd-smb,vers=3.1.1,uid=1000
 ```
 
-**Add `rsize=262144` to an SMB mount that a player scans or that copies files** (#266). The
-kernel client's reads are then 256 KiB at most and its read-ahead 512 KiB (by default 4 and 8 MiB),
-so it fetches far less audio around a tag reader's reads. On a
-NAS, a header-and-tags scan then made sacdfs serve 262 KB per file instead of 1,835 KB and used
-about a seventh of the CPU, copies of WAV files ran at 101 to 109 MB/s instead of 51 to 81, and a
-player's reads were unchanged. `cache=none` cuts a scan further (99 KB per file), but then every
-read waits a round trip. If every client is Linux, the share can do it for all of them instead:
-`SMB_EXTRA_GLOBAL=smb2 max read = 262144` (same scan figures). Measured on 0.6.2 with a Linux 6.19 client
-([performance](performance.md#client-settings-on-a-nas-062)), and again on 0.6.3 and main with a Linux
-7.2 client, with the same result. An importer that reads 1 MiB at a time itself (beets) gains less from
-`rsize=262144`: about half the bytes and CPU instead of a seventh. Windows needs no setting: its shell reads about 261 KB of each WAV file
-for tags, and the share setting only made its copies a little slower, so the container leaves it off
-([performance](performance.md#client-read-ahead-by-client-and-release-063-main)). macOS was not measured.
+**Add `rsize=262144` to an SMB mount that a player scans or that copies files.** The kernel client's
+reads are then 256 KiB at most and its read-ahead 512 KiB (by default 4 and 8 MiB), so it fetches far less
+audio around a tag reader's reads. On a NAS, a header-and-tags scan then made sacdfs serve 262 KB per file
+instead of 1,835 KB and use about a seventh of the CPU, copies of WAV files ran at 101 to 109 MB/s instead
+of 51 to 81, and a player's reads were unchanged. `cache=none` cuts a scan further (99 KB per file), but
+then every read waits a round trip. If every client is Linux, the share can do it for all of them instead:
+`SMB_EXTRA_GLOBAL=smb2 max read = 262144`. Measured on 0.6.2 with a Linux 6.19 client, and again on 0.6.3
+and main with a Linux 7.2 client, with the same result. An importer that reads 1 MiB at a time itself
+(beets) gains less: about half the bytes and CPU instead of a seventh. Windows needs no setting: its shell
+reads about 261 KB of each WAV file for tags, and the share setting only made its copies a little slower,
+so the container leaves it off. macOS was not measured
+([record](notes/deployment-measurements.md#rsize-on-an-smb-mount)).
 
 File managers open `smb://nas/sacd` directly.
 
@@ -1612,32 +1131,16 @@ see [Players on the same host](#players-on-the-same-host-no-smb-hop).
   `[default]` with `dir_cache_off=yes` turned the client's folder cache off, and every name
   then opened by both spellings (357 of 357, on macOS 27.2 in a VM on Apple hardware, not on a physical Mac or
   other macOS versions). Walking 13,547 entries took the same time (17 s); a second walk is no
-  longer served from the cache (5 s with it). Not run: Finder, NFS, other macOS releases
-  (#308).
-- **A player beside copies over SMB can wait for seconds; mount over NFS for that (#378).** The
-  macOS SMB client reads ahead in growing windows (8, 16, 32 MiB and more) and keeps about 32
-  reads of 1 MiB in flight on the one connection. When copies run beside a player, it sends the
-  copies' reads first and the read the player waits for last, and sometimes asks again for data
-  it had already read ahead. The server answers each read in the order it arrives, so the player
-  waits behind everything already asked for. The wait grows as the server's or network's
-  throughput falls. No Samba setting tried helped: fewer SMB credits made it worse. Measured on
-  macOS 27.2 in a VM on Apple hardware, against the Samba and NFS-Ganesha of the 0.6.3 image
-  sharing plain 1.3 GB WAV files without sacdfs (sacdfs's test discs are too short for this), with
-  a reader at the 6-channel 176.4 kHz rate (64 KiB reads) beside four `cat` copies of other
-  files, 3 to 5 runs per cell:
-
-  | Server and client | Copies, wall | Reads over 100 ms per run | Worst read |
-  |---|---|---|---|
-  | SMB, full speed (about 230 MB/s) | 23 s | 3 to 9 | 0.67 to 0.88 s |
-  | SMB, limited to 600 Mbit/s | 79 s | 7 to 12 | 2.3 to 2.9 s |
-  | NFS 4.0, full speed | 23 s | 0 | 9 to 10 ms |
-  | NFS 4.0, limited to 600 Mbit/s | 78 s | 0 | 31 to 55 ms |
-  | Linux 7.2 SMB client on the server's host, limited to 600 Mbit/s | 78 s | 1 | 0.61 to 0.62 s |
-
-  Use the NFS mount above for a player on a Mac that also copies from the share; copies take
-  the same time over both. Over NFS and over SMB, all 914 WAV and DSF files of the test corpus
-  read from sacdfs byte for byte as the server reads them. Not run: macOS 15, a physical Mac,
-  Finder copies, player apps.
+  longer served from the cache (5 s with it). Not run: Finder, NFS, other macOS releases.
+- **A player beside copies over SMB can wait for seconds; mount over NFS for that.** The macOS SMB client
+  reads ahead in growing windows and keeps about 32 reads of 1 MiB in flight on the one connection, so
+  when copies run beside a player the server answers the copies' reads first and the player waits behind
+  them. No Samba setting tried helped (fewer SMB credits made it worse). With a reader at the 6-channel
+  176.4 kHz rate beside four copies, its worst read was 0.67 to 0.88 s over SMB at full speed (about 230
+  MB/s) and 2.3 to 2.9 s with the link limited to 600 Mbit/s, against 9 to 10 ms and 31 to 55 ms over NFS
+  4.0; copies take the same time over both. Use the NFS mount above for a Mac that plays while it copies.
+  Measured on macOS 27.2 in a VM on Apple hardware; not run: macOS 15, a physical Mac, Finder copies,
+  player apps.
 - **After a restart of the container** an SMB mount on macOS drops and has to be mounted again: see
   [SMB and restarts](#smb-and-restarts).
 
@@ -1668,26 +1171,14 @@ LUFS normalisation reads every file about twice (39.8 GiB for 22.0 GiB of DSF fi
 same test), and Plex's nightly deep analysis reads every file once (on 0.1.1): turn them off,
 or use a 16 MiB `--cache-mb` as on a NAS ([clients](clients.md#jellyfin)).
 
-**On a slow NAS, use `dsf` (#505).** On a 32-bit Atom NAS, or any CPU that converts 6-channel
-DST to WAV at about real time, every WAV file a scan probes costs seconds of the whole CPU, and the
-scan competes with playback. Neither keeping decoded heads nor reading ahead less changes that:
-the scanners read 5 to 9 MB of each WAV file, far more than the kept heads (0.6 MB), and a build
-with no read-ahead at all used as much CPU (MPD 8.6 against 8.4 s, Jellyfin 15.8 against 13.5 s).
-The cost is the audio the scanner asks for. Navidrome reads only about 0.2 MB of each WAV file and
-needs no change. First scans of three real discs (47 WAV tracks, stereo and 5.1 DST), sacdfs on a
-Ryzen AI Max+ 395 held to 0.12 of a CPU (6-channel WAV at 1.09 to 1.18 times real time, DSF at
-1.53), servers in Fedora containers, medians of 2 rounds:
-
-| Server | Format | CPU per disc, as Atom seconds | Scan of the 3 discs |
-|---|---|---|---|
-| MPD 0.24.19 | `dsf` | under 1 s | 1 s |
-| | `wav` / `dsf,wav` | 23 / 25 s | 70 / 75 s |
-| Jellyfin 12.4 | `dsf` | about 1 s | 38 s |
-| | `wav` / `dsf,wav` | 38 / 39 s | 139 / 154 s |
-| Navidrome 0.64.2 | any | about 1 s | 4 to 6 s |
-
-"Atom seconds" is sacdfs's CPU time divided by its 0.12 CPU share. Rescans were not measured
-here; the earlier tests above found MPD's incremental update reads nothing.
+**On a slow NAS, use `dsf`.** On a 32-bit Atom NAS, or any CPU that converts 6-channel DST to WAV at
+about real time, every WAV file a scan probes costs seconds of the whole CPU, and the scan competes with
+playback. Neither keeping decoded heads nor reading ahead less changes that: the scanners read 5 to 9 MB
+of each WAV file, and the cost is the audio the scanner asks for. Navidrome reads only about 0.2 MB of
+each WAV file and needs no change. In first scans of three real discs with sacdfs held to 0.12 of a CPU,
+MPD 0.24.19 took about 1 s with `dsf` and 70 to 75 s with WAV, Jellyfin 12.4 38 s with `dsf` and 139 to
+154 s with WAV, and Navidrome 4 to 6 s with any format. Rescans were not measured; MPD's incremental
+update reads nothing ([record](notes/deployment-measurements.md#mpd-and-jellyfin-scans-and-slow-nas-cpus)).
 
 ### File names over SMB
 
@@ -1735,182 +1226,34 @@ attribute: `SMB_EXTRA_GLOBAL=map readonly = no`.
 
 Samba serves the share from the FUSE mount, so every SMB request becomes one or more requests to
 sacdfs. Up to 0.4.1 a listing cost about three of them per file or folder, most of them the same
-question asked again (#205). Counted with the kernel's `fuse:fuse_request_send` tracepoint, on 95 images
-(284 folders, 2,412 entries), the container's Samba 4.24.7, and the Linux kernel client (SMB 3.1.1,
-Fedora 45, kernel 7.2) over loopback:
+question asked again. Counted with the kernel's `fuse:fuse_request_send` tracepoint on 95 images (284
+folders, 2,412 entries), `ls -lR` took 6,897 requests to sacdfs on 0.4.1 (2.86 per entry) and 1,765 on
+0.5.0 (0.73 per entry). Since 0.5.0:
 
-| Listing | 0.4.1 | 0.5.0 |
-|---|---|---|
-| `ls -lR`, first | 6,897 (2.86 per entry) | 1,765 (0.73) |
-| `ls -lR`, again after 30 s | 6,469 (2.68) | 1,555 (0.64) |
-| `find` | 2,515 (1.04) | 1,425 (0.59) |
-| `smbclient`, `recurse ON; ls` | 3,330 (1.38) | 1,542 (0.64) |
-| `stat -f` (free space), 200 times | 200 | 0 |
-
-- **Access checks:** gone (2,713 per `ls -lR`). Samba changes directory for nearly every request, and each
-  one was an `ACCESS` request. The kernel now checks the modes itself.
-- **A name per file:** gone (2,412). Each entry's attributes come with the folder's listing, and a
-  track's name is kept for a day instead of 2 s, so a listing repeated later doesn't ask again.
+- **Access checks and a name per file:** gone. The kernel checks the modes itself, each entry's
+  attributes come with the folder's listing, and a track's name is kept for a day instead of 2 s.
 - **Free space:** the container's Samba asks sacdfs at most once a minute (`dfree cache time = 60`).
-- **Time:** on an idle machine, a local `ls -lR` of the same mount (the kernel, no Samba; 7 alternating
-  rounds, median) took 0.32 s instead of 0.40 s the first time, and 0.07 s instead of 0.12 s when repeated
-  after 3 s. Times through Samba were taken on a loaded machine only, so none is given here.
-- **The client's own requests don't change:** 3.5 SMB2 requests per entry for `ls -l` on the kernel client,
-  on either version. What the client asks is up to the client.
-
-**After 0.5.0 (#205).** What was left was per folder: an open and a release, two reads of the listing, a
-`STATFS`, and a name lookup for a folder that is checked for changes. The reads and the `STATFS` are
-gone, and the container no longer offers directory leases:
-
-- **Listings come from the kernel's cache** until a folder changes: sacdfs checks a re-read folder (an
-  area with art, a folder of the source) when it is opened, and lets the kernel keep its copy of the listing
-  if it is the same. Up to 0.5.0 that was done for folders that are never re-read only, which since #95
-  leaves out nearly every area.
-- **No `STATFS` per folder:** the container's share sets `vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV = no`.
-  Samba otherwise checks every folder it reopens for an automount point, and there are none in the share.
-- **No directory leases:** the container sets `smb3 directory leases = no`. With leases, the Linux kernel
-  client keeps a folder's listing for as long as it keeps using that folder, and Samba can't tell it that
-  the folder changed: Samba breaks a directory lease only for a change made through Samba itself, and
-  images and art change behind its back (why no setting fixes that: "Why leases can't be fresh" below,
-  #325). A new image didn't show in the
-  share's top folder while that folder was listed every few seconds, still not after 70 s, and showed after
-  45 s without a listing. Without leases it showed 3 s after it was added, as it did through `smbclient`.
-  The cost: about 2 % more SMB2 requests from the kernel client for a repeated `ls -lR` (9,024 against
-  8,819) and 5 % for `find`, and the same requests to sacdfs. Windows pays more: see
-  "Windows and `smb3 directory leases = no`" below.
-
-Counted with fuser's request log (`RUST_LOG=fuser::request=debug`), on another tree than the table above:
-93 images in 357 folders with their art (2,484 entries), through the container's Samba 4.24.7. The kernel client (Fedora 44, kernel 6.19,
-SMB 3.1.1) ran in a VM on the same machine, over the VM's user-mode network. "Scan" is a script that does
-what a library scan does: it walks the share and stats every entry, then reads each DSF and WAV file's
-first 64 KiB and its tags (the ID3 chunk, or the last 64 KiB) and each picture in full ("first import"), or
-only walks and stats ("rescan"):
-
-| Requests to sacdfs | 0.5.0 | sacdfs now, 0.5.0's Samba settings | sacdfs and Samba settings now |
-|---|---|---|---|
-| `ls -lR`, first | 3,028 | 3,037 | 2,648 |
-| `ls -lR`, again after 30 s | 2,776 (1.12 per entry) | 2,319 | 2,010 (0.81) |
-| `find` | 2,335 | 1,859 | 1,587 |
-| `smbclient`, `recurse ON; ls` (after the above) | 2,375 | 1,942 | 1,585 |
-| Scan, first import | 19,585 | 18,980 | 18,747 |
-| Scan, rescan | 2,345 | 1,857 | 1,582 |
-
-The names, sizes and times every scan saw, and the bytes the import read, were the same on all three
-(one hash over all of them). What's left per folder is the open and release (`OPENDIR`, `RELEASEDIR`) and
-the name lookup of a folder that is checked for changes (2 s), and per art file in an area a `LOOKUP` and a
-`GETATTR`, which are asked each time on purpose (#235).
-For a scan, the cost is the files it reads: about 7 requests per file read (`OPEN`, `READ`s, `FLUSH`,
-`RELEASE`), which no cache setting changes.
-
-Time, on the same tree (an idle machine under a benchmark lock, the container on six cores and the VM on
-four, 7 rounds alternating the versions, median in seconds; source images on a network share with a warm
-cache):
-
-| | 0.5.0 | now |
-|---|---|---|
-| `smbclient` listing, first | 0.153 | 0.151 |
-| `smbclient` listing, repeated | 0.117 | 0.107 |
-| Kernel client, `ls -lR` | 0.514 | 0.513 |
-| Kernel client, rescan | 0.161 | 0.150 |
-
-The kernel client's `ls -lR` is bound by its own 9,000 SMB2 requests, not by sacdfs. No case got slower.
-
-**Windows and `smb3 directory leases = no` (#312).** The "same requests to sacdfs" above was measured with the
-Linux kernel client. Windows keeps a folder open (under a directory lease) while it works in it; without the
-lease it opens and closes the folder for each file it asks about, and each of those is an `OPENDIR` and a
-`RELEASEDIR` to sacdfs. Checked on Windows 11 in a VM (SMB 3.1.1, virtio-net, not on the vendor's hardware),
-Explorer's thumbnail call on every file of the 196-file test share, in a fresh container each time:
-
-| Requests to sacdfs, 196 files | 0.4.1 | 0.5.0 | 0.6.0 | 0.6.0 with leases |
-|---|---|---|---|---|
-| Listing only | 327 | 108 | 107 to 108 | 107 |
-| Thumbnail pass (`OPENDIR`) | 921 to 941 (19 to 20) | 508 to 514 (19) | 2,104 to 2,166 (801 to 818) | 496 to 497 (19) |
-
-Listing is the same in all three. The thumbnail pass sends about four folder opens per file on 0.6.0 and none
-extra with leases. The change to how sacdfs answers `opendir` (#205) isn't the cause: with leases on, 0.6.0
-sends 19 `OPENDIR` for the pass, as 0.5.0 does. On a larger tree (5,040 files in 640 folders, no request
-log, the container on six cores, the same pass) it took 121 to 126 s on 0.6.0, 80 to 86 s with leases and
-81 to 82 s on 0.5.0 (a first round on a loaded machine, 224 s and 143 s on 0.6.0, is left out), with 58,820 requests on 0.6.0 against 17,560 with leases and 18,876 on 0.5.0 (one run each,
-counted with the request log on). Nothing is wrong with the answers; the extra time is the folder opens and closes.
+- **Listings come from the kernel's cache** until a folder changes: sacdfs checks a re-read folder when
+  it is opened, and lets the kernel keep its copy of the listing if it is the same.
+- **No `STATFS` per folder:** the container's share sets `vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV = no`,
+  because Samba otherwise checks every folder it reopens for an automount point, and there are none.
+- **No directory leases:** the container sets `smb3 directory leases = no`. With leases, the Linux
+  kernel client and Windows keep a folder's listing for as long as they keep using that folder, and Samba
+  can't tell them it changed, because it breaks a directory lease only for a change made through Samba
+  itself, and images and art change behind its back. A new image showed 3 s after it was added without
+  leases (Linux 0.4 to 1.7 s, Windows 5 to 8 s), and not within 150 s with them, for a client that
+  listed the folder every second. No sacdfs or Samba setting can fix that: a FUSE file system can't raise
+  a kernel change notification, and Samba's `kernel change notify` never breaks a lease.
+- **What leases off costs:** the same requests to sacdfs for the Linux kernel client (about 2 % more SMB2
+  requests for a repeated `ls -lR`). Windows opens and closes a folder for each file it asks about:
+  Explorer's thumbnail pass over 1,640 files took about 13 % more requests and 0 to 10 % more time (on
+  0.6.0, with a smaller tree, it took four times the requests). The container keeps leases off.
 
 If new images are rare and you can live with them showing late, turn the leases back on for Windows:
-`SMB_EXTRA_GLOBAL=smb3 directory leases = yes` (it comes after the container's own line, so it wins;
-checked). The trade-off is not only the Linux kernel client's: with leases, **Windows doesn't show a new
-image either** while it keeps the folder (measured below), and the Linux kernel client doesn't show a new
-image or changed art in a folder it keeps using. A Linux kernel client can opt out on its own side: mount
-with `nohandlecache` and it shows a new image at its next listing, leases or not. macOS was not measured.
-
-**Why leases can't be fresh (#325).** The goal was leases on and a new image shown within seconds. Neither
-sacdfs nor a Samba setting can do it:
-
-- *Samba breaks a directory lease only for a change made through Samba* (a create, delete, rename or
-  set-info over SMB). Its kernel change notification (`kernel change notify`, inotify) only answers the
-  change-notify requests clients make; it never breaks a lease (Samba 4.24.7, `source3/smbd/notify.c`:
-  `contend_dirleases` is called from `notify_fname`, which only Samba's own file operations call). This
-  holds for any folder Samba shares, not only sacdfs.
-- *A FUSE file system can't raise a kernel change notification* for an entry it adds: the kernel's FUSE
-  notifications (`notify_inval_entry`, `notify_inval_inode` and the others) drop the kernel's caches and
-  raise none (Linux 7.2, `fs/fuse/notify.c`). And sacdfs notices a new image when its folder is read,
-  which a client serving the folder from its lease doesn't do.
-
-So no FUSE invalidation in sacdfs was built. It would need Samba to break directory leases on kernel
-change notification, and even then sacdfs couldn't raise one.
-
-Measured on 0.6.0, the container's Samba 4.24.7, 8 images (196 files) in a fresh container each time. A
-new album folder was added to the source, in the share's top folder and in an artist folder, while the
-client listed both every second; the time is from the addition to the first listing that showed it. Linux:
-the kernel client of Fedora 45 (kernel 7.2.15, SMB 3.1.1), with `smbclient` listing the top folder
-alongside. Windows: Windows 11 in a VM (not on the vendor's hardware), `Get-ChildItem` on the mapped drive.
-
-| New image shows after | Linux kernel client | `smbclient` | Windows 11 |
-|---|---|---|---|
-| 0.6.0 default (leases off) | 0.4 to 1.7 s | 0.4 to 1.7 s | 5.1 s |
-| Leases on | not within 155 s | 1.5 s | not within 155 s |
-| Leases on, `kernel change notify = yes` | not within 155 s | 1.5 s | not run |
-| Leases on, client mounts with `nohandlecache` | 1.6 s | 1.6 s | n/a |
-| Leases on, `kernel change notify = yes`, a plain folder (not sacdfs) | not within 155 s | 0.4 s | not run |
-
-The last row is the control: the same Samba sharing an ordinary folder. There Samba did see the change (a
-change-notify request on that folder reported the new folder at once, and none did on the sacdfs share),
-and the Linux client still kept its old listing.
-Listed only every 30 s instead, Windows with leases showed the new image at the second listing after it
-was added, 58 s later (the Linux default and leases-on rows twice, the rest once).
-
-The cost of leases off, from #312, re-counted for #325 in the same Windows VM (thumbnail pass over the
-196 files, requests to sacdfs, two runs each): 2,082 and 2,103 with leases off, 495 and 481 with leases
-on.
-
-**Re-checked on main (2026-11-15).** The same Samba 4.24.7 (0.6.3 ships it too), on a larger tree: 40 images with
-their art (1,640 files in 145 folders), the container on two cores. Linux: the kernel client of Fedora 44
-(kernel 7.2.15) on the same host. Windows: Windows 11 Pro 25H2 in a VM on the same host (not on the
-vendor's hardware). A new album folder was added to an artist folder; "every second" lists that folder
-each second for up to 150 s, "once after 60 s" lists it once, 60 s after the addition, having left it alone:
-
-| New image shows (main) | Linux kernel client, every second | Linux, once after 60 s | Windows 11, every second | Windows, once after 60 s |
-|---|---|---|---|---|
-| Leases off (default) | 2.0 s | yes | 8.1 s | yes |
-| Leases on | not within 150 s | yes | not within 150 s | no |
-| Leases on, a plain folder (not sacdfs), `kernel change notify = no` | not within 150 s | yes | not within 150 s | no |
-| Leases on, a plain folder, `kernel change notify = yes` | not within 150 s | yes | not within 150 s | no |
-
-So nothing changed since 0.6.0: with leases, a client that keeps using a folder keeps its old listing, for
-an ordinary folder as much as for sacdfs. The Linux client drops an unused folder's lease after about 30 s
-and then lists it afresh; Windows didn't.
-
-What leases off costs now is much less than on 0.6.0: Windows no longer reopened the folder for each file
-(whether that is the newer Windows build or the larger tree wasn't determined). Explorer's thumbnail call on all 1,640 files,
-requests to sacdfs counted with the request log on:
-
-| Windows 11, requests to sacdfs | 0.6.3, leases off | main, leases off | main, leases on |
-|---|---|---|---|
-| Listing (`Get-ChildItem -Recurse`, 1,784 entries) | 957 | 956 | 811 |
-| Thumbnail pass | 4,889 | 4,984 | 4,414 |
-
-Timed without the request log (under a benchmark lock, main, four pairs of runs: two on the tree before its
-art was added, 1,488 files, and two on 1,640), the thumbnail pass took 25.8, 28.4, 26.7 and 27.0 s with leases
-off and 25.4, 25.5, 26.9 and 26.9 s with leases on. Leases off
-costs about 13 % more requests and 0 to 10 % in time, and leases on costs new images for as long as a
-client keeps the folder. The container keeps leases off.
+`SMB_EXTRA_GLOBAL=smb3 directory leases = yes` (it comes after the container's own line, so it wins). A
+Linux kernel client can opt out on its own side: mount with `nohandlecache` and it shows a new image at
+its next listing, leases or not. macOS was not measured. Measured with Samba 4.24.7 on 0.4.1 to 0.6.3;
+the counts and timings are in [the record](notes/samba-listing-cost.md).
 
 **If you run your own Samba** on a sacdfs mount instead of the container, put the container's settings in
 `smb.conf`. In `[global]`:
@@ -1931,10 +1274,9 @@ check):
 vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV = no
 ```
 
-Measured on the same tree with sacdfs 0.5.0-rc.1: without the first five, `ls -lR` costs 7,195 requests
-(2.98 per entry) instead of 1,765, mostly two `LISTXATTR` per entry, and `stat -f` reaches sacdfs every
-time. They were measured as a group, not one by one. Adding `vfs objects = streams_xattr` with them changed
-nothing (1,743). The last two were measured in the container only (Samba 4.24.7), one by one, as above;
+Measured with sacdfs 0.5.0-rc.1: without the first five, `ls -lR` costs 7,195 requests (2.98 per entry)
+instead of 1,765, mostly two `LISTXATTR` per entry, and `stat -f` reaches sacdfs every time. They were
+measured as a group, not one by one. Adding `vfs objects = streams_xattr` with them changed nothing (1,743). The last two were measured in the container only (Samba 4.24.7), one by one, as above;
 `vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV` is a Samba option meant for testing, and a Samba that no longer
 knows it ignores it. Measured on Linux clients only: the macOS client that showed the highest counts in
 #205, Windows, and Roon's and Plex's own scans have not been run with these changes; the scan above is a
@@ -1942,9 +1284,9 @@ script.
 
 ## Client-side: images on hard disks over NFS
 
-This guide is about running sacdfs on the NAS. If you run it on a Linux client instead, over
-an NFS share of images on hard disks, these are the measured findings (#71,
-[performance](performance.md#client-side-where-the-slow-reads-come-from-71)):
+This guide is about running sacdfs on the NAS. If you run it on a Linux client instead, over an NFS share
+of images on hard disks, these are the measured findings (four players and a tagger, an emulated hard
+disk; [record](notes/performance-measurements.md#client-side-where-the-slow-reads-come-from-71)):
 
 - **Once a player is playing, its reads are fast:** under 0.5 ms each, with four players and
   a tagger at once, in every setting tried. sacdfs decodes 1 to 2 s ahead of each player and
@@ -1967,7 +1309,42 @@ an NFS share of images on hard disks, these are the measured findings (#71,
   - best of all, run sacdfs on the NAS ([above](#deploying-sacdfs-on-a-nas)), where sacdfs's
     reads of the image don't cross the network.
 
-## SMB and restarts
+## Logging
+
+Everything the container runs logs to standard output (`docker logs sacdfs`, `podman logs sacdfs`, or
+the logs view of the NAS's app screen). The levels are environment variables:
+
+| What | Variable | Default | More detail |
+|---|---|---|---|
+| sacdfs | `SACDFS_VERBOSE` | `1` (`-v`) | `2` (`-vv`); `0` for warnings only |
+| Samba | `SMB_LOG_LEVEL` | `1` | `3` for a problem, up to 99 |
+| NFS-Ganesha | `NFS_LOG_LEVEL` | `EVENT` | `DEBUG`, `FULL_DEBUG` |
+
+At a normal start the log shows sacdfs's image count, then `mounted`, then Samba and NFS-Ganesha
+starting (`NFS SERVER INITIALIZED`). NFS-Ganesha also logs a few `CRIT` lines about D-Bus, `Cannot
+register NFS V4 on UDP` and a warning about `PR_SET_IO_FLUSHER`. They are harmless: the container has no
+D-Bus (it is used only for Ganesha's admin interface), NFS 4 runs over TCP, and the flusher setting
+matters only to a server that is written to. A unit run under systemd logs to the journal
+(`journalctl -u sacdfs`). The exact log lines of the problems sacdfs reports, and what to do about each,
+are in [Troubleshooting](troubleshooting.md).
+
+## Upgrades and restarts
+
+To move a running container to a new release, change its image to
+`ghcr.io/dsd-toolbox/sacdfs:<version>` (see [The published image](#the-published-image)) and recreate
+it. Keep the `/cache` volume: it holds the seek index, so a seek that the index knows reads the image once
+instead of 3 to 5 times. A restart (stop, start) takes about 5 s, and the shares answer within about 7 s.
+
+- **NFS clients** keep reading, with no remount ([NFS and restarts](#nfs-and-restarts)).
+- **Linux and Windows SMB clients** carry on by themselves; **macOS SMB clients have to mount the share
+  again** ([SMB and restarts](#smb-and-restarts)).
+- **Players that read the mount directly on the same host** keep working across a restart, but an open
+  file doesn't survive it ([when sacdfs restarts](#players-on-the-same-host-no-smb-hop)).
+- **Moving from 0.4.1 or earlier to a later release,** NFS clients get "stale file handle" once (below).
+- **From 0.5.0** the container makes the mount point `sacd` itself when `/srv` is bound from the host;
+  with 0.4.1 and earlier images, make it first.
+
+### SMB and restarts
 
 What clients did when the container restarted (about 8 s):
 
@@ -1977,14 +1354,16 @@ What clients did when the container restarted (about 8 s):
 | Linux gvfs 1.62 | the next listing works, without a remount | same |
 | Windows 11 build 26200 | a handle open during the restart fails; the mapped drive then works, with sizes and times unchanged | 0.4.1-rc.1, by restart |
 | Plex on a kernel CIFS mount | recovered by itself | 0.1.1, a restart mid-test ([clients](clients.md#plex)) |
-| macOS, `mount_smbfs`, in VMs on Apple hardware | **the mount drops and doesn't come back**, with no hang. Mounting it again works | 15.7 on 0.4.0 and 0.4.1-rc.1; 27.2 on 0.4.1-rc.1; restart of about 8 s. Again on 0.8.0 and 0.7.2: 27.2 and 15.7.7 dropped the share; a new `mount_smbfs` worked at once and the files hashed as on the server ([#624](https://github.com/dsd-toolbox/sacdfs/issues/624)) |
+| macOS, `mount_smbfs`, in VMs on Apple hardware | **the mount drops and doesn't come back**, with no hang. Mounting it again works | macOS 15.7 and 27.2 on 0.4.0 to 0.4.1-rc.1, again on 0.7.2 and 0.8.0, restart of about 8 s |
 
-**After an upgrade (a new image, or a restart), a macOS client has to mount the share again.** That is
-the documented answer to [#204](https://github.com/dsd-toolbox/sacdfs/issues/204), not a bug that a setting
-is known to fix: the cause is in the macOS client's own reconnect, and no server setting tried here
-changes it (macOS itself was not re-tested for this; the VM results above are
-the only ones). Linux and Windows clients carry on by themselves, so nothing else is needed. What's
-known about the shipped Samba configuration:
+**After an upgrade (a new image, or a restart), a macOS client has to mount the share again** (Finder:
+Go, Connect to Server; or `mount_smbfs`). That is the documented answer, not a bug that a setting is known
+to fix: the cause is in the macOS client's own reconnect, and no server setting tried here changes it.
+Whether `mount_smbfs` options change the drop was not tested. A read right after a restart can return no
+data once, and was correct 3 s later. sacdfs can't prevent it: the container's SMB service is gone for a
+few seconds during a restart. The same mount also disappeared twice without any restart ("Socket is not
+connected"), which is not explained ([record](notes/deployment-measurements.md#smb-restarts-macos-072-and-080)).
+What's known about the shipped Samba configuration:
 
 - **Durable handles can't survive a restart, under any setting here.** Samba grants them (they're on by
   default), and a raw SMB2 client reconnected one after dropping its connection. After a restart it gets
@@ -2011,32 +1390,16 @@ known about the shipped Samba configuration:
 
 None of these settings has been run on macOS, so none is recommended for it.
 
-What [#624](https://github.com/dsd-toolbox/sacdfs/issues/624) added, from macOS 27.2 and 15.7.7 in VMs on
-Apple hardware with `mount_smbfs` against 0.8.0 and 0.7.2 (the drop is therefore not new in 0.8.0):
-
-- **The remedy is the one above: mount the share again** (Finder: Go, Connect to Server; or `mount_smbfs`).
-  Whether `mount_smbfs` options change the drop was not tested.
-- **A read right after a restart can return no data once.** In one earlier run on the same setup the share
-  stayed mounted, and the first read of one DSF file after the restart returned nothing and was correct
-  3 s later. Why the client dropped the mount in one run and kept it in the other is not known: the likely
-  difference is when the client notices the lost connection, which was not shown.
-- **sacdfs can't prevent it:** the container's SMB service is gone for a few seconds during a restart.
-- **Not explained:** the same macOS 27.2 mount also disappeared twice without any restart ("Socket is not
-  connected": once after about 5 minutes of Spotlight activity on 0.8.0, once during a read on 0.7.2). It may be
-  how the SMB server container or the macOS client handles an idle connection; a monitored re-run is needed
-  to tell, and none has been done.
-
-## NFS and restarts
+### NFS and restarts
 
 An NFS client keeps its file handles across a restart of the container. So after a NAS reboot
 or an update, NFS clients go on reading the files they had open, and `stat` and `ls` of the
 same paths work, with the same inode, modification time and size, without a remount. SMB clients differ, and macOS needs a remount: see
 [SMB and restarts](#smb-and-restarts).
 
-Run on the Linux kernel client with NFS 4.0, 4.1 and 4.2 under rootful Podman 6.1, and 4.2
-under Docker 29, for `restart`, for stop and start, and for removing and recreating the
-container (Podman) with the same image volume. The same in CI on every pull request, with the
-versions the runner has: see [Testing](#testing).
+Tested on the Linux kernel client with NFS 4.0, 4.1 and 4.2 under rootful Podman 6.1, and 4.2 under
+Docker 29, for `restart`, for stop and start, and for removing and recreating the container (Podman) with
+the same image volume. The same runs in CI on every pull request ([container tests](development.md#container-tests-in-ci)).
 
 Two things do give "stale file handle":
 
@@ -2060,7 +1423,7 @@ The container speaks only NFSv4 (`Protocols = 4`); NFSv3 can't be tried against 
 
 Without a container, on a NAS or Linux host with systemd, sacdfs runs from the unit in the release
 archive ([deploy/systemd/sacdfs.service](../deploy/systemd/sacdfs.service); steps in
-[install/nas-binary.md](install/nas-binary.md#start-at-boot-and-stop-safely)). Since 0.6.4 (#387)
+[install/nas-binary.md](install/nas-binary.md#start-at-boot-and-stop-safely)). Since 0.6.4
 it limits what sacdfs may do, with every systemd option that keeps the mount visible to the rest of
 the system. `systemd-analyze security sacdfs` rates it 4.4 ("OK"; measured offline with systemd 262, which rated the 0.9.0 unit 4.0: 0.9.1 adds `CAP_SETPCAP` to the bounding set and allows `capset` under the system-call filter), from 9.6 ("UNSAFE") before. Other systemd versions score slightly differently.
 
@@ -2123,72 +1486,15 @@ The CI job that installs with the unit (`installer`, `host-systemd`) and `system
 
 ## Troubleshooting
 
-- **`sacdfs exited (needs --device /dev/fuse and CAP_SYS_ADMIN)`** (0.5.0 and earlier): the
-  device or the capability is missing, or (on AppArmor hosts) `apparmor=unconfined` is. From
-  0.6.0 the entry point checks before it starts and says which, in one line: `the container has
-  no /dev/fuse: add --device /dev/fuse ...`, `the container may not mount (it lacks
-  CAP_SYS_ADMIN): add --cap-add SYS_ADMIN ...`, or, when the mount fails under an AppArmor
-  profile, `... add --security-opt apparmor=unconfined` (that case is untested: it wasn't run on
-  an AppArmor host). It also warns when NFS is on without
-  `CAP_DAC_READ_SEARCH`, and when `/srv` is bound without shared propagation (see
-  [Players on the same host](#players-on-the-same-host-no-smb-hop)).
-- **`port 445 (SMB) is already in use here`** (or 2049, NFS; from 0.6.0): with host networking,
-  the NAS's own file sharing holds the port. Use bridge networking and publish other ports
-  (`-p 10445:445 -p 12049:2049`), or turn that server off with `SMB=0` or `NFS=0`. Before 0.6.0,
-  smbd stopped with `INTERNAL ERROR: Could not bind to any sockets`.
-- **NFS clients get "permission denied" or I/O errors listing the share, and the log shows
-  `vfs_open_by_handle ... Operation not permitted`**: `CAP_DAC_READ_SEARCH` is missing, or
-  the container is rootless.
-- **`SACDFS_SOURCE /images does not exist`**: the images volume isn't mounted.
-- **A port is already in use**: see the notes on addresses under Docker and TrueNAS above.
-- **A client gets I/O errors, and the log shows `... has waited 30.0 s (running on
-  sacdfs-read-3 for 30.0 s): failing it with EIO after the 30 s request timeout`**: the
-  images did not answer for 30 s (a disk in error recovery, a hung network share under
-  `SACDFS_SOURCE`). sacdfs gives up on that request so that the client is not left waiting
-  (an SMB client would otherwise wait for hours), and keeps serving the other images. The
-  line says what was asked (the image, track and offset of a read, or the inode of a
-  listing), and whether it was running or still queued. Once the images answer again,
-  requests succeed again; nothing needs restarting. A client may see a few times the timeout
-  before its error, because the kernel asks again for the same data. Raise
-  `SACDFS_REQUEST_TIMEOUT` if the images are on disks that spin down and take longer than
-  30 s to wake.
-  **If clients keep retrying through a long hang,** a failed read keeps its thread until the
-  source answers. Once 4 reads of one image are blocked past the timeout, the log says
-  `<image>: 4 reads still blocked after the 30 s request timeout: failing its new reads with
-  EIO at once until they finish`, and new reads of that image fail at once, without a thread,
-  so that the other images keep their threads
-  ([#241](https://github.com/dsd-toolbox/sacdfs/issues/241)). `<image>: its blocked reads finish:
-  reading it again` follows when the source answers. A hang of many images at once (a whole
-  share) can still use every read thread, and then reads of every image fail until it answers.
-- **`sacdfs did not mount within 300 s`**: sacdfs lists every image before it mounts, and a
-  large library on a slow disk can take longer than the container waits. Raise
-  `SACDFS_MOUNT_TIMEOUT` (seconds, 1 to 86400, default 300) and the health check's start
-  period with it, so that the runtime does not mark the container unhealthy while it waits.
-  A value that is not a whole number of seconds stops the container at once with a message.
-- More detail: `SACDFS_VERBOSE=2`, `SMB_LOG_LEVEL=3`, `NFS_LOG_LEVEL=DEBUG`.
-
-## Testing
-
-CI (`.github/workflows/container.yml`) builds the image, starts it on the test corpus, and
-mounts the shares with the kernel's SMB and NFS clients from a client container. It reads
-every track the corpus manifest expects and checks each DSF file's per-channel SHA-256 and
-each WAV file's header (`deploy/check-share.py`), over SMB and over NFS. A second run checks
-user access (guests refused), `SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`. In between, under
-Docker and then Podman (`deploy/ci-restart-test.sh`), a client opens a file over SMB and over
-NFS 4.2, reads half of it, and reads the rest through the same open file after the container
-restarts, and stats and lists the same paths. A second round per runtime takes the mount's device
-number away first, so the test doesn't depend on the number happening to stay the same. Then
-(`deploy/ci-same-host-test.sh`, Docker) the container shares its mount through an empty host directory
-bound over `/srv` with `rshared`, and a reader container, as uid 1000, binds that directory with `rslave`
-and checks every DSF track of the corpus: at start, after a restart, and after sacdfs in the container
-is killed and the restart policy starts it again, without the reader being restarted.
-`deploy/ci-compose-test.sh` brings up `deploy/nas-compose.yaml` (the file the NAS guides use) with
-the image under test: it must be valid, healthy and open on ports 10445 and 12049, and eight stops
-2 s after a start must each exit normally in under 8 s (#283).
+The log lines the container prints for a missing device or capability, a port in use, a stalled disk,
+a slow mount and the like, with what to do about each, are in [Troubleshooting](troubleshooting.md).
+The container's tests (what CI runs against every image) are described in
+[Development](development.md#container-tests-in-ci).
 
 ## See also
 
 - [Install guide](install/README.md)
+- [Troubleshooting](troubleshooting.md)
 - [Options](options.md)
 - [Clients](clients.md)
 - [User guide](user-guide.md)
