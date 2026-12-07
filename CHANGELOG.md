@@ -18,7 +18,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
-- The install guide says that the apt repository is not available yet: it was announced but never published. (#74)
+- The install guide says that the apt repository is not available yet: it was announced but never published. Its signing key now exists, and the guide states the key's fingerprint. See [packages](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt). (#74)
 
 ## [0.10.2] - 2026-12-07
 
