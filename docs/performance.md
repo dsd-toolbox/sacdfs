@@ -50,7 +50,7 @@ The images on a local disk, in the page cache unless noted; the targets of #6.
 | DSD-to-PCM conversion, stereo, 176.4 kHz, default 40 kHz filter, one core | at least 100x real time | **298x** (scarletbook-pcm 0.5.3, #84; sacdfs 0.1's own converter: 308x) | 273x | met |
 | The same with the wide (80 kHz) filter | at least 100x real time | **210x** (0.1: 149x) | 190x | met |
 | `ls -l`, `stat`, reading tags | no decoding or conversion | `stat` of all 186 files: 13 ms. WAV header and tags: no read of the image. A DSF file's header read decodes the track's first frames (222 KB of the image per file, [why](design.md#read-ahead)) | | met for WAV; DSF headers decode |
-| Memory | bounded by `--cache-mb` | peak resident memory **169 to 356 MiB** with the default 256 MiB cache, during 4 players and a tagger | 169 to 356 MiB | met |
+| Memory | bounded by `--cache-mb` | peak resident memory **169 to 356 MiB** with the 256 MiB cache that was then the default (now 32 MiB), during 4 players and a tagger | 169 to 356 MiB | met |
 | 4 players and a tagger walking the library | no read over 50 ms | worst read **36.2 ms**, 99th percentile 0.24 to 3.2 ms; the tagger's worst file 26.9 ms | worst 23.6 ms | met |
 
 - The cold-seek means include a few slow seeks (up to 5.8 ms, in three of the six rounds); the
@@ -424,7 +424,7 @@ cache, output to a RAM disk, under the benchmark lock): `cp` of an area out of a
 scarletbook 0.5.9's `bench dsf`, wall seconds, medians of alternating rounds (range). 0.5.0 and 0.6.0
 are the release binaries; this change is built with the same compiler (rustc 1.99.1). Peak RSS of
 sacdfs in MiB, median of the runs (one run each of 0.6.0 and this change peaked at 56 and 54 MiB).
-The 1.24× in #270 was another disc, which is no longer in the lab; these two discs measured 1.11× and
+The 1.24× in #270 was another disc, which is no longer available; these two discs measured 1.11× and
 1.15× with 0.6.0.
 
 | Area | Threads | Rounds | Library | 0.5.0 | 0.6.0 | This change | Against the library: 0.6.0 → this change | Peak RSS, 0.6.0 → this change |
@@ -1940,12 +1940,12 @@ player starting a track wait or stall clearly longer than base did, on a CPU abo
   player opened its track 2 s late (#456, round 5). The job summary has the table.
 - **How the margins were chosen:** a build compared with itself (the pull request that added the
   gate changes no code, so its runs compare identical binaries) on GitHub's runners three times,
-  and on a lab host's E-cores. The playing file's worst read varied most in the Zidoo-like
+  and on a test host's E-cores. The playing file's worst read varied most in the Zidoo-like
   scenarios: 0.37 to 1.8 s for the same build, in two clusters around 0.6 and 1.5 s, and its
   median over 5 rounds was 0.65 s in one run and 1.4 s in another. Comparing medians with any
   margin under about 0.8 s would have failed that build against itself; against base's worst,
   no scenario came within 250 ms of failing either way. The re-reads took 128 to 255 ms on one
-  runner (the quota there was 9 % of a faster CPU) and 71 to 89 ms on the lab host, and the medians
+  runner (the quota there was 9 % of a faster CPU) and 71 to 89 ms on the test host, and the medians
   stayed 50 ms or more below the limit; the audio held after 5 s stayed within 0.25 s.
 - **What it catches:** with the #512 fix as base and the build before it as head (the start run
   to the end beside the re-reads), on the synthetic disc at 0.39 of an E-core, 5 rounds: the

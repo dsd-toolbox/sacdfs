@@ -217,7 +217,7 @@ Run on the v0.6.0-rc.1 release binary and the published `0.6.0-rc.1` image; 0.5.
   - RF64: one WAV of 4.07 GiB at `--pcm-rate 352800` has an RF64 header, reads at 4 GiB + 12,345 and hashes identically to the server's (one file over 4 GiB; 0.4.1-rc.1 used two larger ones).
   - A non-445 port works with `/TCPPORT` (18445 and 18446, one at a time).
   - Speed: the whole-share copy ran at about 15 MB/s here, against 65.8 MB/s on 0.4.1-rc.1, in an environment that was slower in general. A same-VM control (one 4.1 GiB DST disc, `/MT:1`) shows no version difference: rc.1 241 s and 267 s, 0.4.1 247 s, 0.5.0 256 s, with identical reads (33,515). So the slowness is the test VM (user-mode network), not 0.6.0-rc.1.
-  - Not run: read-only write attempts, restart with a held handle, Explorer's large-icon view in a real window, non-ASCII CJK names, library changes. The 0.5.0 whole-share baseline was skipped on instruction.
+  - Not run: read-only write attempts, restart with a held handle, Explorer's large-icon view in a real window, non-ASCII CJK names, library changes. The 0.5.0 whole-share baseline was not run.
 - **Not run on 0.6.0-rc.1:** Roon and Plex at scale, foobar2000, JRiver and the Tier 2 tools.
 
 ## 0.5.0-rc.1 checks
@@ -259,7 +259,7 @@ are the only client results on rc.3. The table above keeps each client's last fu
   12 and Ubuntu 26.04 pass all 22. Ubuntu 24.04 passes 21; `stat` sizes over SMB fail for 4 files with
   non-ASCII names, the known problem.
 - **Navidrome, Lyrion and MPD,** `dsf,wav`: 186 files and 7 albums each, matching rc.1.
-- **Jellyfin: not verified on rc.3.** The test harness never created the library, so the run says
+- **Jellyfin: not verified on rc.3.** The test never created the library, so the run says
   nothing about sacdfs. It was re-run on the 0.4.1 release instead and matched; see [Jellyfin](#jellyfin).
 - **Roon and Plex:** their test deployments run the rc.3 image and the share lists the library. No
   player was driven on rc.3.
@@ -397,7 +397,7 @@ times; see [restarts and rescans](#restarts-and-rescans).
 
 ## Jellyfin
 
-**0.4.1** (release binary, generic x86-64; same image 12.4.0, 2 CPUs, same 5 images): two fresh scans per format on a quiet host gave the same counts, albums, art and bytes served as 0.4.0-rc.2. 93 of 93 with `dsf` and 186 of 186 with `dsf,wav`; 7 albums, each multichannel area its own "… (Multichannel)" album; 6 of 7 with art. The first scan read 17.9 MiB with `dsf` and 648.5 MiB with `dsf,wav`. sacdfs peaked at 30 MiB RSS with `dsf` and 52 MiB with `dsf,wav`, with no errors or warnings in its log. Scans took 43 to 47 s with `dsf` and 45 to 53 s with `dsf,wav`. A 5.1 DST track and a stereo track transcoded to MP3 for their full length; a transcode started at 60 % sent its first bytes in under 10 ms, and a direct read of a file's first 4 MiB took 4 to 17 ms. LUFS normalisation was not re-measured. The earlier "0 albums" runs were a race in the test script: it added the library while Jellyfin's own startup scan ran, and that scan dropped the refresh. The script now waits for Jellyfin to be idle, adds the library, then starts the scan itself.
+**0.4.1** (release binary, generic x86-64; same image 12.4.0, 2 CPUs, same 5 images): two fresh scans per format on a quiet host gave the same counts, albums, art and bytes served as 0.4.0-rc.2. 93 of 93 with `dsf` and 186 of 186 with `dsf,wav`; 7 albums, each multichannel area its own "… (Multichannel)" album; 6 of 7 with art. The first scan read 17.9 MiB with `dsf` and 648.5 MiB with `dsf,wav`. sacdfs peaked at 30 MiB RSS with `dsf` and 52 MiB with `dsf,wav`, with no errors or warnings in its log. Scans took 43 to 47 s with `dsf` and 45 to 53 s with `dsf,wav`. A 5.1 DST track and a stereo track transcoded to MP3 for their full length; a transcode started at 60 % sent its first bytes in under 10 ms, and a direct read of a file's first 4 MiB took 4 to 17 ms. LUFS normalisation was not re-measured. The earlier "0 albums" runs were a race in the test setup: it added the library while Jellyfin's own startup scan ran, and that scan dropped the refresh. The script now waits for Jellyfin to be idle, adds the library, then starts the scan itself.
 
 **0.4.1-rc.1:** same image (12.4.0), 93 of 93 with `dsf`, 186 of 186 with `dsf,wav`, 7 albums with distinct names (2 "… (Multichannel)"), art for 5 or 6 of 7 (it fetches online art for some); first scan on a quiet host 52.5 s on both 0.4.0 and rc.1 (one run each); the LUFS task 508 s on rc.1 against 478 s on 0.4.0 (+6 %, one run each, 39.6 and 39.8 GiB served). Twice, 0.4.0 was the first Jellyfin start of a run and reported 0 albums after 8 s while sacdfs saw no reads; the same binary worked on its next run, so this is taken as a race in the test script, not a sacdfs result.
 
@@ -568,7 +568,7 @@ authentication, sacdfs 0.2.0-rc.1, `dsf,wav`, `--flatten`, 93 DSF + 93 WAV (54.9
 - Read-only: create, write, rename, move, delete and attribute changes fail in under 50 ms; two (delete folder, set read-only) report "an unexpected network error" instead of access denied.
 - RF64: two WAV files of 8.49 GB and 6.15 GB at `--pcm-rate 352800` read, seek past 4 GiB and hash identically to the server's.
 - Restart: a handle open during a sacdfs restart fails; the mapping works again without remounting.
-- Windows can use another SMB port: `net use S: \\host\sacd /user:... /TCPPORT:18445` worked on this build (one port per server name). The deployment guide said Windows can only use 445; that is wrong for this build and is corrected there.
+- Windows can use another SMB port: `net use S: \\host\sacd /user:... /TCPPORT:18445` worked on this build (one port per server name).
 
 Not checked: Explorer's large-icon view in a real window, a real audio output, Japanese, Chinese or Korean names, library changes, an output-version change.
 

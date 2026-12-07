@@ -1982,7 +1982,7 @@ What clients did when the container restarted (about 8 s):
 **After an upgrade (a new image, or a restart), a macOS client has to mount the share again.** That is
 the documented answer to [#204](https://github.com/dsd-toolbox/sacdfs/issues/204), not a bug that a setting
 is known to fix: the cause is in the macOS client's own reconnect, and no server setting tried here
-changes it (macOS itself was not re-tested for this; there is no lab Mac, and the VM results above are
+changes it (macOS itself was not re-tested for this; the VM results above are
 the only ones). Linux and Windows clients carry on by themselves, so nothing else is needed. What's
 known about the shipped Samba configuration:
 

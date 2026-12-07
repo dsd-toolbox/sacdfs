@@ -5,8 +5,7 @@
 This starts sacdfs in a container on a Linux computer. It shares your SACD discs over SMB and
 NFS, so any player on your network can see them as DSF and WAV files. About 10 minutes.
 
-Checked on sacdfs 0.6.0 with rootful Podman and with Docker on Fedora 45. Steps marked
-*(untested)* were not run on 0.6.0. Steps 1 to 3 and the check were run again on 0.6.1 with rootless
+Checked on sacdfs 0.6.0 with rootful Podman and with Docker on Fedora 45. Steps 1 to 3 and the check were run again on 0.6.1 with rootless
 Podman (SMB only); step 4 was not. See [Details](#details).
 
 ## What you need
@@ -170,6 +169,8 @@ options. On SELinux hosts, uncomment `label=disable`.
 
 <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
 ```sh
+curl -fLO https://raw.githubusercontent.com/dsd-toolbox/sacdfs/main/deploy/nas-compose.yaml
+# edit the marked line (the path of your images), then:
 docker compose -f nas-compose.yaml up -d      # or: sudo podman compose -f nas-compose.yaml up -d
 docker compose -f nas-compose.yaml ps         # healthy, within a minute
 ```

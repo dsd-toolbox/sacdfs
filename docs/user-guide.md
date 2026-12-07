@@ -366,8 +366,8 @@ mount twice: one mount for them, one with WAV files for players.
 **MPD, moOde, Volumio and Jellyfin.** Use `--format dsf` for any mount that MPD (which moOde
 and Volumio run) or Jellyfin scans. Jellyfin's ffprobe reads 5 MB of each stereo WAV and 12 to
 14 MB of each 5.1 WAV (a first scan 27 to 58 % slower); for MPD: MPD plays DSF natively. Its first database scan probes about 5 MB of every WAV
-file through FFmpeg, so every WAV file is converted for that probe: in a test of 93 tracks the
-first scan took about 9 s with `dsf,wav` and 0.6 s with `dsf` (about 15 times as long), and
+file through FFmpeg, so every WAV file is converted for that probe: in a test the
+first scan took 0.34 s for 93 files with `dsf` and 3.6 s with `dsf,wav` (about 10 times as long), and
 a library of 1,000 discs would cost about an hour of CPU. The same happens after any MPD
 database rebuild. Incremental `mpc update` reads nothing. If a player needs WAV files, mount
 twice as above. Jellyfin's LUFS normalisation and Plex's nightly deep analysis read every
@@ -608,10 +608,10 @@ sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --ac
   releases read, the time and CPU seconds), and at the end `acoustid: N queued, N fingerprinted,
   N skipped, N left for another day; N tracks, N requests; N CPU seconds`.
 
-Not yet: fingerprinting inside a mount (with `--musicbrainz`), which waits for a soak of 300 discs or
-more ([#296](https://github.com/dsd-toolbox/sacdfs/issues/296)). This step was tested with synthetic
-discs, a stand-in for `fpcalc` and recorded answers, and the real `fpcalc` on synthetic audio; it
-has not yet been run against AcoustID with an application key or on real discs.
+This step was tested with synthetic discs, a stand-in for `fpcalc` and recorded answers, and the
+real `fpcalc` on synthetic audio; it has not yet been run against AcoustID with an application key
+or on real discs. To fingerprint inside a mount, see
+[`--musicbrainz=acoustid`](#in-the-background---musicbrainz).
 
 ### In the background: `--musicbrainz`
 
@@ -678,7 +678,7 @@ to mount it.
 
 The upsampled view is in 0.10.0 and later; the 0.9.1 image does not have it.
 
-**Platforms.** Linux x86_64 (0.10.0 and later). macOS, `sacdfs-nfs`, Apple Silicon and Intel: the same options, built in since the version after 0.10.x, not yet tested on a Mac. Windows (`sacdfs-win.exe`): not available, and `--upsample` is refused at start. Linux aarch64: not available.
+**Platforms.** Linux x86_64 (0.10.0 and later). macOS, `sacdfs-nfs`, Apple Silicon and Intel: the same options, built in since 0.10.2, not yet tested on a Mac. Windows (`sacdfs-win.exe`): not available, and `--upsample` is refused at start. Linux aarch64: not available.
 
 For a DAC or a listener who prefers DSD128 or DSD256 to DSD64, sacdfs can show each disc's stereo
 area also as DSD128 and DSD256 files, made from the disc's DSD64 by the
@@ -698,10 +698,9 @@ is given up when another client waits for the turn and nobody has read from it f
 30 seconds without a read otherwise: nothing partial is kept. A conversion that has been read from in the last 5 seconds is not given up
 for another client's: that client's read waits for its turn, for at most `--upsample-wait` seconds, and then fails with an I/O error and a line in the log. A conversion that is not far enough along when a read needs it makes the read wait in the same way.
 
-**How long it takes depends on your CPU, and this version does not say how long.** A conversion keeps a
-core busy; `--upsample-renders` sets how many run at once (default 1). The speeds are not measured for
-this release's documentation yet: when they are, each figure will come with its CPU and how it was
-measured. Until then, try one album before relying on it, and watch for waits in the log.
+**How long it takes depends on your CPU.** A conversion keeps a core busy; `--upsample-renders`
+sets how many run at once (default 1). Try one album before relying on it, and watch for waits in
+the log.
 
 **The level.** With the converter's default gain of -6 dB, DSD input comes out 6 dB lower than it went
 in. The default leaves 6 dB of headroom, so that legal input is not limited (from the
@@ -716,7 +715,7 @@ sacdfs runs as; sacdfs refuses to start (and says why) if it does not, if it is 
 inside the mount point, or if there is not the room. Nothing in it is read from or written through a link, and
 nothing that is not sacdfs's own is touched.
 
-**What it does not do (yet).** Linux on x86-64 only (the converter's platform in this release); stereo
+**What it does not do (yet).** It is for Linux x86_64 and macOS only (see Platforms above); stereo
 and DSF only; with `--tags`, a change of a tags file shows in the view after a remount, not at once.
 
 ## Sidecar files: art, scans, playlists
@@ -970,12 +969,6 @@ the `NO-MATCH` and `DIFFERENT` rows come last, after the gapless chains are chec
 
 **Exit status:** 0 when every DSF and DFF file is IDENTICAL, 2 when any is not, 1 when the
 check couldn't run or didn't finish.
-
-> **On 0.4.0 and earlier, don't delete on the exit status alone.** Tested on the 0.4.0 release: an
-> extract that made the check panic left no row in the report, and the exit status was 0 (#196).
-> The recipe below, which lists files by their IDENTICAL row, is the safe way on every version:
-> a file with no row isn't listed. On those versions, also check that the report has one row per
-> file.
 
 **A report under its own name is a finished one.** A file that can't be checked, for any reason,
 gets an ERROR row. While a run is under way its rows go to `FILE.partial`, and `FILE` appears only

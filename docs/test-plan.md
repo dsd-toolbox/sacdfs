@@ -239,10 +239,8 @@ Run on the release they describe, following the docs as written, in a clean envi
   on an x86-64 host with `qemu-user` binfmt, `podman run --platform linux/arm64` can start the
   arm64 image for a smoke test of SMB.
 - **crates.io:** `cargo install --locked sacdfs` in a clean container; confirm the published
-  version and its source. The release workflow publishes every final version (0.4.0 was
-  published by hand, 0.4.1 to 0.7.2 by the workflow).
-- **TrueNAS catalog: not submitted:** the owner's issue is pending the VM test. Nothing is sent to the
-  catalog (truenas/apps) for any release by this project's steps or agents; the owner raises the issue.
+  version and its source. The release workflow publishes every final version.
+- **TrueNAS catalog:** nothing is sent to the catalog (truenas/apps) for any release; its copy of the app is updated there and can trail a release.
   The catalog app is not re-run here, and no page may say the catalog carries the current release.
 - **Public pages:** the README, the DSD Toolbox listing, the organisation profile and the repository
   description say what this release adds: the README part is checked by the check "release pages" (required once the
@@ -935,7 +933,7 @@ still steps by itself. The soak CI job (20 minutes) wasn't re-run on this change
 The view (`--upsample`) is gated twice, with two referees that answer different questions. Both gates
 carry a control that must fail; a gate that cannot fail proves nothing.
 
-**In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the lab's hosts).** The referee is
+**In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute on the test hosts).** The referee is
 `dhat`, which counts every live byte of the process.
 
 - The gate file is fixed by its hash: sha256 `3c39ceaf8a9b83ba77781cd0cc848f3ef54528579502b029961f07d79f4c4fb8`.
@@ -970,14 +968,14 @@ carry a control that must fail; a gate that cannot fail proves nothing.
   version of this gate showed a rise of 672 bytes mid-run under that load (cause not found; hypothesis: the
   pools above). Nothing here is claimed for other hosts or other loads.
 
-**On the daemon, by the lab (RssAnon of the sacdfs process; not exact).** The rule, fixed before a run:
+**On the daemon (RssAnon of the sacdfs process; not exact).** The rule, fixed before a run:
 calibration of 3 runs (a warm-up of 60 cycles, then 20 measured), a margin of the larger of 3 times the largest
 spread and 64 KiB, and both the spread and the first-to-last drift within it. Its controls: a process that
 leaks 0 KiB per cycle passes, and one that leaks 64 KiB per cycle must fail. The warm-up must cover the idle
 release (about 70 MB, 40 to 75 s after the last render read). An earlier candidate passed this gate
 (5.93 MB anonymous, drift 20 KiB, margins from spreads of 40, 20 and 20 KiB).
 
-**On the candidate with the reused read buffer (rc4), measured by the lab on its AMD Ryzen 9 3950X,
+**On the candidate with the reused read buffer (rc4), measured on an AMD Ryzen 9 3950X,
 28 and 29 November:** the RssAnon gate could not be proven on this head (its positive control passed in two
 attempts; one unexplained whole-MiB step per calibration run); the evidence is the 20- and 60-minute soaks
 (drift 0 over 20,150 conversions) and the in-process heap gate. The soaks: anonymous memory of the daemon, read
@@ -988,7 +986,7 @@ unexplained steps: one step of exactly 1,024 KiB (attempt 1, at cycle 5 of 20) a
 unchanged; their cause is not identified. A leak of 64 KiB per cycle would sit below the margin those steps
 set, so the gate as built cannot see it; a leak per conversion is what the 60-minute soak is the stronger
 instrument for. A better gate (a calibration that explains or excludes the step) is a follow-up, not a
-condition of this release. The view's memory use is measured in the lab, not claimed.
+condition of this release. The view's memory use is measured, not claimed.
 
 Not yet in either gate: the bytes-at-exit check on the released binary, LeakSanitizer and Valgrind
 cross-checks, and the `upsample_read` fuzz run under a memory limit.

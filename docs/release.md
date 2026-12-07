@@ -19,18 +19,17 @@ never moved.
    [macOS](install/macos.md), [TrueNAS](install/truenas-scale.md), [store apps](install/store-apps.md))
    on the candidate, or write down in the release notes which were not walked. Each guide's
    "checked with" line is changed only to a version it was walked on, and a guide not walked is
-   listed as "not walked on X.Y.Z" in the notes, so nothing goes stale unseen.
+   listed as "not walked on X.Y.Z" in the notes.
 3. **Dry run:** Actions, "release", "Run workflow" on `main` (or
    `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main`). It builds and tests every
    archive, package and the image, runs the container share test, and publishes nothing; its summary
    lists the assets and checksums a tag would publish. Pull requests that change the release
    files run it too.
    Run it for every release, on the `main` commit that will be tagged and before the final
-   tag, whoever cuts the release. The lab CI does not build or test Windows or macOS, so this
-   run is the only check of the Windows zip and of both macOS archives before the tag. Confirm
-   those jobs are green, then write the run link and result on the release item. A red Windows
-   or macOS job blocks the tag. Nothing in the lab reaches GitHub's runners for a branch, so
-   the release owner starts this run by hand.
+   tag, whoever cuts the release. It builds and tests the Windows zip and both macOS archives,
+   which a pull request builds only when platform-specific code changes, so this run is the
+   check of them before the tag. Confirm those jobs are green and note the run link and result
+   in the release notes. A red Windows or macOS job blocks the tag.
 4. **Release pull request:** bump `version` in `Cargo.toml` (and `Cargo.lock`, with
    `cargo update -p sacdfs --offline`), and rename `## [Unreleased]` in CHANGELOG.md to
    `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. That section
@@ -73,9 +72,8 @@ never moved.
    archive's copy of `nas-compose.yaml` names the tag only. `scripts/check-version-drift.py` compares
    all three files with the published image index once the release exists, so main is red in docs-check
    from the publication until this commit, by design: a missing pin shows.
-   **TrueNAS catalog: not submitted.** Nothing is sent to the TrueNAS catalog (truenas/apps) by this
-   project's release steps or agents: no pull request, issue or comment. When a release should reach the
-   catalog, the owner alone raises an issue there. Keep the catalog files in this repository
+   **TrueNAS catalog.** The release steps send nothing to the TrueNAS catalog
+   (truenas/apps); its copy of the app is updated there, by the catalog's own update pull requests. Keep the catalog files in this repository
    (`deploy/truenas/`) current (the tag and the digest of the image index above, and `app_version`);
    `version` in `app.yaml` stays as it is, the catalog numbers its own. The catalog may be read.
 8. **Roll-up:** update [RELEASES.md](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/RELEASES.md)
@@ -134,21 +132,6 @@ crates.io trusted publishing (`rust-lang/crates-io-auth-action`, no stored token
 holds only what `cargo install` and `cargo build` need (`include` in Cargo.toml): check
 with `cargo package --list` when adding files that the build reads. Pre-releases are not
 published to crates.io.
-
-## The first publish, once, by the maintainer
-
-Trusted publishing can only be set up on a
-crate that already exists on crates.io, so sacdfs 0.4.0 is published by hand:
-
-1. Tag v0.4.0 as above and let the release workflow finish. Its `crates-publish` job fails,
-   saying sacdfs is not on crates.io yet; that is expected.
-2. From a clean checkout of the tag: `cargo publish --locked`, with a crates.io token
-   (scope `publish-new`, short expiry), entered with `cargo login` or `CARGO_REGISTRY_TOKEN`.
-   Revoke the token afterwards.
-3. On crates.io, the crate's Settings, "Trusted Publishing": add GitHub, repository
-   `dsd-toolbox/sacdfs`, workflow `release.yml`, no environment.
-4. Re-run the failed `crates-publish` job: it finds 0.4.0 on crates.io and succeeds without
-   publishing. From 0.4.1 on, the job publishes by itself.
 
 <!-- docs-audit:begin -->
 ## After the release: run the docs audit

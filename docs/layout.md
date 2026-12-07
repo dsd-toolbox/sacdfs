@@ -55,9 +55,7 @@ of the collapsed folders all show in the one that is kept, next to `Stereo`.
 ## The upsampled view (`--upsample`)
 
 With `--upsample dsd128` or `dsd256` (or both), each image's first stereo area also appears as
-`Stereo [DSD128]` and/or `Stereo [DSD256]`, next to `Stereo` and `Multichannel`:
-
-In an image's folder, the areas are:
+`Stereo [DSD128]` and/or `Stereo [DSD256]`. In an image's folder, the areas are:
 
 - `Stereo`: `01 - Title.dsf`, `01 - Title.wav`, and so on;
 - `Stereo [DSD128]`: `01 - Title.dsf`, and so on (with `dsd128`);

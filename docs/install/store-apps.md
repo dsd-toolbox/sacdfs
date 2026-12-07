@@ -7,8 +7,8 @@ the repository. The TrueNAS app is listed in the community train of the TrueNAS 
 (since 2026-11-18): install it from Apps, Discover Apps, as in the
 [TrueNAS SCALE guide](truenas-scale.md#install-from-the-apps-screen).
 
-The Unraid template isn't
-listed yet. This page says what is in the repository, how to use the Unraid template today,
+The Unraid template is not
+listed. This page says what is in the repository, how to use the Unraid template today,
 and what was checked where.
 
 The Compose file, the Unraid template and the TrueNAS app name the 0.10.2 image by its tag; the digest
@@ -177,15 +177,12 @@ The catalog tooling and a TrueNAS install were last run on 0.6.4 (catalog `main`
   Unraid's own validate and scan on `ca.unraid.net/submit` has not been run: it needs a maintainer's
   account.
 
-## Before a store listing
+## Before an Unraid listing
 
-Submission is the maintainer's step and is not done. The repository is ready for it: icon, template,
-`ca_profile.xml` (the repository profile Community Applications requires in the root), and the
-catalog app directory. Still needed from outside: an Unraid forum account and support thread, and
-a pull request to the TrueNAS apps repository (and an issue there first, as their template asks). In that pull request the
-catalog's tooling sets `date_added`, and the reviewers upload the icon and fill the CDN and
-`apps.truenas.com` addresses that `app.yaml` already names (they don't answer yet). The
-generated notes list the app's user as "unknown", because it runs as root.
+The Unraid template is not listed in Community Applications. The repository is ready for it: icon,
+template and `ca_profile.xml` (the repository profile Community Applications requires in the
+root). Still needed from outside: an Unraid forum account and a support thread. The TrueNAS app
+is already listed, as the top of this page says.
 
 ## See also
 

@@ -75,10 +75,10 @@ From 0.10.0, sacdfs can show each disc's stereo area also as DSD128 and DSD256. 
 files next to the DSD64 ones. They are made from the disc's DSD64 by the
 [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) converter the first time a file's
 audio is read, and kept in a cache folder; browsing, `stat` and reading headers and tags never
-convert. It is off unless you ask for it. In this version it is for Linux on x86-64, stereo discs and
-DSF files only. How to use it, the cache and its options are in the
+convert. It is off unless you ask for it. In this version it is for Linux x86-64 and macOS (from 0.10.2), stereo discs
+and DSF files only. How to use it, the cache and its options are in the
 [user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample); its memory use was
-measured in the lab on Linux x86-64 ([test plan](docs/test-plan.md#memory-of-the-upsampled-view)).
+measured on Linux x86-64 ([test plan](docs/test-plan.md#memory-of-the-upsampled-view)).
 
 ## Documentation
 
