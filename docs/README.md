@@ -19,8 +19,9 @@ user guide.
 
 ## Use
 
-- [User guide](user-guide.md): tags, MusicBrainz lookup, sidecar files, mounting at boot,
-  `sacdfs verify`, troubleshooting
+- [User guide](user-guide.md): mounting, formats, sidecar files, mounting at boot, troubleshooting
+- [Tags and MusicBrainz lookup](tags.md): your own tags, `sacdfs tags`, `--musicbrainz`, AcoustID
+- [Before you delete extracts](verify.md): `sacdfs verify`
 - [Clients](clients.md): players and music servers tested, with their settings
 - [Deployment reference](deployment.md): containers, shares, memory limits, every setting and why
 - [Troubleshooting the container](troubleshooting.md): the log lines it prints and what to do about each
@@ -39,6 +40,7 @@ user guide.
 - [Release quality comparison](quality/README.md): the WAV view measured against the previous release, by version
 - [Development](development.md): build and test, leak hunting, memory profiling, skipped and real-disc tests
 - [Icon](assets/README.md): the sacdfs icon and its files
+- [Engineering notes](notes/README.md): the project's records, such as the client test log and trace replay
 
 ## Project
 

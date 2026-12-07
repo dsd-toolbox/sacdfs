@@ -158,7 +158,7 @@ or move it as a file: `podman save sacdfs | gzip > sacdfs.tar.gz`, then
 
 The image doesn't carry Chromaprint's `fpcalc`, which `sacdfs tags fetch --acoustid` needs (a
 lookup by audio fingerprint, run by hand or from cron, never by the mount; see the
-[user guide](user-guide.md#by-audio-fingerprint---acoustid)). *Why:* Fedora's `chromaprint-tools`
+[tags page](tags.md#by-audio-fingerprint---acoustid)). *Why:* Fedora's `chromaprint-tools`
 needs FFmpeg's libraries, which bring LLVM and Mesa with them: installed in the runtime stage, it
 took an image of this branch from about 409 MB to 800 MB (checked with `podman build`; the
 `fpcalc` in it fingerprinted PCM from standard input). That doubles every pull for a last-resort
@@ -345,8 +345,8 @@ All settings are environment variables.
 | `SACDFS_PCM_GAIN` | (0) | `--pcm-gain` in dB, -60 to +24 |
 | `SACDFS_FLATTEN` | `0` | `1` for `--flatten` |
 | `SACDFS_MC_ALBUM_SUFFIX` | `1` | `0` for `--no-multichannel-album-suffix`: leave the album tag of the multichannel files as the disc has it, without ` (Multichannel)` (see [the client notes](#multichannel-copies-and-music-servers)) |
-| `SACDFS_TAGS` | (none) | `--tags`: the tags directory inside the container, for example `/tags` (mount a host directory there; read-only is enough unless `SACDFS_MUSICBRAINZ` is on); see the [user guide](user-guide.md#your-own-tags---tags) |
-| `SACDFS_MUSICBRAINZ` | `0` | `1` for `--musicbrainz`: look up discs without track titles, album or artist on MusicBrainz in the background, and write what matches to `SACDFS_TAGS`, which must then be mounted read-write. The container needs outbound HTTPS to musicbrainz.org. Off by default; see the [user guide](user-guide.md#in-the-background---musicbrainz) for what is sent |
+| `SACDFS_TAGS` | (none) | `--tags`: the tags directory inside the container, for example `/tags` (mount a host directory there; read-only is enough unless `SACDFS_MUSICBRAINZ` is on); see the [tags page](tags.md#your-own-tags---tags) |
+| `SACDFS_MUSICBRAINZ` | `0` | `1` for `--musicbrainz`: look up discs without track titles, album or artist on MusicBrainz in the background, and write what matches to `SACDFS_TAGS`, which must then be mounted read-write. The container needs outbound HTTPS to musicbrainz.org. Off by default; see the [tags page](tags.md#in-the-background---musicbrainz) for what is sent |
 | `SACDFS_LOOKUP_NAME` | `0` | with `SACDFS_MUSICBRAINZ=1`: `1` for `--musicbrainz=name` (also search by album and artist) |
 | `SACDFS_LOOKUP_DURATIONS` | `0` | with `SACDFS_MUSICBRAINZ=1`: `1` for `--musicbrainz=durations` (also ask by the tracks' start times) |
 | `SACDFS_SIDECARS` | (`default`) | `--sidecars`: which folder art, scans and playlists are passed through next to the images, for example `default,cue` or `none` ([user guide](user-guide.md#sidecar-files-art-scans-playlists)) |
