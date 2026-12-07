@@ -6,7 +6,7 @@ This shows your SACD images as a drive letter of DSF and WAV files on a Windows 
 player on that PC can open. About 10 minutes. To play the discs from a NAS instead, install
 sacdfs on the NAS ([install guide](README.md)) and open its share from Windows.
 
-Checked with the 0.7.0 release candidates' zips, following these steps as a standard
+**Last walked through with the 0.7.2 zip (steps 1 to 7); not re-walked on 0.10.x** (status of 7 Dec 2026, version 0.10.2). The steps may have drifted since. Checked with the 0.7.0 release candidates' zips, following these steps as a standard
 (non-administrator) user, on Windows 11 25H2 in a VM (x64), not on physical hardware, with WinFsp
 2.1; the 0.7.2 zip with WinFsp 2.2.26323, as winget installs it, on the same Windows 11 25H2 VM
 (standard user, the UAC password prompt answered); Windows 10 22H2 and the service, logon task and NAS steps were last checked with 0.6.5. See

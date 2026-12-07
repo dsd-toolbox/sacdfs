@@ -133,6 +133,8 @@ Unraid.
 
 ## Checked with the stores' own tooling
 
+The catalog tooling and a TrueNAS install were last run on 0.6.4 (catalog `main` of 2026-11-09 for the tooling); not re-run on 0.10.x (status of 7 Dec 2026, version 0.10.2).
+
 - **TrueNAS apps catalog**, current `main` (cloned 2026-11-09), with the app copied to
   `ix-dev/community/sacdfs`: `ci.py --render-only` renders both test value sets
   (`basic-values.yaml`, `auth-values.yaml`) and `docker compose config` parses the result;
