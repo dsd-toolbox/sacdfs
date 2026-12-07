@@ -6,6 +6,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-07
+
 ### Documentation
 
 - Install guides: Windows, macOS, TrueNAS and the store entries say plainly that they were not walked since the version they name; the release steps now list which guides were walked on each release (#219).
@@ -2404,7 +2406,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...HEAD
+[0.10.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0
