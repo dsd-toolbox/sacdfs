@@ -44,8 +44,8 @@ Only the download is on [the shared NAS page](nas-binary.md); every other step i
    <!-- docs-run: skip="copies into QNAP's own volume path, which the docs-run container does not have" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz\ncp sacdfs-{version}-x86_64-linux/sacdfs sacdfs-{version}-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/'
-   tar -xzf sacdfs-0.10.2-x86_64-linux.tar.gz
-   cp sacdfs-0.10.2-x86_64-linux/sacdfs sacdfs-0.10.2-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/
+   tar -xzf sacdfs-0.10.3-x86_64-linux.tar.gz
+   cp sacdfs-0.10.3-x86_64-linux/sacdfs sacdfs-0.10.3-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/
    # /facts
    /share/CACHEDEV1_DATA/.sacdfs/sacdfs --version
    ```
