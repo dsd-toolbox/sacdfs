@@ -6,7 +6,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.10.2] - 2026-12-06
+## [0.10.2] - 2026-12-07
 
 ### Added
 
