@@ -6,7 +6,7 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 
 A custom app pasted in as YAML is the alternative, for settings the catalog form doesn't have.
 
-The catalog app was checked on 0.7.0 on TrueNAS SCALE 25.10.8, in a VM, through the API calls behind the Apps screen rather than the web screens; the YAML on 0.6.3. See [Details](#what-was-checked).
+**Last walked through on 0.7.0; not re-walked on 0.10.x** (status of 7 Dec 2026, version 0.10.2). The catalog app was checked on 0.7.0 on TrueNAS SCALE 25.10.8, in a VM, through the API calls behind the Apps screen rather than the web screens; the YAML on 0.6.3. See [Details](#what-was-checked).
 
 **Not walked since 0.7.0** (checked on 7 Dec 2026): the catalog app and the YAML have not been run on TrueNAS since 0.7.0, and the catalog version has not been looked up again. Read the line above as the last time, not as a check of the current release.
 

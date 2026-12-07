@@ -133,7 +133,7 @@ Unraid.
 
 ## Checked with the stores' own tooling
 
-Last run on 2026-11-09 against the catalog's `main` of that day (0.7.0 and later releases not re-run since); not re-run on 7 Dec 2026.
+The catalog tooling and a TrueNAS install were last run on 0.6.4 (catalog `main` of 2026-11-09 for the tooling); not re-run on 0.10.x (status of 7 Dec 2026, version 0.10.2).
 
 - **TrueNAS apps catalog**, current `main` (cloned 2026-11-09), with the app copied to
   `ix-dev/community/sacdfs`: `ci.py --render-only` renders both test value sets

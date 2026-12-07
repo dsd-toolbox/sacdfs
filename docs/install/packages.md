@@ -152,6 +152,11 @@ removes it too.
 
 ## Debian and Ubuntu: apt repository (updates through apt)
 
+**Not published yet.** No release has made this repository so far (0.10.2 was to be the first; its
+signing key was not ready, so the release job published nothing). Until a release note says it
+is there, the addresses below answer "not found": install the `.deb` from the section above.
+What follows describes how it will work.
+
 The same `.deb` packages come from a signed apt repository on GitHub Pages, so `apt upgrade`
 brings each new release. It has one suite, `stable`, for Debian 12 and 13 and Ubuntu 22.04 and
 24.04 (amd64 and arm64): the package is the same on all of them. Older versions stay in the
@@ -190,7 +195,7 @@ a key file, `gpg --show-keys /etc/apt/keyrings/sacdfs-archive-keyring.asc` print
 fingerprint, which must be this one (the release job refuses to sign with any other key):
 
 ```text
-UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET
+(not set yet: the fingerprint is stated here when the key is made, before the first release that publishes the repository)
 ```
 
 **Rotation and loss.** The key is replaced before it expires (every three years), or at once if

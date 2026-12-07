@@ -10,6 +10,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - Install guides: Windows, macOS, TrueNAS and the store entries say plainly that they were not walked since the version they name; the release steps now list which guides were walked on each release (#219).
 
+### Fixed
+
+- `docs/install/packages.md` says that the apt repository is not published yet. 0.10.2 announced it, but its signing key did not exist, so the release job published nothing and the guide showed `UNSET` where the key's fingerprint belongs. Refs #74.
+
 ## [0.10.2] - 2026-12-07
 
 ### Added

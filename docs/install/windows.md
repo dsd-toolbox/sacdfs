@@ -6,10 +6,12 @@ This shows your SACD images as a drive letter of DSF and WAV files on a Windows 
 player on that PC can open. About 10 minutes. To play the discs from a NAS instead, install
 sacdfs on the NAS ([install guide](README.md)) and open its share from Windows.
 
-Checked with the 0.7.0 release candidates' zips, following these steps as a standard
-(non-administrator) user, on Windows 11 25H2 in a VM (x64), not on physical hardware, with WinFsp
-2.1; the 0.7.2 zip with WinFsp 2.2.26323, as winget installs it, on the same Windows 11 25H2 VM
-(standard user, the UAC password prompt answered); Windows 10 22H2 and the service, logon task and NAS steps were last checked with 0.6.5. See
+**Walked on 7 Dec 2026 with the 0.10.2 zip** (Windows 11 build 26300, x64, a standard user, WinFsp 2.2.26323
+already installed). Steps 2 to 6 worked as written, and so did the launcher, `sacdfs-all` as SYSTEM, a
+Windows service made with `sc.exe`, and the removal steps (run from an administrator account over ssh). Not run on
+0.10.2: step 1 (that machine has no winget), step 7 (Ctrl+C needs a real console), Explorer, the logon task
+firing at a real logon, and the NAS steps. Those were last checked with 0.7.0 to 0.7.2 (Explorer and Ctrl+C) and
+0.6.5 (the logon task, the NAS steps and Windows 10). See
 [Details](#details).
 
 **Not walked since 0.7.2** (checked on 7 Dec 2026): the steps have not been run on 0.8.0 to 0.10.2. The lines above say what was run, and with which version; read them as the last time, not as a check of the current release.
@@ -38,8 +40,8 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    then asks to allow the installer to make changes. On an account that isn't an administrator,
    it asks for an administrator's name and password instead.
 
-   Windows 10 doesn't include winget. There, and on any PC without winget, download
-   `winfsp-2.1.25156.msi` from [WinFsp's releases](https://github.com/winfsp/winfsp/releases)
+   Windows 10 doesn't include winget, and some Windows 11 installs lack it too. There, and on any PC without winget, download
+   `winfsp-2.1.25156.msi` (or the current 2.2.26323 MSI) from [WinFsp's releases](https://github.com/winfsp/winfsp/releases)
    and open it. That is the version most of this page was checked with; WinFsp 2.2, which winget
    now installs, was checked with the 0.7.2 zip and worked.
 
@@ -327,6 +329,9 @@ time.
    Leave out what you didn't set up. Remove WinFsp like any other app if nothing else uses it.
 
 ## Details
+
+- **Sessions:** a mount started in one logon session is not visible in another; for every session use `sacdfs-all`. `Start-ScheduledTask` for the logon task does nothing unless that user is logged on at the screen.
+- **`launchctl start` or `stop` of something not registered or not running** prints `KO launcher: error 2` and exits 0 (WinFsp's tool).
 
 - **What was checked with 0.7.0-rc.1:** steps 1 to 7 as a standard user on Windows 11 in a VM
   (checksum, unpack, drive letter, Explorer, Ctrl+C): all 186 files of five real discs, and two

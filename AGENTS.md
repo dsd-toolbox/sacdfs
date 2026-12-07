@@ -6,6 +6,7 @@ Facts taken from this repository's own CONTRIBUTING.md and docs/development.md; 
 Before every push run `make check` (format, shellcheck, ruff, copies check, clippy, fast unit tests; one line per step when green). CI's lint job runs the same target. CI also runs, and `make check` does not: the FUSE tests, arm64, cargo-deny, docs checks, sanitizers, Miri, fuzzing, valgrind, soak, benchmarks and the other platforms.
 
 The steps by hand:
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
