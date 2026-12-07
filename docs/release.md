@@ -8,14 +8,15 @@ process shared by the DSD Toolbox projects is in its
 
 ## Steps
 
-The maintainer tags releases; everything after the tag is automatic (`.github/workflows/release.yml`).
+A maintainer tags the release; everything after the tag is automatic (`.github/workflows/release.yml`).
 Version tags (`v*`) are immutable, so a tag that went wrong is followed by a new version,
 never moved.
 
 1. **Before:** `main` is green, the scarletbook pin is the one meant for the release, and
    the docs describe the release (README, docs/).
-2. **Test:** run the [release test plan](test-plan.md) on a release candidate; its exit criteria
-   decide whether the final version is tagged. Also walk the install guides ([Windows](install/windows.md),
+2. **Test:** run the [release test plan](test-plan.md) on a release candidate (the maintainers'
+   pre-release test run: the plan's client, protocol, upgrade, performance and soak checks); its exit
+   criteria decide whether the final version is tagged. Also walk the install guides ([Windows](install/windows.md),
    [macOS](install/macos.md), [TrueNAS](install/truenas-scale.md), [store apps](install/store-apps.md))
    on the candidate, or write down in the release notes which were not walked. Each guide's
    "checked with" line is changed only to a version it was walked on, and a guide not walked is
@@ -62,7 +63,7 @@ never moved.
 6. **After:** the release has its archives, packages and `install.sh`, each with `.sha256` and
    `.intoto.jsonl`, and `SHA256SUMS`; `ghcr.io/dsd-toolbox/sacdfs:X.Y.Z` and `:latest` exist (`ghcr.io/aclater/sacdfs` is frozen at 0.7.2 for existing users); check one asset with
    `gh attestation verify`; the workflow's last image step has verified the image index, each
-   architecture's image by its digest and each `-<arch>` tag (#379). A version with a hyphen
+   architecture's image by its digest and each `-<arch>` tag. A version with a hyphen
    (`0.2.0-rc.1`) is marked as a pre-release and doesn't move `:latest`.
 7. **Image digest pin:** straight after the GitHub release, in one commit, pin
    `ghcr.io/dsd-toolbox/sacdfs:X.Y.Z@sha256:...` in `deploy/nas-compose.yaml`,
@@ -72,10 +73,10 @@ never moved.
    archive's copy of `nas-compose.yaml` names the tag only. `scripts/check-version-drift.py` compares
    all three files with the published image index once the release exists, so main is red in docs-check
    from the publication until this commit, by design: a missing pin shows.
-   **TrueNAS catalog.** The release steps send nothing to the TrueNAS catalog
-   (truenas/apps); its copy of the app is updated there, by the catalog's own update pull requests. Keep the catalog files in this repository
-   (`deploy/truenas/`) current (the tag and the digest of the image index above, and `app_version`);
-   `version` in `app.yaml` stays as it is, the catalog numbers its own. The catalog may be read.
+   **TrueNAS catalog.** The release steps do not submit the app to the TrueNAS catalog
+   (truenas/apps); the catalog updates its copy through its own update pull requests. Keep the files in
+   `deploy/truenas/` current (the tag and the digest of the image index above, and `app_version`);
+   `version` in `app.yaml` stays as it is, the catalog numbers its own.
 8. **Roll-up:** update [RELEASES.md](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/RELEASES.md)
    in dsd-toolbox/dsd-toolbox (the minor version's summary and release list).
 
@@ -106,7 +107,7 @@ fails after its first upload leaves the release half done, and a new run stops a
 macOS assets": delete the macOS assets it uploaded (`gh release delete-asset`), put back
 `SHA256SUMS` from the run's log if it was replaced, and run it again.
 
-## Linux packages of an earlier release (#460)
+## Linux packages of an earlier release
 
 Every release run packs and tests the `.rpm`
 and `.deb` packages and the source RPM (`packaging/`). To add them to a release made before
@@ -123,7 +124,7 @@ run stops at "already has packages": delete the package assets it uploaded
 (`gh release delete-asset`), put back `SHA256SUMS` from the run's log if it was replaced, and
 run it again.
 
-## crates.io (#155)
+## crates.io
 
 On a tag of a final version (no hyphen, so not `0.4.0-rc.1`), the
 `crates-publish` job runs after the GitHub release: it asks the crates.io API whether that
