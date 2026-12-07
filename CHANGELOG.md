@@ -954,7 +954,7 @@ docs/test-plan.md ("Results: 0.6.4 gate").
   sacdfs's folder was inside a shared folder, it moves sacdfs's files to a folder only root can
   change (on QNAP `/share/CACHEDEV1_DATA/.sacdfs`, with the DSF and WAV files in
   `/share/CACHEDEV1_DATA/sacd`) and removes the old copy; then share the new `sacd` folder and
-  point your players at it. By hand: [where the files go](docs/install/README.md#where-the-files-go)
+  point your players at it. By hand: [where the files go](docs/install/installer.md#where-the-files-go)
   and the [QNAP guide](docs/install/qnap.md#moving-an-earlier-install-out-of-the-shared-folder).
 - **Docker, Podman, TrueNAS, Unraid:** take the image `ghcr.io/aclater/sacdfs:0.6.4`, and for least
   privilege the new `cap_drop`, `cap_add` and `security_opt` lines from

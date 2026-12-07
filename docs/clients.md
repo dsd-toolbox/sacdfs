@@ -814,6 +814,6 @@ Leave out names of albums, artists, paths, hostnames and addresses. Say "unteste
 
 - [Deployment reference](deployment.md)
 - [Release test plan](test-plan.md)
-- [Install guides for players](install/README.md#3-which-player-or-music-server)
+- [Install guides for players](install/README.md#which-player-or-music-server)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

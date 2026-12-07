@@ -1,0 +1,104 @@
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › The installer in detail
+
+# The installer in detail
+
+`install.sh` finds out what it runs on and sets sacdfs up the way the guide for that system does. This page says what it does on each system, where it puts the files, what it checks before it writes anything, and how to read it before you run it. The one-line quick start is in the [install guide](README.md#the-installer-one-line).
+
+## What it does
+
+- **Docker or Podman with Compose answers:** runs the container from [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml) with your folder, and shares the discs over SMB on port 10445 and NFS on port 12049 (`--share smb`, `nfs` or `both`, the default).
+- **Synology, QNAP, ASUSTOR without containers:** the release binary and `sacdfs-ctl` in a folder at the top of the images' volume (`sacdfs`; on QNAP the hidden `.sacdfs`), started at boot by the NAS's own hook (Task Scheduler, `autorun.sh`, `init.d`), as in each NAS's guide; see [Where the files go](#where-the-files-go).
+- **TerraMaster, UGREEN, ReadyNAS and other Linux with systemd:** the release binary and the systemd unit, as in [terramaster.md](terramaster.md).
+- **TrueNAS and Unraid:** nothing. Their apps belong in their own screens; it points to [truenas-scale.md](truenas-scale.md) or [unraid.md](unraid.md).
+
+It downloads the release archive it was published with (`--version` picks another), checks it against the checksum built into the release's `install.sh`, and tries the binary before installing anything. It never writes under `--iso-dir`. A second run changes nothing, `--uninstall` removes what it installed (your images stay), and `--help` lists the rest (`--mount`, `--prefix`, `--share-name`, `--method`, `--platform`, `--archive`, `--report`). If you are not root, it stops before changing anything and prints the exact line to run with `sudo`.
+
+On QNAP, the installer switches on "Run user defined processes" if it is off, so that `autorun.sh` starts sacdfs at boot. `--uninstall` switches it off again only if the installer switched it on and `autorun.sh` runs nothing else; otherwise it leaves it on and says why.
+
+## Where the files go
+
+Root runs sacdfs's files at every start, so the installer puts them where only root can change them, and checks that before it writes anything ([GHSA-wfjg-pqhm-4mm2](https://github.com/dsd-toolbox/sacdfs/security/advisories/GHSA-wfjg-pqhm-4mm2)):
+
+| System | sacdfs's files (`--prefix`) | Folder to mount on (`--mount`) | Why there |
+|---|---|---|---|
+| QNAP | `/share/CACHEDEV1_DATA/.sacdfs` | `/share/CACHEDEV1_DATA/sacd` | The top of the data volume, next to QNAP's own `.qpkg`: kept across restarts and firmware updates, and not a shared folder. QNAP's system folders are a RAM disk. |
+| Synology, ASUSTOR, UGREEN | `/volume1/sacdfs` | `/volume1/sacd` | The top of the data volume, kept across firmware updates; `/root` and `/etc/default` are small or not kept. |
+| TerraMaster | `/usr/local/bin/sacdfs`, `/etc/default/sacdfs` (systemd) | `/Volume1/sacd` | As in its guide. |
+| ReadyNAS | `/usr/local/bin/sacdfs`, `/etc/default/sacdfs` (systemd) | `/data/sacd` | As in its guide. |
+| Other Linux | `/usr/local/bin`, `/etc/default` (systemd) or `/opt/sacdfs` | `/srv/sacd` | |
+
+- **The check:** that folder, the folder to mount on, and every folder above them up to `/` (through symbolic links) must be owned by root and not writable by their group or by other users (a folder with the sticky bit, such as `/tmp`, is fine), and the folder to mount on must not be a link. A folder it would make must not go straight into a folder other users can write to, even one with the sticky bit (they could make it first). Otherwise it stops, changes nothing, and names the folder and the fix: a `chmod go-w` or `chown 0`, or another `--prefix` or `--mount`. There is no option to skip it. A shared folder you make for the DSF and WAV files may itself be writable: only the folders above it matter, since nobody but root can then replace it.
+- **Folder names:** the images folder, `--mount` and `--prefix` may hold letters (any language), digits, spaces and `. _ - + , @ = & ( ) [ ]`. Anything else (`;`, `$`, quotes, `#`, `\`, ...) stops it before anything is written; rename the folder. The values are written in single quotes, and `sacdfs-ctl` reads its settings as data, never as shell code.
+- **Upgrading from 0.6.3 or earlier:** run the installer again as you first did. Where the start-at-boot hook or the running sacdfs points to another folder (QNAP, and ASUSTOR with a `--prefix` in a shared folder), it installs into the new place, points the hook there, stops the old sacdfs without running anything from the old folder, starts the new one, and removes the old files. An old folder that is a symbolic link, or is reached through one, is left alone with a warning. On QNAP the DSF and WAV files then appear in `/share/CACHEDEV1_DATA/sacd`: share that folder and point players at it. `--uninstall` finds both places.
+- **Checksums:** each release's `install.sh` carries the SHA-256 of that release's archives, and is itself attested (`gh attestation verify install.sh -R dsd-toolbox/sacdfs`). A download that does not match stops it. With `--version` for another release, it can only compare with the `.sha256` from the same server: it says so, and then needs `curl` (HTTPS only, TLS 1.2 or later) or GNU Wget, which check the server's certificate; BusyBox's `wget` does not, so there it stops. `--archive` with a release's own archive is checked against the built-in value too.
+- **Release files next to `install.sh`:** run from an unpacked release archive, `install.sh` verifies release files beside it against built-in checksums: it copies `sacdfs`, `sacdfs-ctl`, `sacdfs.service` and `nas-compose.yaml` into its temporary folder, checks each copy against the SHA-256 the release workflow built into it, and uses only those copies. If one is missing or does not match, it says which, uses none of them and downloads the release as the one-liner does. Only a released `install.sh` has these checksums: a copy from the repository (`deploy/` in a clone, or main) always downloads. Without `--version` it stops and names the release's own `install.sh`, because it names no release. A local binary that does not start here (the x86-64-v3 build on an older CPU, say) is set aside with the other local files, and the release for this machine is downloaded instead of stopping.
+
+## Read it before you run it
+
+Download it, check it, and run it:
+
+<!-- docs-run: setup="dnf -y -q install sudo tar iproute wget less && echo assumeyes=True >> /etc/dnf/dnf.conf && mkdir -p /volume1/music /etc/systemd/system" -->
+```sh
+curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/latest/download/install.sh
+curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/latest/download/install.sh.sha256
+sha256sum -c install.sh.sha256      # install.sh: OK
+less install.sh
+sudo sh install.sh --iso-dir /volume1/music --dry-run
+```
+
+Then run it:
+
+<!-- docs-run: skip="installs sacdfs for real, which needs /dev/fuse and a mount; the docs-run container has neither" -->
+```sh
+sudo sh install.sh --iso-dir /volume1/music
+```
+
+`gh attestation verify install.sh -R dsd-toolbox/sacdfs` also shows that this repository's release workflow built it.
+
+**Why not `wget | sh`:** if the download fails, `sh` gets an empty script and ends without an error, having done nothing. With `wget -O install.sh ... && sh install.sh`, a failed download stops with `wget`'s error before anything runs. BusyBox 1.37's own `wget`, on systems that have no other, failed against GitHub with a TLS error in a test (and it does not check the server's certificate): there this form stops with status 1. Then download `install.sh`, the release archive for your CPU and its `.sha256` on another computer, copy all three to the NAS, and run <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sh install.sh --iso-dir /volume1/music --archive sacdfs-{version}-x86_64-linux.tar.gz`' -->`sh install.sh --iso-dir /volume1/music --archive sacdfs-0.10.2-x86_64-linux.tar.gz`<!-- /facts -->.
+
+**A download cut short** makes the installer stop with an error, and change nothing, when a download piped into `sh` ends early.
+
+## A system sacdfs cannot run on
+
+The installer stops before it downloads anything for a processor other than 64-bit x86-64 or aarch64 (also for the container route), a 64-bit kernel that runs 32-bit programs (Raspberry Pi OS 32-bit on a Pi 4 or 5 reports `aarch64`), a glibc older than 2.17 or musl instead of glibc (for the binary; the container brings its own), no `/dev/fuse` that `modprobe fuse` can load, or `--method compose` with no Docker or Podman that answers. It then prints a short block of system details and a link to the [unsupported system form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=unsupported-system.yml): paste the block there to ask for that system. After a download, it still tries the binary before installing it, and stops the same way if it does not start. A Mac or Windows PC gets the "Linux only" message, with no block. On 32-bit x86 (an `i686` kernel, or an x86-64 kernel with 32-bit programs) it stops the same way but prints no block or form: it names the release's `i686` archive, with its download link, to install by hand, and links [32-bit x86](binary.md#32-bit-x86).
+
+**`--report`** prints the same block on any Linux system and changes nothing. It needs neither root nor `--iso-dir`:
+
+<!-- docs-run: -->
+```sh
+curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/install.sh | sh -s -- --report
+```
+
+The block holds the installer's version, the check that stopped it, the processor (`uname -m`, 32- or 64-bit programs, model, cores), memory, the OS and NAS firmware version, kernel, C library, `/dev/fuse`, systemd and the container engine. It holds no host name, address, serial number, user name or folder, and nothing is sent anywhere: it is only printed.
+
+## Release files
+
+The latest release is <!-- facts:release repo=dsd-toolbox/sacdfs fmt='{version}, published {date}' -->0.10.0, published 2026-11-30<!-- /facts -->. These are its files. Each archive and package also has a `.sha256` file and an `.intoto.jsonl` attestation bundle beside it.
+
+| File | Platform |
+|---|---|
+<!-- facts:assets repo=dsd-toolbox/sacdfs match='\.(tar\.gz|zip|rpm|deb)$|^install\.sh$' fmt='| `{name}` | {platform} |' -->
+| `install.sh` | any |
+| `sacdfs-0.10.2-1.aarch64.rpm` | Linux aarch64 |
+| `sacdfs-0.10.2-1.src.rpm` | Linux |
+| `sacdfs-0.10.2-1.x86_64.rpm` | Linux x86-64 |
+| `sacdfs-0.10.2-aarch64-linux.tar.gz` | Linux aarch64 |
+| `sacdfs-0.10.2-aarch64-macos.tar.gz` | macOS aarch64 |
+| `sacdfs-0.10.2-i686-linux.tar.gz` | Linux i686 |
+| `sacdfs-0.10.2-x86_64-linux.tar.gz` | Linux x86-64 |
+| `sacdfs-0.10.2-x86_64-macos.tar.gz` | macOS x86-64 |
+| `sacdfs-0.10.2-x86_64-v3-linux.tar.gz` | Linux x86-64 |
+| `sacdfs-0.10.2-x86_64-windows.zip` | Windows x86-64 |
+| `sacdfs_0.10.2-1_amd64.deb` | Linux x86-64 |
+| `sacdfs_0.10.2-1_arm64.deb` | Linux aarch64 |
+<!-- /facts -->
+
+## See also
+
+- [Install guide](README.md)
+- [Shared NAS steps](nas-binary.md)
+- [Deployment reference](../deployment.md)
+- [Install test records](../notes/install-tests.md#the-installer)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
