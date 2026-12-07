@@ -12,7 +12,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [0.10.2] - 2026-12-07
 
-0.10.1 was tagged but never published. This is the first release after 0.9.1, and it contains everything 0.10.1 would have.
+0.10.1 was tagged but never published. This is the first release after 0.10.0, and it contains everything 0.10.1 would have.
 
 ### Added
 
