@@ -75,3 +75,7 @@ network = true
 code = ["src/**", "winfsp/src/**", "man/**", "deploy/**", "packaging/**", "Containerfile", "Cargo.toml"]
 docs = ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "docs/**", "man/**", "**/README.md"]
 ignore = ["tests/**", "fuzz/**", "benches/**", "examples/**", ".github/**", "scripts/**"]
+
+[readme]
+# Three badges on the front page: build status, version, licence.
+badges = ["ci", "version", "licence"]
