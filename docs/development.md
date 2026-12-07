@@ -1,13 +1,48 @@
-[sacdfs](../README.md) › [Documentation](README.md) › Development: leak hunting, memory profiling, skipped tests and real-disc tests
+[sacdfs](../README.md) › [Documentation](README.md) › Development: building, testing and leak hunting
 
-# Development: leak hunting, memory profiling, skipped tests and real-disc tests
+# Development: building, testing and leak hunting
+
+How to build sacdfs and run its tests, and the tools that hunt leaks, check skipped tests and run real discs. The rules for a change and a pull request are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Build and test
+
+You need Rust 1.85 or newer (the `rust-version` in `Cargo.toml`) and, for the mount tests, `/dev/fuse` and `fusermount3` (package `fuse3`).
+
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+cargo build --release          # the binary is target/release/sacdfs
+target/release/sacdfs --help
+make check
+```
+
+`make check` is the one command a change must pass before it is pushed. The lint job of CI runs the same target. It prints one line per step and the full output of a step that fails: `cargo fmt` (also for `winfsp/`), ShellCheck over the shell scripts, `ruff`, `.github/scripts/check-copies.sh`, `cargo clippy --all-targets --locked -- -D warnings`, the unit tests (`cargo test --locked --lib --bins`) and the Python tests (`scripts/test_*.py`). The heavier checks stay CI jobs: the FUSE tests, sanitizers, Miri, fuzzing, valgrind, the soak, the benchmarks, cargo-deny and the other platforms. To run the longer ones yourself, as in [CONTRIBUTING.md](../CONTRIBUTING.md#changing-code):
+
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+SACDFS_FUSE_TESTS=1 cargo test --locked
+cargo deny check advisories bans licenses sources
+```
+
+Without `SACDFS_FUSE_TESTS=1` the mount tests are skipped where FUSE is missing, each with a `SKIPPED` line in the output (see [Skipped tests](#skipped-tests)). In a container, pass `--device /dev/fuse --cap-add SYS_ADMIN`. The documentation has its own checks:
+
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+python3 scripts/check-docs.py            # relative links, anchors, the old repository name
+python3 scripts/check-version-drift.py   # versions, pins and dates against Cargo.toml and the releases
+```
+
+The shared DSD Toolbox docs tools (docs lint, link check, and that the documented commands run) run in CI as `docs.yml`; their settings are in `.docs.toml`.
+
+## Leak hunting
 
 sacdfs runs for days on a NAS, so memory it keeps alive by mistake adds up. A map that only
 grows, nodes kept after a re-read, or the buffers of abandoned requests all count.
 
 In Rust,
-leaks are usually of this kind, not a missing `free`. There are four tools for finding them
-(#151). Only the first runs on every pull request; the maintainer asked to keep CI fast.
+leaks are usually of this kind, not a missing `free`. There are four tools for finding them.
+Only the first runs on every pull request, to keep CI fast.
 
 | Tool | What it finds | Where it runs | Time |
 |---|---|---|---|
@@ -54,6 +89,25 @@ when a High or Critical finding has a fixed package version; the full table of f
 is in the log and the job summary. To run it by hand:
 `grype registry:ghcr.io/dsd-toolbox/sacdfs:latest --platform linux/amd64 --only-fixed --fail-on high`.
 
+## Container tests in CI
+
+The workflow `.github/workflows/container.yml` builds the image, starts it on the test corpus, and
+mounts the shares with the kernel's SMB and NFS clients from a client container. It reads
+every track the corpus manifest expects and checks each DSF file's per-channel SHA-256 and
+each WAV file's header (`deploy/check-share.py`), over SMB and over NFS. A second run checks
+user access (guests refused), `SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`. In between, under
+Docker and then Podman (`deploy/ci-restart-test.sh`), a client opens a file over SMB and over
+NFS 4.2, reads half of it, and reads the rest through the same open file after the container
+restarts, and stats and lists the same paths. A second round per runtime takes the mount's device
+number away first, so the test doesn't depend on the number happening to stay the same. Then
+(`deploy/ci-same-host-test.sh`, Docker) the container shares its mount through an empty host directory
+bound over `/srv` with `rshared`, and a reader container, as uid 1000, binds that directory with `rslave`
+and checks every DSF track of the corpus: at start, after a restart, and after sacdfs in the container
+is killed and the restart policy starts it again, without the reader being restarted.
+`deploy/ci-compose-test.sh` brings up `deploy/nas-compose.yaml` (the file the NAS guides use) with
+the image under test: it must be valid, healthy and open on ports 10445 and 12049, and eight stops
+2 s after a start must each exit normally in under 8 s.
+
 ## The no-growth test
 
 `tests/no_growth.rs` mounts the filesystem in its own process, on a `fuser` background
@@ -62,8 +116,8 @@ cycles of:
 
 1. mount;
 2. list and read everything, twice;
-3. add an image and a sidecar, then remove them (the re-read, #101);
-4. edit the tags file (the reload, #121);
+3. add an image and a sidecar, then remove them (the re-read);
+4. edit the tags file (the reload);
 5. unmount.
 
 The heap still live after the second cycle and after the last may differ by at most 16 KiB.
@@ -88,10 +142,10 @@ RUSTFLAGS='--cfg heap_dhat' cargo run --release --example listing_mem -- SOURCE
 ```
 
 `examples/listing_mem.rs` walks SOURCE, lists every directory and makes every file's node, with no
-mount and no bound (#237). The first form prints the process's anonymous memory and glibc's accounting
+mount and no bound. The first form prints the process's anonymous memory and glibc's accounting
 at each step. The second writes `dhat-heap.json` while the tree is still alive, so the "end" figures
 of each allocation site are what the listing holds. The breakdown in
-[design](design.md#memory-a-budget-for-listings-237) came from these.
+[design](design.md#memory-a-budget-for-listings) came from these.
 
 ## The soak
 
@@ -116,10 +170,10 @@ denied" and one under the runner's temporary directory worked, so the weekly run
   whose image is served by `examples/stallfs.rs`, a small FUSE filesystem of the soak's own,
   and lists it. Then stallfs leaves the image's opens and reads unanswered, as a hung share
   does, and the staller reads the album's files until the watchdog fails a request with EIO
-  (#141); stallfs then answers what it held. A new album each time, so that none of its
+  ; stallfs then answers what it held. A new album each time, so that none of its
   frames are in sacdfs's cache and the reads reach the image. *Why not a FIFO, as before
   0.7.0:* since 0.6.4 sacdfs refuses an image that isn't a regular file before any read, so
-  a FIFO stall never reached the watchdog (#422). The soak looks for stallfs beside
+  a FIFO stall never reached the watchdog . The soak looks for stallfs beside
   `--sacdfs` (`target/release/examples/stallfs`), or takes `--stallfs`.
   Each stall is counted: `stalls` (a read reached the stalled image and the watchdog failed
   it after the request timeout), `stall_fails` (a read reached it and was not failed that
@@ -147,7 +201,7 @@ The verdict looks only at what follows the 10-minute warm-up. **PASS** needs all
   runs of samples, each reduced to its median, and the largest change between neighbouring
   medians (up or down) is dropped with the time it spans. What is left, as a rate, is the
   trend. *Why:* the memory of a healthy run moves in steps of 3 to 6.5 MiB, both ways and
-  unexplained ([#247](https://github.com/dsd-toolbox/sacdfs/issues/247)), and a line through the
+  unexplained , and a line through the
   second half of a 2-hour run counted such a step as a climb of 8 to 9 MiB/h. A step shows in
   one change between medians, a leak in all of them; a step down is dropped too, or it would
   hide a leak beside it. *Limit:* in a 2-hour run (about 0.6 h is left after the step) this
@@ -156,7 +210,7 @@ The verdict looks only at what follows the 10-minute warm-up. **PASS** needs all
   set aside;
 - threads do not climb: the median and the end level (the median of the last sixth of the
   second half, at least five samples) are at most 4 above the first half's median. The staller
-  makes sacdfs spawn spare threads on purpose (#167, #168), and a spare thread ends 10 s after
+  makes sacdfs spawn spare threads on purpose , and a spare thread ends 10 s after
   its work, so a sample taken during a stall may be well above the median: a sample over
   `--thread-spike` (default 16) above the first half's median is allowed, up to twice that, as
   long as the samples above the first line don't span `--spike-hold` (default 120 s, so three
@@ -175,13 +229,13 @@ The verdict looks only at what follows the 10-minute warm-up. **PASS** needs all
   for churn, a path in a stall album the staller has removed), `tags`
   (ENOENT on a `.dsf` after a tags edit since the file list was taken, or within 60 s of it;
   and EIO on a track file of an album whose image's tags file was edited less than 60 s ago,
-  since the kernel fails a descriptor still open on the old version of an edited file, #339),
+  since the kernel fails a descriptor still open on the old version of an edited file),
   `sidecar` (ENOENT on a `cover-*.jpg` the churner has removed, or under `Artwork/` within
   60 s of the churner toggling it; sacdfs lists a removed file until it has re-read the
   folder, which takes seconds on real discs. Also, in the art-churn album only: ESTALE on a
-  `cover-*.jpg` the churner has removed (one replaced is served as it is now, #628), and ENOENT or ESTALE on an area's `cover.jpg`
+  `cover-*.jpg` the churner has removed (one replaced is served as it is now), and ENOENT or ESTALE on an area's `cover.jpg`
   once a cover has been removed, since the file it stood for is gone: [design](design.md),
-  "Changes while mounted", #235, #279). Any other errno on these paths, and these errnos on
+  "Changes while mounted"). Any other errno on these paths, and these errnos on
   any other path, stay unexpected.
   Any other error, such as EIO on a stable disc, fails the run, with no tolerance. The counts
   per class are columns of the TSV, and `<out>.errors.tsv` has class, errno and area. The summary lists up to ten unexpected paths only with `--sample-paths`: leave it off
@@ -189,13 +243,13 @@ The verdict looks only at what follows the 10-minute warm-up. **PASS** needs all
   retried after `--read-pause`, so the counts are attempts; the summary also gives how many
   different files failed. Each unexpected sample has its time, to find it in the work
   directory's `mount.log` and in the kernel log (`journalctl -k`, where the account may read
-  it). sacdfs logs every request it fails with `EIO`, rate-limited (#339), so an unexpected EIO
+  it). sacdfs logs every request it fails with `EIO`, rate-limited ), so an unexpected EIO
   with no line in `mount.log` came from the kernel. `--log-level` sets sacdfs's log level
   (`warn` by default; `info` or `debug` say more and make a larger log).
 
 The exit status is 0 on PASS and 1 on FAIL. `--help` lists the knobs.
 
-**Fingerprinting while serving (`--acoustid-every`, #296).** With `--acoustid-every S` the soak
+**Fingerprinting while serving (`--acoustid-every`).** With `--acoustid-every S` the soak
 also runs `sacdfs tags fetch --acoustid` over all its images, out of process, every S seconds
 after the last run ended, each time into a new tags directory so every disc is fingerprinted
 again. It is meant never to reach AcoustID or MusicBrainz: the binary must be built with
@@ -222,19 +276,11 @@ python3 scripts/soak.py --sacdfs target/release/sacdfs --images tests/corpus/ima
   --hours 1 --acoustid-every 5 --out soak.tsv
 ```
 
-**What the steps are ([#247](https://github.com/dsd-toolbox/sacdfs/issues/247)).** In four
-2.5-hour soaks run side by side on one busy host (three of the same build and one 0.4.1-rc.2),
-the resident size fell in two steps of about 4.5 and 9 MiB at the same two samples in all four,
-and then crept back up. The malloc heap's size and its free bytes (glibc `malloc_info`) did not
-change at those samples, and it is one arena (the limit from #73), so nothing was freed or trimmed.
-The kernel had paged out the pages of a quiet process and paged them in again as they were used.
-Checked directly: `madvise(MADV_PAGEOUT)` on the heap of a running soak took 31.8 MiB off `VmRSS`
-and put 31.8 MiB in `VmSwap`, and most of it was back within a minute under the soak's reads.
-So the steps are the host's reclaim, not sacdfs's allocations, and they show up on a loaded host
-that has swap (a zram device counts). Since 0.6.0 the soak records `VmSwap` and judges
-resident plus swapped memory, which reclaim leaves where it was; a leak that gets swapped out
-still counts. Runs recorded before then have no swap column, so their steps are explained by this
-only where the same samples moved on parallel runs.
+**Steps in the memory curve.** The resident size of a healthy run moves in steps of 3 to 6.5 MiB, both
+ways. They are the host's reclaim, not sacdfs's allocations: the kernel pages out the pages of a quiet
+process (a zram device counts as swap) and pages them in again as they are used, which is why the soak
+records `VmSwap` and judges resident plus swapped memory. A leak that gets swapped out still counts. The
+evidence is in [the record](notes/soak-memory-steps.md).
 
 To look at a step yourself, add `--smaps` (writes `<out>.smaps.tsv`: every mapping with 64 KiB or
 more resident at each sample, as `t start perms size_kb rss_kb anon_kb name`) and
@@ -296,7 +342,7 @@ looked at. `scripts/leak-check.skip` lists the tests that are not run under valg
 reason, tab-separated); the run prints a `skip` line with the reason for each. There are three, all for
 their speed. `tests/deny_list.rs` is left out whole (valgrind has no seccomp filters).
 
-Four things make the tests run under valgrind as they do without it (found on 5 Dec 2026, #157):
+Four things make the tests run under valgrind as they do without it:
 
 - `--sim-hints=fuse-compatible`. A test that serves a FUSE mount of its own from the test process (the
   stand-ins for a stalled or failing disk in `stall`, `open_files` and `listing_budget`) and reads it from
@@ -310,7 +356,7 @@ Four things make the tests run under valgrind as they do without it (found on 5 
   the caller). Tests ask with `common::have_tool`, which looks the tool up and does not start it.
 
 `fpcalc` and `smbd` are not followed: the first is a shell script standing in for Chromaprint's tool (valgrind
-reported the shell's own blocks), the second a copy of `sleep` that must keep its process name. The candidate gate runs the leg as thirteen parallel jobs: `upsample` in
+reported the shell's own blocks), the second a copy of `sleep` that must keep its process name. The maintainers' pre-release test run splits this leg into thirteen parallel jobs: `upsample` in
 four shards, `stall` and `open_files` in three, and the other binaries in three.
 
 The suppressions match demangled names (`fun:*fuser*mnt*Mount*new`), not `_ZN...` symbols, so
@@ -321,32 +367,17 @@ There are three: a leak report inside the system's `bash`, the mount that `serve
 process), and a read of uninitialised memory inside the `nix` crate's `recvmsg` when fuser
 reads fusermount's reply (once per mount, the value is discarded).
 
-The address-sanitizer gate of the lab (LeakSanitizer) reports the first of these as well:
+The sanitizer job of the maintainers' pre-release test run (LeakSanitizer) reports the first of these as well:
 15 + 16 + 24 bytes allocated in `fuser` 0.18.0 `Mount::new`, in every test that mounts. It is
 the same block, kept on purpose, so nothing is reported upstream and no newer fuser is waited
-for. A gate that runs LeakSanitizer sets `LSAN_OPTIONS=suppressions=scripts/lsan.supp`; the
-file names the one entry and its reason. A leak that is not this block still fails the gate.
+for. A run with LeakSanitizer sets `LSAN_OPTIONS=suppressions=scripts/lsan.supp`; the
+file names the one entry and its reason. A leak that is not this block still fails the run.
 
-*The table below is the reading of 3 to 4 Dec 2026, kept for the record. On 5 Dec each program was run and
-its cause found (the list above): `wav` and `probes` asked for a tool that is not installed, `upsample` and
-`mount` were speed, `concurrent` was valgrind's thread limit, and none was a fault of sacdfs. A failed test
-no longer passes the run.*
-
-**Programs that fail under valgrind (overnight run of 3 to 4 Dec 2026, #100).** In every log
-read, memcheck found no invalid read or write, no use of uninitialised memory and no invalid
-free. Seven test programs were marked failed. None fails in the plain suite. The classification
-below is from reading the tests; the causes found on 5 Dec (above) replace the guesses for `wav`, `probes`,
-`upsample`, `mount` and `concurrent`.
-
-| Program | Class | Reason |
-|---|---|---|
-| `deny_list` | test under valgrind | The cases install a seccomp filter in a child process and panic when the install or an assertion fails; valgrind runs the program on its own synthetic CPU and does not support seccomp filters. A child that panics exits without freeing its panic message and thread state (24 bytes definite, 128 indirect each), which is not a leak of the product. Not a sacdfs defect. |
-| `wav` | test under valgrind | `rf64_file` writes a 25-minute, six-channel RF64 file and checks it with `python3` and `ffprobe`; under valgrind the run took 1672 s. A tool output or a timing, not the product. |
-| `probes` | test under valgrind | `probes_are_answered_once` counts FUSE requests during `stat`, `open` and `ls -l`, with a mount that is some 30 times slower than the kernel's timeouts expect. |
-| `upsample` | test under valgrind | Threads read the cache against the engine's conversion; the panic is the `unwrap` of a read, which the time limit of a slow mount can fail. To read first: the panic text of the log. |
-| `mount` | test under valgrind | `a_restart_on_the_same_path_survives_the_old_sacdfs` waits on the old and the new sacdfs by time (30 s `wait_exit`, 200 ms sleeps). |
-| `concurrent` | valgrind's thread limit | Marked failed in the night run (cause found on 5 Dec: `--max-threads`, see above). The source has no mount, child process, wait, sleep or time limit: `readers_of_one_disc_on_several_threads` compares four reader threads per disc (every file of every disc, no frame cache) with a one-thread reference, and the other two tests are arithmetic on the read-ahead sizes. Valgrind runs the threads one at a time, so the test is far slower than the plain suite, but slowness alone does not explain a failure. Read `target/leak-check/concurrent-*.out` first: a `differs at` message is a product bug and is filed on its own; a kill or a harness timeout is the slowness. The tests share the process-wide handle table (`handles::global().configure(2, ..)`), so a failure of one test run after another in the same process is a candidate. |
-| `acoustid` | system tool | The tests pass. The one report (32 + 510 bytes) is inside `/usr/bin/bash`, a system tool the test starts; `scripts/leak-check.supp` covers it. |
+In every log read, memcheck found no invalid read or write, no use of uninitialised memory and no invalid
+free, and no program's failure under valgrind was a fault of sacdfs: `wav` and `probes` asked for a tool that is
+not installed, `upsample` and `mount` were speed, `concurrent` was valgrind's thread limit, `deny_list`
+installs seccomp filters, which valgrind does not support, and `acoustid`'s one report is inside `/usr/bin/bash`
+(covered by `scripts/leak-check.supp`). A failed test fails the run.
 
 Tests that stay in `scripts/leak-check.skip` are classified there, each with its reason: two of `upsample` and one unit test of `sacdfs` are too slow for valgrind's speed or depend on real time on a loaded host. None is a defect of sacdfs, and each still runs in the plain suite and the other gates.
 
@@ -354,7 +385,7 @@ A program that is "test under valgrind" is not a leak: the verdict of the run is
 and error summaries, and those programs' logs are read for `sacdfs` frames. If one of them shows
 a definite or indirect loss with a `sacdfs` frame, it is a product bug and is filed on its own.
 The run also has to fit a night: `stall`, `open_files` and `listing_budget` each ran for hours
-serially, so the lanes (`ONLY=` in parallel, #32) are the way to finish it.
+serially, so the lanes (`ONLY=` in parallel) are the way to finish it.
 
 *Why memcheck rather than LeakSanitizer:* sacdfs and scarletbook are pure Rust; the only C
 code in the dependency graph is `ring`'s cryptography, under rustls for `sacdfs tags fetch`. Rust's LeakSanitizer needs a nightly compiler
@@ -379,19 +410,19 @@ if !handles_available(&m.at, &files[0]) {
 It prints `SKIPPED binary::test: reason` directly to stderr, past libtest's capture, so every
 `cargo test` shows it without `--nocapture`. `#[ignore]` tests print their reason themselves.
 
-The same macro orders the FUSE tests of a binary (#305): it holds a shared lock until the test
+The same macro orders the FUSE tests of a binary : it holds a shared lock until the test
 ends, and `common::skip_without_fuse!(exclusive)` holds it exclusive, with no other FUSE test in
 progress. A test that stops a daemon (`SIGSTOP`) needs the second form: a child forked by any other
 test thread inherits that thread's open files on a FUSE mount until it execs, and its exec then
 blocks on closing a file whose daemon is stopped.
 A test that needs no FUSE but spawns processes holds the lock shared too, with
-`common::spawns_children!()` (#335): its children are just as able to inherit such a file. A
+`common::spawns_children!()` : its children are just as able to inherit such a file. A
 test that stops a daemon keeps it in a `Daemon` guard (tests/mount.rs), which resumes, stops and
 reaps it if the test fails, and prints its log, so that a failure cannot leave it stopped.
 
 When `a_sigterm_right_after_start_leaves_no_mount` finds a sacdfs that does not stop, it prints
 sacdfs's debug log and each thread's state, kernel wait channel and system call from `/proc`
-(#334); with `SACDFS_TEST_EU_STACK=1` also their stacks from `eu-stack`, unless a thread waits on
+; with `SACDFS_TEST_EU_STACK=1` also their stacks from `eu-stack`, unless a thread waits on
 a FUSE request, which ptrace would wait for too. `tests/stop_signals.rs` has no libtest harness
 (`harness = false`): its trials must not have a libtest thread that could take their signal.
 
@@ -429,7 +460,7 @@ Four tests run on real discs, which no CI job has: images can't go into a public
 as ignored. They check that
 
 - `dsf_header::real_discs_head_reads`: a tagger's and a player's reads of every DSF file start
-  read-ahead only where they should (#78);
+  read-ahead only where they should;
 - `library_index::real_discs`: 300 random ranges per area, located by sacdfs, equal reads through
   a complete library index and a straight read;
 - `wav::real_discs`: every WAV file's audio equals its track's positions of the area stream, and
@@ -437,7 +468,7 @@ as ignored. They check that
 - `sequential_reads::real_discs_sequential_reads`: every DSF file of the first images (by path, at
   least 2 GiB with files of two channel counts among them, or all) read in path order, as
   `find | sort | xargs sha256sum` does, in 128 KiB and then in 4 KiB reads, reads at most 1.15
-  times the images' size from them (#456: keeping files' heads in the cache once made it about
+  times the images' size from them (keeping files' heads in the cache once made it about
   1.8). The corpus discs are too small to show it.
 
 A fifth ignored test, `nfs::real_discs_pipelined_reads` (feature `nfs`), only prints read rates
@@ -463,8 +494,7 @@ that doesn't open, has no area, or serves no file, each fail the run, because th
 
 The tests check that sacdfs agrees with itself and with the library on the image as it is, so they
 would pass a truncated image: the sector count comes from the file's size, and the audio area is cut
-short everywhere alike. Before any test runs, every image is therefore checked against its own TOC
-(#294): each area's TOC copies and its audio, up to the last audio sector, must lie within the file.
+short everywhere alike. Before any test runs, every image is therefore checked against its own TOC: each area's TOC copies and its audio, up to the last audio sector, must lie within the file.
 An image cut short fails the run ("truncated: area ... needs N sectors, the file holds M"), and
 so does one cut through its master TOC (it no longer opens). The check catches a copy that stops in
 or before the audio area. It cannot see a corrupt image of the right size: for that, compare a
@@ -472,7 +502,7 @@ checksum against the source. `tests/image_complete.rs` runs the check on a corpu
 truncated copies of it, in CI.
 
 The WAV test dominates the time: 6 images (about 8.6 GB) took 12 min and 2 images (1.5 GB) 3 min on a
-busy 32-core host (load over 50, so not a speed figure). On main at b46c5e0, 18 images (36 GB: stereo and multichannel, DSD and DST, hybrid and
+busy 32-core host (load over 50, so not a speed figure). In one run, 18 images (36 GB: stereo and multichannel, DSD and DST, hybrid and
 single-layer, one early TOC version) passed 3 of 3 in 18 min on a lightly loaded 32-core host (load under 5) at
 `nice` (DSF head reads 13 s, library index 2 min, WAV 16 min; 20 areas, 117,198 random-range
 positions compared).
@@ -482,13 +512,12 @@ The release checklist runs this before every release candidate ([test plan](test
 ## Fuzzing
 
 Not a leak tool, but it runs the same way: `fuzz/` holds cargo-fuzz targets for sacdfs's own
-parsers and paths (#161), for about 60 s each on every pull request and 20 minutes each every
-week, as 64-bit and as 32-bit x86 programs (#498). See [fuzz/README.md](../fuzz/README.md).
+parsers and paths, for about 60 s each on every pull request and 20 minutes each every
+week, as 64-bit and as 32-bit x86 programs. See [fuzz/README.md](../fuzz/README.md).
 
 ## Results
 
-What these tools found, and what was fixed, is in docs/design.md under "Leaks", and in the
-pull request for #151.
+What these tools found, and what was fixed, is in [design](design.md#leaks).
 
 ## See also
 
