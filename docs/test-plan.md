@@ -415,7 +415,7 @@ directions. **Unexplained then, explained later:** the steps are the host's memo
 data (same section). No soak covers a long hang with retrying clients
 ([#241](https://github.com/dsd-toolbox/sacdfs/issues/241)).
 
-**Clients re-run on rc.3,** details in [clients.md](clients.md#041-rc3-checks): seven Linux distributions
+**Clients re-run on rc.3,** details in [clients.md](notes/client-tests.md#041-rc3-checks): seven Linux distributions
 over NFS 4.2 and SMB 3.1.1 (the one failure is the known Ubuntu 24.04 non-ASCII name problem); Navidrome,
 Lyrion and MPD with `dsf,wav`, the same counts as rc.1. The fix candidate read 218 files byte-identically
 against rc.2, and used up to 16 MiB more memory (median) in a 60-run comparison with no kills.
@@ -432,7 +432,7 @@ What was run on 0.5.0-rc.1 so far, and what was not. Anything missing here is un
 The final 0.5.0 tag carries only the version change on top of rc.1 and a test-only fix (#272).
 
 **Clients (Tier 1),** on main at 826fa50, the same code as rc.1 apart from the version and that
-fix; 0.4.1 was the baseline. Details in [clients.md](clients.md#050-rc1-checks).
+fix; 0.4.1 was the baseline. Details in [clients.md](notes/client-tests.md#050-rc1-checks).
 
 - Jellyfin 12.4.0, Navidrome 0.64.2, Lyrion 9.1.1, MPD 0.24.15 and MinimServer 2.2: the same tracks,
   albums, art and bytes as on 0.4.1.
@@ -461,12 +461,12 @@ foobar2000, JRiver, and the Tier 2 tools.
 
 What was run on 0.6.0-rc.1 (tag `v0.6.0-rc.1`), with 0.5.0 as the baseline. Anything missing here is untested on 0.6.0-rc.1.
 
-**Clients (Tier 1),** on the v0.6.0-rc.1 release binary and image, 0.5.0 as the baseline (details in [clients.md](clients.md#060-rc1-checks)).
+**Clients (Tier 1),** on the v0.6.0-rc.1 release binary and image, 0.5.0 as the baseline (details in [clients.md](notes/client-tests.md#060-rc1-checks)).
 
 - Jellyfin 12.4.0, Navidrome 0.64.2, Lyrion 9.1.1, MPD 0.24.15 and MinimServer 2.2: the same tracks, albums, art and bytes as on 0.5.0. No ERROR or WARN lines in sacdfs's logs. *(Lyrion, MPD and MinimServer: unverified, see the correction under "Results: 0.6.2-rc.1 gate".)*
 - Linux NFS 4.2 and SMB 3.1.1: 22 of 22 checks on Fedora 44, RHEL 10.1, RHEL 9.7, Debian 13, Debian 12 and Ubuntu 26.04. Ubuntu 24.04 passes 21 of 22 (the known `linux-modules-extra` non-ASCII SMB `stat` problem), as on 0.5.0.
 - FUSE requests per scripted-server session fell against 0.5.0 (Navidrome `dsf` 3,477 to 1,204, Lyrion 400 to 214, MPD 309 to 234, MinimServer 311 to 231, Jellyfin 1,900 to 1,713). Over SMB a first `ls -lR` takes 175 requests against 253, and `find` 163 against 241. Over NFS the per-kind counts for `ls -lR`, `find` and `getfattr -d -R` are identical to 0.5.0 (no extended-attribute storm: 1 GETXATTR, 238 LISTXATTR for `ls -lR`).
-- macOS 27.2 in a VM on Apple hardware (SMB, command-line tools, headless): mount, browse, read-only errors, no `._` or `.DS_Store` files, Quick Look thumbnails, byte-identical copies (a 6.9 GB album over rsync) and seeks across 4 GiB in an RF64 track all pass. Names are served precomposed (NFC) and macOS lists them decomposed (NFD); a precomposed lookup of the 111 names whose two spellings differ fails while the macOS client has the folder's listing cached, without a request to the server, and works with `dir_cache_off=yes` in `nsmb.conf` (#308). No Finder, DSD player or sound check. Details in [clients.md](clients.md#060-rc1-checks).
+- macOS 27.2 in a VM on Apple hardware (SMB, command-line tools, headless): mount, browse, read-only errors, no `._` or `.DS_Store` files, Quick Look thumbnails, byte-identical copies (a 6.9 GB album over rsync) and seeks across 4 GiB in an RF64 track all pass. Names are served precomposed (NFC) and macOS lists them decomposed (NFD); a precomposed lookup of the 111 names whose two spellings differ fails while the macOS client has the folder's listing cached, without a request to the server, and works with `dir_cache_off=yes` in `nsmb.conf` (#308). No Finder, DSD player or sound check. Details in [clients.md](notes/client-tests.md#060-rc1-checks).
 - Windows 11 Explorer, PowerShell, Robocopy: run on 0.6.0-rc.1 (published image, VM, SMB 3.1.1). Listing 213 entries in 107 requests (0.4.1-rc.1: 321); SFM names open and read (14 of 14); WAV tags read; thumbnail pass 1,802 requests, no storm (#312); Robocopy 186 of 186 audio files byte-identical, second pass skips all 196 in 77 requests (0.4.1-rc.1: 342); RF64 reads and seeks past 4 GiB; `/TCPPORT` works. No regression. Not run: write-refusal and restart checks, large-icon view, CJK names, 0.5.0 baseline. foobar2000 and JRiver not run.
 
 **Release artifacts.** The release workflow succeeded. The release is a pre-release with the x86_64, x86_64-v3 and aarch64 archives, each with a `.sha256` and an `.intoto.jsonl`, and `SHA256SUMS`; all three checksums verify and `gh attestation verify` passes on the x86_64 archive. Each archive now holds `sacdfs`, `sacdfs-ctl`, `sacdfs.service` and `sacdfs.conf.example` (new in this release) next to `COPYING`, `README.md` and `CHANGELOG.md`. The image `ghcr.io/aclater/sacdfs:0.6.0-rc.1` exists (an image index) and `:latest` still points at the 0.5.0 manifest. The x86_64 build targets glibc 2.17. In a UBI 7 container (glibc 2.17, no `fusermount`) the release binary mounts the corpus and its 914 file hashes equal those of a host mount (`cmp`), and the host corpus check passes 457 of 457 tracks.
@@ -1047,7 +1047,7 @@ If a gate cannot be run, the release report says so; it is never counted as pass
 
 ## Results: media servers on main, Linux, macOS and Windows (2026-11-15)
 
-A wider client round, not a release gate. sacdfs from main (commit 243588d for Linux; `sacdfs-nfs` from the #432 branch on macOS; the #434 build of `sacdfs-win` on Windows), on the CC0 test corpus (33 discs, 93 DSF tracks, CJK text, art on 22 of 42 area folders). Each server was a fresh instance with no account sign-in, checked by library scan, tags, art and a stream or decode through its own API, never audio output. Details per server are in [clients.md](clients.md#media-servers-on-main-2026-11-15).
+A wider client round, not a release gate. sacdfs from main (commit 243588d for Linux; `sacdfs-nfs` from the #432 branch on macOS; the #434 build of `sacdfs-win` on Windows), on the CC0 test corpus (33 discs, 93 DSF tracks, CJK text, art on 22 of 42 area folders). Each server was a fresh instance with no account sign-in, checked by library scan, tags, art and a stream or decode through its own API, never audio output. Details per server are in [clients.md](notes/client-tests.md#media-servers-on-main-2026-11-15).
 
 - **Linux** (Fedora 44 in a VM, servers in containers): Navidrome, Jellyfin, Emby, Plex Media Server (unclaimed), Lyrion, MPD, MinimServer and Asset UPnP each found 93 of 93 tracks (186 of 186 with `dsf,wav`) over the FUSE mount, SMB 3.1.1 and NFS 4.2, with tags equal to the mount's, and served or decoded DSF. Every result equals the same server on a plain copy of the tree. Rescans with nothing changed read nothing from sacdfs. sacdfs peaked at 15 to 35 MiB RSS with no unexpected warnings.
 - **macOS 27.2 in a VM on Apple hardware** (local NFS route): Navidrome, Jellyfin, Emby and Asset UPnP behave as on Linux. Plex can't be set up without a plex.tv sign-in on macOS, Kodi doesn't start without OpenGL, and the GUI-only players are untested (list in clients.md). SMB was not run.
@@ -1115,7 +1115,7 @@ The player stalls that 0.6.3 and 0.6.4 show beside copies on 2 slow cores are go
 - No remount failed. The soak's FIFO stalls end in the refusal of a non-regular image since 0.6.4, so they don't reach the read watchdog ([#422](https://github.com/dsd-toolbox/sacdfs/issues/422)); `tests/stall.rs` covers the watchdog. The stalled image logs far fewer lines on rc.1 (33 against 172, 36 against 109): the rate-limited EIO log of #339.
 - **Stop checks** on the published x86_64 binaries of both versions, on both machines, with the same results on each: SIGTERM with a file held open (#276) took the mount out of the table at once and sacdfs exited 0 after the 10 s grace; 200 SIGTERMs 0 to 40 ms after the start (#334) hung none and left no mount, each within 9 ms; 100 outside `fusermount3 -u` while idle (#333, #322) exited 0 within 8 ms.
 
-**Clients,** on the rc's release binary and image (details in [clients.md](clients.md#065-rc1-checks)):
+**Clients,** on the rc's release binary and image (details in [clients.md](notes/client-tests.md#065-rc1-checks)):
 
 - **Linux NFS 4.2 and SMB 3.1.1:** 22 of 22 checks on Fedora 44, RHEL 10.1, RHEL 9.7, Debian 13, Debian 12 and Ubuntu 26.04; Ubuntu 24.04 passes 21 of 22 (the known non-ASCII SMB `stat` problem), as on 0.6.4. Requests per workload equal 0.6.4's (NFS `ls -lR` 1,703, `find` 180, `getfattr -d -R` 1,993, kind for kind; SMB 141 and 143 against 142 and 144). A 206-file, 126.0 GB tree is identical to 0.6.4's by `cmp` on the mount and through the Linux SMB client.
 - **Jellyfin, Navidrome, Lyrion, MPD and MinimServer:** the same tracks, albums, art and bytes as 0.6.4, with `dsf` and `dsf,wav`; requests within 5 %.

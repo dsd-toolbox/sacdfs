@@ -347,7 +347,7 @@ and Volumio run) or Jellyfin scans. Jellyfin's ffprobe reads 5 MB of each stereo
 database scan probes about 5 MB of every WAV file through FFmpeg, so every WAV file is converted
 for that probe: the first scan of 93 files took 0.34 s with `dsf` and 3.6 s with `dsf,wav`
 (about 10 times as long), and a library of 1,000 discs would cost about an hour of CPU
-([the MPD notes](clients.md#mpd)). The same happens after any MPD
+([the MPD notes](clients.md#mpd-moode-volumio)). The same happens after any MPD
 database rebuild. Incremental `mpc update` reads nothing. If a player needs WAV files, mount
 twice as above. Jellyfin's LUFS normalisation and Plex's nightly deep analysis read every
 file in full; turn them off, or use `--cache-mb 16`.
@@ -750,6 +750,5 @@ Per-client results are in [clients.md](clients.md).
 - [Tags and MusicBrainz lookup](tags.md)
 - [Verify extracts](verify.md)
 - [Clients](clients.md)
-- [Install guide](install/README.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
