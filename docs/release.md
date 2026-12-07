@@ -15,7 +15,11 @@ never moved.
 1. **Before:** `main` is green, the scarletbook pin is the one meant for the release, and
    the docs describe the release (README, docs/).
 2. **Test:** run the [release test plan](test-plan.md) on a release candidate; its exit criteria
-   decide whether the final version is tagged.
+   decide whether the final version is tagged. Also walk the install guides ([Windows](install/windows.md),
+   [macOS](install/macos.md), [TrueNAS](install/truenas-scale.md), [store apps](install/store-apps.md))
+   on the candidate, or write down in the release notes which were not walked. Each guide's
+   "checked with" line is changed only to a version it was walked on, and a guide not walked is
+   listed as "not walked on X.Y.Z" in the notes, so nothing goes stale unseen.
 3. **Dry run:** Actions, "release", "Run workflow" on `main` (or
    `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main`). It builds and tests every
    archive, package and the image, runs the container share test, and publishes nothing; its summary

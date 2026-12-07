@@ -7,7 +7,7 @@ mounts the folder (NFS is the Network File System, here used only inside the Mac
 nothing else to install and no security setting to change: no macFUSE, no FUSE-T, no kernel
 extension, no restart.
 
-Checked with the 0.7.0-rc.1 release archive for Apple Silicon on macOS 27.2 in a VM on Apple
+**Last walked through with 0.7.0-rc.1; not re-walked since** (status of 7 Dec 2026, version 0.10.2; no Mac route for the pipeline yet). Checked with the 0.7.0-rc.1 release archive for Apple Silicon on macOS 27.2 in a VM on Apple
 hardware, from the command line. The Intel archive was checked only by the release's own test on
 GitHub's macOS 15 (Intel) runner. See [Details](#details).
 
