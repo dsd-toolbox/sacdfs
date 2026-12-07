@@ -1,7 +1,7 @@
 # A coarse, informational alarm for performance regressions (#162): base and head are built in
 # one job and read the corpus through the mount, alternating, medians of 5 (scripts/bench_compare.py).
 # Never a required check, so the path filter is fine, and a flagged slowdown only warns. See
-# docs/performance.md, "The CI benchmark".
+# docs/notes/performance-measurements.md, "The CI benchmark".
 name: benchmark
 
 on:

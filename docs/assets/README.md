@@ -13,12 +13,12 @@ The sacdfs icon (a folder with a DSF waveform), © the sacdfs project, under [CC
 
 Every file here is exported from `icon.svg`. To change the icon, replace all of them together and
 keep the file names, so links to them keep working. `deploy/icon.svg` and `deploy/icon.png` are
-the same drawing for the app stores ([store-apps.md](../install/store-apps.md#the-icon)); update them
+the same drawing for the app stores ([store submissions](../notes/store-submissions.md#the-icon)); update them
 too.
 
 ## See also
 
-- [Store apps](../install/store-apps.md#the-icon): the same icon in the app stores
+- [Store submissions](../notes/store-submissions.md#the-icon): the same icon in the app stores
 - [Documentation index](../README.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
