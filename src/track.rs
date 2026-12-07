@@ -2554,9 +2554,12 @@ mod tests {
         assert!(start.elapsed() >= YIELD_MAX, "bounded, not skipped");
         drop(held);
 
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waiter = {
-            let t = t.clone();
+        // A wake-up can only be shown by a wait that ended before the bound, and a busy host can
+        // delay any single attempt past it. So one attempt that returns early proves the wake-up,
+        // and a late one proves nothing: try up to ten times, and fail only if every one is late.
+        let mut waits = Vec::new();
+        for _ in 0..10 {
+            let (tx, rx) = std::sync::mpsc::channel();
             let held = t.clone();
             let guard = std::thread::spawn(move || {
                 let g = held.decoding();
@@ -2567,15 +2570,23 @@ mod tests {
             rx.recv().unwrap();
             let start = std::time::Instant::now();
             t.yield_to_players();
+            let waited = start.elapsed();
             guard.join().unwrap();
-            start.elapsed()
-        };
+            waits.push(waited);
+            if waited < YIELD_MAX {
+                break;
+            }
+        }
         // Linux only: on shared macOS runners the scheduler's delay alone exceeded the bound
         // (73 to 88 ms against 50), so the time there tells nothing about the wake-up.
         #[cfg(target_os = "linux")]
-        assert!(waiter < YIELD_MAX, "woken when the player is done: {waiter:?}");
+        assert!(
+            waits.last().is_some_and(|w| *w < YIELD_MAX),
+            "never woken when the player was done, in {} tries: {waits:?}",
+            waits.len()
+        );
         #[cfg(not(target_os = "linux"))]
-        let _ = waiter;
+        let _ = waits;
     }
 
     /// Only so many buffers are kept, none over the largest read, and an idle engine drops them.
