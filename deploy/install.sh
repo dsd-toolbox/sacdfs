@@ -248,7 +248,7 @@ secure_files() {
     for p in "$@"; do
         if why=$(path_unsafe "$p"); then
             die "$why.
-That would let another user change $what, which root runs at every start. Nothing was changed. Fix that folder as shown, or give a --prefix whose folders only root can change. See $DOCS/README.md#where-the-files-go"
+That would let another user change $what, which root runs at every start. Nothing was changed. Fix that folder as shown, or give a --prefix whose folders only root can change. See $DOCS/installer.md#where-the-files-go"
         fi
     done
 }
@@ -1652,7 +1652,7 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
             if [ -e "$MOUNT" ]; then mchk=$(dirname "$MOUNT"); else mchk=$MOUNT; fi
             if why=$(path_unsafe "$mchk"); then
                 die "$why.
-Another user could then put a link in place of the folder to mount on, $MOUNT, and have root mount sacdfs over any folder. Nothing was changed. Fix that folder as shown, or give a --mount in a folder only root can change, such as the volume's top folder, and share it with $NAME's own file sharing. See $DOCS/README.md#where-the-files-go"
+Another user could then put a link in place of the folder to mount on, $MOUNT, and have root mount sacdfs over any folder. Nothing was changed. Fix that folder as shown, or give a --mount in a folder only root can change, such as the volume's top folder, and share it with $NAME's own file sharing. See $DOCS/installer.md#where-the-files-go"
             fi
         fi
     fi

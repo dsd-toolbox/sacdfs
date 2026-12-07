@@ -32,12 +32,12 @@ rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
 [[lint.ignore]]
-path = "docs/install/store-apps.md"
+path = "docs/notes/performance-measurements.md"
 rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
 [[lint.ignore]]
-path = "docs/performance.md"
+path = "docs/notes/store-submissions.md"
 rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
@@ -47,7 +47,7 @@ rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
 [[lint.ignore]]
-path = "docs/test-plan.md"
+path = "docs/notes/test-results.md"
 rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
@@ -75,3 +75,7 @@ network = true
 code = ["src/**", "winfsp/src/**", "man/**", "deploy/**", "packaging/**", "Containerfile", "Cargo.toml"]
 docs = ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "docs/**", "man/**", "**/README.md"]
 ignore = ["tests/**", "fuzz/**", "benches/**", "examples/**", ".github/**", "scripts/**"]
+
+[readme]
+# Three badges on the front page: build status, version, licence.
+badges = ["ci", "version", "licence"]
