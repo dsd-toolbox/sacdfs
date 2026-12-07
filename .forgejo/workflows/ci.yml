@@ -178,3 +178,4 @@ jobs:
       - run: python3 -I scripts/check-docs.py
       - run: python3 -I scripts/check-version-drift.py --offline
       - run: python3 -I scripts/check-release-pages.py
+      - run: python3 -I scripts/check-apt-key.py
