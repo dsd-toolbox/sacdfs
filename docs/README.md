@@ -16,6 +16,7 @@ user guide.
   [Linux clients of the shares](install/linux-client.md)
 - [Unraid and TrueNAS app-store entries](install/store-apps.md)
 - [Beta testing on a NAS](beta-testing.md)
+- [Engineering notes](notes/README.md): install test records and store submissions, kept for maintainers
 
 ## Use
 

@@ -42,6 +42,11 @@ rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
 [[lint.ignore]]
+path = "docs/notes/store-submissions.md"
+rule = "old-owner"
+reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
+
+[[lint.ignore]]
 path = "docs/release.md"
 rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
