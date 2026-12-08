@@ -332,11 +332,6 @@ The install guides and the deploy files (`deploy/nas-compose.yaml`, the Unraid t
 TrueNAS app) name this release (#529). Output bytes are those of 0.7.0.
 
 ### Added
-- **Fuzzing on 32-bit x86 (#498).** The fuzz workflow now also runs every target as a 32-bit x86
-  program (`i686-unknown-linux-gnu`, without AddressSanitizer, which Rust doesn't offer there),
-  for the same time as the 64-bit job, so that overflows of a 32-bit `usize` such as #457 are
-  searched for. `FUZZ_TRIPLE=i686-unknown-linux-gnu fuzz/run.sh` does it locally; see
-  fuzz/README.md.
 - **Port 445 on TrueNAS without network changes (part of #522).** sacdfs can show its files in a
   dataset (bound over `/srv` with shared propagation), and TrueNAS's own SMB service shares that
   dataset on port 445, for Windows drive mapping, Roon's "Add network share" and the SMB storage
@@ -362,14 +357,6 @@ TrueNAS app) name this release (#529). Output bytes are those of 0.7.0.
   the container takes `SACDFS_START_BURST` and `SACDFS_START_BURST_SECS`. Output bytes are unchanged.
   Why and what was measured: docs/design.md, "Players' start-up bursts on slow CPUs".
 
-- **A CI gate for player stalls on slow CPUs (#506).** `scripts/trace-replay.py` derives a
-  player's profile from a read trace (`--profile`: probe reads, read size, start-up rate and lead,
-  rescans of the folder) and acts it out against a mount (`--player`). Profiles of ffmpeg, mpv,
-  GStreamer, VLC and the #456 network player are in tests/fixtures/players. The new `stall-gate`
-  workflow replays them and two #456 traces with base and head on a synthetic 6-channel DST disc
-  (`scripts/play-disc.py`, built from the conformance corpus's frames), with sacdfs held to about a
-  4-thread Atom's speed, and fails when head's worst read or stall time in the first 15 s is clearly
-  above base's. See docs/performance.md, "The CI stall gate".
 
 ### Changed
 - **Files' heads are not kept in the cache (#456).** Test builds since #508 kept the frames of
@@ -453,8 +440,6 @@ TrueNAS app) name this release (#529). Output bytes are those of 0.7.0.
   `pauses`, `listing_mb`, `request_timeout`, `stop_grace` and `no_multichannel_album_suffix` as
   "not a sacdfs mount option", and so `musicbrainz` too, which needs `tags`. They are accepted now,
   and a test keeps the `-o` options in step with the command line.
-- **CI: a skip marker printed right after another test's `ok` was not read.** The skip check then
-  reported the guarded test as no longer skipping and failed the job, at random.
 - **Windows: a picture named in a tags file is not embedded when it is a reparse point** (a
   link, junction or placeholder), with a warning in the log, as a symbolic link already was.
 - **A silence of about 2 s when a track starts again with players that re-read the album (#456).**
@@ -757,10 +742,6 @@ docs/test-plan.md ("Results: 0.6.5 gate").
 - **Windows: image identity, volume size, sparse areas, background priority and the seek
   index's default folder use Windows's own calls (#419).** These replace the first port's
   stand-ins. The default folder is `%LOCALAPPDATA%\sacdfs`. Linux is unchanged.
-- **The core's tests also run on Windows and macOS in CI** (`core-portable`). They cover the
-  library, the `Volume` API, the corpus, and the `tags` and `verify` subcommands, on
-  windows-latest, macos-latest and macos-15-intel. On macOS, `sacdfs verify` writes a report to
-  `/dev/stdout` or `/dev/fd/N` as it does on Linux.
 - **The cache of frames is 32 MiB under a memory limit of 256 MiB or more; 16 MiB stays only
   below 256 MiB (#271).** It was 16 MiB up to a 512 MiB limit. Through the Linux kernel SMB client
   that made whole-file WAV copies 12 to 31 % slower than at 32 MiB, and on 2 slow cores at 256 MiB
@@ -1104,10 +1085,6 @@ stalls the player for seconds, as 0.6.2 does.
 - **Installer: `--uninstall` on QNAP switches "Run user defined processes" off again when the
   installer switched it on (#353).** The installer records that it did, and `--uninstall` switches
   it off only then, and only if `autorun.sh` runs nothing else; otherwise it says why it left it on.
-- **Tag tests no longer race on the tags store.** Tests only. `tags::install` sets one store for the
-  whole process; in `tests/fallback.rs` and `tests/tags.rs` the test that sets it could overlap the
-  others, and one CI run on arm64 read a title from it on a disc that has none. The tests in each of
-  those files now run one at a time.
 - **A player beside copies on a server too slow for them all no longer stalls longer than in
   0.6.1 (#357).** Behind a network client, copies reading at about a player's rate counted as
   players, so the player lost its precedence and every reader read ahead a player's window,
@@ -1140,20 +1117,12 @@ stalls the player for seconds, as 0.6.2 does.
 ## [0.6.2] - 2026-11-11
 
 Tested as release candidate 0.6.2-rc.1; the results are in docs/test-plan.md ("Results: 0.6.2-rc.1
-gate"). On top of rc.1, the release archive's Compose file now names the release's own image, and CI
-runs in Red Hat-derived containers. Everything else is in the 0.6.2-rc.1 section below. Known: with
+gate"). On top of rc.1, the release archive's Compose file now names the release's own image. Everything else is in the 0.6.2-rc.1 section below. Known: with
 a CPU too slow to decode several copies at real time, a player beside four copies over SMB stalls
 longer than on 0.6.1 (#357); it stalls on 0.6.1 too.
 
-### Changed
-- **CI builds and tests in Red Hat-derived containers.** The jobs that build or test sacdfs (lint,
-  tests on x86-64 and arm64, MSRV, coverage, fuzzing, the weekly memcheck)
-  run in a UBI 10 container (Fedora 44 for the lint job), pinned by digest, as a normal user, with
-  the FUSE tests mounting as before. cargo-deny and zizmor are installed in a UBI container,
-  pinned by version and hash, instead of running their vendors' images (cargo-deny's is Alpine).
-  CI only; nothing shipped changes ([development](docs/development.md#ci-containers)).
-
 ### Fixed
+
 - **The release archive's Compose file names that release's image.** `nas-compose.yaml` in the
   archive is now stamped with the release version, as `install.sh` is. In 0.6.2-rc.1 it named
   0.6.1, so the installer's container route ran 0.6.1 unless given `--version`.
@@ -1287,23 +1256,6 @@ could stall a player beside four starting copies (#338); 0.6.1 keeps 0.6.0's pac
 - **NAS install guides rewritten (part of #310).** Each vendor guide (Synology, QNAP, ASUSTOR, TerraMaster, UGREEN, ReadyNAS) is one page with one path, the 0.6.0 release archive and the vendor's own start-at-boot method, followed as written on 0.6.0 in the NAS VMs; TrueNAS SCALE, Unraid and OpenMediaVault keep their facts in the same layout, marked untested on 0.6.0. `nas-binary.md` is the short generic guide; test history, options and the longer troubleshooting moved to each page's Details. Found while checking: TOS has no `/usr/local/bin`, so the unit steps make it.
 
 ### Fixed
-- **Mount tests: a failing stop test no longer hangs the run (#335).** Tests only. The two tests
-  that stop a daemon (`SIGSTOP`) now hold it in a guard that, when the test fails, resumes it
-  (`SIGCONT`), stops and reaps it, and prints its debug log: a failed assertion no longer leaves
-  a stopped daemon that blocks the rest of the run. The cause of those failures under load was
-  the #305 race through tests outside the lock: `bad_arguments_fail_cleanly`,
-  `start_up_messages_name_the_fix` and `a_source_or_cache_under_the_mount_point_is_refused`
-  need no FUSE but spawn sacdfs, so they did not take the shared lock, and a child they forked
-  could inherit a stop test's file on the mount it was about to stop. The child then blocked in
-  `exec`, the mount stayed busy, and the stop test failed to unmount it. They now hold the lock
-  shared (`common::spawns_children!`).
-- **Mount tests no longer hang under load (#305).** A child forked by one test holds a copy of the
-  open files of the other tests' threads until it execs, and closing a file on a FUSE mount waits
-  for its daemon. While a test held a daemon stopped (`SIGSTOP`), such a child, and the test that
-  spawned it, blocked in `exec`. The two tests that stop a daemon now run exclusive: every FUSE
-  test holds a shared lock for its whole run (`common::skip_without_fuse!`), and they hold it
-  exclusive (`skip_without_fuse!(exclusive)`). The folder-times test also waits for each folder to
-  move, not only the root, which failed one run in four under load.
 - **Real-disc tests: a truncated image fails (#294).** Before the tests run, each image is checked
   against its own TOC (every area's TOC copies and audio must lie inside the file); a copy cut
   short fails the run with "truncated: ...". A test on truncated copies of a corpus image runs in
@@ -1384,13 +1336,6 @@ change on top of the rc.1 code. The results are in docs/clients.md and docs/test
   point checks `/dev/fuse`, `CAP_SYS_ADMIN`, ports 445 and 2049 already taken, and the `/srv` bind
   for players on the same host before it starts.
 
-- **The RF64 test is read by other programs, and the file-handle tests also run on arm64 (#220).**
-  `wav::rf64_file` used to be ignored and asserted only the file's size. It now runs in every test
-  job: it writes the 4.6 GB sparse file and has `scripts/check_rf64.py` (Python, shares no code with
-  sacdfs) check the chunk layout and sizes, and `ffprobe` when installed check the channels, rate,
-  duration and tags. A new `file handles (arm64)` job in the NFS workflow runs the `open_by_handle_at`
-  tests as root on a native arm64 runner, where the normal arm64 job skips them. Tests and CI only; no
-  change to the program.
 
 ### Changed
 - **Listings over SMB cost sacdfs a quarter fewer requests (#205).** The kernel now keeps the
@@ -1580,12 +1525,6 @@ What to do, or what you may see, after the move from 0.4.1 to 0.5.0.
   [deployment](docs/deployment.md#what-a-listing-costs-over-smb), which lists the Samba settings to use
   with your own Samba.
 
-- **The real-disc tests are runnable and strict (#220).** `scripts/real-discs.sh DIR` runs the three
-  tests on a directory of real images and exits 0 only if all three ran and passed; with no images it
-  reports a skip (exit 77), not a pass. `library_index::real_discs` used to pass when an image failed
-  to open; now an image that doesn't open or compares nothing fails the run, as does one that serves
-  no file in the DSF and WAV tests. The release test plan has a step for them. Tests only; no
-  change to the program.
 
 - **A memory limit no longer gets sacdfs killed while listing (#237, #231).** Under a cgroup limit, what
   listed images hold is kept to a budget (`--listing-mb`, `SACDFS_LISTING_MB`, default 3/8 of the
@@ -1814,10 +1753,6 @@ tracks. These are what was seen, not a prediction for yours.
   (`cover.png`, `cover.webp`) inside each `Stereo` and `Multichannel` folder, as the same file
   (the same inode), after the tracks. MPD 0.24.15 found art in 6 of 6 areas with a cover, against
   1 of 6 with the 0.4.0 release on the same discs. It follows `--sidecars`; no audio file changes.
-- Fuzz targets for sacdfs's own parsers and paths (#161): tags files, sidecar lists and paths,
-  names, the ID3, DSF and WAV writers, the tree, and the `verify` readers, in `fuzz/` (see
-  fuzz/README.md). A CI job runs each for about 60 s on every pull request and 20 minutes every
-  week. It is not a required check.
 
 - **`SACDFS_MOUNT_TIMEOUT` (container, #232).** How long the container waits for sacdfs to mount, in
   seconds (default 300, a whole number from 1 to 86400; anything else stops the container at once
@@ -1976,10 +1911,6 @@ no read slower by more than noise (docs/clients.md, #151).
   after the GitHub release; the first version is published by hand. The crate holds only
   the sources, Cargo.toml, Cargo.lock, README.md, COPYING and CHANGELOG.md. The crates.io
   install path is not yet validated.
-- Leak hunting tools (#151). `tests/no_growth.rs` runs in CI and checks that mount cycles leave no
-  heap behind. Off CI, `scripts/soak.py` runs hours of reads and churn and judges the memory trend,
-  and `scripts/leak-check.sh` runs valgrind memcheck over the test suite and massif over a soak.
-  A weekly workflow runs memcheck and a short soak. See `docs/development.md`.
 
 ### Changed
 
@@ -2225,7 +2156,7 @@ regressions of new-file pickup (#101) that the NAS tests found.
   (scarletbook-rs#216), and sacdfs will pick it up in a later release.
 
 
-- CI: a "no private names" check of commit identities and tracked files (`scripts/check-private-names.sh`, adapted from pysacd's). The Roon example in `docs/deployment.md` uses an arbitrary container subnet.
+- The Roon example in `docs/deployment.md` uses an arbitrary container subnet.
 
 ## [0.1.1] - 2026-11-01
 
@@ -2362,13 +2293,6 @@ The first release.
 - Diagnostics and measurement: `Disc::sector_reads`, `Disc::sector_bytes`, the total reads of
   the images logged at `-v` when sacdfs stops, `examples/seek_latency`,
   `examples/library_seek`, `examples/pcm_track.rs`, and a criterion benchmark of the converter.
-- Tests against the CC0 conformance corpus, with and without mounting; proptest of the offset
-  mapping, the WAV mapping and the seek index format; scarletbook's exact seek index as a
-  reference for every frame the locator finds; concurrent reads; NFS export and restarts in
-  CI; the container's SMB and NFS shares in CI.
-- CI: fmt, clippy, tests with FUSE, MSRV, cargo-deny, CodeQL, zizmor, dependency review,
-  OpenSSF Scorecard, coverage, a check that the README's options table matches
-  `sacdfs --help`, and a link check of the Markdown files.
 
 ### Changed
 
