@@ -23,7 +23,7 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    [exit criteria](test-plan.md#exit-criteria) decide whether the final version is tagged. Also
    follow the install guides ([Windows](install/windows.md), [macOS](install/macos.md),
    [TrueNAS](install/truenas-scale.md), [store apps](install/store-apps.md)) on the candidate.
-   A guide's "Tested" line is changed only to a version the guide was followed on (#219). In
+   A guide's "Tested" line is changed only to a version the guide was followed on. In
    the release notes list, for each of the four, either "walked on X.Y.Z-rc.N, date" or "not
    walked, last on A.B.C"; a guide missing from that list blocks the tag.
 3. **Dry run:** on the `main` commit that will be tagged, run the workflow by hand: Actions,
