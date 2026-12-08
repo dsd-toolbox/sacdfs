@@ -1,9 +1,9 @@
 # Image for the lab-fuse and lab-gate jobs of sacdfs: the lab/ci-gate image plus FUSE 3, the pinned
 # toolchains (stable 1.99.1 and the MSRV 1.85.0), zig and cargo-zigbuild for the glibc 2.17 builds,
-# cargo-deny, cargo-llvm-cov, ShellCheck, the Windows/macOS std targets and libclang (cross-check.sh), rsync, groff, systemd-analyze.
+# cargo-deny, cargo-llvm-cov, ShellCheck, the Windows/macOS std targets and libclang (cross-check.sh), rsync, attr (getfattr, tests/probes.rs), groff, systemd-analyze.
 FROM localhost/lab/ci-gate:1
 USER 0
-RUN dnf -y install --setopt=install_weak_deps=False fuse3 rsync ShellCheck groff-base systemd procps-ng clang-libs; \
+RUN dnf -y install --setopt=install_weak_deps=False fuse3 rsync attr ShellCheck groff-base systemd procps-ng clang-libs; \
     dnf clean all && rm -rf /var/cache/dnf
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:/opt/zig:$PATH
 RUN rustup toolchain install 1.99.1 --profile minimal -c clippy,rustfmt,llvm-tools-preview -t x86_64-unknown-linux-gnu,x86_64-pc-windows-gnullvm,aarch64-apple-darwin,x86_64-apple-darwin \

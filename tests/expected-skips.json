@@ -30,25 +30,25 @@
       ]
     },
     {
+      "why": "getfattr (package attr) is in GitHub's UBI jobs, but the lab images (lab-fuse, the candidate gate's) lack it until rebuilt with this change's Containerfile. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. Optional because one job name runs in both: the skip is allowed, not required. `tests` and `tests-nfs` run in the lab-fuse image. Once the lab-fuse and candidate-gate images carry attr, remove this entry, so that a skip is a regression again.",
+      "reason": "no getfattr: install attr (the getfattr checks did not run)",
+      "optional": true,
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": ["probes::probes_are_answered_once"]
+    },
+    {
+      "why": "ffprobe (ffmpeg) is in no CI image: its size is not worth one cross-check; check_rf64.py reads the same file and always runs. Only the ffprobe check of the test is skipped. Run on a machine with ffmpeg to cover it.",
+      "reason": "no ffprobe: install ffmpeg (the ffprobe check did not run)",
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": ["wav::rf64_file"]
+    },
+    {
       "why": "Chromaprint's fpcalc is not packaged for UBI, which these jobs run on, and the i686 job has no 32-bit build of it. The other tests of `tags fetch --acoustid` use a stand-in for fpcalc. Run on Fedora (chromaprint-tools), or anywhere with fpcalc on PATH.",
       "reason": "no fpcalc: install Chromaprint (Fedora: chromaprint-tools)",
       "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
       "tests": [
         "acoustid::the_real_fpcalc_fingerprints_a_track"
       ]
-    },
-    {
-      "why": "The lab's images (lab-fuse, the candidate gate's) lack `getfattr` (package attr); GitHub's jobs of the same names have it. The rest of the test runs; only the check by that tool does not. Optional because one job name runs in both: the skip is allowed, not required. Once the lab images carry attr (#172), remove this entry, so that a skip is a regression again. Run on Fedora (attr), or anywhere with the tool on PATH.",
-      "reason": "no getfattr: install attr (extended-attribute probes unchecked)",
-      "optional": true,
-      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
-      "tests": ["probes::probes_are_answered_once"]
-    },
-    {
-      "why": "No CI image or runner has `ffprobe` (ffmpeg). The rest of the test runs; only the check by that tool does not. Run on Fedora (ffmpeg-free), or anywhere with the tool on PATH.",
-      "reason": "no ffprobe: install ffmpeg (only check_rf64.py read the file)",
-      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
-      "tests": ["wav::rf64_file"]
     }
   ]
 }

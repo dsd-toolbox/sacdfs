@@ -103,6 +103,10 @@ macro_rules! skip_without_fuse {
     };
 }
 
+/// The reasons of the partial skips: the part of a test that needs a tool which is not installed.
+pub const NO_GETFATTR: &str = "no getfattr: install attr (the getfattr checks did not run)";
+pub const NO_FFPROBE: &str = "no ffprobe: install ffmpeg (the ffprobe check did not run)";
+
 /// The reason the real-disc tests give when they skip.
 pub const NO_REAL_IMAGES: &str = "needs real disc images: set SACDFS_REAL_IMAGES";
 

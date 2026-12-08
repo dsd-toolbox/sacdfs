@@ -159,11 +159,8 @@ fn probes_are_answered_once() {
     };
     let have_getfattr = have_tool("getfattr");
     if !have_getfattr {
-        // Part of the test only: it goes on with getxattr(2) below. Reported so that it shows (#172).
-        common::report_skip(
-            common::test_name!(),
-            "no getfattr: install attr (extended-attribute probes unchecked)",
-        );
+        // Not a skip of the whole test: the getxattr(2) checks below still run.
+        common::report_skip(common::test_name!(), common::NO_GETFATTR);
     }
     if have_getfattr {
         mount.requests("GETXATTR", || {
