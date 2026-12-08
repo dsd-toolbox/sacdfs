@@ -79,7 +79,7 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    & $env:LOCALAPPDATA\Programs\sacdfs\sacdfs-win.exe D:\Music\SACD S:
    ```
 
-   *You should see* log lines, each starting with a time stamp and `INFO`: the number of image files first, then a line ending `mounted D:\Music\SACD on S:`. Some windows also print `The service sacdfs has been started.` after it. Leave the window open: the drive stays while sacdfs-win runs.
+   *You should see* log lines, each starting with a time stamp and `INFO`: the number of image files first, then a line ending `mounted D:\Music\SACD on S:`. Some windows also print `The service sacdfs has been started.` after it. Leave the window open: the drive stays while sacdfs-win runs. The drive is visible only in the Windows sign-in session that started it (another signed-in user, or a remote session, does not see it).
 
 6. **Open the drive.** In Explorer, open **This PC**, then the drive **S:**. *You should see* one
    folder per disc, each with `Stereo` and, for multichannel discs, `Multichannel` folders of
