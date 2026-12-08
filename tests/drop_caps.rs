@@ -136,7 +136,9 @@ mod linux {
         spawner.join().unwrap();
         assert!(!d.bounding_set_kept && !d.securebits_unset, "{d:?}");
         let n = assert_cut(keep, true);
-        assert!(n >= 14, "only {n} tasks were checked");
+        // The main thread and the 12 parked ones always exist; the short-lived threads of the
+        // spawner may all be gone by now on a fast or loaded host, so they are not counted on.
+        assert!(n >= 13, "only {n} tasks were checked");
         // A thread started now has the cut too.
         thread::spawn(|| {
             assert_cut(keep_for(own_permitted().unwrap().1), true);

@@ -2,19 +2,20 @@
 
 # Linux packages: .rpm and .deb
 
-Each release from 0.6.5 has sacdfs as `.rpm` and `.deb` packages, for x86_64 and aarch64, and
+Each release has sacdfs as `.rpm` and `.deb` packages, for x86_64 and aarch64, and
 Fedora and RHEL can also get it from a COPR repository that dnf keeps up to date
 ([COPR](#fedora-and-rhel-copr-updates-through-dnf)). A package installs `/usr/bin/sacdfs`, with
 `sacdfs-ctl`, a systemd unit and a settings file, and needs FUSE 3 (package `fuse3`, which the
 package manager installs with it). About 5 minutes.
 
+**Tested:** 0.6.5, the packages built by the release workflow: install, verify, upgrade from a 0.6.4 package and removal in containers of UBI 9 and 10, Fedora 44 and 45, Debian 12 and 13 and Ubuntu 22.04 and 24.04 (x86_64 and aarch64), and the service at boot on RHEL 10 and Debian 13 in VMs; 0.7.2, the download, check and install steps on UBI 10 and Debian 13 containers; the COPR steps in containers. 0.10.3, the apt repository as published: the three steps in clean containers of Debian 13 and Ubuntu 24.04 (x86_64), and the key file's fingerprint. Not tested: the COPR packages on aarch64. [Record](../notes/install-tests.md#linux-packages).
+
 | System | Package |
 |---|---|
-| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.10.1-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.10.1-1.aarch64.rpm`<!-- /facts --> |
-| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.10.1-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.10.1-1_arm64.deb`<!-- /facts --> |
+| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.10.2-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.10.2-1.aarch64.rpm`<!-- /facts --> |
+| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.10.2-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.10.2-1_arm64.deb`<!-- /facts --> |
 
-The `.deb` files are for Debian 12 and 13 and Ubuntu 22.04 and 24.04 (each tested in a container
-of that release, on x86_64 and aarch64); they need `fuse3` and glibc 2.17 or later, which all four
+The `.deb` files are for Debian 12 and 13 and Ubuntu 22.04 and 24.04; they need `fuse3` and glibc 2.17 or later, which all four
 have. The upsampled view (`--upsample`) is in the x86_64 package only. For `apt upgrade` to bring
 new releases, use the [apt repository](#debian-and-ubuntu-apt-repository-updates-through-apt).
 
@@ -23,7 +24,7 @@ file, and, on a computer with the GitHub CLI, against its attestation, which sho
 GitHub's release workflow built it.
 
 The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use the aarch64
-(rpm) or arm64 (deb) file instead. See [Details](#details) for what was checked where.
+(rpm) or arm64 (deb) file instead.
 
 ## Fedora and RHEL
 
@@ -32,14 +33,14 @@ The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use 
    <!-- docs-run: group=packages-rpm image=fedora45 setup="dnf -y -q install sudo tar iproute && echo assumeyes=True >> /etc/dnf/dnf.conf" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-1.x86_64.rpm\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-1.x86_64.rpm.sha256\nsha256sum -c sacdfs-{version}-1.x86_64.rpm.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-1.x86_64.rpm
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-1.x86_64.rpm.sha256
-   sha256sum -c sacdfs-0.10.1-1.x86_64.rpm.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-1.x86_64.rpm
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-1.x86_64.rpm.sha256
+   sha256sum -c sacdfs-0.10.3-1.x86_64.rpm.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm: OK`' -->`sacdfs-0.10.1-1.x86_64.rpm: OK`<!-- /facts -->. With the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-1.x86_64.rpm -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.1-1.x86_64.rpm -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm: OK`' -->`sacdfs-0.10.3-1.x86_64.rpm: OK`<!-- /facts -->. With the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-1.x86_64.rpm -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.3-1.x86_64.rpm -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it
    was built.
 
 2. **Install it:**
@@ -47,7 +48,7 @@ The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use 
    <!-- docs-run: group=packages-rpm image=fedora45 expect="Complete!" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sudo dnf install ./sacdfs-{version}-1.x86_64.rpm'
-   sudo dnf install ./sacdfs-0.10.1-1.x86_64.rpm
+   sudo dnf install ./sacdfs-0.10.3-1.x86_64.rpm
    # /facts
    ```
 
@@ -71,18 +72,72 @@ The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use 
 
    *You should see* one folder per disc. `sudo journalctl -u sacdfs` shows its log.
 
-To remove it: `sudo dnf remove sacdfs`. A settings file you changed is kept as
-`/etc/sysconfig/sacdfs.rpmsave`.
+## Debian and Ubuntu
 
-## Fedora and RHEL: COPR (updates through dnf)
+1. **Download the package and its checksum, and check it:**
+
+   <!-- docs-run: group=packages-deb image=debian setup="apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates && echo 'APT::Get::Assume-Yes \"true\";' > /etc/apt/apt.conf.d/90yes" -->
+   ```sh
+   # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb.sha256\nsha256sum -c sacdfs_{version}-1_amd64.deb.sha256'
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs_0.10.3-1_amd64.deb
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs_0.10.3-1_amd64.deb.sha256
+   sha256sum -c sacdfs_0.10.3-1_amd64.deb.sha256
+   # /facts
+   ```
+
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb: OK`' -->`sacdfs_0.10.3-1_amd64.deb: OK`<!-- /facts -->. With the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs_{version}-1_amd64.deb -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs_0.10.3-1_amd64.deb -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it was
+   built.
+
+2. **Install it:**
+
+   <!-- docs-run: group=packages-deb image=debian -->
+   ```sh
+   # facts:release repo=dsd-toolbox/sacdfs fmt='sudo apt install ./sacdfs_{version}-1_amd64.deb'
+   sudo apt install ./sacdfs_0.10.3-1_amd64.deb
+   # /facts
+   ```
+
+3. **Name your folders** in `/etc/default/sacdfs` (`sudoedit /etc/default/sacdfs`), as in
+   step 3 for Fedora above.
+
+4. **Start sacdfs, and start it at each boot:**
+
+   <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
+   ```sh
+   sudo systemctl enable --now sacdfs
+   ls /srv/sacd
+   ```
+
+## Update
+
+Download the newer release's package and install it the same way (`sudo dnf install ./FILE` or `sudo apt install ./FILE`, with the new file name). Your settings file is kept, and a running sacdfs restarts on the new program. To have `dnf upgrade` or `apt upgrade` do it, use one of the repositories below.
+
+## Remove
+
+- **Fedora and RHEL:** `sudo dnf remove sacdfs`. A settings file you changed is kept as `/etc/sysconfig/sacdfs.rpmsave`.
+- **Debian and Ubuntu:** `sudo apt remove sacdfs` keeps `/etc/default/sacdfs`; `sudo apt purge sacdfs` removes it too.
+
+Removing the package stops and disables the service. The seek index cache in `/var/cache/sacdfs` goes with `dnf remove` and `apt purge`.
+
+## If something goes wrong
+
+- **You see:** `ls /srv/sacd` shows nothing after step 4. **Do this:** the two folders in the settings file are wrong or the images folder is empty. Read `sudo journalctl -u sacdfs`, fix the settings file, and `sudo systemctl restart sacdfs`.
+- **You see:** a warning from the package that `/usr/local/bin/sacdfs` or `/etc/systemd/system/sacdfs.service` exists. **Do this:** an installer setup is next to the package. The unit in `/etc/systemd/system` takes precedence over the package's: remove it and run `sudo systemctl daemon-reload`.
+- **You see:** `sha256sum: WARNING: ... did NOT match`. **Do this:** delete both files and download them again.
+
+## Updates through dnf or apt
+
+The repositories below are for `dnf upgrade` and `apt upgrade`. Without them, use [Update](#update) above.
+
+### Fedora and RHEL: COPR (updates through dnf)
 
 The same packages, built from the release's source by Fedora's COPR service, come from a dnf
 repository, so `dnf upgrade` brings each new release. The repository's packages are signed by
 COPR, and dnf checks the signature.
 
-**State on 2026-11-30:** the COPR repository has not been rebuilt since 0.7.2, so `dnf` installs
-0.7.2 from it. For the current release, install the `.rpm` from the release page ([Fedora and RHEL](#fedora-and-rhel)).
-This note goes when COPR builds the current release.
+The COPR repository currently has 0.7.2, not the latest release, so `dnf` installs 0.7.2 from it.
+For the latest release, install the `.rpm` from the release page ([Fedora and RHEL](#fedora-and-rhel)).
 
 Fedora 44 and 45:
 
@@ -100,7 +155,7 @@ sudo curl -fsSL -o /etc/yum.repos.d/aclater-sacdfs.repo https://copr.fedorainfra
 sudo dnf install sacdfs
 ```
 
-*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.0`<!-- /facts -->. On RHEL,
+*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.2`<!-- /facts -->. On RHEL,
 `sudo dnf copr enable aclater/sacdfs` alone looks for an EPEL build, which this project
 doesn't have; with `dnf-plugins-core` installed, `sudo dnf copr enable aclater/sacdfs
 rhel-9-x86_64` works too. Then go on with step 3 above (settings, then start).
@@ -110,47 +165,7 @@ A COPR build sorts newer than the release's `.rpm` of the same version (`0.7.2-1
 it. The files are laid out the same; the program is built from the release's source by COPR
 instead of being the release archive's.
 
-## Debian and Ubuntu
-
-1. **Download the package and its checksum, and check it:**
-
-   <!-- docs-run: group=packages-deb image=debian setup="apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates && echo 'APT::Get::Assume-Yes \"true\";' > /etc/apt/apt.conf.d/90yes" -->
-   ```sh
-   # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb.sha256\nsha256sum -c sacdfs_{version}-1_amd64.deb.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs_0.10.1-1_amd64.deb
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs_0.10.1-1_amd64.deb.sha256
-   sha256sum -c sacdfs_0.10.1-1_amd64.deb.sha256
-   # /facts
-   ```
-
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb: OK`' -->`sacdfs_0.10.1-1_amd64.deb: OK`<!-- /facts -->. With the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs_{version}-1_amd64.deb -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs_0.10.1-1_amd64.deb -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it was
-   built.
-
-2. **Install it:**
-
-   <!-- docs-run: group=packages-deb image=debian -->
-   ```sh
-   # facts:release repo=dsd-toolbox/sacdfs fmt='sudo apt install ./sacdfs_{version}-1_amd64.deb'
-   sudo apt install ./sacdfs_0.10.1-1_amd64.deb
-   # /facts
-   ```
-
-3. **Name your folders** in `/etc/default/sacdfs` (`sudoedit /etc/default/sacdfs`), as in
-   step 3 for Fedora above.
-
-4. **Start sacdfs, and start it at each boot:**
-
-   <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
-   ```sh
-   sudo systemctl enable --now sacdfs
-   ls /srv/sacd
-   ```
-
-To remove it: `sudo apt remove sacdfs` keeps `/etc/default/sacdfs`; `sudo apt purge sacdfs`
-removes it too.
-
-## Debian and Ubuntu: apt repository (updates through apt)
+### Debian and Ubuntu: apt repository (updates through apt)
 
 The same `.deb` packages come from a signed apt repository on GitHub Pages, so `apt upgrade`
 brings each new release. It has one suite, `stable`, for Debian 12 and 13 and Ubuntu 22.04 and
@@ -160,7 +175,7 @@ repository's `Release` file, made with a key used only for this repository.
 
 1. **Fetch the repository's key:**
 
-   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   <!-- docs-run: group=packages-apt image=debian setup="apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates && echo 'APT::Get::Assume-Yes \"true\";' > /etc/apt/apt.conf.d/90yes" -->
    ```sh
    sudo install -d -m 0755 /etc/apt/keyrings
    sudo curl -fsSL -o /etc/apt/keyrings/sacdfs-archive-keyring.asc https://dsd-toolbox.github.io/sacdfs/sacdfs-archive-keyring.asc
@@ -168,14 +183,14 @@ repository's `Release` file, made with a key used only for this repository.
 
 2. **Add the repository** (the file names the key it is signed with):
 
-   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   <!-- docs-run: group=packages-apt image=debian -->
    ```sh
    sudo curl -fsSL -o /etc/apt/sources.list.d/sacdfs.sources https://dsd-toolbox.github.io/sacdfs/sacdfs.sources
    ```
 
 3. **Install it:**
 
-   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   <!-- docs-run: group=packages-apt image=debian -->
    ```sh
    sudo apt update
    sudo apt install sacdfs
@@ -190,7 +205,7 @@ a key file, `gpg --show-keys /etc/apt/keyrings/sacdfs-archive-keyring.asc` print
 fingerprint, which must be this one (the release job refuses to sign with any other key):
 
 ```text
-UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET UNSET
+0308 A97B E189 3069 1CF1 9B49 FCC5 6ACC 3142 0D37
 ```
 
 **Rotation and loss.** The key is replaced before it expires (every three years), or at once if
@@ -201,18 +216,11 @@ recover, run step 1 again, and `sudo apt update`. If the old key was exposed, ch
 fingerprint against the one above on GitHub before you trust the new file. Installed packages keep
 working throughout.
 
-**Not yet run against the published repository:** the CI test (release workflow, job "apt
-repository test") builds the repository with a throwaway key and, in a clean container of each of
-the four releases and both architectures, does steps 1 to 3 against a local copy, runs the smoke
-test (mount a test image, read files, unmount), checks that apt refuses the repository without
-its key, and that `apt upgrade` takes a higher version from a scratch copy. The published
-repository is first made by the release job on a final version's tag.
-
-## Updating
-
-With the apt repository, `sudo apt upgrade`. Otherwise download the newer release's package and install it the same way (`sudo dnf install ./FILE` or
-`sudo apt install ./FILE`, with the new file name). Your settings file is kept, and a running
-sacdfs restarts on the new program.
+**How it is tested.** Before a release publishes, its workflow builds the repository with a
+throwaway key and, in a clean container of each of the four systems on both architectures, does
+steps 1 to 3, mounts a test image and reads from it, checks that apt refuses the repository
+without its key, and that `apt upgrade` takes a higher version. The published repository was
+first walked on 0.10.3: steps 1 to 3 on Debian 13 and Ubuntu 24.04 (x86_64).
 
 ## Details
 
@@ -229,22 +237,9 @@ sacdfs restarts on the new program.
   `/etc/systemd/system/sacdfs.service` and `/etc/default/sacdfs`. The package warns when it
   finds them. `/etc/systemd/system/sacdfs.service` takes precedence over the package's unit:
   remove it and run `sudo systemctl daemon-reload` to use the package's.
-  The installer's `--uninstall` of that route also deletes `/etc/default/sacdfs` (from reading
-  install.sh; not run with the package), which on Debian and Ubuntu is the package's settings
-  file: uninstall an installer setup before installing the package, not after.
-- **Checked** with the 0.6.5 packages built by the release workflow from the 0.6.5 archives:
-  install, verify, upgrade from a 0.6.4 package and removal in containers of UBI 9, UBI 10,
-  Fedora 44 and 45, Debian 12 and 13, Ubuntu 22.04 and 24.04 (x86_64 and aarch64); and the
-  steps above, the service at boot, an upgrade while it runs and removal under systemd on
-  RHEL 10 (10.3 packages, SELinux enforcing) and Debian 13, in VMs. The download, check and
-  install steps were run against the published 0.6.5 files on UBI 10 and Debian 13 (x86_64),
-  and `gh attestation verify` on all five. The COPR steps were run (as root, x86_64) in
-  containers: `dnf copr enable` on Fedora 44 and 45; the `.repo` file and the
-  `rhel-N-x86_64` form on UBI 9 and UBI 10, standing in for RHEL; and a downloaded `.rpm`
-  replaced by the COPR build on `dnf upgrade` (UBI 10). Not run on aarch64. **0.7.2:** the download, check
-  and install steps against the published x86_64 files on UBI 10 and Debian 13 (containers):
-  `OK`, `sacdfs 0.7.2`, and the settings file and unit in place; the COPR repository has 0.7.2-1
-  for every chroot listed above.
+  The installer's `--uninstall` of that route also deletes `/etc/default/sacdfs`, which on
+  Debian and Ubuntu is the package's settings file: uninstall an installer setup before
+  installing the package, not after.
 
 ## See also
 

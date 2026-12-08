@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     sacdfs-<version>-x86_64-windows-setup.exe (#220): one elevation prompt, WinFsp's own unmodified
+     signed MSI (WinFsp's licence allows distributing it unmodified, with its notice shown), then
+     sacdfs.msi. WinFsp is installed only when missing or older than 2.1 and is never removed by
+     the uninstaller (other programs use it).
+     Build: wix build bundle.wxs -arch x64 -ext WixToolset.BootstrapperApplications.wixext
+       -ext WixToolset.Util.wixext -d Version=X.Y.Z -d WinFspMsi=PATH -d SacdfsMsi=PATH
+       -d Notice=notice.rtf -o setup.exe -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Bundle Name="sacdfs" Version="$(Version)" Manufacturer="dsd-toolbox"
+          UpgradeCode="a3f7c1d9-5e28-4b06-8d4a-71c9e0b2f365">
+    <BootstrapperApplication>
+      <!-- The first page shows the WinFsp notice and link that WinFsp's licence asks for. -->
+      <bal:WixStandardBootstrapperApplication Theme="rtfLicense" LicenseFile="$(Notice)" />
+    </BootstrapperApplication>
+
+    <!-- WinFsp's install folder (32-bit registry view) and the version of its DLL. -->
+    <util:RegistrySearch Id="WinFspDirSearch" Variable="WinFspDir" Root="HKLM"
+                         Key="SOFTWARE\WinFsp" Value="InstallDir" Result="value" Bitness="always32" />
+    <util:FileSearch Id="WinFspDllSearch" Variable="WinFspDllVersion" Result="version"
+                     Path="[WinFspDir]bin\winfsp-x64.dll" />
+
+    <Chain>
+      <!-- Permanent: uninstalling sacdfs leaves WinFsp. -->
+      <MsiPackage Id="WinFsp" SourceFile="$(WinFspMsi)" Permanent="yes" Vital="yes"
+                  InstallCondition="NOT WinFspDllVersion OR WinFspDllVersion &lt; v2.1.0.0">
+      </MsiPackage>
+      <MsiPackage Id="Sacdfs" SourceFile="$(SacdfsMsi)" Vital="yes" />
+    </Chain>
+  </Bundle>
+</Wix>

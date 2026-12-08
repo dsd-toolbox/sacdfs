@@ -2,20 +2,9 @@
 
 # macOS: mount sacdfs on a Mac
 
-This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's own NFS client
-mounts the folder (NFS is the Network File System, here used only inside the Mac), so there is
-nothing else to install and no security setting to change: no macFUSE, no FUSE-T, no kernel
-extension, no restart.
+This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's own NFS client mounts the folder, so there is nothing else to install and no security setting to change: no macFUSE, no FUSE-T, no kernel extension, no restart.
 
-Checked with the 0.7.0-rc.1 release archive for Apple Silicon on macOS 27.2 in a VM on Apple
-hardware, from the command line. The Intel archive was checked only by the release's own test on
-GitHub's macOS 15 (Intel) runner. See [Details](#details).
-
-From 0.8.0 the programs are signed with the project's Developer ID and notarised by Apple, so
-macOS starts them however they were downloaded; the first start checks with Apple online
-([Signing](#signing)). Releases up to 0.7.2 are not signed or
-notarised: downloaded with `curl` as below, macOS starts them; downloaded with a browser, macOS
-refuses them until you take one step ([Downloaded with a browser](#downloaded-with-a-browser)).
+**Tested:** 0.10.2, on macOS 27.2 on Apple Silicon, in a virtual machine over SSH: steps 1 to 6 with every file read to the end and writes refused (the stop with an interrupt signal in place of Control-C), the signature and notarisation checks, the port-in-use message, and a restart during a read. Not tested: the launch agent, a browser download, the Finder, players, sleep and wake, the Intel archive (beyond the release's own automated test on macOS 15), `gh attestation verify`, the options below, a second user, the upsampled view. Building from source was last run on 0.10.1-rc36. [Record](../notes/install-tests.md#macos).
 
 ## What you need
 
@@ -32,20 +21,20 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-aarch64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-aarch64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-aarch64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
-   On an Intel Mac, the same with `x86_64` (not run in the VM, which is Apple Silicon):
+   On an Intel Mac, the same with `x86_64`:
 
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-x86_64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-x86_64-macos.tar.gz.sha256
    # /facts
    ```
 
@@ -56,12 +45,12 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   shasum -a 256 -c sacdfs-0.10.1-aarch64-macos.tar.gz.sha256
+   shasum -a 256 -c sacdfs-0.10.3-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.10.1-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.1-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.10.3-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.3-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
    GitHub's release workflow built it.
 
 3. **Unpack it:**
@@ -69,12 +58,12 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-   tar -xzf sacdfs-0.10.1-aarch64-macos.tar.gz
-   ~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs --version
+   tar -xzf sacdfs-0.10.3-aarch64-macos.tar.gz
+   ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs --version
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.10.0`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.10.2`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
    (`verify` and `tags`), and the licences.
 
 4. **Make an empty folder to mount on, and start sacdfs.**
@@ -83,11 +72,11 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
    ```sh
    mkdir -p ~/SACD
    # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD'
-   ~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
+   ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
    # /facts
    ```
 
-   *You should see* `mounted on /Users/you/SACD` and `serving ... on 127.0.0.1:20501` (the
+   *You should see* log lines ending in `mounted on /Users/you/SACD` and `serving ... on 127.0.0.1:20501` (the
    port differs per user). It keeps running in this Terminal window.
 
 5. **Open the folder.** In another Terminal window, `ls ~/SACD`, or in the Finder, Go > Home,
@@ -98,37 +87,27 @@ refuses them until you take one step ([Downloaded with a browser](#downloaded-wi
 
 ## Downloaded with a browser
 
-For 0.7.2 and earlier, which are not signed. A browser marks what it downloads as quarantined,
-and macOS refuses to start an unsigned program from such a file. With both files in Downloads, check the archive and remove the mark **before
-you unpack it**:
+A browser marks what it downloads as quarantined. The programs are signed and notarised, so macOS starts them anyway; the first start checks with Apple online. If macOS refuses to start the program all the same (it does for 0.7.2 and earlier, which are not signed), remove the mark. With both files in Downloads, check the archive and remove the mark **before you unpack it**:
 
 <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
 ```sh
 cd ~/Downloads
 # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256\nxattr -d com.apple.quarantine sacdfs-{version}-aarch64-macos.tar.gz'
-shasum -a 256 -c sacdfs-0.10.1-aarch64-macos.tar.gz.sha256
-xattr -d com.apple.quarantine sacdfs-0.10.1-aarch64-macos.tar.gz
+shasum -a 256 -c sacdfs-0.10.3-aarch64-macos.tar.gz.sha256
+xattr -d com.apple.quarantine sacdfs-0.10.3-aarch64-macos.tar.gz
 # /facts
 mkdir -p ~/sacdfs
 # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz -C ~/sacdfs\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-tar -xzf sacdfs-0.10.1-aarch64-macos.tar.gz -C ~/sacdfs
-~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs --version
+tar -xzf sacdfs-0.10.3-aarch64-macos.tar.gz -C ~/sacdfs
+~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs --version
 # /facts
 ```
 
-Then go on with step 4.
-
-If you started the program before removing the mark, macOS refused it. In the VM (no screen),
-the program waited instead of starting, and macOS kept refusing that copy even after the mark
-was removed; a fresh unpack into another folder started. What macOS shows on a screen, and its
-"Open Anyway" button in System Settings, were not checked.
+Then go on with step 4. If you started the program before removing the mark, macOS keeps refusing that copy: delete the folder and unpack again.
 
 ## Alternative: build from source
 
-About 10 minutes and about 2 GB of disk for Apple's command line tools and Rust. Checked on
-macOS 27.2 in a VM on Apple hardware with sacdfs before 0.6.5, not with 0.6.5; the VM got the
-command line tools with `softwareupdate`, because the `xcode-select --install` window needs a
-screen.
+About 10 minutes and about 2 GB of disk for Apple's command line tools and Rust.
 
 1. **Install Apple's command line tools** (the compiler's linker):
 
@@ -160,7 +139,7 @@ screen.
 
    *You should see* `Installed package sacdfs ...` (`executables sacdfs, sacdfs-nfs`), then
    `sacdfs-nfs` and its version. The programs are in `~/.cargo/bin`: use
-   `~/.cargo/bin/sacdfs-nfs` where this guide says <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs`' -->`~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs`<!-- /facts -->.
+   `~/.cargo/bin/sacdfs-nfs` where this guide says <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs`' -->`~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs`<!-- /facts -->.
 
 ## Start it at each login
 
@@ -169,13 +148,13 @@ Instead of step 4, write a launch agent with the same command and `--launch-agen
 <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD'
-~/sacdfs/sacdfs-0.10.1-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
+~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
 # /facts
 launchctl load -w ~/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist
 ```
 
 *You should see* `wrote /Users/you/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist`,
-then `~/SACD` fills within a few seconds. It now starts at each login, and again if it fails.
+then `~/SACD` fills within a few seconds. Run `launchctl load` in a Terminal window on the Mac's own screen: over SSH it fails with `Bootstrap failed: 125: Domain does not support specified action`. It now starts at each login, and again if it fails.
 Its log is `~/Library/Logs/sacdfs-nfs.log`. The launch agent names the program by its path, so
 keep that folder; after unpacking a newer release elsewhere, write the launch agent again. To
 stop it and keep it from starting:
@@ -208,9 +187,17 @@ user of the Mac can read the files served**, as with `--allow-other` on Linux. I
 in the minute before macOS unmounts it, and show you other files there (they can't be run:
 the mount is `noexec`).
 
+## Update
+
+Stop it (Control-C), do steps 1 to 3 with the new release, and start it again with the command of step 4. If you use the launch agent, write it again: it names the program by its path.
+
+## Remove
+
+Stop it (Control-C), or, for the launch agent, `launchctl unload -w ~/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist` and delete that file. Then delete `~/sacdfs` (the programs), the empty `~/SACD` folder and, if you had the launch agent, `~/Library/Logs/sacdfs-nfs.log`. Your images stay.
+
 ## If something goes wrong
 
-- **`cannot listen on 127.0.0.1:20501: Address already in use`:** another `sacdfs-nfs` of
+- **`sacdfs-nfs: cannot listen on 127.0.0.1:20501: Address already in use (os error 48) (another sacdfs-nfs, or another program, has it: choose another with --port)`:** another `sacdfs-nfs` of
   yours is running (`pgrep -l sacdfs-nfs`), or another program has the port. Stop it, or add
   `--port 20600`.
 - **Programs reading the folder wait:** sacdfs stopped while the folder was mounted. Start it
@@ -222,70 +209,33 @@ the mount is `noexec`).
 ## Details
 
 - **How it works:** `sacdfs-nfs` serves NFS version 3 on 127.0.0.1 and runs `mount_nfs` as
-  you. `sacdfs SOURCE MOUNTPOINT` does the same on a Mac, and `sacdfs verify` and
-  `sacdfs tags` work as on Linux. The mount is read-only, `nosuid`, `nodev` and `noexec`; names are found in both Unicode
-  forms (`nfc`). See [design](../design.md#the-nfs-front-end-420).
+  you. `sacdfs SOURCE MOUNTPOINT` does the same on a Mac. The mount is read-only, `nosuid`, `nodev` and `noexec`; names are found in both Unicode
+  forms (`nfc`). See [design](../design.md#the-nfs-front-end).
+- **`sacdfs verify` and `sacdfs tags`** work as on Linux. For example, to compare extracted files with your images, and to print a disc's tag key:
+
+  <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
+  ```sh
+  # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs verify ~/Music/"SACD images" ~/Music/DSF\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs tags key ~/Music/"SACD images"/disc.iso'
+  ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs verify ~/Music/"SACD images" ~/Music/DSF
+  ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs tags key ~/Music/"SACD images"/disc.iso
+  # /facts
+  ```
+
+  `verify` takes the images, then the folders of extracted files; see [Before you delete extracts](../verify.md).
 - **Spotlight** doesn't index the mount, as for NFS mounts in general.
-- **What was checked with 0.7.0-rc.1** (macOS 27.2 in a VM on Apple hardware, Apple Silicon,
-  from the command line, as the user): all 910 corpus files through the `sacdfs-nfs` mount are
-  byte-identical to the Linux read of the same release, names look up in NFC and NFD, writes are
-  refused, a read during a 20 s restart waits and completes with the same bytes, and the launch
-  agent loads and unloads with `launchctl` (not across a real logout). 0.7.0-rc.2 changed only
-  the read path and was not checked on macOS; its Linux bytes are rc.1's.
-- **What was checked with 0.6.5** (macOS 27.2 in a VM on Apple hardware, Apple Silicon, from
-  the command line, as the user, with no root): the archive from the release run, checked with
-  its `.sha256`, unpacked and started as in steps 2 to 6:
-  - every one of the 910 corpus files is byte-identical to the Linux hashes of the same release
-    run;
-  - the mount is read-only (`touch` fails with "Read-only file system") and its size is the
-    images' total;
-  - Control-C unmounts before sacdfs stops;
-  - the launch agent, loaded and unloaded with `launchctl` (not across a real logout and
-    login);
-  - Gatekeeper turned on: a download without the quarantine mark (`curl`) starts; one with it
-    (as a browser sets it) doesn't, until the mark is removed before unpacking.
-- **What was checked on 5 Dec 2026 from source** (commit b483377, v0.10.1-rc36; macOS 27.2, Apple
-  Silicon, in a VM with 4 CPUs and 8 GB): `cargo build --locked --release --features nfs --bins`;
-  `tests/upsample.rs` (11 passed), `tests/nfs.rs` (11 passed, 1 ignored) and `tests/macos-nfs.sh`
-  (all checks passed: 910 hashes, another user refused, restart with an open file, SIGTERM
-  unmounts). The upsampled view was mounted by the system's NFS client with
-  `--upsample dsd128,dsd256 --upsample-cache DIR`: 212 view folders over the corpus, one DSD128
-  file read twice with the same SHA-256, one DSD256 file read, server memory 30 MB. Not yet
-  checked there: the hash of a view file against a Linux mount, memory and speed with real
-  albums, `tests/upsample_memory.rs` and `tests/upsample_mount.rs` (Linux only), macOS 15, and
-  an Intel Mac. Intel stays checked only by the release's own test on GitHub's runner.
 - **Upsample cache folder:** let sacdfs make it. A folder made by hand with `mkdir` (mode 0755)
   is refused; sacdfs creates its own with mode 0700, and the message says so.
-- **The release's own test** ran `tests/macos-nfs.sh` on each archive, on GitHub's macOS 26
-  (Apple Silicon) and macOS 15 (Intel) runners: 910 files hashed, all 1,252 names found in both
-  Unicode forms, another user refused, the server killed and started again mid-read with the
-  same bytes, and SIGTERM unmounting. That is the only check of the Intel archive.
-- **Checked before 0.6.5, built from source** (same VM): a read during a 20 s restart waits and
-  completes; sacdfs killed for good: reads fail after about a minute and macOS unmounts the
-  folder; two users each with their own mount at once, neither able to read the other's; no
-  `._` files.
-- **Checked elsewhere:** WAV files over 4 GiB (RF64, at `--pcm-rate 352800`) through the same
-  server with Linux's NFS client: byte-identical to FUSE, also across the 4 GiB mark. No corpus
-  image is that long, and real discs don't go into the VM.
-- **Not checked yet:** the Intel archive on a Mac, the Finder, Quick Look, Gatekeeper's dialog
-  on a screen, "Connect to Server" (`nfs://localhost:PORT/`), players (Audirvana, Roon Bridge,
-  Swinsian and others), sleep and wake (the VM without a screen doesn't sleep), a real login,
-  speed against Linux on real discs, and macOS older than 15. They need a Mac with a screen and
-  real discs: a VM with graphics, or a Mac set aside for tests.
-- <a id="signing"></a>**Signing:** from 0.8.0, `sacdfs-nfs` and `sacdfs` in the release
+- <a id="signing"></a>**Signing:** `sacdfs-nfs` and `sacdfs` in the release
   archives are signed with a Developer ID Application certificate (hardened runtime, secure
   timestamp) and notarised by Apple before they are packed; the release workflow stops rather
   than publish them unsigned. A bare program can't carry Apple's notarisation ticket (only an
   app, a disk image or an installer package can), so macOS checks it with Apple online the
   first time it starts; without a network connection then, a program from a browser download
-  is refused as before. `codesign -dv --verbose=2 sacdfs-nfs` shows the signer
+  is refused. `codesign -dv --verbose=2 sacdfs-nfs` shows the signer
   (`Authority=Developer ID Application: ...`), and
   `codesign --verify --check-notarization -R="notarized" --verbose=2 sacdfs-nfs` checks the
-  notarisation with Apple, as the release workflow does before packing. Not yet checked on a
-  Mac with a 0.8.0 archive. 0.7.2 and earlier are ad hoc signed by the linker
-  only: not signed by a developer and not notarised (see
-  [design](../design.md#the-nfs-front-end-420)). Built on your own Mac, the programs need no
-  signature.
+  notarisation with Apple, as the release workflow does before packing.
+  Built on your own Mac, the programs need no signature.
 
 ## See also
 

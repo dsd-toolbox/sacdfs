@@ -9,7 +9,9 @@ shows it. So guards use `common::skip!` (tests/common/mod.rs), which prints `SKI
 past libtest's capture, and `#[ignore]` tests print their reason themselves. Every skip a job may
 have is listed in tests/expected-skips.json, with its job, its reason as the test prints it, and why
 it's legitimate there. This fails on a new skip, on a skip that has stopped (remove it from the
-list), on a changed reason, and on output with no tests. It reads cargo's output and not a report
+list), on a changed reason, and on output with no tests. An entry with `"optional": true` may
+skip or not (one job name that runs in two images, of which one has the tool): its reason is
+still checked when it skips. It reads cargo's output and not a report
 file, so that nothing has to reach a test run under sudo or in a container. The counts and the list
 go to the job summary when GITHUB_STEP_SUMMARY names a file.
 
@@ -96,7 +98,12 @@ def expected_for(job: str, expected: dict) -> dict[str, str]:
     return {t: e["reason"] for e in expected["skips"] if job in e["jobs"] for t in e["tests"]}
 
 
-def problems(out: Output, want: dict[str, str]) -> list[str]:
+def optional_for(job: str, expected: dict) -> set[str]:
+    """The tests of a job that may skip or run: entries marked `"optional": true`."""
+    return {t for e in expected["skips"] if job in e["jobs"] and e.get("optional") for t in e["tests"]}
+
+
+def problems(out: Output, want: dict[str, str], optional: frozenset[str] | set[str] = frozenset()) -> list[str]:
     bad = []
     if not out.passed + out.failed + out.ignored_count:
         bad.append("the output holds no test results")
@@ -104,7 +111,7 @@ def problems(out: Output, want: dict[str, str]) -> list[str]:
         bad.append(f"libtest counts {out.ignored_count} ignored tests, but {len(out.ignored)} could be read")
     skips = out.skips
     bad += [f"unexpected skip: {t}: {skips[t]}" for t in sorted(skips.keys() - want.keys())]
-    bad += [f"no longer skips (remove it from {EXPECTED.name}): {t}" for t in sorted(want.keys() - skips.keys())]
+    bad += [f"no longer skips (remove it from {EXPECTED.name}): {t}" for t in sorted(want.keys() - skips.keys() - optional)]
     bad += [
         f"skip reason changed: {t}: expected {want[t]!r}, got {skips[t]!r}"
         for t in sorted(skips.keys() & want.keys())
@@ -143,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unknown job {args.job!r}: not in {EXPECTED.name}", file=sys.stderr)
         return 2
     out = parse(Path(args.output).read_text(encoding="utf-8", errors="replace"))
-    bad = problems(out, expected_for(args.job, expected))
+    bad = problems(out, expected_for(args.job, expected), optional_for(args.job, expected))
     for line in bad:
         print(f"::error::{line}")
     print(counts(args.job, out, bad))

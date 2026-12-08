@@ -39,6 +39,9 @@ else
     step "tools and fuse3 (before the snapshot)"
     apt-get update -q >/dev/null
     apt-get install -y -q --no-install-recommends fuse3 systemd findutils diffutils procps >/dev/null
+    # lintian (advisory step below) goes in before the snapshot too: installed after it, its
+    # files and its dependencies' count as left behind by the removal.
+    apt-get install -y -q --no-install-recommends lintian >/dev/null 2>&1 || :
 fi
 
 ver=$("$tardir/sacdfs" --version | awk '{print $2}')
@@ -93,7 +96,7 @@ grep -q '^ExecStart=/usr/bin/sacdfs ' /usr/lib/systemd/system/sacdfs.service || 
 # the test; the step becomes a gate once a release's packages pass it.
 if [[ $fmt == deb ]]; then
     step "lintian (advisory)"
-    if apt-get install -y -q --no-install-recommends lintian >/dev/null 2>&1; then
+    if command -v lintian >/dev/null; then
         lintian --display-level ">=error" "${cur[0]}" 2>&1 | tee /tmp/lintian.log || :
         echo "lintian errors: $(grep -c '^E:' /tmp/lintian.log || :) (advisory)"
     else
@@ -128,6 +131,8 @@ cmp /tmp/ref.sha256 /tmp/pkg.sha256 || fail "hashes differ from the tarball's bi
         echo "ADVISORY: mount with --upsample failed:"; cat /tmp/ups.log
     fi
     rm -rf /tmp/ups-cache
+    # The removal check below compares the file system with the snapshot from before.
+    rmdir /mnt/ups 2>/dev/null || :
 }
 
 step "sacdfs-ctl with the package's settings file"

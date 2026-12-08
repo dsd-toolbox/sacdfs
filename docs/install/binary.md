@@ -3,14 +3,11 @@
 # Linux without a container: install sacdfs
 
 This puts sacdfs on a Linux computer and shows your SACD images as a folder of DSF and WAV files
-you can open with any player. About 10 minutes.
+you can open with any player. On a NAS you reach over SSH, use [the NAS steps](nas-binary.md)
+instead; to share the discs with other computers, use [Docker or Podman](docker-podman.md). About
+10 minutes.
 
-On a NAS you reach over SSH, use
-[the NAS steps](nas-binary.md) instead. To share the discs with other computers, use
-[Docker or Podman](docker-podman.md).
-
-Checked on sacdfs 0.6.0 on Fedora 45 (a normal user, FUSE 3), and steps 2 to 6 again on 0.7.2.
-See [Details](#details).
+**Tested:** 0.6.0, on Fedora 45 as a normal user (FUSE 3): steps 1 to 6; steps 2 to 6 again on 0.7.2. Not tested: aarch64, the `x86_64-v3` build, `cargo install` on 0.6.0 (checked on 0.4.0), other distributions. [Record](../notes/install-tests.md#linux-without-a-container).
 
 ## What you need
 
@@ -41,8 +38,8 @@ See [Details](#details).
    ```sh
    cd ~
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-linux.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.1/sacdfs-0.10.1-x86_64-linux.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-x86_64-linux.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
@@ -51,27 +48,27 @@ See [Details](#details).
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   sha256sum -c sacdfs-0.10.1-x86_64-linux.tar.gz.sha256
+   sha256sum -c sacdfs-0.10.3-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.10.1-x86_64-linux.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.10.3-x86_64-linux.tar.gz: OK`<!-- /facts -->.
 
 4. **Unpack it and put the program in your own `bin` folder.**
 
    <!-- docs-run: expect="sacdfs {version}" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz'
-   tar -xzf sacdfs-0.10.1-x86_64-linux.tar.gz
+   tar -xzf sacdfs-0.10.3-x86_64-linux.tar.gz
    # /facts
    mkdir -p ~/.local/bin
    # facts:release repo=dsd-toolbox/sacdfs fmt='install -m 0755 sacdfs-{version}-x86_64-linux/sacdfs ~/.local/bin/'
-   install -m 0755 sacdfs-0.10.1-x86_64-linux/sacdfs ~/.local/bin/
+   install -m 0755 sacdfs-0.10.3-x86_64-linux/sacdfs ~/.local/bin/
    # /facts
    ~/.local/bin/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.0`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.2`<!-- /facts -->.
 
 5. **Make an empty folder to mount on, and start sacdfs.** While it runs, this folder shows the
    DSF and WAV files; anything already in it is hidden.
@@ -105,6 +102,14 @@ ls ~/sacd
 *You should see* one folder per disc. Each holds `Stereo` and, on multichannel discs, `Multichannel`,
 with files such as `01 - Title.dsf` and `01 - Title.wav`. Open one in your player.
 
+## Update
+
+Stop sacdfs (step 6), repeat steps 2 to 4 with the new release, and start it again (step 5).
+
+## Remove
+
+Stop sacdfs (step 6), then delete `~/.local/bin/sacdfs`, the `~/sacd` folder (empty once sacdfs has stopped) and the downloaded archive and its unpacked folder in `~`. Your images stay.
+
 ## If something goes wrong
 
 - **You see** `a user other than root needs FUSE's mount helper, fusermount3, and it isn't installed`.
@@ -125,33 +130,20 @@ Each [release](https://github.com/dsd-toolbox/sacdfs/releases) has these builds:
   already uses AVX2 where the CPU has it.
 - `sacdfs-<version>-x86_64-v3-linux.tar.gz`: for x86-64-v3 CPUs (AVX2, BMI2, FMA: most Intel and
   AMD CPUs since about 2015, the Intel N100 family included), with all of sacdfs built for them:
-  DST areas read 10 to 18 % faster ([performance](../performance.md#straight-reads)). On an older
+  DST areas read 10 to 18 % faster ([performance](../notes/performance-measurements.md#straight-reads)). On an older
   CPU it stops with an illegal-instruction error. `grep -qw avx2 /proc/cpuinfo && echo v3` tells.
 - `sacdfs-<version>-aarch64-linux.tar.gz`: 64-bit ARM.
-- `sacdfs-<version>-i686-linux.tar.gz`: 32-bit x86, from 0.7.1 ([32-bit x86](#32-bit-x86)).
+- `sacdfs-<version>-i686-linux.tar.gz`: 32-bit x86 ([32-bit x86](#32-bit-x86)).
 
 Each archive holds `sacdfs`, `sacdfs-ctl`, `sacdfs.service`, `sacdfs.conf.example`, `COPYING`,
-`README.md` and `CHANGELOG.md` (0.5.0 and earlier: no `sacdfs-ctl`, `sacdfs.service` or
-`sacdfs.conf.example`). Since 0.6.2 it also holds the installer, `install.sh`,
-and `nas-compose.yaml`: `sudo sh install.sh --iso-dir ...` in the unpacked folder uses the files
-next to it and downloads nothing ([the installer](README.md#the-installer-one-line)). The released
-`install.sh` verifies the files beside it against checksums built into it when the release was
-packed, and uses only verified copies; if one is missing or doesn't match, it uses none of them and
-downloads the release. If the binary there doesn't start on this machine (the x86-64-v3 build on an
-older CPU, say), it says so and downloads the release for this machine instead. The
-installer is also a release asset of its own, `install.sh`, with its `.sha256` and attestation.
+`README.md` and `CHANGELOG.md`, and, except in the `i686` archive, the installer `install.sh` and
+`nas-compose.yaml`: `sudo sh install.sh --iso-dir ...` in the unpacked folder uses the files next to
+it, after checking them, and downloads nothing ([the installer](installer.md#where-the-files-go)).
+The installer is also a release asset of its own, `install.sh`, with its `.sha256` and attestation.
 
-**What it needs.** glibc 2.17 or later (0.4.1 and earlier needed 2.28); every release build is
-checked in CI to need no newer symbol. As a user other than root, FUSE 3's `fusermount3`, or from
-0.5.0 FUSE 2's `fusermount` where that is all there is. Root needs neither: it mounts without a
+**What it needs.** glibc 2.17 or later; every release build is checked in CI to need no newer symbol. As a user other than root, FUSE 3's `fusermount3`, or
+FUSE 2's `fusermount` where that is all there is. Root needs neither: it mounts without a
 helper. Kernels older than 4.18 (RHEL 7's 3.10, for instance) are untested.
-
-**Where it was checked.** The x86_64 builds mount the test corpus in a UBI 7 container (glibc 2.17)
-with the same bytes as on a current system, and on QNAP's QuTScloud 5.2.9 (glibc 2.21;
-[qnap.md](qnap.md)). The 0.4.1 builds (glibc 2.28) were tested on the oldest of RHEL 8, Debian 10,
-Ubuntu 20.04 and Fedora 29 with their own kernels (4.18 to 5.4) and `fusermount3` (3.3 to 3.9):
-mounting in the foreground and background, with and without `--allow-other`, identical reads, and a
-clean stop on SIGTERM with a file open ([testing](../design.md#oldest-distributions-58)).
 
 **With `gh` instead of `curl`,** and checking where it was built (for the other builds, write
 `x86_64-v3` or `aarch64` for `x86_64`):
@@ -159,31 +151,30 @@ clean stop on SIGTERM with a file open ([testing](../design.md#oldest-distributi
 <!-- docs-run: skip="needs the GitHub CLI signed in, or a personal API key" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='gh release download {tag} -R dsd-toolbox/sacdfs -p '"'"'sacdfs-{version}-x86_64-linux.tar.gz*'"'"'\nsha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256\ngh attestation verify sacdfs-{version}-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs'
-gh release download v0.10.1 -R dsd-toolbox/sacdfs -p 'sacdfs-0.10.1-x86_64-linux.tar.gz*'
-sha256sum -c sacdfs-0.10.1-x86_64-linux.tar.gz.sha256
-gh attestation verify sacdfs-0.10.1-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs
+gh release download v0.10.3 -R dsd-toolbox/sacdfs -p 'sacdfs-0.10.3-x86_64-linux.tar.gz*'
+sha256sum -c sacdfs-0.10.3-x86_64-linux.tar.gz.sha256
+gh attestation verify sacdfs-0.10.3-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs
 # /facts
 ```
 
 The checksum shows the download is intact; the attestation (GitHub's build provenance, signed with
 Sigstore) shows this repository's release workflow built it, and from which commit.
 `gh attestation verify` also accepts the `.intoto.jsonl` bundle next to each archive, with `--bundle`,
-to check offline. Releases up to 0.7.2 were built while the project lived under the `aclater`
-account, so their attestations are found with `--owner aclater`; from 0.8.0 use
-`-R dsd-toolbox/sacdfs`, as above. On TerraMaster TOS, `install` is a different program: use `cp`
+to check offline. For a release up to 0.7.2 use
+`--owner aclater` in place of `-R dsd-toolbox/sacdfs`: those were built under the project's earlier account. On TerraMaster TOS, `install` is a different program: use `cp`
 ([the NAS steps](nas-binary.md)).
 
 ### 32-bit x86
 
-From 0.7.1, `sacdfs-<version>-i686-linux.tar.gz` is a static build for 32-bit x86 CPUs from the
+`sacdfs-<version>-i686-linux.tar.gz` is a static build for 32-bit x86 CPUs from the
 Pentium 4 and Atom on (SSE2), such as Atom-based NAS units where `uname -m` prints `i686`. It needs
 no C library, so the glibc 2.17 floor above doesn't apply; FUSE is needed as above. Its archive has
 no `install.sh` or `nas-compose.yaml`: the installer and the container image are 64-bit only, so
 install it by hand with [the NAS steps](nas-binary.md), `i686` in place of `x86_64` in the file
-names. From 0.7.1, the installer run on 32-bit x86 (an `i686` kernel, or an x86-64 kernel with
+names. The installer run on 32-bit x86 (an `i686` kernel, or an x86-64 kernel with
 32-bit programs) stops before downloading anything, names this archive and links here. DST
 decoding takes about 2.3 to 2.5 times the CPU time of the x86_64 build on the same core. For that
-reason this build's default WAV filter is `fast` (the filter of 0.8.0 and earlier), not `precise`,
+reason this build's default WAV filter is `fast`, not `precise`,
 whose converter takes 1.67 to 2.16 times as long in dsd2pcm's own measurements of its 32-bit build: `--pcm-filter precise` (`SACDFS_PCM_FILTER=precise`
 in the container) selects it where the CPU has room ([WAV quality](../pcm-quality.md#precise-and-fast)). If MPD
 or Jellyfin scans the mount, use `--format dsf`: at Atom speed their first scan costs about 25 to
@@ -194,14 +185,6 @@ On a kernel older than 3.16 with system call auditing on (`auditd` running), sta
 static program can crash the kernel (CVE-2014-4508), and sacdfs is no exception: check that no
 `auditd` runs before the first start.
 
-*Checked:* in CI, the whole test suite on every pull request, and on each release the packaged
-binary serves the test corpus with the x86_64 build's bytes. Before 0.7.1, the same build on an
-i9-13900H served the corpus (910 files) and three real discs (94 DSF and WAV files) with the bytes
-of the x86_64 build. Test builds of the same recipe ran on an ASUSTOR AS-302T (Atom D2700, ADM) in
-[#456](https://github.com/dsd-toolbox/sacdfs/issues/456), and on CentOS 7 i386 (kernel 3.10) in a VM,
-where the audit crash above was seen. Not checked: other 32-bit systems, and multichannel WAV
-playing in real time on an Atom.
-
 ### From source
 
 sacdfs needs Rust 1.85 or later and nothing else: it talks to the kernel through `/dev/fuse` and, as
@@ -209,24 +192,13 @@ a user other than root, mounts with `fusermount3` (or FUSE 2's `fusermount`), wi
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
-cargo install --locked sacdfs     # from crates.io, from 0.4.0
-# before 0.4.0, from the release tag:
-cargo install --locked --git https://github.com/dsd-toolbox/sacdfs --tag v0.3.0
+cargo install --locked sacdfs     # from crates.io
 # or, in a clone:
 cargo build --release && target/release/sacdfs --help
 ```
 
-Tested on 0.4.0: `cargo install --locked sacdfs` in a clean `rust:1.99.1` container, with no other
-packages, installs a working `sacdfs`. Running the tests: [CONTRIBUTING.md](../../CONTRIBUTING.md).
-
-### What was checked
-
-0.6.0 release archive, steps 1 to 6 as written, as a normal user on Fedora 45 (FUSE 3.18):
-checksum `OK`, `--version` printed `sacdfs 0.6.0`, 22 of 22 files of two test images identical to a
-reference. 0.7.2 release archive (x86_64), steps 2 to 6 on Fedora 45 as a normal user: checksum `OK`,
-`--version` printed `sacdfs 0.7.2`, the test corpus (455 DSF and 455 WAV files) listed, one disc's files
-identical to those served by the 0.7.2 container. Not checked on 0.6.0: aarch64, the `x86_64-v3` build, `cargo install`, and other
-distributions. Options: [options.md](../options.md).
+Running the tests: [CONTRIBUTING.md](../../CONTRIBUTING.md).
+Options: [options.md](../options.md).
 
 ## See also
 

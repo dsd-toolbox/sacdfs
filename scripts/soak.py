@@ -92,7 +92,7 @@ SAMPLES = []
 REMOVED = {}
 # When the churner last edited the tags file of each image (resolved path; monotonic seconds).
 TAGGED = {}
-TIMES = {"listed": 0.0, "tags_edit": 0.0, "art_edit": 0.0, "stall_from": 0.0, "stall_until": 0.0}
+TIMES = {"listed": 0.0, "tags_edit": 0.0, "art_edit": 0.0, "stall_from": 0.0, "stall_until": 0.0, "end": float("inf")}
 
 
 def classify(path, err, mnt):
@@ -431,6 +431,11 @@ def staller(args, sfs):
     lib, mnt = args.work / "lib" / "stall", args.work / "mnt" / "stall"
     slot = 0
     while not STOP.wait(args.stall_every):
+        # A stall that cannot finish (six timeouts, plus the listing and the release) before the
+        # end of the run is not started: it would be judged cut short (#211).
+        if time.monotonic() + args.request_timeout * 6 + 40 > TIMES["end"]:
+            log("stall: not started, too close to the end of the run")
+            continue
         try:
             slot += 1
             new_stall_album(lib, sfs.file, slot)
@@ -468,7 +473,8 @@ def stall_once(args, sfs, names):
     try:
         sfs.stall()
         t0 = time.monotonic()
-        while time.monotonic() - t0 < args.request_timeout * 6 and not STOP.is_set():
+        while time.monotonic() - t0 < args.request_timeout * 6 and not STOP.is_set() \
+               and time.monotonic() < TIMES["end"]:
             t = time.monotonic()
             try:
                 with open(random.choice(names), "rb") as f:
@@ -478,11 +484,12 @@ def stall_once(args, sfs, names):
                 err, took = e.errno, time.monotonic() - t
                 break
             time.sleep(0.5)
-        stopped = STOP.is_set()
+        stopped = STOP.is_set() or time.monotonic() >= TIMES["end"]
     finally:
         held = sfs.release()
     # A stall cut short by the end of the run proves nothing either way (#349).
     if stopped and err is None:
+        log("stall: cut short by the end of the run, not judged")
         return
     if not held:
         count("stall_missed")
@@ -918,6 +925,7 @@ def main():
         (remounter, (args,)))]
     if args.acoustid_every:
         threads.append(threading.Thread(target=acoustid_runner, args=(args, images), daemon=True))
+    TIMES["end"] = time.monotonic() + args.hours * 3600
     for t in threads:
         t.start()
 

@@ -2,17 +2,16 @@
 
 # Linux: mount the sacdfs shares
 
-This connects a Linux computer to a sacdfs server, so your player sees the discs as a normal
-folder. About 5 minutes.
+This connects a Linux computer to a sacdfs server over NFS or SMB, so your player sees the discs
+as a normal folder. About 5 minutes.
 
-Checked on sacdfs 0.6.0 on Fedora 45 (NFS and SMB, by hand). The `/etc/fstab` lines were checked
-on 0.4.0. See [Details](#details).
+**Tested:** 0.6.0, on Fedora 45: NFS 4.2 and SMB 3.1.1 mounted by hand; the `/etc/fstab` lines, other ports and an SMB user on 0.4.0. Not tested: `x-systemd.automount` with NFS, distributions other than Fedora as clients. [Record](../notes/install-tests.md#linux-client-mounts).
 
 ## What you need
 
-- A running sacdfs server: [Docker or Podman](docker-podman.md), or your NAS's guide.
+- A running sacdfs server that shares the discs over SMB or NFS: [Docker or Podman](docker-podman.md), or your NAS's guide.
 - The server's name or address. Below it is `nas`: replace it with yours.
-- A terminal on the Linux computer.
+- A terminal on the Linux computer, and `sudo` rights.
 
 ## Steps
 
@@ -45,12 +44,12 @@ on 0.4.0. See [Details](#details).
    sudo mount -t cifs //nas/sacd /mnt/sacd -o ro,guest,vers=3.1.1
    ```
 
-   *You should see* nothing: the prompt comes back. If the server has a user name and password
-   (`SMB_USER`), use [a password file](#a-password-for-smb) instead of `guest`. If the server uses
-   other ports, add [the ports](#on-other-ports). If a music player scans the share, or you copy
-   from it, add `,rsize=262144` to the SMB options: a scan then costs the server about a seventh,
-   and copies were faster (measured on 0.6.2,
-   [why](../deployment.md#linux)).
+   *You should see* nothing: the prompt comes back. Three cases need another line:
+
+   - The server has a user name and password (`SMB_USER`): use [a password file](#a-password-for-smb) instead of `guest`.
+   - The server uses other ports, as a NAS's container does: add [the ports](#on-other-ports).
+   - A music player scans the share, or you copy from it: add `,rsize=262144` to the SMB options. A scan
+     then costs the server about a seventh of the work, and copies are faster ([why](../deployment.md#linux)).
 
 4. **To mount at every start,** add **one** of these lines to the end of `/etc/fstab` (open it with
    `sudo nano /etc/fstab`), then type `sudo systemctl daemon-reload && sudo mount -a`:
@@ -60,6 +59,10 @@ on 0.4.0. See [Details](#details).
    //nas/sacd  /mnt/sacd  cifs  ro,guest,vers=3.1.1,_netdev,nofail,x-systemd.automount  0 0
    ```
 
+   *You should see* nothing from `mount -a`. `_netdev` waits for the network, `nofail` lets the
+   computer start when the server is down, and `x-systemd.automount` mounts the share the first
+   time something opens it.
+
 ## Check it worked
 
 <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
@@ -68,8 +71,24 @@ findmnt /mnt/sacd
 ls /mnt/sacd
 ```
 
-`findmnt` shows `nfs4` or `cifs` and `ro`. `ls` shows one folder per disc. Open a `.dsf` or `.wav`
-file in your player.
+*You should see* `nfs4` or `cifs` and `ro` from `findmnt`, and one folder per disc from `ls`. Open
+a `.dsf` or `.wav` file in your player.
+
+## Update
+
+Nothing to update on this computer: the mount tools come with the system's own updates. After
+the server is upgraded or restarted, a Linux client carries on by itself.
+
+## Remove
+
+<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
+```sh
+sudo umount /mnt/sacd
+sudo rmdir /mnt/sacd
+```
+
+If you added a line to `/etc/fstab` in step 4, delete it. If you made a password file, delete
+that too (`sudo rm /root/.sacd-smb`).
 
 ## If something goes wrong
 
@@ -81,6 +100,8 @@ file in your player.
   If the server uses other ports, see [on other ports](#on-other-ports).
 - **You see** `Permission denied` (SMB). **Do this:** the server has a user name and password. Use
   [a password file](#a-password-for-smb).
+- **You see** `could not connect to ::1` when you mount SMB on the server's own computer, and the
+  mount then works. **Do this:** nothing. The client tries IPv6 first.
 
 ## Details
 
@@ -93,12 +114,14 @@ If the server has an `SMB_USER`, keep the password in a file only root can read:
 sudoedit /root/.sacd-smb
 ```
 
-In the editor, type these two lines, and change only the part after `password=` to the server's `SMB_PASSWORD`, then save and close:
+In the editor, type these two lines with the server's `SMB_USER` and `SMB_PASSWORD` after the `=` signs, then save and close:
 
 ```text
 username=music
 password=PASSWORD-OF-THE-SERVER
 ```
+
+Then keep the file private and mount with it:
 
 <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
 ```sh
@@ -110,7 +133,7 @@ In `/etc/fstab`, replace `guest` with `credentials=/root/.sacd-smb`.
 
 ### On other ports
 
-If the server publishes other ports (as on [TrueNAS](truenas-scale.md), or the Compose file), add them:
+If the server publishes other ports (as on [TrueNAS](truenas-scale.md), or with the Compose file the NAS guides use), add them. Leave out `credentials=...` and write `guest` if the server has no SMB user:
 
 <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
 ```sh
@@ -118,23 +141,7 @@ sudo mount -t nfs4 -o ro,vers=4.2,port=12049 nas:/sacd /mnt/sacd
 sudo mount -t cifs //nas/sacd /mnt/sacd -o ro,credentials=/root/.sacd-smb,vers=3.1.1,port=10445
 ```
 
-### The fstab options
-
-systemd turns each line into a mount unit (`systemctl list-units 'mnt-sacd*'`). `nofail` lets the
-start finish when the NAS is down. `x-systemd.automount` mounts the share the first time something
-opens it. `_netdev` waits for the network.
-
-### What was checked
-
-- 0.6.0 on Fedora 45: NFS 4.2 and SMB 3.1.1 mounted by hand on the server's own computer, 22 of 22
-  files identical to the reference. Mounting SMB printed `could not connect to ::1` (the client tries
-  IPv6 first), then worked.
-- 0.4.0 on a Fedora 44 VM against a container on another host: both shares from `/etc/fstab`, back
-  after a reboot, and a reboot with the server down did not hang. Other ports and an SMB user were
-  checked against the TrueNAS app.
-- Not checked: `x-systemd.automount` with NFS (SMB only), and distributions other than Fedora as clients.
-
-More about clients and other systems: [deployment guide](../deployment.md#mounting-the-shares-on-clients).
+More about clients on other systems: [deployment guide](../deployment.md#mounting-the-shares-on-clients).
 
 ## See also
 

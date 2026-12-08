@@ -1,7 +1,7 @@
 # The player stall gate (#506): base and head replay player profiles and traces on a synthetic
 # 6-channel DST disc, with sacdfs on two CPUs under a quota that makes it about as slow as a
 # 4-thread Atom NAS, builds alternating (scripts/stall-gate.py). It fails when head's worst read
-# or stall in the first 15 s is clearly above base's. See docs/performance.md, "The CI stall gate".
+# or stall in the first 15 s is clearly above base's. See docs/notes/performance-measurements.md, "The CI stall gate".
 # Run by hand, it compares the commit with itself: that is how its margins were chosen.
 name: stall-gate
 

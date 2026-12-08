@@ -31,7 +31,7 @@ say so instead of carrying a table: the page names the two tags and shows the em
 of a dependency that the converter uses (`cargo tree -p dsd2pcm`). The same synthetic signals through
 identical code give identical output, so a measurement would only repeat the previous page. If the
 converter or one of its dependencies did change, the measurement above is required; a release
-that cannot be measured in the lab is not published until it is, or until the owner changes this rule.
+that cannot be measured is not published until it is, or until the owner changes this rule.
 
 ## See also
 

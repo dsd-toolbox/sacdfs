@@ -98,6 +98,27 @@ class Problems(unittest.TestCase):
         self.assertIn("no longer skips", bad[0])
         self.assertIn("mount::gone", bad[0])
 
+    def test_an_optional_skip_may_stop(self):
+        want = {**WANT, "mount::gone": "x"}
+        self.assertEqual(check_skips.problems(check_skips.parse(OUTPUT), want, {"mount::gone"}), [])
+
+    def test_an_optional_skip_keeps_its_reason(self):
+        want = {**WANT, "export::dirs": "another reason"}
+        bad = check_skips.problems(check_skips.parse(OUTPUT), want, {"export::dirs"})
+        self.assertEqual(len(bad), 1)
+        self.assertIn("skip reason changed", bad[0])
+
+    def test_optional_entries_are_read_per_job(self):
+        expected = {
+            "jobs": ["tests", "coverage"],
+            "skips": [
+                {"why": "w", "reason": "r", "jobs": ["tests"], "optional": True, "tests": ["a::b"]},
+                {"why": "w", "reason": "r", "jobs": ["tests", "coverage"], "tests": ["c::d"]},
+            ],
+        }
+        self.assertEqual(check_skips.optional_for("tests", expected), {"a::b"})
+        self.assertEqual(check_skips.optional_for("coverage", expected), set())
+
     def test_changed_reason_fails(self):
         bad = self.check({**WANT, "export::dirs": "another reason"})
         self.assertEqual(len(bad), 1)
