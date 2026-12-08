@@ -67,7 +67,7 @@ Steps 1 to 4 are the same on every system. After step 4, a system with systemd (
    /volume1/sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.2`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.3`<!-- /facts -->.
 6. **Write the settings file.** Change the first line to your images folder.
 
    <!-- docs-run: -->
@@ -117,7 +117,7 @@ cp sacdfs-0.10.3-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service
 /usr/local/bin/sacdfs --version
 ```
 
-*You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.2`<!-- /facts -->. (`/usr/local/bin` may not exist on your system; the `mkdir -p` makes it.)
+*You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.3`<!-- /facts -->. (`/usr/local/bin` may not exist on your system; the `mkdir -p` makes it.)
 
 **B2. Write the settings file.** Change the two paths.
 
