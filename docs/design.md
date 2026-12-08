@@ -3316,33 +3316,27 @@ they do not cover.
   last block and every channel count 1 to 6), name sanitising; proptest of the offset
   mapping. Fuzzing the image layer's parsers is scarletbook's job.
 - **Fuzzing.** `fuzz/` has cargo-fuzz targets for what sacdfs adds on top of the
-  library; [fuzz/README.md](../fuzz/README.md) lists them.
-  They check more than "no panic": a name the kernel accepts, a tag with its true size,
-  nothing read from outside SOURCE. `read_path` damages a corpus image (plain DSD or DST, each
-  sector size), reads its DSF and WAV files at offsets and lengths from the input, on readers
-  that stay open with their read-ahead, through engines whose small caches and buffer pools
-  live for the whole run, and checks every read against a new reader on an engine with no
-  cache: the same length and the same bytes. *Why against a reader with no cache:* the cache,
-  its reused buffers, the read-ahead and the demultiplexer state carried between reads are
-  what random access adds; with no cache, each read is converted from the image afresh, so a
-  frame from another range, file or image showing through is a difference. *Why in CI as a
-  job of its own, not required:* a fuzzer's result depends on the run, and a new crash in old
+  library; [fuzz/README.md](../fuzz/README.md) lists them. They check more than "no panic":
+  a name the kernel accepts, a tag with its true size, nothing read from outside SOURCE.
+  `read_path` damages a corpus image (plain DSD or DST, each sector size), reads its DSF and
+  WAV files at offsets and lengths from the input, on readers that stay open with their
+  read-ahead, and checks every read against a new reader on an engine with no cache: the same
+  length and the same bytes. *Why against a reader with no cache:* the cache, its reused
+  buffers, the read-ahead and the demultiplexer state carried between reads are what random
+  access adds; with no cache each read is converted from the image afresh, so a frame from
+  another range, file or image showing through is a difference.
+  *Why not a required check:* a fuzzer's result depends on the run, and a new crash in old
   code shouldn't block an unrelated pull request. *Why a crate of its own:* cargo-fuzz needs a
   nightly toolchain, which stays away from sacdfs's build and locked dependencies.
-  *Alternative:* longer runs on every pull request, rejected because pull-request CI must stay fast.
-  *Trade-off:* 60 s per target finds only the easy bugs, so a weekly run goes on for 20 minutes
-  per target from the corpus the last one left. *32-bit x86:* a second job runs the same
-  targets built for `i686-unknown-linux-gnu`, since sizes folded into a 32-bit `usize` overflow
-  where 64-bit builds can't, and the saved regressions alone
-  only test what was already found. *Why not the release's `i686-unknown-linux-musl`:*
-  libFuzzer is C++ and cargo-fuzz links it against the target's glibc and libstdc++; the code
-  under test has the same 32-bit sizes either way. sacdfs builds there, where 32-bit
-  glibc's `off_t` and `rlim_t` are 32 bits (a hole search past 2 GiB is `EOVERFLOW` in that
-  build only). *Why without AddressSanitizer:* Rust doesn't offer it for i686. Overflow checks,
-  panics and the targets' own checks still fail the run. *Why no seccomp filter in that job's
-  container:* the default Docker seccomp profile on GitHub's machines answers 32-bit `socketpair` with `ENOSYS`, so the NFS
-  target's runtime can't start; the job runs only our own build, with a read-only token.
-  *Trade-off:* memory errors in unsafe code are caught by the 64-bit job only.
+  *Trade-off:* a short run per pull request finds only the easy bugs, so a longer run goes on
+  weekly from the corpus the last one left.
+  *32-bit x86:* the same targets are also built for `i686-unknown-linux-gnu`, since sizes
+  folded into a 32-bit `usize` overflow where 64-bit builds can't. This is the glibc target,
+  not the release's musl one, because libFuzzer is C++ and links against the target's glibc
+  and libstdc++; the code under test has the same 32-bit sizes either way. It runs without
+  AddressSanitizer, which Rust doesn't offer for i686, so memory errors in unsafe code are
+  caught by the 64-bit run only; overflow checks, panics and the targets' own checks still
+  fail it.
 - **The corpus and the kernel.** Integration tests run against the synthetic CC0 conformance corpus
   of [sacd-spec](https://github.com/aclater/sacd-spec) (copied into `tests/corpus/` with its
   licence). `tests/corpus.rs` reads every case through the tree and readers without mounting,
@@ -3453,18 +3447,15 @@ kernel. The source is a real hybrid disc image, attached read-only. Per distribu
   (`mount::a_held_open_file_does_not_keep_sacdfs_after_sigterm`);
 - `fusermount3 -u`: sacdfs exits; and the INIT negotiation from fuser's debug log.
 
-All four passed every check (21 of 21 each): RHEL 8.10 (kernel 4.18, `fusermount3` 3.3.0, glibc
-2.28), Fedora 29 (4.18, 3.6.2, 2.28), Debian 10 (4.19, 3.4.1, 2.28) and Ubuntu 20.04.6 (5.4, 3.9.0,
+All four passed every check: RHEL 8.10 (kernel 4.18, `fusermount3` 3.3.0, glibc 2.28),
+Fedora 29 (4.18, 3.6.2, 2.28), Debian 10 (4.19, 3.4.1, 2.28) and Ubuntu 20.04.6 (5.4, 3.9.0,
 2.31).
 
 The kernels without `max_pages` (Fedora 29's and Debian 10's; RHEL 8 has it backported)
 cap a request at 128 KiB instead of 1 MiB, and those without `FOPEN_CACHE_DIR` ignore the
-flag; reads are the same bytes either way. `FUSE_EXPORT_SUPPORT` is offered by every one of
-them. Read-ahead is 128 KiB on all four. No `fusermount3` refused an option sacdfs passes
-(`ro`, `nodev`, `nosuid`, `noexec`, `fsname`, `subtype`, `max_read`, `allow_other`). The
-claim stands as written; nothing needed fixing. Not covered: the x86-64-v3 build (the same
-code, differently compiled) and the container on these kernels. The test runs in VMs, with
-scripts outside the repository (it needs the real disc and VM images), so it is rerun by hand
+flag; reads are the same bytes either way. Every one of them offers `FUSE_EXPORT_SUPPORT`,
+and no `fusermount3` refused an option sacdfs passes. Not covered: the x86-64-v3 build and
+the container on these kernels. The test needs the real disc and VM images, so it runs by hand
 before a release that changes how sacdfs mounts.
 
 ## Prior art
