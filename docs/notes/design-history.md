@@ -1066,3 +1066,42 @@ resident (45 against 62 MiB peak in the 256 MiB runs), which the memory watch gi
 - [Engineering notes](README.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
+
+### From: Read-ahead (DSF header read and what the kernel sends; options as first written)
+
+**What a DSF header read still costs, and why it stays.** The 256 KiB the kernel reads hold
+the track's first frames (about 28 in stereo), and the first page itself holds 4004 bytes of
+the first frame, so a DSF tag walk reads audio sectors: 3.7 calls to the image per file on
+average, all at the track's start. The options were measured:
+
+- *Answer the header from a cache of track-start audio:* the kernel never asks for the header
+  alone. With `max_readahead` at 4, 16 or 64 KiB or the default 128 KiB, it still asked for
+  128 + 128 KiB on a 4 KiB read at offset 0; only 0 changed it (4 KiB requests, 11 times as
+  many for the walk), which would also take read-ahead from every player and `cp`. A cache
+  would therefore need about 28 decoded frames per track, about 256 KiB: some 3 GB for a
+  thousand discs, against the seek index's 32 MiB, and it would not help the first walk of a
+  library anyway.
+- *Detect header-only reads and serve the audio part lazily:* the request is the same 128 KiB
+  whether a tagger asked for 4 KiB or a player for 128 KiB, so there is nothing to detect; and
+  a page must be answered whole, since a short reply tells the kernel the file ends there.
+  `direct_io` would pass the reader's own size, but turns off the page cache and the kernel's
+  read-ahead for every reader.
+- *Accept the rest:* chosen. The WAV files hold no audio in their first 256 KiB (the `JUNK`
+  chunk), so their header and tags still read nothing.
+
+**What the kernel sends.** sacdfs asks for 1 MiB of read-ahead (`MAX_READ`), and the kernel
+grants the 128 KiB it offered, so reads through the page cache arrive 128 KiB at a time whatever
+the reader asks for. Only
+root can raise it, by the mount's `/sys/class/bdi/*/read_ahead_kb`; that is untested, so nothing
+here recommends it. Other options, measured on a trivial pass-through file system of the same
+bytes, or ruled out:
+
+- *`direct_io`:* passes the reader's own size, and reads to `/dev/null` took 0.40 s at 1 MiB against
+  0.58 to 0.61 s through the page cache at 128 KiB or 1 MiB. But `cp` to a real file gained
+  nothing (0.74 against 0.67 s to NVMe), and it turns off the page cache for every reader, a
+  player's re-reads and NFS and SMB servers on top included. Not taken.
+- *FUSE passthrough:* maps a FUSE file onto a backing file byte for byte, and DSF bytes are not
+  the image's. It also needs root. Sidecar files could use it, but they aren't what's slow.
+- *Splice:* fuser 0.18 replies by `writev` and has no way to reply from a pipe, and the kernel would
+  copy into the page cache anyway. Not measured.
+
