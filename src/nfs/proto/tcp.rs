@@ -240,6 +240,24 @@ async fn process_socket(socket: TcpStream, context: RPCContext, shared: Shared) 
     let _ = writer.await;
 }
 
+/// Accepts one connection from `accept`. A failure (out of descriptors, or a connection reset
+/// before it was accepted) is logged and tried again after a pause: the listener stays.
+async fn accept_retrying<F, Fut>(mut accept: F) -> (TcpStream, SocketAddr)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = io::Result<(TcpStream, SocketAddr)>>,
+{
+    loop {
+        match accept().await {
+            Ok(connection) => return connection,
+            Err(e) => {
+                warn!("accept: {e}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+    }
+}
+
 impl<T: NFSFileSystem + Send + Sync + 'static> NFSTcpListener<T> {
     /// Listens on `addr` and serves `fs` there.
     pub async fn bind(addr: SocketAddr, fs: T) -> io::Result<NFSTcpListener<T>> {
@@ -283,16 +301,7 @@ impl<T: NFSFileSystem + Send + Sync + 'static> NFSTcpListener<T> {
             limits,
         };
         loop {
-            let (socket, peer) = match self.listener.accept().await {
-                Ok(s) => s,
-                Err(e) => {
-                    // Out of descriptors, or a connection reset before it was accepted: the
-                    // listener stays.
-                    warn!("accept: {e}");
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    continue;
-                }
-            };
+            let (socket, peer) = accept_retrying(|| self.listener.accept()).await;
             // Accepted before it has a place, so that idle connections know one waits; more
             // wait in the listen backlog meanwhile.
             let slot = match connections.clone().try_acquire_owned() {
@@ -398,5 +407,34 @@ mod tests {
         assert_eq!(reply[..4], 8u32.to_be_bytes());
         assert_eq!(unwritten.available_permits(), 0);
         assert_eq!((all.available_permits(), slots.available_permits()), (1, 2));
+    }
+
+    /// A failed accept (out of descriptors) does not end the listener: the next attempt that
+    /// works is served.
+    #[tokio::test]
+    async fn the_listener_goes_on_after_failed_accepts() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _client = TcpStream::connect(addr).await.unwrap();
+        let mut failures = 2;
+        let (_socket, peer) = tokio::time::timeout(
+            Duration::from_secs(10),
+            accept_retrying(|| {
+                let fail = failures > 0;
+                failures -= 1;
+                let listener = &listener;
+                async move {
+                    if fail {
+                        Err(io::Error::from_raw_os_error(24)) // EMFILE
+                    } else {
+                        listener.accept().await
+                    }
+                }
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(peer.ip().is_loopback());
+        assert_eq!(failures, -1, "tried until one worked");
     }
 }
