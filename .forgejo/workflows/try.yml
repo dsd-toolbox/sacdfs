@@ -17,24 +17,37 @@ on:
       cmd:
         description: One shell command line, e.g. cargo test --locked --test upsample_memory; prefix `windows:` to run it on the Windows laptop
         required: true
+      os:
+        description: Runner OS; `macos` runs the command on the lab Mac (runner label lab-macos, a host runner, macOS arm64); empty is the Linux lab runner
+        required: false
+        default: ""
 env:
   CARGO_TERM_COLOR: never
   NOCAP: "setpriv --inh-caps=-all --ambient-caps=-all"
 jobs:
   try:
     name: try
-    runs-on: ${{ startsWith(inputs.cmd, 'windows:') && 'lab-windows' || 'lab-fuse' }}
-    timeout-minutes: ${{ startsWith(inputs.cmd, 'windows:') && 40 || 20 }}
+    runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows' || 'lab-fuse') }}
+    timeout-minutes: ${{ inputs.os == 'macos' && 40 || (startsWith(inputs.cmd, 'windows:') && 40 || 20) }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Commit under test
-        if: ${{ !startsWith(inputs.cmd, 'windows:') }}
+        if: ${{ !startsWith(inputs.cmd, 'windows:') || inputs.os == 'macos' }}
         run: git log -1 --format='commit %H %s'
+      - name: Run the command on macOS
+        if: ${{ inputs.os == 'macos' }}
+        env:
+          TRY_CMD: ${{ inputs.cmd }}
+        run: |
+          set -o pipefail
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          uname -a; sw_vers || true
+          bash -c "$TRY_CMD" 2>&1
       - name: Run the command (FUSE tests enabled)
-        if: ${{ !startsWith(inputs.cmd, 'windows:') }}
+        if: ${{ inputs.os != 'macos' && !startsWith(inputs.cmd, 'windows:') }}
         env:
           SACDFS_FUSE_TESTS: "1"
           TRY_CMD: ${{ inputs.cmd }}
@@ -42,7 +55,7 @@ jobs:
           set -o pipefail
           $NOCAP bash -c "$TRY_CMD" 2>&1
       - name: Run the command on Windows (PowerShell)
-        if: ${{ startsWith(inputs.cmd, 'windows:') }}
+        if: ${{ inputs.os != 'macos' && startsWith(inputs.cmd, 'windows:') }}
         shell: powershell
         env:
           TRY_CMD: ${{ inputs.cmd }}
