@@ -4,7 +4,7 @@
 
 sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that clients read over SMB or NFS. On Unraid it runs as a Docker container, added from a template file. About 10 minutes.
 
-**Not tested on Unraid.** Nobody has run sacdfs on Unraid and reported back, and no Unraid system was available for 0.6.0: every step below is *(untested)*. What was run elsewhere is in [Details](#what-was-checked).
+**Tested:** 0.6.3, the template's container under rootless Podman on Fedora 45 (0.5.0 under rootful Podman before that), not on Unraid. Not tested: every step on an Unraid server, including loading the file in the Docker tab, whether Unraid lets the container use `/dev/fuse` and `SYS_ADMIN`, the Community Applications listing, and NFS from the template. [Record](../notes/install-tests.md#unraid).
 
 ## What you need
 
@@ -14,7 +14,7 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 
 ## Steps
 
-1. **Open a terminal on the server.** In Unraid's web page, click the `>_` (Terminal) icon at the top right *(untested)*.
+1. **Open a terminal on the server.** In Unraid's web page, click the `>_` (Terminal) icon at the top right.
 2. **Copy the template into Unraid.** A template is a ready-made set of container settings.
 
    <!-- docs-run: skip="runs in Unraid's own shell, on its flash drive" -->
@@ -23,16 +23,24 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
      https://raw.githubusercontent.com/dsd-toolbox/sacdfs/main/deploy/unraid/sacdfs.xml
    ```
 
-   *You should see* the download finish without an error. *(untested)*
-3. **Add the container.** Docker, **Add Container**, and under **Template** pick `sacdfs` (in the "User templates" group). *(untested)*
+   *You should see* the download finish without an error.
+3. **Add the container.** Docker, **Add Container**, and under **Template** pick `sacdfs` (in the "User templates" group).
 <!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
-4. **Fill in the form.** Set **SACD images** to your share (for example `/mnt/user/music`). Set **SMB user** and **SMB password**: without them the share is open, read-only, to the whole network. Set **NFS clients** (for example `192.168.1.0/24`) to limit NFS. Leave the rest. *(untested)*
-5. **Apply.** *You should see* a container named `sacdfs` that shows a health status after its start period (up to 5 minutes). *(untested)*
-6. **Stop it cleanly when you need to.** Use the container's Stop (or `docker stop sacdfs`), never a forced kill: the template gives it 30 seconds to unmount. *(untested)*
+4. **Fill in the form.** Set **SACD images** to your share (for example `/mnt/user/music`). Set **SMB user** and **SMB password**: without them the share is open, read-only, to the whole network. Set **NFS clients** to your network (your server's address with the last number replaced by `0/24`) to limit NFS. Leave the rest.
+5. **Apply.** *You should see* a container named `sacdfs` that shows a health status after its start period (up to 5 minutes).
+6. **Stop it with the container's Stop** (or `docker stop sacdfs`) when you need to: the template gives it 30 seconds to unmount. [Why not a forced kill](docker-podman.md#update).
 
 ## Check it worked
 
 In the container's logs, *you should see* the number of image files, `mounted`, the SMB share and `NFS SERVER INITIALIZED`. Then mount the shares from a computer, naming the ports 10445 and 12049: [linux-client.md](linux-client.md#on-other-ports). Open a folder and play a DSF or WAV file.
+
+## Update
+
+Edit the container (Docker, `sacdfs`, Edit) and set the repository to the new image tag. Step 2 again fetches a template that names the newest tag. More on the template: [store-apps.md](store-apps.md#unraid-install-from-the-template-file).
+
+## Remove
+
+Docker, `sacdfs`, Remove Container. Delete the template with `rm /boot/config/plugins/dockerMan/templates-user/sacdfs.xml` if you do not want it offered again. Your images stay.
 
 ## If something goes wrong
 
@@ -42,13 +50,7 @@ In the container's logs, *you should see* the number of image files, `mounted`, 
 
 ## Details
 
-### What was checked
-
-*Not checked on Unraid at all:* loading the file in the Docker tab, whether Unraid lets the container use `/dev/fuse` and `SYS_ADMIN`, the Community Applications listing, the icon in Unraid, and NFS from the template. *Run elsewhere:* the template's container, with its Extra Parameters, ports, paths and variables, was started with rootful Podman on a Linux host (Fedora), with the **0.5.0** image and a test set of 135 image files (not 0.6.0). It turned healthy, and the SMB share on 10445 listed the folders and the 457 DSF files, as a guest. **Re-run on 0.6.3:** the template's Extra Parameters, read from the file, with its ports, paths and variables (an SMB user and password set), with rootless Podman on Fedora 45 and three corpus images: healthy in about 6 s; over SMB on the template's port, as the user, all 28 DSF and WAV files identical to a reference, and a wrong password refused; a stop took 0.5 s and the container was healthy again about 2 s after a start. NFS not checked. More on the template, the icon and the checks with the stores' tooling: [store-apps.md](store-apps.md#unraid-install-from-the-template-file).
-
-### Options and reasons
-
-- **Compose plugin instead of the template** *(untested on Unraid)*: [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml) is the one Compose file for every NAS container manager. It was run with Docker Compose and Podman on other systems ([docker-podman.md](docker-podman.md), [asustor.md](asustor.md#container-route)). In the Compose plugin, add a stack from the file (the menu names were not seen) and change the one marked line to the path of your images. It publishes ports 10445 and 12049 for the same reason.
+- **Compose plugin instead of the template:** [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml) is the one Compose file for every NAS container manager ([docker-podman.md](docker-podman.md#compose)). In the Compose plugin, add a stack from the file and change the one marked line to the path of your images. It publishes ports 10445 and 12049 for the same reason.
 - **Why not privileged:** the template passes only the device and the capabilities, not `--privileged`. Every setting is in the [deployment guide](../deployment.md).
 
 Reports are welcome through the [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml), with the system's version, how the container was started, and what worked.
@@ -56,7 +58,7 @@ Reports are welcome through the [NAS test report form](https://github.com/dsd-to
 ## See also
 
 - [Install guide](README.md)
-- [The installer in detail](README.md#the-installer-in-detail)
+- [App stores](store-apps.md)
 - [Deployment reference](../deployment.md)
 - [Beta testing](../beta-testing.md)
 

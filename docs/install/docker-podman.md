@@ -5,17 +5,13 @@
 This starts sacdfs in a container on a Linux computer. It shares your SACD discs over SMB and
 NFS, so any player on your network can see them as DSF and WAV files. About 10 minutes.
 
-Checked on sacdfs 0.6.0 with rootful Podman and with Docker on Fedora 45. Steps marked
-*(untested)* were not run on 0.6.0. Steps 1 to 3 and the check were run again on 0.6.1 with rootless
-Podman (SMB only); step 4 was not. See [Details](#details).
+**Tested:** 0.6.0, rootful Podman and Docker on Fedora 45 (steps 1 to 4); 0.6.1 and 0.7.2, rootless Podman (SMB only; steps 1 to 3 and the check). Not tested: rootful Podman, Docker and NFS since 0.6.0, rootless Podman with NFS, `podman-compose`, a macOS client re-mounting after a restart since the first checks (in VMs). [Record](../notes/install-tests.md#docker-or-podman).
 
 ## What you need
 
 - A Linux computer with Podman or Docker, and a terminal on it.
 - A folder with your SACD images (`.iso` files). The examples use `/srv/music`.
 - Ports 445 (SMB) and 2049 (NFS) not used by anything else on that computer.
-
-The image is `ghcr.io/dsd-toolbox/sacdfs` from 0.8.0. Releases up to 0.7.2 are in `ghcr.io/aclater/sacdfs`, which stays as it is for existing users; to move a running container, use the new image name below.
 
 ## Steps
 
@@ -48,7 +44,7 @@ The image is `ghcr.io/dsd-toolbox/sacdfs` from 0.8.0. Releases up to 0.7.2 are i
      -v sacdfs-cache:/cache \
      --health-cmd /usr/local/bin/healthcheck.sh --health-interval 30s \
      --health-timeout 10s --health-start-period 300s --health-retries 3 \
-     ghcr.io/dsd-toolbox/sacdfs:0.10.2
+     ghcr.io/dsd-toolbox/sacdfs:0.10.3
    # /facts
    ```
 
@@ -66,7 +62,7 @@ The image is `ghcr.io/dsd-toolbox/sacdfs` from 0.8.0. Releases up to 0.7.2 are i
      -p 445:445 -p 2049:2049 \
      -v /srv/music:/images:ro \
      -v sacdfs-cache:/cache \
-     ghcr.io/dsd-toolbox/sacdfs:0.10.2
+     ghcr.io/dsd-toolbox/sacdfs:0.10.3
    # /facts
    ```
 
@@ -104,24 +100,30 @@ sudo podman logs sacdfs 2>&1 | grep -E 'image files|mounted|NFS SERVER INITIALIZ
 
 It shows how many image files it found, `mounted`, and the NFS server starting.
 
-## If something goes wrong
+## A player on the same computer
 
-- **You see** `cannot bind tcp port :445: address already in use` (Docker words it a little
-  differently). **Do this:** something else uses that port. Remove the half-made container
-  (`sudo podman rm -f sacdfs`) and use [other ports](#other-ports).
-- **You see** `nil pointer evaluating *define.HealthCheckResults.Status` from `podman inspect`.
-  **Do this:** the container was started without the five `--health-*` lines. Remove it
-  (`sudo podman rm -f sacdfs`) and run step 2 again with them. (Docker needs none.)
-- **You see** `sacdfs: /images: Permission denied` in `sudo podman logs sacdfs`, or the container
-  stops at once. **Do this:** the security setting in step 2 doesn't fit your system. Use
-  `label=disable` on Fedora and RHEL, and `apparmor=unconfined` on Debian and Ubuntu. Remove the
-  container and run step 2 again.
+For Jellyfin, Navidrome, Lyrion, MPD, Plex or Roon running on the same Linux computer as sacdfs. Do steps 1 to 3 above with two more options in step 2, `-e SACDFS_FORMATS=dsf -e SACDFS_FLATTEN=1`, then mount the share at `/srv/media/sacd`. The player guides start from here.
 
-More: [Details](#more-problems).
+- `SACDFS_FORMATS=dsf` serves DSF files only. A player that scans with FFmpeg (Jellyfin, MPD) otherwise reads and converts part of every WAV file on its first scan (about 10 times as long with MPD) and lists every track twice.
+- `SACDFS_FLATTEN=1` puts each disc's `Stereo` and `Multichannel` folders under the album.
+- Leave `SACDFS_CACHE_MB` at its default. Every option: [options.md](../options.md).
 
-## Stopping, restarting and upgrading
+<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
+```sh
+sudo mkdir -p /srv/media/sacd
+sudo mount -t cifs //localhost/sacd /srv/media/sacd -o ro,guest,vers=3.1.1
+ls /srv/media/sacd
+```
 
-**Never stop it with `kill -9` or `docker kill`.** That leaves a dead mount behind. Use:
+*You should see* your artist or disc folders. If the server has an `SMB_USER` or uses other ports, see [linux-client.md](linux-client.md#a-password-for-smb).
+
+When the player runs in a container, share the folder that holds the mount (`/srv/media`), not the mount point itself, read-only with `rslave`: `-v /srv/media:/media:ro,rslave`. Sharing the mount point itself leaves the container on a dead mount after sacdfs restarts. On SELinux hosts add `--security-opt label=disable` (with Docker, leave it out). The player's library is then `/media/sacd`.
+
+## Update
+
+Stop and remove the container (`sudo podman stop sacdfs`, then `sudo podman rm sacdfs`; the cache and your discs stay), then run step 2 with the new version tag. The image is `ghcr.io/dsd-toolbox/sacdfs` from 0.8.0; a container made from `ghcr.io/aclater/sacdfs`, which holds the releases up to 0.7.2, moves to the new name this way. For about 5 to 8 seconds SMB and NFS stop answering. Linux and Windows clients carry on by themselves. **A macOS client may drop the share and must mount it again** (Finder: Go, Connect to Server; or `mount_smbfs`); a read right after a restart may return no data once. [Why](../deployment.md#smb-and-restarts).
+
+To stop and start it without upgrading, **never use `kill -9` or `docker kill`**: that leaves a dead mount behind. Use:
 
 <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
 ```sh
@@ -129,10 +131,33 @@ sudo podman stop sacdfs
 sudo podman start sacdfs
 ```
 
-To upgrade, stop and remove the container (`sudo podman rm sacdfs`; the cache and your discs stay),
-then run step 2 with the new version tag. For about 5 to 8 seconds SMB and NFS stop answering.
-Linux and Windows clients carry on by themselves. **A macOS client may drop the share and must mount it
-again** (Finder: Go, Connect to Server; or `mount_smbfs`); a read right after a restart may return no data once.
+With nothing open, stop and restart take under a second. `stop_grace_period` in the Compose file is 30 s: the entry point waits up to 10 s for the servers to let go of the mount, and sacdfs then exits within `SACDFS_STOP_GRACE` (10 s) even if a process on the same computer holds a file open. Raise the period if you raise the grace.
+
+## Remove
+
+<!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
+```sh
+sudo podman stop sacdfs
+sudo podman rm sacdfs
+sudo podman volume rm sacdfs-cache
+```
+
+Your discs stay. With Docker, write `docker` for `podman`. Unmount the share on the client first (`sudo umount /mnt/sacd`) and remove its line from `/etc/fstab` if you added one.
+
+## If something goes wrong
+
+- **You see** `cannot bind tcp port :445: address already in use` (Docker words it a little
+  differently). **Do this:** something else uses that port. Remove the half-made container
+  (`sudo podman rm sacdfs`) and use [other ports](#other-ports).
+- **You see** `nil pointer evaluating *define.HealthCheckResults.Status` from `podman inspect`.
+  **Do this:** the container was started without the five `--health-*` lines. Stop and remove it
+  (`sudo podman stop sacdfs`, then `sudo podman rm sacdfs`) and run step 2 again with them. (Docker needs none.)
+- **You see** `sacdfs: /images: Permission denied` in `sudo podman logs sacdfs`, or the container
+  stops at once. **Do this:** the security setting in step 2 doesn't fit your system. Use
+  `label=disable` on Fedora and RHEL, and `apparmor=unconfined` on Debian and Ubuntu. Remove the
+  container and run step 2 again.
+
+More: [Details](#more-problems).
 
 ## Details
 
@@ -146,11 +171,11 @@ Clients then name the ports when they mount: see [linux-client.md](linux-client.
 - **`label=disable`** is for SELinux hosts (Fedora, RHEL): it leaves your folder's labels alone.
 - **A password on the SMB share:** add `-e SMB_USER=music -e SMB_PASSWORD=...` to step 2. Windows 11
   needs one: it refuses guest shares. Without these two (or `-e SMB_GUEST=1`, to say guests are meant), the shares are open to the whole network, read-only, and the log warns about it at every start.
-- **Music servers that scan with FFmpeg** (Jellyfin, MPD) and **Roon:** add `-e SACDFS_FORMATS=dsf`.
-  See [your player's guide](README.md#3-which-player-or-music-server).
+- **A player on the same computer, or one that scans with FFmpeg (Jellyfin, MPD) or Roon:** add
+  `-e SACDFS_FORMATS=dsf`; see [A player on the same computer](#a-player-on-the-same-computer).
 <!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
 - **Who may mount over NFS:** `-e NFS_CLIENTS=192.168.1.0/24` (default: everyone).
-- **The log warns at every start** when the shares are open to everyone: no `SMB_USER` or `SMB_GUEST=1`, or `NFS_CLIENTS` unset or naming every address. The addresses in these examples are examples: use your own LAN's subnet. See [Who can reach the shares](../deployment.md#who-can-reach-the-shares).
+- **Who can reach the shares:** [the deployment guide](../deployment.md#who-can-reach-the-shares).
 - **The `--health-*` lines:** the published image is in OCI format, which has no field for a health
   check, so Podman needs them. Docker reads the check from the image.
 - **Rootless Podman** works for SMB only: add `-e NFS=0` and the `--health-*` options, and leave out
@@ -170,64 +195,17 @@ options. On SELinux hosts, uncomment `label=disable`.
 
 <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
 ```sh
+curl -fLO https://raw.githubusercontent.com/dsd-toolbox/sacdfs/main/deploy/nas-compose.yaml
+# edit the marked line (the path of your images), then:
 docker compose -f nas-compose.yaml up -d      # or: sudo podman compose -f nas-compose.yaml up -d
 docker compose -f nas-compose.yaml ps         # healthy, within a minute
 ```
 
-Checked with the published 0.5.0 image on a 457-track corpus: Docker Compose 5.7.0 against rootful Podman
-(healthy after 33 s; SMB and NFSv4.2 mounts each matched the corpus manifest for all 457 tracks), against
-rootless Podman on a second host (SMB only), and Docker Compose 2.24.7 on ASUSTOR ADM in a VM
-([asustor.md](asustor.md)). Not re-run on 0.6.0.
-
-### Stopping and restarting
-
-With nothing running in it, `stop` and `restart` take under a second: the entry point stops the servers,
-then sacdfs. Open files over SMB and NFS do not delay it. `stop_grace_period` in the Compose file is 30 s:
-the entry point waits up to 10 s for the servers to let go of the mount, and sacdfs then exits within
-`SACDFS_STOP_GRACE` (10 s) even if a process on the same computer still holds a file open (#276).
-Raise the period if you raise the grace. In 0.5.0 and earlier, a stop within a few seconds of the start
-sometimes took 10 s or more, and Podman, whose default stop timeout is 10 s, killed the container
-(`StopSignal SIGTERM failed to stop container ... resorting to SIGKILL`); the container came back healthy
-either way. The entry point of 0.6.0 no longer waits for a mount that is already gone. Why macOS must
-mount again after a restart (it may drop the share; mount it again from Finder or with `mount_smbfs`): [SMB and restarts](../deployment.md#smb-and-restarts).
-
-### What was checked
-
-- **0.7.2, rootless Podman** on Fedora 45 (SELinux), as a normal user: step 2's Podman block
-  without `sudo`, with `-p 10445:445` and the [rootless options](#options), against the test corpus:
-  healthy after about 40 s, `135 image files` and `mounted` in the log; one disc's 6 DSF and WAV
-  files read over SMB with `smbclient` were identical to the 0.7.2 release binary's own mount;
-  `podman stop` took 0.3 s. Not run on 0.7.2: rootful Podman, Docker, NFS.
-- **0.6.1, rootless Podman 6.1.3** on Fedora 45 (SELinux), as a normal user: step 1 for the
-  [other ports](#other-ports), step 2's Podman block without `sudo`, with `-p 10445:445` and the
-  [rootless options](#options) (`-e NFS=0`, no NFS port), step 3, and the log check: healthy after
-  about 30 s, `3 image files` and `mounted` in the log. Read over SMB 3 with `smbclient` (not a kernel
-  mount, so not step 4), all 30 DSF and WAV files of three test images were identical to the 0.6.1
-  release binary's own mount. `podman stop` took 1.5 s and the container was healthy again after
-  `podman start`. Not run on 0.6.1: rootful Podman, Docker, NFS, and the three problems.
-- **0.6.0, steps 1 to 4 as written** with rootful Podman 6.1.3 on Fedora 45 (SELinux): healthy after
-  about 40 s. NFS 4.2 and SMB 3.1.1 clients on the same host read all 22 files of two test images,
-  identical to a reference made with the release binary. `podman restart` and `podman stop` each took
-  under half a second.
-- **0.6.0 with Docker** on the same host (the Docker block of step 2): healthy in about 10 s, an NFS mount listed all 22 files, `docker stop` took 0.3 s.
-- The three problems above, as shown, were reproduced on 0.6.0 (port in use, no health options, no
-  security option).
-- Earlier: 0.5.0 under rootful and rootless Podman (rootless over SMB only), 0.4.0 with Docker 29 on
-  Debian 13 (`apparmor=unconfined`), and Compose with Docker Compose 5.7.0 against Podman, and on
-  ASUSTOR ADM ([asustor.md](asustor.md)). `podman-compose` was not run.
-- Not checked: rootless Podman for NFS, and a macOS client re-mounting is from VMs on Apple hardware
-  with no later re-test.
-
 ### More problems
 
-- **`mount error(111): could not connect to ::1`** when mounting SMB on the server's own computer:
-  harmless. The client tries IPv6 first, then connects.
-- **`exited (needs --device /dev/fuse and CAP_SYS_ADMIN)`** (0.5.0 and earlier), or from 0.6.0
-  `the container has no /dev/fuse`: add the `--device` and `--cap-add` lines of step 2.
-- **`port 445 (SMB) is already in use here`** (0.6.0, with host networking): publish other ports.
-- **Podman warns `StopSignal SIGTERM failed to stop container ... resorting to SIGKILL`** (0.5.0 and
-  earlier, when stopped within seconds of the start): fixed in 0.6.0. See the
-  [stop and restart notes](../deployment.md#smb-and-restarts).
+- **`mount error(111): could not connect to ::1`** when mounting SMB on the server's own computer: harmless. The client tries IPv6 first, then connects.
+- **`the container has no /dev/fuse`**: add the `--device` and `--cap-add` lines of step 2.
+- **`port 445 (SMB) is already in use here`** (with host networking): publish other ports.
 
 ## See also
 
