@@ -434,29 +434,23 @@ included.
 **What to expect**, with libraries of 1,600 to 20,000 images
 ([record](notes/deployment-measurements.md#memory-under-a-limit)):
 
-- **In the container at 256 MiB, default settings:** a client listed and read the attributes of
-  every file of 5,000 images (123,974 files) at a peak of 146 MiB for the whole limit, and of
-  20,000 images (495,874 files) at 195 MiB, with no errors, while a player played a 6-channel WAV.
-  With SMB and NFS clients listing 20,000 images at once, the peak was 193 MiB (sacdfs 135,
-  NFS-Ganesha 51, Samba 13). Without the budget for listings (before 0.5.0), 5,000 images at 256
-  MiB got the container killed.
-- **Lower limits.** With 5,000 images, listing worked at 128 and 96 MiB. At 64 MiB, of three runs
-  one worked, one stopped short with `ENOMEM`, and one was killed, as the startup warning says
-  can happen.
+- **In the container at 256 MiB, default settings,** a client could list and read the attributes
+  of every file of 5,000 images at a peak of 146 MiB for the whole limit, and of 20,000 images
+  at 195 MiB, with no errors, while a player played a 6-channel WAV. Before 0.5.0 (no budget for
+  listings), 5,000 images at 256 MiB got the container killed.
+- **Lower limits.** With 5,000 images, listing worked at 128 and 96 MiB. At 64 MiB the results
+  varied, from success to a kill, as the startup warning says can happen.
 - **A refused request.** `ENOMEM` reaches a local client as is. Samba and NFS-Ganesha pass it on
-  as a server error, and Linux clients report `Remote I/O error` (`EREMOTEIO`), at once and with
-  no retry. A file already open goes on being read, and everything works again once memory is
-  back.
-- **Many fast readers over SMB: a known limit.** At 256 MiB, 4 readers copying 6-channel WAVs as
-  fast as they could peaked at 120 MiB and 8 at 166 MiB, with no errors. With 16, the kernel
-  killed Samba's process for the client in every round, because Samba held over 100 MiB of reads,
-  which sacdfs can't free. Readers got errors and the container stayed up. For that many fast
-  readers, raise the limit.
-- **`--tags` with cover images.** With 400 KiB covers in every disc's tags, a listing at 5,000
-  images and 256 MiB took about 68 s a pass against about 3 s without tags, at a peak of 218 MiB:
-  images dropped from memory read their covers again when next used.
-- **After an out-of-memory kill** (`--restart=always`, 5,000 images, 256 MiB) sacdfs served again
-  about 2 s later, with no restart loop.
+  as a server error, and Linux clients report `Remote I/O error`, at once and with no retry. A
+  file already open goes on being read, and everything works again once memory is back.
+- **Many fast readers over SMB: a known limit.** At 256 MiB, 4 to 8 readers copying 6-channel
+  WAVs as fast as they could worked (peaks of 120 and 166 MiB). With 16, the kernel killed
+  Samba's process for the client, because Samba held over 100 MiB of reads, which sacdfs can't
+  free. The container stayed up. For that many fast readers, raise the limit.
+- **`--tags` with large covers** makes listings much slower under a tight limit (about 68 s a
+  pass against 3 s for 5,000 images with 400 KiB covers), because dropped images read their
+  covers again.
+- **After an out-of-memory kill** with `--restart=always`, sacdfs served again about 2 s later.
 
 ## Small NAS: sizing
 
