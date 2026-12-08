@@ -31,7 +31,13 @@ pub async fn handle_rpc(
     if let rpc_body::CALL(call) = recv.body {
         let unix = if let auth_flavor::AUTH_UNIX = call.cred.flavor {
             let mut auth = auth_unix::default();
-            auth.deserialize(&mut Cursor::new(&call.cred.body))?;
+            // sacdfs: malformed credentials (or more than RFC 5531 allows) are refused as bad
+            // credentials, not served as someone else.
+            if auth.deserialize(&mut Cursor::new(&call.cred.body)).is_err() {
+                debug!("refused call {xid}: malformed AUTH_UNIX credentials");
+                auth_error_reply_message(xid, auth_stat::AUTH_BADCRED).serialize(output)?;
+                return Ok(true);
+            }
             context.auth = auth;
             true
         } else {
@@ -92,6 +98,10 @@ pub async fn handle_rpc(
 /// sacdfs: the longest record read, in bytes. A longer one ends the connection.
 pub const MAX_RECORD: usize = 256 * 1024;
 
+/// sacdfs: the most fragments one record may have. A longer chain (many tiny fragments, each
+/// costing a read) ends the connection.
+pub const MAX_FRAGMENTS: usize = 256;
+
 /// Reads one record into `buf` (cleared first): `Ok(false)` at the end of the stream before
 /// a record starts.
 ///
@@ -99,15 +109,24 @@ pub const MAX_RECORD: usize = 256 * 1024;
 /// bit set on the last, the low 31 bits its length) and its bytes.
 ///
 /// sacdfs: replaces nfsserve's reader, which allocated whatever length a header said (up to
-/// 2 GiB) before reading it. A record longer than [`MAX_RECORD`] is an error.
+/// 2 GiB) before reading it. A record longer than [`MAX_RECORD`], or of more than
+/// [`MAX_FRAGMENTS`] fragments, is an error.
 pub async fn read_record(src: &mut (impl AsyncRead + Unpin), buf: &mut Vec<u8>) -> std::io::Result<bool> {
     buf.clear();
+    let mut fragments = 0usize;
     loop {
         let mut header = [0u8; 4];
         match src.read_exact(&mut header).await {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && buf.is_empty() => return Ok(false),
             Err(e) => return Err(e),
+        }
+        fragments += 1;
+        if fragments > MAX_FRAGMENTS {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("record of more than {MAX_FRAGMENTS} fragments"),
+            ));
         }
         let header = u32::from_be_bytes(header);
         let last = header & (1 << 31) != 0;
@@ -141,4 +160,66 @@ pub async fn write_fragment(dest: &mut (impl AsyncWrite + Unpin), buf: &[u8]) ->
     out.extend_from_slice(buf);
     trace!("Writing fragment length:{}", buf.len());
     dest.write_all(&out).await
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    fn fragment(last: bool, bytes: &[u8]) -> Vec<u8> {
+        let header = bytes.len() as u32 | if last { 1 << 31 } else { 0 };
+        let mut v = header.to_be_bytes().to_vec();
+        v.extend_from_slice(bytes);
+        v
+    }
+
+    #[tokio::test]
+    async fn a_record_of_the_most_fragments_is_read() {
+        let mut wire = Vec::new();
+        for _ in 1..MAX_FRAGMENTS {
+            wire.extend(fragment(false, b"ab"));
+        }
+        wire.extend(fragment(true, b"cd"));
+        let mut buf = Vec::new();
+        assert!(read_record(&mut wire.as_slice(), &mut buf).await.unwrap());
+        assert_eq!(buf.len(), 2 * MAX_FRAGMENTS);
+    }
+
+    #[tokio::test]
+    async fn a_record_of_too_many_fragments_is_refused() {
+        let mut wire = Vec::new();
+        for _ in 0..MAX_FRAGMENTS {
+            wire.extend(fragment(false, b""));
+        }
+        wire.extend(fragment(true, b""));
+        let mut buf = Vec::new();
+        let e = read_record(&mut wire.as_slice(), &mut buf).await.unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn a_record_over_the_size_limit_is_refused_before_it_is_read() {
+        // The header claims 2 GiB - 1; nothing follows. Refused on the header alone.
+        let wire = (u32::MAX >> 1 | 1 << 31).to_be_bytes();
+        let mut buf = Vec::new();
+        let e = read_record(&mut wire.as_slice(), &mut buf).await.unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+        assert!(buf.capacity() < MAX_RECORD);
+        // Fragments that add up over the limit.
+        let mut wire = fragment(false, &vec![0; MAX_RECORD]);
+        wire.extend(fragment(true, b"x"));
+        let e = read_record(&mut wire.as_slice(), &mut buf).await.unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn a_short_stream_is_an_error_not_a_record() {
+        let mut wire = fragment(true, b"abcd");
+        wire.truncate(6);
+        let mut buf = Vec::new();
+        assert!(read_record(&mut wire.as_slice(), &mut buf).await.is_err());
+        assert!(!read_record(&mut [].as_slice(), &mut buf).await.unwrap());
+    }
 }

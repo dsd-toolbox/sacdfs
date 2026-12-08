@@ -240,7 +240,17 @@ xdr_struct!(specdata3, specdata1, specdata2);
 pub struct nfs_fh3 {
     pub data: Vec<u8>,
 }
-xdr_struct!(nfs_fh3, data);
+/// RFC 1813: a file handle is at most 64 bytes. sacdfs refuses a longer one on its length.
+pub const FHSIZE3: usize = 64;
+impl XDR for nfs_fh3 {
+    fn serialize<R: Write>(&self, dest: &mut R) -> std::io::Result<()> {
+        self.data.serialize(dest)
+    }
+    fn deserialize<R: Read>(&mut self, src: &mut R) -> std::io::Result<()> {
+        self.data = read_opaque_bounded(src, FHSIZE3)?;
+        Ok(())
+    }
+}
 #[allow(clippy::derivable_impls)]
 impl Default for nfs_fh3 {
     fn default() -> nfs_fh3 {

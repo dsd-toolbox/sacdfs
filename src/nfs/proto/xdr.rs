@@ -122,21 +122,54 @@ impl XDR for Vec<u8> {
         Ok(())
     }
     fn deserialize<R: Read>(&mut self, src: &mut R) -> std::io::Result<()> {
-        let mut length: u32 = 0;
-        length.deserialize(src)?;
-        // sacdfs: the bytes as they arrive, never `length` of them allocated up front: a
-        // 4-byte length could otherwise ask for 4 GiB.
-        self.clear();
-        src.by_ref().take(u64::from(length)).read_to_end(self)?;
-        if self.len() != length as usize {
-            return Err(std::io::ErrorKind::UnexpectedEof.into());
-        }
-        // read padding
-        let pad = ((4 - length % 4) % 4) as usize;
-        let mut zeros: [u8; 4] = [0, 0, 0, 0];
-        src.read_exact(&mut zeros[..pad])?;
+        *self = read_opaque_bounded(src, MAX_OPAQUE)?;
         Ok(())
     }
+}
+
+/// sacdfs: the longest opaque, string or array read from the network when nothing narrower
+/// applies: a whole record ([`super::rpcwire::MAX_RECORD`]) cannot hold more.
+pub const MAX_OPAQUE: usize = super::rpcwire::MAX_RECORD;
+
+fn too_long(what: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{what} too long"))
+}
+
+/// Reads a variable-length opaque of at most `max` bytes. A longer one is an error, refused on
+/// its length, before any byte is read. The bytes are taken as they arrive, never `length` of
+/// them allocated up front: a 4-byte length could otherwise ask for 4 GiB.
+pub fn read_opaque_bounded<R: Read>(src: &mut R, max: usize) -> std::io::Result<Vec<u8>> {
+    let mut length: u32 = 0;
+    length.deserialize(src)?;
+    if length as usize > max {
+        return Err(too_long("opaque"));
+    }
+    let mut v = Vec::new();
+    src.by_ref().take(u64::from(length)).read_to_end(&mut v)?;
+    if v.len() != length as usize {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    // read padding
+    let pad = ((4 - length % 4) % 4) as usize;
+    let mut zeros: [u8; 4] = [0, 0, 0, 0];
+    src.read_exact(&mut zeros[..pad])?;
+    Ok(v)
+}
+
+/// Reads a variable-length array of at most `max` u32, refused on its count.
+pub fn read_u32s_bounded<R: Read>(src: &mut R, max: usize) -> std::io::Result<Vec<u32>> {
+    let mut length: u32 = 0;
+    length.deserialize(src)?;
+    if length as usize > max {
+        return Err(too_long("array"));
+    }
+    let mut v = Vec::new();
+    for _ in 0..length {
+        let mut i = 0u32;
+        i.deserialize(src)?;
+        v.push(i);
+    }
+    Ok(v)
 }
 
 impl XDR for nfsstring {
@@ -159,15 +192,7 @@ impl XDR for Vec<u32> {
         Ok(())
     }
     fn deserialize<R: Read>(&mut self, src: &mut R) -> std::io::Result<()> {
-        let mut length: u32 = 0;
-        length.deserialize(src)?;
-        // sacdfs: one at a time, as they arrive (see above).
-        self.clear();
-        for _ in 0..length {
-            let mut i = 0u32;
-            i.deserialize(src)?;
-            self.push(i);
-        }
+        *self = read_u32s_bounded(src, MAX_OPAQUE / 4)?;
         Ok(())
     }
 }
@@ -242,3 +267,46 @@ macro_rules! xdr_bool_union {
 pub(crate) use xdr_bool_union;
 pub(crate) use xdr_enum_serde;
 pub(crate) use xdr_struct;
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    #[test]
+    fn an_opaque_longer_than_its_bound_is_refused_on_its_length() {
+        // Claims 4 GiB - 1 bytes; only the length is there.
+        let wire = u32::MAX.to_be_bytes();
+        assert!(read_opaque_bounded(&mut wire.as_slice(), 400).is_err());
+        let mut v = Vec::<u8>::new();
+        assert!(v.deserialize(&mut wire.as_slice()).is_err());
+        let mut v = Vec::<u32>::new();
+        assert!(v.deserialize(&mut wire.as_slice()).is_err());
+        assert!(v.capacity() < 1024);
+    }
+
+    #[test]
+    fn an_opaque_at_its_bound_is_read_with_its_padding() {
+        let mut wire = 401u32.to_be_bytes().to_vec();
+        wire.extend([7u8; 401]);
+        wire.extend([0u8; 3]);
+        assert_eq!(read_opaque_bounded(&mut wire.as_slice(), 401).unwrap(), vec![7u8; 401]);
+        assert!(read_opaque_bounded(&mut wire.as_slice(), 400).is_err());
+    }
+
+    #[test]
+    fn a_short_opaque_is_an_error() {
+        let mut wire = 8u32.to_be_bytes().to_vec();
+        wire.extend([1u8; 3]);
+        assert!(read_opaque_bounded(&mut wire.as_slice(), 400).is_err());
+    }
+
+    #[test]
+    fn an_array_of_u32_is_bounded_by_its_count() {
+        let mut wire = 3u32.to_be_bytes().to_vec();
+        wire.extend([0u8; 12]);
+        assert_eq!(read_u32s_bounded(&mut wire.as_slice(), 3).unwrap().len(), 3);
+        assert!(read_u32s_bounded(&mut wire.as_slice(), 2).is_err());
+    }
+}

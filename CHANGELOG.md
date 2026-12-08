@@ -22,6 +22,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Security
 
+- `sacdfs-nfs` refuses more kinds of oversized or malformed network input: a call split into more than 256 pieces, credentials longer than the RPC standard allows (more than 400 bytes, a machine name over 255 bytes, more than 16 group ids; answered as bad credentials or the connection is closed), and a file handle over 64 bytes. Records over 256 KiB, read counts above 1 MiB and failed accepts were already limited. By default the server listens on this computer only (`127.0.0.1`), so only local programs can send such input; with `--listen` set to another address, anyone who can reach the port can.
 - The JSON library (`serde_json`) is updated to 1.0.157, which fixes two published faults in reading untrusted JSON (RUSTSEC-2026-0649, RUSTSEC-2026-0650). sacdfs reads JSON from the MusicBrainz and AcoustID services.
 
 ### Fixed

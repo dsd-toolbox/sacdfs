@@ -721,3 +721,78 @@ fn real_discs_pipelined_reads() {
         );
     }
 }
+
+/// A GETATTR call with these credentials, as one record.
+fn getattr_call_with(flavor: u32, cred: &[u8]) -> Vec<u8> {
+    let mut x = Xdr::default().u32(9).u32(0).u32(2).u32(NFS).u32(3).u32(GETATTR).u32(flavor);
+    x = x.opaque(cred).u32(0).opaque(&[]).opaque(&[0u8; 16]);
+    let mut rec = ((x.0.len() as u32) | 1 << 31).to_be_bytes().to_vec();
+    rec.extend_from_slice(&x.0);
+    rec
+}
+
+#[test]
+fn malformed_or_oversized_credentials_are_refused() {
+    let src = source();
+    let s = serve(src.path());
+    // An AUTH_UNIX body with a machine name over 255 bytes, one with 17 group ids, and one
+    // cut short: each is answered as bad credentials, and the connection stays.
+    let long_name = Xdr::default().u32(0).opaque(&[b'a'; 256]).u32(UID).u32(UID).u32(0);
+    let mut many = Xdr::default().u32(0).opaque(b"test").u32(UID).u32(UID).u32(17);
+    for _ in 0..17 {
+        many = many.u32(UID);
+    }
+    let short = Xdr::default().u32(0).u32(1000);
+    let mut c = Client::new(s.addr);
+    for body in [long_name, many, short] {
+        c.s.write_all(&getattr_call_with(1, &body.0)).unwrap();
+        let mut r = Reply { b: c.record().expect("a reply"), at: 0 };
+        assert_eq!((r.u32(), r.u32(), r.u32()), (9, 1, 1), "denied");
+        assert_eq!(r.u32(), 1, "AUTH_ERROR");
+        assert_eq!(r.u32(), AUTH_BADCRED);
+    }
+    // A credential body over 400 bytes ends the connection; the server serves others.
+    c.s.write_all(&getattr_call_with(1, &[0u8; 404])).unwrap();
+    assert_eq!(c.record(), None);
+    let mut c = Client::new(s.addr);
+    c.mount();
+}
+
+#[test]
+fn a_record_of_too_many_fragments_ends_the_connection() {
+    let src = source();
+    let s = serve(src.path());
+    let mut c = Client::new(s.addr);
+    let max = sacdfs::nfs::proto::rpcwire::MAX_FRAGMENTS;
+    // Empty fragments: only the count is hostile.
+    let wire: Vec<u8> = (0..=max).flat_map(|_| 0u32.to_be_bytes()).collect();
+    c.s.write_all(&wire).unwrap();
+    assert_eq!(c.record(), None);
+    let mut c = Client::new(s.addr);
+    c.mount();
+}
+
+#[test]
+fn a_read_count_of_4_gib_is_answered_with_at_most_a_megabyte() {
+    let src = source();
+    let s = serve(src.path());
+    let mut c = Client::new(s.addr);
+    let root = c.mount();
+    let file = first_track(&mut c, &root, IMAGE);
+    let (st, data) = c.read(&file, 0, u32::MAX);
+    assert_eq!(st, NFS3_OK);
+    assert!(!data.is_empty() && data.len() <= sacdfs::vfs::MAX_READ as usize);
+}
+
+#[test]
+fn a_file_handle_over_64_bytes_is_refused() {
+    let src = source();
+    let s = serve(src.path());
+    let mut c = Client::new(s.addr);
+    // A handle of 68 bytes (RFC 1813: at most 64).
+    c.s.write_all(&call_record(5, GETATTR, &Xdr::default().opaque(&[0u8; 68]))).unwrap();
+    // The connection ends (the record is refused, not answered); another is served.
+    assert_eq!(c.record(), None);
+    let mut c = Client::new(s.addr);
+    c.mount();
+}

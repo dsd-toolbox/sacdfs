@@ -12,7 +12,9 @@ yanked = "deny"
 version = 2
 # Dependencies: licences compatible with sacdfs's GPL-3.0-or-later (sacdfs itself is
 # GPL-3.0-or-later). Vendored, not a dependency: nfsserve 0.11.0 in src/nfs/proto
-# (BSD-3-Clause, its LICENSE beside it; #420).
+# (BSD-3-Clause, its LICENSE beside it; #420). Last compared with upstream's protocol layer
+# (nfs3_server 0.12.0, nfs3_types 0.6.0) for hostile-input limits on 8 Dec 2026 (#266); `cargo
+# audit` and `cargo deny` cannot see vendored code, so compare again when upstream releases.
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "GPL-3.0-or-later", "LGPL-2.1-or-later", "GPL-2.0-or-later", "ISC", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
 
