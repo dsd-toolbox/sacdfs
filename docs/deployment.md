@@ -428,11 +428,10 @@ isn't remembered once memory is back. This is the last step before an out-of-mem
 would end the service for every client.
 
 **The memory watch has a limit.** It frees only what sacdfs holds. Something else in the same limit
-that goes on taking whatever is freed can still get something killed: a test process that kept
-refilling the limit to 94% was killed first, and in one run of two the servers were too, and the
-container stopped.
+that goes on taking whatever is freed can still get something killed, sacdfs and the container
+included.
 
-**What to expect**, from single runs with libraries of 1,600 to 20,000 images
+**What to expect**, with libraries of 1,600 to 20,000 images
 ([record](notes/deployment-measurements.md#memory-under-a-limit)):
 
 - **In the container at 256 MiB, default settings:** a client listed and read the attributes of
@@ -513,8 +512,7 @@ nothing cached, a library of 122,676 files took 194 s. The container waits `SACD
 seconds (default 300) for the mount; raise it, and the health check's start period with it, for a
 larger library on slow disks.
 
-The figures were measured on 0.4.1, in single runs
-([record](notes/deployment-measurements.md#small-nas-sizing-the-rigs-and-the-whole-file-scan-runs)).
+The figures were measured on 0.4.1 ([record](notes/deployment-measurements.md#small-nas-sizing-the-rigs-and-the-whole-file-scan-runs)).
 
 ## Starting playback on a slow CPU
 
