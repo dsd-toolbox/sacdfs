@@ -6,7 +6,15 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.10.3] - 2026-12-07
+### Changed
+
+- The apt repository for Debian and Ubuntu is published, from release 0.10.3 on: `apt upgrade` now brings new releases. The install guide no longer says it is missing. See [packages](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt). (#74)
+
+### Fixed
+
+- The NAS files (TrueNAS, Unraid, the compose file) named 0.10.3 but were pinned to the 0.10.2 image, so a NAS install kept the old JSON library. They now pin the 0.10.3 image.
+
+## [0.10.3] - 2026-12-08
 
 ### Changed
 
