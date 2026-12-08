@@ -1,0 +1,38 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Tue, 08 Dec 2026 00:19:41 +0000
+Description: sacdfs packages
+Label: sacdfs
+Origin: sacdfs
+Suite: stable
+MD5Sum:
+ 24fc5899f8b53f1fb6c19947c873b31b              836 main/binary-amd64/Packages
+ 4af287b5cdd1e82c48ec595e2d0aa599              575 main/binary-amd64/Packages.gz
+ cbd1775b532997c30fb66a28d1206b82              836 main/binary-arm64/Packages
+ 461e086363e5a53fb54159083b6f8078              573 main/binary-arm64/Packages.gz
+SHA1:
+ 23e599b4c92bde9a985102f42aa03f4f1a6b81db              836 main/binary-amd64/Packages
+ f01d6ce4a23d401c4a345cf9a9b0444ab4aaeb5a              575 main/binary-amd64/Packages.gz
+ 494d633f4f840f922da3e2a2f311b1f666e3f33e              836 main/binary-arm64/Packages
+ 5c4faece280c480c543702942a14de9e1f0aed81              573 main/binary-arm64/Packages.gz
+SHA256:
+ 5b41e5fb65c25561431cdb3ee57053a52e2235820d929a9025240a653806981f              836 main/binary-amd64/Packages
+ 3a47ea17ad5de12c82b37af4b6b2be32080569df07501a4da10bf6569eff0680              575 main/binary-amd64/Packages.gz
+ 05451396f895112657d7f2b6fbe43221b66c0e1db444a63c33b8075796b1b34f              836 main/binary-arm64/Packages
+ 74e9868b538dc0194a767f04132d1c9621e2634d0e42ec1c9db70113531508a9              573 main/binary-arm64/Packages.gz
+SHA512:
+ cf4885251149de1e6f6d67a6d72f6e8a2902919d5dea1d41650fcae83656001ee6f5aee2f1ffbac5083d264cbd80116d7ee57723b37a728f6436a319acf90d33              836 main/binary-amd64/Packages
+ 125060d1f48862bd305a18947bea36e8aad8b6332fce4d2d88bbd9e286f221777ed39f85eb5a1958aa16610ffdc58e4cad4a5a997e4249582ffd22544b7d3692              575 main/binary-amd64/Packages.gz
+ 7fddfcc01fe99319aedcbb8596d26b341bfde80a7a4aac3f496e90b37d56726372090ace6d76947a4ab88a2fc9ac1c8621f81d0f125a4bbe70ba46b93029102e              836 main/binary-arm64/Packages
+ e07c39cd91faf62a9c5e12978ea8ed4648bc150c4cd12e2b4790c5b3e5ae5628745608bdf80aeabb7d765b92de7974ff96c0351447e2e092e2f381f60d861073              573 main/binary-arm64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQQDCKl74YkwaRzxm0n8xWrMMUINNwUCaxdNHQAKCRD8xWrMMUIN
+N9wYAPsHRrSn4LQmAXYZivb0z/dCrJP7oWB+PCrVrjlZK8K0TwD9FVq9nB7F3FgI
+U8tAbOOXcrxt4HZMWI4iFJ7/YgmiFAY=
+=a9me
+-----END PGP SIGNATURE-----
