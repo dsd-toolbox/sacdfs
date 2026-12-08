@@ -242,6 +242,100 @@ fn from_image(out: &mut Out, path: &Path, engine: &Engine) {
     }
 }
 
+/// The `nfs_rpc` target (#420): the hostile-length cases the server refuses, each as a seed, so
+/// that the fuzzers start at the record reassembly and the length fields.
+fn nfs_rpc_seeds(out: &mut Out) {
+    let u = |v: u32| v.to_be_bytes().to_vec();
+    let cat = |parts: &[Vec<u8>]| -> Vec<u8> { parts.concat() };
+    let opaque = |b: &[u8]| -> Vec<u8> {
+        let mut v = u(b.len() as u32);
+        v.extend_from_slice(b);
+        v.resize(4 + b.len().next_multiple_of(4), 0);
+        v
+    };
+    // A call: xid, CALL, rpcvers 2, program, version 3, procedure, then credentials, a null
+    // verifier and the arguments.
+    let call = |prog: u32, proc_: u32, flavor: u32, cred: &[u8], args: &[u8]| -> Vec<u8> {
+        cat(&[
+            u(7),
+            u(0),
+            u(2),
+            u(prog),
+            u(3),
+            u(proc_),
+            u(flavor),
+            opaque(cred),
+            u(0),
+            opaque(&[]),
+            args.to_vec(),
+        ])
+    };
+    let unix = |name: &[u8], gids: u32| -> Vec<u8> {
+        let mut v = cat(&[u(0), opaque(name), u(1000), u(1000), u(gids)]);
+        v.extend((0..gids).flat_map(&u));
+        v
+    };
+    const NFS: u32 = 100_003;
+    // Path 0 (one call): credentials at and over their limits, a file handle at and over 64
+    // bytes, a READ of 4 GiB - 1 bytes, a WRITE that claims more data than it carries, a
+    // string and an array that claim 4 GiB.
+    let mut calls = vec![
+        call(NFS, 0, 0, &[], &[]),
+        call(NFS, 0, 1, &unix(b"host", 2), &[]),
+        call(NFS, 0, 1, &unix(&[b'a'; 255], 16), &[]),
+        call(NFS, 0, 1, &unix(&[b'a'; 256], 1), &[]),
+        call(NFS, 0, 1, &unix(b"host", 17), &[]),
+        call(NFS, 0, 1, &u(0xffff_fff0), &[]),
+        call(NFS, 0, 1, &cat(&[u(0), u(u32::MAX)]), &[]),
+        call(NFS, 0, 0, &[0u8; 400], &[]),
+        call(NFS, 0, 0, &[0u8; 404], &[]),
+        call(NFS, 1, 1, &unix(b"host", 1), &opaque(&[0u8; 64])),
+        call(NFS, 1, 1, &unix(b"host", 1), &opaque(&[0u8; 68])),
+        call(NFS, 1, 1, &unix(b"host", 1), &u(u32::MAX)),
+        call(NFS, 6, 1, &unix(b"host", 1), &cat(&[opaque(&[0u8; 16]), u(0), u(0), u(0), u(u32::MAX)])),
+        call(
+            NFS,
+            7,
+            1,
+            &unix(b"host", 1),
+            &cat(&[opaque(&[0u8; 16]), u(0), u(0), u(0), u(u32::MAX), u(0), u(u32::MAX)]),
+        ),
+        call(NFS, 3, 1, &unix(b"host", 1), &cat(&[opaque(&[0u8; 16]), u(u32::MAX)])),
+        call(
+            NFS,
+            16,
+            1,
+            &unix(b"host", 1),
+            &cat(&[opaque(&[0u8; 16]), u(0), u(0), u(u32::MAX), u(u32::MAX)]),
+        ),
+    ];
+    calls.push(call(100_005, 1, 0, &[], &u(u32::MAX)));
+    for c in &calls {
+        out.seed("nfs_rpc", &[&[0u8][..], c].concat());
+    }
+    // Path 1 (a byte stream of records): a record's fragments at the limits and over them,
+    // and headers that claim 2 GiB - 1.
+    let frag = |last: bool, b: &[u8]| -> Vec<u8> {
+        let mut v = u(b.len() as u32 | if last { 1 << 31 } else { 0 });
+        v.extend_from_slice(b);
+        v
+    };
+    let chain = |n: usize| -> Vec<u8> {
+        let mut v: Vec<u8> = (1..n).flat_map(|_| frag(false, b"")).collect();
+        v.extend(frag(true, b""));
+        v
+    };
+    out.seed("nfs_rpc", &[&[1u8][..], &chain(256)].concat());
+    out.seed("nfs_rpc", &[&[1u8][..], &chain(257)].concat());
+    out.seed("nfs_rpc", &[&[1u8][..], &chain(1000)].concat());
+    out.seed("nfs_rpc", &[&[1u8][..], &u(0xffff_ffff)].concat());
+    out.seed("nfs_rpc", &[&[1u8][..], &u(0x7fff_ffff)].concat());
+    out.seed("nfs_rpc", &[&[1u8][..], &frag(true, &calls[0]), &frag(true, &calls[1])].concat());
+    // Path 2 (a handle): the length bounds.
+    out.seed("nfs_rpc", &[&[2u8][..], &[0u8; 16]].concat());
+    out.seed("nfs_rpc", &[&[2u8][..], &[0xffu8; 64]].concat());
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [dir] = &args[..] else { panic!("usage: fuzz_seeds OUTDIR") };
@@ -360,6 +454,8 @@ fn main() {
     out.seed("verify_container", &dsf_file(6, 100, b""));
     out.seed("verify_container", &dff_file(6, 100, b"DSD ", b""));
     out.seed("verify_container", &dff_file(2, 100, b"DST ", b""));
+
+    nfs_rpc_seeds(&mut out);
 
     println!("{} seeds in {}", out.count, out.dir.display());
 }

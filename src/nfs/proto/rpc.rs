@@ -113,7 +113,30 @@ pub struct auth_unix {
     pub gid: u32,
     gids: Vec<u32>,
 }
-xdr_struct!(auth_unix, stamp, machinename, uid, gid, gids);
+/// RFC 5531 appendix A: the longest machine name and the most group ids of AUTH_UNIX.
+const MAX_MACHINENAME: usize = 255;
+const MAX_GIDS: usize = 16;
+/// RFC 5531 section 8.2: the most bytes of an `opaque_auth` body.
+pub const MAX_AUTH_BODY: usize = 400;
+
+impl XDR for auth_unix {
+    fn serialize<R: Write>(&self, dest: &mut R) -> std::io::Result<()> {
+        self.stamp.serialize(dest)?;
+        self.machinename.serialize(dest)?;
+        self.uid.serialize(dest)?;
+        self.gid.serialize(dest)?;
+        self.gids.serialize(dest)
+    }
+    // sacdfs: the lengths RFC 5531 sets are enforced (nfsserve took any).
+    fn deserialize<R: Read>(&mut self, src: &mut R) -> std::io::Result<()> {
+        self.stamp.deserialize(src)?;
+        self.machinename = read_opaque_bounded(src, MAX_MACHINENAME)?;
+        self.uid.deserialize(src)?;
+        self.gid.deserialize(src)?;
+        self.gids = read_u32s_bounded(src, MAX_GIDS)?;
+        Ok(())
+    }
+}
 
 ///Provisions for authentication of caller to service and vice-versa are
 ///provided as a part of the RPC protocol.  The call message has two
@@ -139,7 +162,18 @@ pub struct opaque_auth {
     pub flavor: auth_flavor,
     pub body: Vec<u8>,
 }
-xdr_struct!(opaque_auth, flavor, body);
+impl XDR for opaque_auth {
+    fn serialize<R: Write>(&self, dest: &mut R) -> std::io::Result<()> {
+        self.flavor.serialize(dest)?;
+        self.body.serialize(dest)
+    }
+    // sacdfs: a body longer than RFC 5531 allows is refused (nfsserve took any length).
+    fn deserialize<R: Read>(&mut self, src: &mut R) -> std::io::Result<()> {
+        self.flavor.deserialize(src)?;
+        self.body = read_opaque_bounded(src, MAX_AUTH_BODY)?;
+        Ok(())
+    }
+}
 impl Default for opaque_auth {
     fn default() -> opaque_auth {
         opaque_auth { flavor: auth_flavor::AUTH_NULL, body: Vec::new() }
