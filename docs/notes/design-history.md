@@ -1105,3 +1105,4 @@ bytes, or ruled out:
 - *Splice:* fuser 0.18 replies by `writev` and has no way to reply from a pipe, and the kernel would
   copy into the page cache anyway. Not measured.
 
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
