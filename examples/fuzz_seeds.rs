@@ -272,7 +272,7 @@ fn nfs_rpc_seeds(out: &mut Out) {
     };
     let unix = |name: &[u8], gids: u32| -> Vec<u8> {
         let mut v = cat(&[u(0), opaque(name), u(1000), u(1000), u(gids)]);
-        v.extend((0..gids).flat_map(|g| u(g)));
+        v.extend((0..gids).flat_map(&u));
         v
     };
     const NFS: u32 = 100_003;
