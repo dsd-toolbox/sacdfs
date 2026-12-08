@@ -8,7 +8,7 @@ Fedora and RHEL can also get it from a COPR repository that dnf keeps up to date
 `sacdfs-ctl`, a systemd unit and a settings file, and needs FUSE 3 (package `fuse3`, which the
 package manager installs with it). About 5 minutes.
 
-**Tested:** 0.6.5, the packages built by the release workflow: install, verify, upgrade from a 0.6.4 package and removal in containers of UBI 9 and 10, Fedora 44 and 45, Debian 12 and 13 and Ubuntu 22.04 and 24.04 (x86_64 and aarch64), and the service at boot on RHEL 10 and Debian 13 in VMs; 0.7.2, the download, check and install steps on UBI 10 and Debian 13 containers; the COPR steps in containers. Not tested: the COPR packages on aarch64, the apt repository (it is not published yet). [Record](../notes/install-tests.md#linux-packages).
+**Tested:** 0.6.5, the packages built by the release workflow: install, verify, upgrade from a 0.6.4 package and removal in containers of UBI 9 and 10, Fedora 44 and 45, Debian 12 and 13 and Ubuntu 22.04 and 24.04 (x86_64 and aarch64), and the service at boot on RHEL 10 and Debian 13 in VMs; 0.7.2, the download, check and install steps on UBI 10 and Debian 13 containers; the COPR steps in containers. 0.10.3, the apt repository as published: the three steps in clean containers of Debian 13 and Ubuntu 24.04 (x86_64), and the key file's fingerprint. Not tested: the COPR packages on aarch64. [Record](../notes/install-tests.md#linux-packages).
 
 | System | Package |
 |---|---|
@@ -167,11 +167,6 @@ instead of being the release archive's.
 
 ### Debian and Ubuntu: apt repository (updates through apt)
 
-**Not published yet.** No release has made this repository so far. Its signing key exists
-now (the fingerprint is below), and the release after 0.10.2 is the first that can publish it.
-Until a release note says it is there, the addresses below answer "not found": install the
-`.deb` from the section above. What follows describes how it will work.
-
 The same `.deb` packages come from a signed apt repository on GitHub Pages, so `apt upgrade`
 brings each new release. It has one suite, `stable`, for Debian 12 and 13 and Ubuntu 22.04 and
 24.04 (amd64 and arm64): the package is the same on all of them. Older versions stay in the
@@ -180,7 +175,7 @@ repository's `Release` file, made with a key used only for this repository.
 
 1. **Fetch the repository's key:**
 
-   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   <!-- docs-run: group=packages-apt image=debian setup="apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates && echo 'APT::Get::Assume-Yes \"true\";' > /etc/apt/apt.conf.d/90yes" -->
    ```sh
    sudo install -d -m 0755 /etc/apt/keyrings
    sudo curl -fsSL -o /etc/apt/keyrings/sacdfs-archive-keyring.asc https://dsd-toolbox.github.io/sacdfs/sacdfs-archive-keyring.asc
@@ -188,14 +183,14 @@ repository's `Release` file, made with a key used only for this repository.
 
 2. **Add the repository** (the file names the key it is signed with):
 
-   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   <!-- docs-run: group=packages-apt image=debian -->
    ```sh
    sudo curl -fsSL -o /etc/apt/sources.list.d/sacdfs.sources https://dsd-toolbox.github.io/sacdfs/sacdfs.sources
    ```
 
 3. **Install it:**
 
-   <!-- docs-run: skip="the repository is published with the first release that has it" -->
+   <!-- docs-run: group=packages-apt image=debian -->
    ```sh
    sudo apt update
    sudo apt install sacdfs
@@ -221,10 +216,11 @@ recover, run step 1 again, and `sudo apt update`. If the old key was exposed, ch
 fingerprint against the one above on GitHub before you trust the new file. Installed packages keep
 working throughout.
 
-**Tested against a local copy only.** The release workflow builds the repository with a
+**How it is tested.** Before a release publishes, its workflow builds the repository with a
 throwaway key and, in a clean container of each of the four systems on both architectures, does
 steps 1 to 3, mounts a test image and reads from it, checks that apt refuses the repository
-without its key, and that `apt upgrade` takes a higher version.
+without its key, and that `apt upgrade` takes a higher version. The published repository was
+first walked on 0.10.3: steps 1 to 3 on Debian 13 and Ubuntu 24.04 (x86_64).
 
 ## Details
 
