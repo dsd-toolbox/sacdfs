@@ -73,7 +73,11 @@ jobs:
       version-of: dsd-toolbox/sacdfs
       # 57 of 197 command blocks run (28.9 %). 29 held at 196 blocks; the 0.9.0 docs split one block that
       # cannot run (docs/install/linux-client.md, the credentials file) into two, which made it 197.
-      require-coverage: "28.9"
+      # 0.10.x added five blocks that need a source checkout or a mount (202 blocks, 57 run: 28.2 %).
+      # Dec 2026: the six NAS guides no longer repeat the shared steps; those commands run once, in
+      # docs/install/nas-binary.md. The old figure counted the same blocks six times in the same
+      # Fedora image. Now 199 blocks, 38 run (19.1 %).
+      require-coverage: "19.0"
       fail_unmarked: true
 
   audit:

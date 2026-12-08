@@ -40,10 +40,12 @@ dpkg --verify sacdfs
 
 step "smoke: mount a test image, read, unmount"
 mkdir -p /mnt/t
-/usr/bin/sacdfs "$images" /mnt/t 2>/tmp/mount.log
+/usr/bin/sacdfs "$images" /mnt/t 2>/tmp/mount.log || { cat /tmp/mount.log; fail "mount failed"; }
 n=$(find /mnt/t -type f | wc -l)
 [[ $n -gt 0 ]] || fail "no files served"
-find /mnt/t -type f | head -n 3 | while read -r f; do head -c 65536 "$f" >/dev/null; done
+# sed reads the whole listing: with `head -n 3`, find is killed by SIGPIPE while it still lists,
+# and pipefail then ends the script with 141 and no message.
+find /mnt/t -type f | sed -n '1,3p' | while read -r f; do head -c 65536 "$f" >/dev/null; done
 umount /mnt/t
 echo "$n files served"
 

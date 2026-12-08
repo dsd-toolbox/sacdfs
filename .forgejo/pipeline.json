@@ -8,5 +8,6 @@
  "rc_quiet_minutes": 20,
  "changelog": "CHANGELOG.md",
  "public": "dsd-toolbox/sacdfs",
- "mirror_account": "merge-bot"
+ "mirror_account": "merge-bot",
+ "release_owner": true
 }

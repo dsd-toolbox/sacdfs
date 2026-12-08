@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the signed apt repository tree (#74) with reprepro:
+# Builds the signed apt repository tree (#74) with apt-ftparchive (apt-utils; reprepro keeps one version per package):
 #   packaging/apt-repo.sh SITE DEBDIR KEYID
 # SITE is the tree to publish (the gh-pages checkout; may be empty). Every .deb already in
 # SITE/pool stays, the .deb files in DEBDIR are added, and dists/ and pool/ are rebuilt from
@@ -10,7 +10,7 @@
 # sacdfs.sources, the file users copy to /etc/apt/sources.list.d/. APT_URL is where SITE is
 # served (default: the project's GitHub Pages). APT_KEY_FPR, when set, is the full fingerprint
 # the signing key must have (the one in the guide); another key fails the build. Needs
-# reprepro 5.4 or newer: "Limit: 0" keeps every version of a package in the suite.
+# apt-ftparchive (package apt-utils) and gpg.
 set -euo pipefail
 site=$1 debdir=$2 keyid=$3
 url=${APT_URL:-https://dsd-toolbox.github.io/sacdfs}
@@ -22,13 +22,12 @@ if [[ -n ${APT_KEY_FPR:-} ]]; then
     have=$(gpg --batch --with-colons --fingerprint "$keyid" | awk -F: '/^fpr/ {print $10; exit}' | tr a-f A-F)
     [[ $have == "$want" ]] || fail "the signing key's fingerprint is not the pinned one"
 fi
-rv=$(dpkg-query -W -f='${Version}' reprepro 2>/dev/null) || fail "reprepro is not installed"
-dpkg --compare-versions "$rv" ge 5.4.0 || fail "reprepro $rv is older than 5.4.0 (Limit: 0)"
+command -v apt-ftparchive >/dev/null || fail "apt-ftparchive is not installed (package apt-utils)"
 mkdir -p "$site"
 site=$(cd "$site" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/in" "$work/repo" "$work/repo/conf"
+mkdir "$work/in" "$work/repo"
 
 # Old pool first, then the new files; a file name present in both must be the same bytes.
 while IFS= read -r -d '' f; do cp -n "$f" "$work/in/"; done < <(find "$site/pool" -name '*.deb' -print0 2>/dev/null)
@@ -41,21 +40,27 @@ while IFS= read -r -d '' f; do
 done < <(find "$debdir" -maxdepth 1 -name 'sacdfs_*.deb' -print0)
 compgen -G "$work/in/sacdfs_*.deb" >/dev/null || fail "no sacdfs .deb files"
 
-cat > "$work/repo/conf/distributions" <<CONF
-Origin: sacdfs
-Label: sacdfs
-Codename: stable
-Suite: stable
-Architectures: amd64 arm64
-Components: main
-Description: sacdfs packages
-Limit: 0
-SignWith: $keyid
-CONF
-# With Limit: 0 every version stays, so the order of adding does not matter.
-for f in "$work/in"/sacdfs_*.deb; do
-    reprepro -b "$work/repo" --silent includedeb stable "$f"
+# Every .deb stays in the pool, so every version is in the index (apt-ftparchive lists them all).
+pool=$work/repo/pool/main/s/sacdfs
+mkdir -p "$pool"
+cp "$work/in"/sacdfs_*.deb "$pool/"
+dist=$work/repo/dists/stable
+for arch in amd64 arm64; do
+    mkdir -p "$dist/main/binary-$arch"
+    (cd "$work/repo" && apt-ftparchive --arch "$arch" packages pool > "dists/stable/main/binary-$arch/Packages")
+    gzip -9nk "$dist/main/binary-$arch/Packages"
 done
+(cd "$dist" && apt-ftparchive \
+    -o APT::FTPArchive::Release::Origin=sacdfs \
+    -o APT::FTPArchive::Release::Label=sacdfs \
+    -o APT::FTPArchive::Release::Codename=stable \
+    -o APT::FTPArchive::Release::Suite=stable \
+    -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
+    -o APT::FTPArchive::Release::Components=main \
+    -o APT::FTPArchive::Release::Description="sacdfs packages" \
+    release . > ../Release.tmp) && mv "$dist/../Release.tmp" "$dist/Release"
+gpg --batch --yes --default-key "$keyid" --clearsign -o "$dist/InRelease" "$dist/Release"
+gpg --batch --yes --default-key "$keyid" --armor --detach-sign -o "$dist/Release.gpg" "$dist/Release"
 
 rm -rf "$site/dists" "$site/pool"
 cp -r "$work/repo/dists" "$work/repo/pool" "$site/"

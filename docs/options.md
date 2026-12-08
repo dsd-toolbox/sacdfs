@@ -2,18 +2,17 @@
 
 # sacdfs options
 
-Every option of `sacdfs`. The first table lists those `sacdfs --help` shows, in its order (CI checks that
-it matches `--help`); the [tuning options](#tuning) are left out of `--help`. What each one does in detail is in the [user guide](user-guide.md#options).
+Every option of `sacdfs`: the first table lists those `sacdfs --help` shows, in its order; the
+[tuning options](#tuning) are left out of `--help`. What each one does in use is in the
+[user guide](user-guide.md#options).
 
 ```text
 sacdfs [OPTIONS] SOURCE MOUNTPOINT
 ```
 
-The same options, with the `-o` mount options, exit status, environment, files and examples,
-are in the manual pages `sacdfs(1)`, `sacdfs-nfs(1)` and `sacdfs-ctl(8)`, which the RPM and deb
-packages, the Linux and macOS release archives (in `man/`) and the container image carry
-(`man sacdfs`; from an archive, `man -l man/sacdfs.1`). `sacdfs(1)` and `sacdfs-nfs(1)` are
-generated from the command lines, so they list the tuning options too.
+The manual pages `sacdfs(1)`, `sacdfs-nfs(1)` and `sacdfs-ctl(8)` (`man sacdfs`; from a release
+archive, `man -l man/sacdfs.1`) list the same options, the `-o` mount options, exit status,
+environment and examples.
 
 `SOURCE` is an SACD image file, or a directory searched recursively for `*.iso` files (any
 case). `MOUNTPOINT` is an existing directory, normally empty, and not `SOURCE` or a directory
@@ -25,15 +24,15 @@ above it.
 | `--format LIST` | Which files to show: `dsf`, `wav`, or both, `dsf,wav` (the default). |
 | `--pauses MODE` | `dropped` (the default): each file is the track's own range. `kept`: each file is the track with its pause (track 1 from the start of the area), as extractors that keep pauses write it; DSF and WAV both. |
 | `--pcm-rate HZ` | Sample rate of the WAV files: `88200`, `176400` (the default) or `352800`. Always 24-bit. |
-| `--tags DIR` | Tags files (one per disc, named by its disc key) whose tags override and add to the TOC's in the DSF and WAV files: genres, MusicBrainz IDs, corrected names, embedded art. Discs without one are unchanged ([user guide](user-guide.md#your-own-tags---tags)). |
-| `--musicbrainz[=LOOKUPS]` | Look up, on MusicBrainz, the discs that lack a track title, the album or its artist, in the background, and write what matches to the `--tags` directory, which it needs and which must be writable. The same lookup as `sacdfs tags fetch`; off by default, and the only network use of a mount. At most 1 request per second, once per disc; no client request waits for it. `LOOKUPS` tries more when the barcode or catalogue number finds nothing: `name` also searches by album and artist, from the disc's text or the image's path (sends those names); `durations` also asks by the tracks' start times, for a disc of 4 tracks or more (sends the times); `name,durations` does both. As a `-o` option: `musicbrainz=name+durations` ([user guide](user-guide.md#in-the-background---musicbrainz)). |
+| `--tags DIR` | Tags files (one per disc, named by its disc key) whose tags override and add to the TOC's in the DSF and WAV files: genres, MusicBrainz IDs, corrected names, embedded art. Discs without one are unchanged ([tags page](tags.md#your-own-tags---tags)). |
+| `--musicbrainz[=LOOKUPS]` | Look up, on MusicBrainz, the discs that lack a track title, the album or its artist, in the background, and write what matches to the `--tags` directory, which it needs and which must be writable. The same lookup as `sacdfs tags fetch`; off by default, and the only network use of a mount. At most 1 request per second, once per disc; no client request waits for it. `LOOKUPS` tries more when the barcode or catalogue number finds nothing: `name` also searches by album and artist, from the disc's text or the image's path (sends those names); `durations` also asks by the tracks' start times, for a disc of 4 tracks or more (sends the times); `acoustid` last fingerprints the discs nothing else identifies and asks AcoustID (needs `ACOUSTID_API_KEY` and Chromaprint's `fpcalc`; sends the fingerprints; at most 20 discs a day, waiting while a client reads audio); any of them, comma-separated, for example `name,durations`. As a `-o` option: `musicbrainz=name+durations` ([tags page](tags.md#in-the-background---musicbrainz)). |
 | `--flatten` | Collapse each chain of folders that holds a single image into its outermost folder ([Layout](layout.md)). Top-level folders of `SOURCE` are never collapsed. |
 | `--sidecars LIST` | Files passed through from `SOURCE`, byte for byte, next to the images: extensions, and folder names ending in `/` whose whole content passes. `default` (the default) is `jpg,jpeg,png,webp,m3u,m3u8,Artwork/,Scans/`; `default,cue` adds to it, `default,-webp` removes from it, `none` passes nothing ([Layout](layout.md)). |
-| `--upsample LIST` | Also show each disc's stereo area as DSD128 and/or DSD256 DSF files, in folders `Stereo [DSD128]` and `Stereo [DSD256]` beside `Stereo`: `dsd128`, `dsd256`, or both, `dsd128,dsd256`. Off by default. A listing, a `stat` or a read of a file's header or tag never converts anything: a file is made, into the cache folder, when its audio is first read. Linux x86_64 and macOS (`sacdfs-nfs`) only in this version; not on Windows. As a `-o` option: `upsample=dsd128+dsd256` ([user guide](user-guide.md#listening-in-dsd128-and-dsd256---upsample)). |
+| `--upsample LIST` | Also show each disc's stereo area as DSD128 and/or DSD256 DSF files, in folders `Stereo [DSD128]` and `Stereo [DSD256]` beside `Stereo`: `dsd128`, `dsd256`, or both, `dsd128,dsd256`. Off by default. A listing, a `stat` or a read of a file's header or tag never converts anything: a file is made, into the cache folder, when its audio is first read. Linux x86_64 and macOS (`sacdfs-nfs`, from 0.10.2) only in this version; not on Windows. As a `-o` option: `upsample=dsd128+dsd256` ([user guide](user-guide.md#listening-in-dsd128-and-dsd256---upsample)). |
 | `--upsample-cache DIR` | The folder the upsampled files are made and kept in (default: `upsample` in the seek index cache's folder). It is made with mode 0700 if missing (on Windows, with an access list for its owner only), and must belong to the user sacdfs runs as and be closed to others (on Windows: its access list must exist and allow only that user, SYSTEM and Administrators, so a folder that grants Users, Authenticated Users or Everyone access is refused; when sacdfs runs elevated, the owner is the Administrators group, so any administrator's folder counts as its own); it must not be inside or above `SOURCE`, inside the mount point, or a system folder. Needs `--upsample`. |
 | `--allow-other[=yes\|no]` | Let other users read the mount (`yes`, which a bare `--allow-other` means), or only the user who mounted, also when sacdfs runs as root (`no`). The default when sacdfs runs as root is `yes` (from 0.6.0; the mount is read-only). A user other than root needs `user_allow_other` in `/etc/fuse.conf` for `yes`. |
 | `--index-cache DIR\|off` | Keep the persistent seek index in `DIR` (default: `$XDG_CACHE_HOME/sacdfs`, else `~/.cache/sacdfs`), or keep none with `off`, so that every mount starts with an empty one. The index remembers where frames are in each image, so that seeks after a remount skip most of their search. A folder that is really called `off` is written `./off`. |
-| `--log-file FILE` | Append the log to `FILE` instead of standard error, at info level unless `-v` says more. Each start first writes a line such as `---- sacdfs 0.7.0 started 2026-11-18T21:30:05Z, pid 1234 ----`, so one session's lines can be told from the last one's. Without it, a background mount logs nowhere, except to the journal under systemd; use it (or `-f`) to see read errors and the `mounted` line ([troubleshooting](user-guide.md#troubleshooting)). |
+| `--log-file FILE` | Append the log to `FILE` instead of standard error, at info level unless `-v` says more. Each start first writes a line such as `---- sacdfs 0.10.2 started 2026-12-07T21:30:05Z, pid 1234 ----`, so one session's lines can be told from the last one's. Without it, a background mount logs nowhere, except to the journal under systemd; use it (or `-f`) to see read errors and the `mounted` line ([troubleshooting](user-guide.md#troubleshooting)). |
 | `-v`, `--verbose` | Log more: `-v` info, `-vv` debug, which includes the [read trace](user-guide.md#tracing-reads) (a line per open, read and close). `RUST_LOG` overrides it: `RUST_LOG=info,sacdfs::trace=debug` gives the read trace without the rest of the debug log. |
 | `-h`, `--help` | Print help (`-h` for a summary). |
 | `-V`, `--version` | Print the version. |
@@ -59,9 +58,9 @@ TrueNAS and Unraid settings map to them ([deployment guide](deployment.md)).
 | `--request-timeout SECS` | A read, lookup or listing still waiting for the source after `SECS` seconds (default `30`) fails with an I/O error and a log line, instead of hanging its client; other images keep being served. `0` waits for good. |
 | `--upsample-cache-gb GIB` | The most the upsampled files may take, 1 to 100000 GiB (default `10`); the least recently used go first. A file larger than this is refused with an I/O error and a log line. Needs `--upsample`. |
 | `--upsample-keep-free-gb GIB` | Free space the cache's file system keeps, 0 to 100000 GiB (default `1`): no file is made that would leave less. Needs `--upsample`. |
-| `--upsample-wait SECS` | How long a read of an upsampled file waits for its conversion to get that far, 1 to 3600 seconds (default `120`), before it fails with an I/O error and a log line. The default is a choice, not a measurement. Needs `--upsample`. |
+| `--upsample-wait SECS` | How long a read of an upsampled file waits for its conversion to get that far, 1 to 3600 seconds (default `120`), before it fails with an I/O error and a log line. Needs `--upsample`. |
 | `--upsample-renders N` | Upsampled files converted at once, 1 to 8 (default `1`); a conversion keeps a core busy, and the others wait for their turn. Needs `--upsample`. |
-| `--stop-grace SECS` | After SIGINT, SIGTERM or SIGHUP, sacdfs detaches the mount at once and keeps serving files clients still hold open for `SECS` seconds (default `10`), then exits even if they are open; their clients get I/O errors. It does not exit while the mount is still in the mount table, so no dead mount is left. `0` waits for the last file to close, however long (the behaviour before this option). Keep the service manager's stop timeout above it: [stopping](user-guide.md#stopping-with-files-open). |
+| `--stop-grace SECS` | After SIGINT, SIGTERM or SIGHUP, sacdfs detaches the mount at once and keeps serving files clients still hold open for `SECS` seconds (default `10`), then exits even if they are open; their clients get I/O errors. It does not exit while the mount is still in the mount table, so no dead mount is left. `0` waits for the last file to close, however long. Keep the service manager's stop timeout above it: [stopping](user-guide.md#stopping-with-files-open). |
 
 ## Deprecated spellings
 
@@ -78,16 +77,12 @@ log one line naming the new form. They are not listed in `--help`, and are kept 
 
 `mount -t fuse.sacdfs` and fstab work too, with the options above as `-o` options (`allow_other`, `allow_other=no`, `musicbrainz=name+durations`, `index_cache=off`), and `Type=notify` units are supported: see [Mounting at boot](user-guide.md#mounting-at-boot-fstab-and-systemd).
 
-Unmount with `umount MOUNTPOINT` as root, or as another user `fusermount3 -u MOUNTPOINT` (`fusermount -u` where only FUSE 2 is installed); SIGINT (Ctrl-C), SIGTERM and SIGHUP unmount too. If files are
-still open, the mount is detached instead, and sacdfs stops when the last one is closed, or
-after `--stop-grace` seconds if some stay open. What
-each option does in detail, and the seek index cache, are in the
-[user guide](user-guide.md#options).
+Unmount with `umount MOUNTPOINT` or Ctrl-C; what happens with files still open is in the
+[user guide](user-guide.md#stopping-with-files-open).
 
 ## See also
 
 - [User guide: options](user-guide.md#options)
 - [What the mount shows](layout.md)
-- [Deployment reference](deployment.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

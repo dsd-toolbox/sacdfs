@@ -1,0 +1,97 @@
+# The Windows installer (#220): packaging/windows builds sacdfs-<version>-x86_64-windows-setup.exe
+# (WiX bundle: WinFsp's own signed MSI, then sacdfs.msi). This job builds it, checks WinFsp's MSI
+# against its SHA-256 and its Authenticode signature, and runs packaging/windows/ci/test-installer.ps1
+# from a machine without WinFsp and from one with WinFsp 2.1: install, mount, unmount, uninstall.
+# Not wired into release.yml yet (publishing and signing the setup are the next step of #220).
+name: windows-installer
+
+on:
+  pull_request:
+    paths:
+      - "packaging/windows/**"
+      - ".github/workflows/windows-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WIX_VERSION: "4.0.5"
+  # WinFsp 2.1 (2.1.25156), the oldest version the installer leaves alone.
+  WINFSP_MSI: https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi
+  WINFSP_SHA256: 073a70e00f77423e34bed98b86e600def93393ba5822204fac57a29324db9f7a
+
+jobs:
+  installer:
+    name: installer (x86_64-windows, ${{ matrix.state }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        state: [without-winfsp, with-winfsp]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build sacdfs-win
+        working-directory: winfsp
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          # Linking needs WinFsp's import library, as in the windows workflow.
+          $msi = Join-Path $env:RUNNER_TEMP "winfsp.msi"
+          Invoke-WebRequest $env:WINFSP_MSI -OutFile $msi
+          if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne $env:WINFSP_SHA256) { throw "WinFsp MSI: SHA-256 differs" }
+          $p = Start-Process msiexec.exe -ArgumentList "/i", $msi, "/qn", "/norestart" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec: $($p.ExitCode)" }
+          cargo build --release --locked
+      - name: WinFsp's MSI is the signed original
+        run: |
+          $ErrorActionPreference = "Stop"
+          $msi = Join-Path $env:RUNNER_TEMP "winfsp.msi"
+          $sig = Get-AuthenticodeSignature $msi
+          if ($sig.Status -ne 'Valid') { throw "WinFsp MSI signature: $($sig.Status)" }
+          if ($sig.SignerCertificate.Subject -notmatch "Bill Zissimopoulos|Navimatics") { throw "WinFsp MSI signer: $($sig.SignerCertificate.Subject)" }
+      - name: WiX
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix extension add --global "WixToolset.BootstrapperApplications.wixext/$env:WIX_VERSION"
+          wix extension add --global "WixToolset.Util.wixext/$env:WIX_VERSION"
+      - name: Build the setup
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          $v = "0.0.1"   # any dotted number: the setup's own version does not matter to the test
+          $out = Join-Path $env:RUNNER_TEMP "setup"
+          New-Item -ItemType Directory $out | Out-Null
+          wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=$v -d Exe=winfsp\target\release\sacdfs-win.exe `
+            -d Copying=COPYING -o "$out\sacdfs.msi"
+          wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.BootstrapperApplications.wixext `
+            -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
+            -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\setup.exe"
+      - name: Start state, ${{ matrix.state }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ("${{ matrix.state }}" -eq "without-winfsp") {
+            # The runner's copy from the build step goes away; its leftovers must not fool the setup.
+            $msi = Join-Path $env:RUNNER_TEMP "winfsp.msi"
+            $p = Start-Process msiexec.exe -ArgumentList "/x", $msi, "/qn", "/norestart" -Wait -PassThru
+            if ($p.ExitCode -notin 0, 3010) { throw "msiexec /x: $($p.ExitCode)" }
+          }
+      - name: Install, mount, uninstall
+        run: |
+          $args2 = @()
+          if ("${{ matrix.state }}" -eq "with-winfsp") { $args2 += "-WinFspPreinstalled" }
+          pwsh -File packaging\windows\ci\test-installer.ps1 -Setup "$env:RUNNER_TEMP\setup\setup.exe" `
+            -Source tests\corpus\images -Files 1 -Work $env:RUNNER_TEMP @args2
+          if ($LASTEXITCODE -ne 0) { exit 1 }

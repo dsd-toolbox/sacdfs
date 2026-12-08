@@ -6,181 +6,145 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- `--musicbrainz=acoustid` (with `name` and `durations` or alone): the mount's background lookup fingerprints the discs no other step identifies and asks AcoustID, as `tags fetch --acoustid` does, on its one low-priority thread. It shares that command's key (`ACOUSTID_API_KEY`), budget (20 discs a day) and state; it waits before each track until no client has read audio for 10 s and the load average is under the limit, and a disc the budget leaves out is asked about again the next day. The mount refuses to start without the key or a working `fpcalc`. Off by default. Soaked only against the loopback mock on the synthetic test images: no run against the real service, with an application key, or over real discs has been made. Refs #296.
-- The soak can fingerprint while it serves: `scripts/soak.py --acoustid-every S` runs `tags fetch --acoustid` over its images again and again against a loopback mock of AcoustID and MusicBrainz (`scripts/mock-lookup.py`), and fails on a failed run, a peak resident size over a limit, or seek reads slowed by fingerprinting. It needs a build with the new `mock-endpoints` feature, which no release has. It is run by hand (no workflow passes `--acoustid-every` yet). A build without the feature refuses the mock's variables instead of reaching the real services, and the soak fails when no fingerprinting run finished. No run against the real service or over real discs has been made. Refs #296.
-- The upsampled view (`--upsample`) is compiled in for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86_64: same options and cache. Not yet tested on a Mac: the converter-equality test (`tests/upsample.rs`) now builds there, and the Mac runs and the per-platform memory and cache measurements are still to do. Windows (`sacdfs-win.exe`) still refuses `--upsample`: its cache layer is not written. Refs #23.
+- The apt repository for Debian and Ubuntu is published, from release 0.10.3 on: `apt upgrade` now brings new releases. The install guide no longer says it is missing. See [packages](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt). (#74)
 
 ### Fixed
 
-- A mount with `--musicbrainz=acoustid` and a `tags fetch --acoustid` run on the same tags directory share one daily budget: each change to `.acoustid-state` re-reads the file under a lock (`.acoustid-state.lock`), where before each run kept its own count and the last to save won, so together they could fingerprint up to twice the budget and drop each other's discs. Windows takes no lock. Refs #296.
-- The candidate gate's memcheck leg splits the slow test binaries by test (`SHARD=K/N` in `scripts/leak-check.sh`) over thirteen jobs, so each ends well inside the server's three-hour limit, and a binary that times out prints the tail of its output. Refs #157.
+- The NAS files (TrueNAS, Unraid, the compose file) named 0.10.3 but were pinned to the 0.10.2 image, so a NAS install kept the old JSON library. They now pin the 0.10.3 image.
+
+## [0.10.3] - 2026-12-08
 
 ### Changed
 
-- The soak's memory trend sets aside a run of steps that comes right before a plateau of at least 30 minutes, not only the one largest step. A run that fails the trend with a plateau at the end (rc38) passes; a staircase that is still climbing at the end counts in full. Not yet checked by a 6-hour soak on a quiet host. Refs #189.
-- A scripted macOS player check for the test plan: `tests/macos-player-import.sh` imports a sacdfs SMB share into Music in a macOS VM and compares its tracks, titles, artists, albums and pictures with the files' own tags, with the server's FUSE requests per kind (`scripts/player_import.py`, `scripts/fuse_requests.py`). Not yet run on macOS. Refs #625.
-- `docs/test-plan.md` lists the macOS `sacdfs-nfs` front end, with the checks that still need a Mac with a screen (Finder, players, sleep and wake, a real login). Refs #420.
-- `docs/install/packages.md` no longer says that an apt repository is not offered yet; it links the section that describes it. Refs #72.
-- The DST decoder threads no longer spin while they wait for frames: their pool (`src/decode_pool.rs`, was rayon's) puts an idle thread to sleep at once. On a 20-thread hybrid CPU, spinning idle rayon workers made 6-channel DST reads retire about 3.3T instructions for 1.8T of decoding, and took cycles from the SMT siblings doing the work. Output bytes are unchanged. Refs #493.
-- `sacdfs-win` takes `--allow-other[=yes|no]` as `sacdfs` and `sacdfs-nfs` do, and its `--help` leaves out the tuning options and names docs/options.md instead. `--no-allow-other` still works, hidden, and logs one line naming `--allow-other=no`. (#560)
-- The benchmark comparison marks a build **SLOWER** only when the median ratio is over the limit and the two builds' middle halves do not overlap (otherwise *no verdict*), and `--cpus` pins the measurement; the candidate gate pins to the performance cores of a hybrid CPU. The same two binaries had measured 0.93 to 1.13. Refs #133.
+- Install guides: the Windows and macOS guides were walked again on 0.10.2 and corrected, and every install guide now has one **Tested** line that says which version it was last walked on. Problems and their fixes moved to one page. See [install](docs/install/README.md#pick-a-guide) and [troubleshooting](docs/troubleshooting.md). (#219)
 
-## [0.10.1] - 2026-12-04
+### Security
 
-### Added
-
-- A signed apt repository on GitHub Pages: `apt install sacdfs` on Debian 12 and 13 and Ubuntu 22.04 and 24.04 (amd64, arm64), and `apt upgrade` brings each release. Built by the release job (final versions only) with reprepro, signed with a key used only for this repository (its fingerprint is pinned in the workflow and stated in the guide), every version kept in the repository; tested in clean containers of each release. See docs/install/packages.md. Refs #74. <!-- release-note: skip -- the apt repository is described in docs/install/packages.md -->
-
-### Changed
-
-- `scripts/lsan.supp`: a named LeakSanitizer suppression for the 55-byte mount block that `serve` keeps on purpose (the twin of the valgrind entry), with the reason in docs/development.md. Closes #94. <!-- release-note: skip -- a test-tool suppression, not a user feature -->
-- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64 and aarch64; both are advisory (findings are printed, not gated) until a release's packages pass them. Refs #72. <!-- release-note: skip -- an advisory step of the package test, not a user feature -->
-- Every workflow, the Containerfile and the deploy scripts use the same, newest UBI 10 and Fedora 44 base image digests (the Containerfile keeps the 2026-11-23 UBI 10 bump; the CI workflows and release matrices move up to it, and Fedora 44 to the 2026-11-17 digest), and `.github/scripts/check-copies.sh` now fails when they differ again. <!-- release-note: skip -- build and CI base images, not a user feature -->
-
-- The install guide now answers clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) up front: on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB on 445; other platforms keep the port route. Closes #11. <!-- release-note: skip -- documentation of this release, described in its own text -->
-- Known limits of this release: the upsampled view on Windows is not complete. On macOS, `sacdfs-nfs` was tested on macOS 27 on Apple Silicon with the test discs; it was not tested on Intel Macs or with full albums. Refs #177. <!-- release-note: skip -- a statement of limits, not a feature -->
+- The JSON library (`serde_json`) is updated to 1.0.157, which fixes two published faults in reading untrusted JSON (RUSTSEC-2026-0649, RUSTSEC-2026-0650). sacdfs reads JSON from the MusicBrainz and AcoustID services.
 
 ### Fixed
 
-- A mount that watches its source no longer keeps a record for every image path it has seen: a sweep drops the look and the `EIO` count kept for images that are gone from the folders it reads again, and finds a folder's known subdirectories from one index instead of one scan per changed folder. Closes #556.
-- A frame buffer made from a `Vec<u8>` no longer invalidates its own pointer (undefined behaviour under Miri's Stacked Borrows; the heap path only). Refs #30.
-- `sacdfs-win`: the last `sacdfs-win: ...` line of a failed mount now escapes a newline in SOURCE (as `\x0a`), so the message stays on one line, as the log line does (#487).
-- **Pre-release checksums name the published files.** GitHub turns `~` into `.` in asset names, so the packages of a pre-release were published as `0.7.0.rc.1` while `SHA256SUMS`, the `.sha256` files and the notes said `0.7.0~rc.1`, and `sha256sum -c` found no file. The release workflow now names the package files with `.` before it writes them. The package metadata is unchanged.
+- The install guide says that the apt repository is not available yet: it was announced but never published. Its signing key now exists, and the guide states the key's fingerprint. See [packages](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt). (#74)
+
+## [0.10.2] - 2026-12-07
+
+0.10.1 was tagged but never published. This is the first release after 0.10.0, and it contains everything 0.10.1 would have.
+
+### Added
+
+- `--musicbrainz=acoustid`: the mount's background lookup can identify discs by audio fingerprint (AcoustID) when no barcode, name or track times find them, as `sacdfs tags fetch --acoustid` does. It needs your own AcoustID application key (`ACOUSTID_API_KEY`) and `fpcalc`, fingerprints at most 20 discs a day and only while nobody is playing, and the mount refuses to start without the key or `fpcalc`. Off by default. Tested so far only against a local stand-in for the service, not the real one. See [tags](docs/tags.md#by-audio-fingerprint---acoustid). (#296)
+- The upsampled view (`--upsample`) is now built for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86-64, with the same options. Not yet tested on a Mac. Windows still refuses `--upsample`. See [the user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample). (#23)
+
+### Changed
+
+- Lower CPU use while reading multichannel DST discs on machines with many cores: idle decoder threads now sleep instead of spinning. The files' bytes are unchanged. <!-- release-note: skip -- lower CPU use, no option or documented behaviour changes -->
+- `sacdfs-win` takes `--allow-other[=yes|no]` like `sacdfs` and `sacdfs-nfs`. (#560) <!-- release-note: skip -- option listed in docs/options.md, no new section -->
+- The install guide now says what to do with clients that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage): on TrueNAS SCALE, share sacdfs's mount through TrueNAS's own SMB service on port 445; on other systems, publish the container's SMB on another port as before. <!-- release-note: skip -- install guide text, no new section -->
+- Known limits: the upsampled view is not available on Windows. `sacdfs-nfs` on macOS was tested on macOS 27 on Apple Silicon with the test discs, not on Intel Macs or with full albums. <!-- release-note: skip -- a statement of limits, not a feature -->
+
+### Fixed
+
+- A mount with `--musicbrainz=acoustid` and a `sacdfs tags fetch --acoustid` run on the same tags directory now share one daily budget. Before, each counted separately, so together they could use twice the limit and drop each other's discs. Windows does not lock the shared file, so two runs at once there can still pass the limit. (#296)
+- A mount that watches its source folders no longer grows in memory over time: it forgets images that are gone from the folders. (#556)
+- `sacdfs-win` keeps its message on one line when a failed mount's source name contains a line break. (#487)
+
+## [0.10.1] - 2026-12-04 [YANKED]
+
+Tagged but never published. Its changes are in 0.10.2.
 
 ## [0.10.0] - 2026-11-30
 
-The upsampled view. The pre-releases 0.10.0-rc.1 (tagged, not published: its release run failed on a test)
-and 0.10.0-rc.2 preceded it; the program is the same as in 0.10.0-rc.2.
+This release adds the upsampled view.
 
 ### Added
 
 - **The upsampled view (`--upsample dsd128,dsd256`).** Opt-in: each disc's stereo area also shows as
   `Stereo [DSD128]` and `Stereo [DSD256]` folders of DSF files, made by the `dsd-upsample` converter
-  (`=0.1.0`) when a file's audio is first read, into a cache folder (`--upsample-cache`, by default next
-  to the seek index). Listings, `stat` and reads of headers and tags never convert. Linux x86-64, stereo
-  and DSF only in this version. Options: `--upsample`, `--upsample-cache`, and the tuning options
+  when a file's audio is first read, into a cache folder (`--upsample-cache`, by default next to the
+  seek index). Listings, `stat` and reads of headers and tags never convert. Linux x86-64, stereo and
+  DSF only in this version. Options: `--upsample`, `--upsample-cache`, and the tuning options
   `--upsample-cache-gb`, `--upsample-keep-free-gb`, `--upsample-wait`, `--upsample-renders`; in a
-  container `SACDFS_UPSAMPLE` and its companions ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)). Its memory use is measured in the lab, not claimed: the tests and the lab's results are in
-  [the test plan](docs/test-plan.md#memory-of-the-upsampled-view).
+  container `SACDFS_UPSAMPLE` and its companions
+  ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
 
 <!-- docs-lint: ignore changelog-format -- a release candidate sits below its release, with the same x.y.z -->
 ## [0.10.0-rc.2] - 2026-11-30
 
-A pre-release, the first of 0.10.0 that was published. Its only change from the tag 0.10.0-rc.1 (which
-was made but whose release run failed on a test, so nothing was published) is the no-growth check of the
-upsampled view (`tests/upsample_memory.rs`), which now lets the garbage of the thread pool's queues be
-collected before it reads the heap and gives the engine's pools back at the end of each cycle, and stays
-exact; and the version string.
+A pre-release of 0.10.0. What it adds is under 0.10.0.
 
 ## [0.9.1] - 2026-11-27
 
 ### Added
 
-- **A seccomp deny-list after the mount.** Once sacdfs has mounted, it refuses itself (with `EPERM`)
-  the system calls an attacker would use to leave a container or widen rights: `open_by_handle_at`,
-  the mount calls, `ptrace`, `bpf`, `keyctl`, `kexec_*`, the module loaders, `pivot_root`, `setns` and
-  `unshare`, `clone` with a namespace flag and `clone3`, and `umount2` once the daemon has dropped its capability;
-  another system call ABI is killed. Everything else is allowed. Not installed on ARM until it has run on ARM hardware. See [Privileges](docs/deployment.md#privileges).
+- **A system-call filter after the mount.** Once sacdfs has mounted, it gives up the system
+  calls it never needs and that an attacker would use to leave a container or gain rights. Not
+  on ARM yet: the filter has not run on ARM hardware. See
+  [Privileges](docs/deployment.md#privileges).
 
 ### Changed
 
-- The package test (`packaging/test-packages.sh`) runs lintian on the `.deb` and mounts the corpus with `--upsample` on x86_64 and aarch64; both are advisory (their findings are printed, not gated) until a release's packages pass them. Refs #72.
-- **sacdfs drops CAP_SYS_ADMIN once it has mounted.** With the unmount helper armed, the daemon cuts every thread
-  to `CAP_DAC_OVERRIDE` (or `CAP_DAC_READ_SEARCH`, only where `CAP_DAC_OVERRIDE` is not held), sets `no_new_privs`
-  and the securebits `NOROOT`: it can no longer mount, unmount, `ptrace` its helper or regain a capability through
-  an exec. The stop goes through the helper. It keeps the capability where no helper is armed (Linux before 4.11),
-  on ARM (built and tested on GitHub's arm64 runners, not yet run on ARM hardware of our own; the 0.9.0 note on
-  ARM testing applies, and no filter is installed there), and with `SACDFS_KEEP_SYS_ADMIN=1` (an escape hatch for this release).
-  The entry point and the shipped systemd unit add `CAP_SETPCAP` to sacdfs's bounding set for it. See
-  [Capabilities](docs/deployment.md#capabilities).
-- **Unmount helper.** A sacdfs that runs with `CAP_SYS_ADMIN` now forks a small helper before
-  any thread exists, which does the unmount on a stop (`MNT_DETACH`, through a descriptor of the
-  mount point, after checking that it is still the FUSE mount it was armed for) and detaches the
-  mount if the daemon crashes. It never asks the daemon, so a stuck daemon does not hold up the
-  unmount. It runs under its own seccomp filter. It is what lets the daemon drop `SYS_ADMIN` (above).
-- **The repository's `install.sh` needs `--version`.** A copy from a clone or from main has no release
-  or checksums built in, and its default was an old release (0.6.0); without `--version` it now stops
-  before downloading and names the release's own `install.sh`. A released `install.sh` is unchanged.
-- **The entry point warns about open shares.** At every start (the first run of the entry point), a log
-  line says when SMB lets guests in because neither `SMB_USER` nor the new `SMB_GUEST=1` is set, and when
-  `NFS_CLIENTS` is unset or contains `*`. Nothing else changes: both stay open by default in this
-  version. `SMB_GUEST=1` keeps guest access on purpose and ends the warning. A later version will
-  not start SMB or NFS in those cases. See "Who can reach the shares" in docs/deployment.md.
-- **Docs: macOS and a container restart (#624).** The SMB restart table records the drop on 0.8.0 and
-  0.7.2 and on macOS 15.7.7, the one-off empty read, and the unexplained drops without a restart.
-- **scarletbook 1.1.1 (was 1.0.2).** Two fixes to provisional seeking: no more fallback to an exact scan of the
-  area where the bit rate rises (#434), and a track's head, opened from a saved seek index, begins at the track's
-  start instead of at the previous track's tail (#437). They change which sectors are read, never the frames.
-- **No performance claim for this release.** The stereo and corpus timing comparison against 0.9.0 was not
-  valid on this run (the benchmark could not tell a doubling from noise there), so none is made; the
-  multichannel comparison is valid and shows no slowdown. A valid stereo run follows.
-- **Deploy files name the tag; the digest follows.** The Compose file, the Unraid template and the TrueNAS
-  app name the image `0.9.1` in this release; a follow-up change pins them by the digest of that image once
-  it is published, as for 0.9.0. A tag can move; a digest cannot.
+- **sacdfs drops `CAP_SYS_ADMIN` once it has mounted.** It keeps only the file-read capability it
+  needs and cannot gain privileges again. A small helper process does the unmount when sacdfs
+  stops, also when it crashes. sacdfs keeps the capability on Linux before 4.11, on ARM, and
+  with `SACDFS_KEEP_SYS_ADMIN=1`, a way back for this release if the change causes trouble. The
+  drop needs `CAP_SETPCAP`, which the documented container commands and the shipped systemd unit
+  now include. See [Capabilities](docs/deployment.md#capabilities).
+- **`install.sh` taken from the repository needs `--version`.** A copy from a clone or from main
+  has no release or checksums built in, and used to install an old release (0.6.0). Without
+  `--version` it now stops before downloading and points to the release's own `install.sh`,
+  which is unchanged.
+- **The container entry point warns about open shares.** At every start, a log line says when SMB
+  lets guests in because neither `SMB_USER` nor the new `SMB_GUEST=1` is set, and when `NFS_CLIENTS`
+  is unset or contains `*`. Both stay open by default in this version; a later version will not
+  start SMB or NFS in those cases. `SMB_GUEST=1` keeps guest access on purpose and ends the
+  warning. See "Who can reach the shares" in [docs/deployment.md](docs/deployment.md).
+- **Faster seeks, and tracks that start where they should (scarletbook 1.1.1, was 1.0.2).** A
+  seek in a track where the bit rate rises no longer scans the whole area, and a track opened
+  from a saved seek index begins at its own start instead of the previous track's tail. The
+  audio is unchanged.
+- Known limit: the Linux aarch64 builds and the arm64 image have not been run on ARM hardware
+  yet.
 
 ### Fixed
 
-- **A reader of folder art no longer gets `EIO` while the art is replaced (#631).** The kernel
-  was told a new generation for the art's node number whenever its source file changed, and
-  took the number for another file: it marked the old inode bad, and every reader holding it
-  (open, `fstat`, read, `close`) failed with `EIO`, a replace by rename included. The kernel is now
-  told one generation per art file ([design](docs/design.md), "Changes while mounted"); the
-  generation in network file handles is unchanged.
-- **A reader of folder art no longer gets `ESTALE` while the art is rewritten in place
-  (#628).** An open that found the source changed since the lookup failed, relying on the
-  kernel's one retry; a second change in that time (a truncate, then a write) reached the
-  reader. The open now serves the file as it is, read directly. A network file handle to the
-  old file still gets `ESTALE`. Stress script: `scripts/art-replace-stress.py`.
-- **Release hash lists stop on an unreadable file.** The release checks that compare what the
-  mount serves with what another build serves listed the files with a `find | while` loop, so a
-  directory `find` could not enter was skipped without an error and a short list passed. They now
-  use `.github/scripts/hash-tree.sh`, which fails on anything it cannot list or read
-  (`tests/hash-tree.sh` tests it).
+- **A program reading folder art no longer gets an I/O error while the art is replaced.** When
+  a new file was renamed over the old one, every program that had the art open failed. (#631)
+- **Opening folder art no longer fails with "stale file handle" while the art is rewritten in
+  place.** An NFS client that still holds the old file gets that error, as before. (#628)
 
 ## [0.9.0] - 2026-11-25
 
 ### Added
 
-- **WAV quality comparison per release.** `suites/sacdfs.toml` (dsd-measure 0.1.2, pinned)
-  measures the WAV view against the previous release; the first page is
-  [docs/quality/0.9.0.md](docs/quality/0.9.0.md).
+- **A WAV quality comparison per release.** The WAV view is measured against the previous release;
+  the first page is [docs/quality/0.9.0.md](docs/quality/0.9.0.md).
 
 ### Changed
 
-- **ARM testing.** Linux aarch64 builds and the arm64 image are built and tested in CI on
-  GitHub's native arm64 runners (the test suite, the container's SMB and NFS checks and the release
-  builds), not under emulation. The tests have not yet been run on ARM hardware of our own; that
-  is planned for when our ARM test machine arrives.
-
-- **WAV conversion by dsd2pcm 0.2; `--pcm-filter precise|fast` (#599).** The conversion behind
-  the WAV files is now the `dsd2pcm` crate (`=0.2.0`, from crates.io) instead of scarletbook-pcm 0.7.0. It has two filters, chosen with `--pcm-filter`
-  (`-o pcm_filter=` as a mount option, `SACDFS_PCM_FILTER` in the container): `precise`, the
-  default, and `fast`, which gives scarletbook-pcm 0.7.0's bytes. **The default WAV output
-  changes.** With `precise`, the 1 kHz test tone measures 141.9 to 145.0 dB SINAD instead of
-  116.0 to 122.1 dB, the 20 Hz to 20 kHz noise floor is 22.3 to 32.5 dB lower, and the worst
-  alias image at 88.2 and 176.4 kHz is 26.7 to 47.5 dB lower
-  ([quality page](docs/quality/0.9.0.md)). The converter takes about 1.8 times the CPU time of
+- **WAV conversion by dsd2pcm 0.2; `--pcm-filter precise|fast`.** The conversion behind the
+  WAV files is now the `dsd2pcm` crate, with two filters chosen by `--pcm-filter` (`-o pcm_filter=`
+  as a mount option, `SACDFS_PCM_FILTER` in the container): `precise`, the new default, and `fast`,
+  the filter of 0.8.x and earlier. **The default WAV output changes.** With `precise`, the 1 kHz
+  test tone measures 141.9 to 145.0 dB SINAD instead of 116.0 to 122.1 dB, the 20 Hz to 20 kHz noise
+  floor is 22.3 to 32.5 dB lower, and the worst alias image at 88.2 and 176.4 kHz is 26.7 to 47.5 dB
+  lower ([quality page](docs/quality/0.9.0.md)). The converter takes about 1.8 times the CPU time of
   `fast`; against 0.8.0 on an i9-13900H, a whole-track WAV read with `precise` was 12 % slower on
-  DST discs and 38 % slower on plain DSD. Use `--pcm-filter fast` for the old samples and the old speed.
-  The 32-bit x86 (i686) build defaults to `fast`, because the Atom-class NAS CPUs it runs on
-  spend most of their time on DST decoding already; `--pcm-filter precise` selects the other
-  filter there. x86_64 and aarch64 default to `precise`. sacdfs does not otherwise choose the
-  filter by CPU.
-  **Times and generations.** `WAV_VERSION` moves to 6, so every WAV file shows a time 7 hours
-  later and has a new NFS generation. The filter is part of the options that move a WAV file's
-  time: `fast` shows a time 7 hours later than `precise`, the same on every build. The DSF
-  files' times do not move, and neither do the folders' of a `--format dsf` mount: the
-  output-version step stays 25,203 s (a test pins the DSF times to 0.8.0's, and the corpus shows
-  the same times, sizes and entries on 0.8.0 and 0.9.0). Where WAV files are shown, the folders
-  above them move 7 hours with them.
+  DST discs and 38 % slower on plain DSD. Use `--pcm-filter fast` for the old samples and the old
+  speed. The 32-bit x86 build defaults to `fast`, because the Atom-class NAS CPUs it runs on spend
+  most of their time on DST decoding already; `--pcm-filter precise` selects the other filter there.
+  x86_64 and aarch64 default to `precise`.
+  **File times.** Every WAV file shows a time 7 hours later and a new NFS generation, so players
+  and taggers see the change; `fast` shows a time 7 hours later than `precise`. The DSF files'
+  times do not move. Where WAV files are shown, the folders above them move 7 hours with them.
   **Not changed:** DSF, DFF and ISO output (byte-identical on the test corpus in every
-  configuration and on eight real discs), the WAV header and channel mask (from the disc's
-  loudspeaker layout; dsd2pcm 0.2's own change of its WAV channel mask does not reach sacdfs), and
-  the fingerprint of `tags fetch --acoustid`, which keeps the `fast` filter. With `--pcm-filter fast`
-  the corpus's 455 WAV files per configuration equal the previous build's, byte for byte.
-  Details: [PCM quality](docs/pcm-quality.md#what-changed-in-090).
+  configuration and on eight real discs), the WAV header and channel mask, and the fingerprint of
+  `tags fetch --acoustid`, which keeps the `fast` filter. With `--pcm-filter fast` the WAV files
+  equal the previous release's byte for byte on the test corpus.
+  Details: [PCM quality](docs/pcm-quality.md#what-changed-in-090). (#599)
+- Known limit: the Linux aarch64 builds and the arm64 image have not been run on ARM hardware
+  yet.
 
 ## [0.8.0] - 2026-11-24
 
@@ -239,7 +203,7 @@ exact; and the version string.
   a 1.0 version, with the Rust API frozen under Semantic Versioning, and 1.0.1 is 1.0.0 released
   again so that `scarletbook-ffi` 1.x reaches crates.io
   ([release notes](https://github.com/aclater/scarletbook-rs/releases/tag/v1.0.1)). No API change:
-  only the version moves. The corpus and eight real discs are byte-identical to 0.7.0's, so `DSF_VERSION` and `WAV_VERSION` stay, and whole-area reads on an i9-13900H take the same time ([figures](docs/performance.md#by-scarletbook-release-101)). `scarletbook-pcm` is outside the freeze and keeps 0.7.0; it does not
+  only the version moves. The corpus and eight real discs are byte-identical to 0.7.0's, so `DSF_VERSION` and `WAV_VERSION` stay, and whole-area reads on an i9-13900H take the same time ([figures](docs/notes/performance-measurements.md#by-scarletbook-release-101)). `scarletbook-pcm` is outside the freeze and keeps 0.7.0; it does not
   depend on `scarletbook`, so the build holds one copy of each.
 
 - **scarletbook 1.0.2 (`=1.0.2`).** A documentation and comments release of scarletbook: no code,
@@ -279,7 +243,7 @@ exact; and the version string.
   files and eight real discs are byte-identical to 0.6.1's, so `DSF_VERSION` and `WAV_VERSION`
   stay. Whole-area reads on an i9-13900H take the same time as on 0.6.2 and 2 to 12 % less
   than on 0.5.9, on P-cores and E-cores alike
-  ([figures](docs/performance.md#by-scarletbook-release-070-596)).
+  ([figures](docs/notes/performance-measurements.md#by-scarletbook-release-070-596)).
 
 - **The installer on TrueNAS points to the catalog app.** It names Apps, Discover Apps,
   search sacdfs, Install, as the [TrueNAS guide](docs/install/truenas-scale.md) does, instead
@@ -633,7 +597,7 @@ once. The gate results are in docs/test-plan.md ("Results: 0.7.0 gate").
   last ending on a whole DSF block, are now joined and compared with the served tracks joined;
   when they match, each is `IDENTICAL-CHAIN` and counts as reclaimable. A chain of the other
   pause mode says which `--pauses` to use. With a stream report, NO-MATCH and DIFFERENT rows now
-  come last ([user guide](docs/user-guide.md#before-you-delete-extracts)).
+  come last ([verify reference](docs/verify.md)).
 
 ### Changed
 - **Format characters escaped and kept out of names (#448).** `sacdfs-nfs`, `sacdfs tags` and
@@ -754,7 +718,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   restart, open files included, and the volume's size is the images' total, as on Linux. With
   a MOUNTPOINT it mounts and, when stopped, unmounts. The protocol layer is vendored from
   nfsserve 0.11.0 (BSD-3-Clause), with bounded decoding and a fuzz target
-  ([design](docs/design.md#the-nfs-front-end-420)). Part of #420.
+  ([design](docs/design.md#the-nfs-front-end)). Part of #420.
 - **macOS: mount sacdfs on a Mac (#420).** `sacdfs-nfs SOURCE MOUNTPOINT` mounts with the Mac's
   own NFS client, as the user, with nothing else installed, and takes the same options as the
   Linux mount. `--launch-agent` writes a launchd agent that mounts at each login. Built from source for now
@@ -785,7 +749,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   `fuser` is Linux-only and `nix` and `signal-hook` are Unix-only. The Linux mount moved to
   `src/linux_main.rs`. On other systems the `sacdfs` binary runs `verify` and `tags` and
   doesn't mount
-  ([design](docs/design.md#the-platform-layer-419-420)).
+  ([design](docs/design.md#the-platform-layer)).
 - **The mount options and start-up steps that every front end shares are in the library
   (`sacdfs::serve`).** The Windows and macOS front ends take the same options, defaults and help
   text as the Linux mount. The Linux `--help` is unchanged.
@@ -805,7 +769,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   32 MiB, 0.6.3 and main are 5 to 11 % faster than 0.4.1. The larger cache takes about 16 MiB
   more, which the memory watch gives back above 85 % of the limit. `SACDFS_CACHE_MB` or
   `--cache-mb` still set it
-  ([performance](docs/performance.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
+  ([performance](docs/notes/performance-measurements.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
 - **The security policy says more about disclosure and about how a report is handled.**
   [SECURITY.md](SECURITY.md) now has the terms of coordinated disclosure (private until a fixed
   release or 90 days, a CVE when warranted), what to do when GitHub's private reporting can't
@@ -875,7 +839,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   SMB on 4 cores, a second player starting with four copies beside a first: worst read 517 ms,
   median 171 (0.6.3: 1,210 and 749; 0.6.2: 727 and 695), and with no copies on 2 slow cores 38 ms
   (0.6.3: 218). The other cells are unchanged within the spread of the runs
-  ([performance](docs/performance.md#a-second-player-beside-copies-and-copies-behind-nfs-363-362)).
+  ([performance](docs/notes/performance-measurements.md#a-second-player-beside-copies-and-copies-behind-nfs-363-362)).
 - **A player beside copies starting on a busy server no longer waits for them to be told apart
   (#362).** A reader not yet judged reads ahead little beside a player (#363), so on a busy
   server copies that started beside a player read no faster than it in their first half second,
@@ -887,9 +851,9 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   and 361), and the copies never counted as players for their whole run (0.6.3: 2 runs of 7).
   Over SMB, a second player starting with four copies beside a first on 4 cores: 142 ms and 136
   (main 2,498 and 753, 0.6.3 1,933 and 1,208). Other cells are level within the spread of the
-  runs ([performance](docs/performance.md#a-player-beside-copies-starting-on-a-busy-server-362)).
+  runs ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-starting-on-a-busy-server-362)).
   A file server in a PID namespace sacdfs can't see still counts by the order of its reads
-  ([design](docs/design.md#the-file-servers-process-362)).
+  ([design](docs/design.md#the-file-servers-process)).
 - **Copies served by a network file server count as behind a network client from their first
   read (part of #362).** A file opened by Samba (`smbd`), NFS-Ganesha (`ganesha.nfsd`), the
   kernel's NFS server (`nfsd`) or `ksmbd` is read for a network client, whatever the order of its
@@ -968,7 +932,7 @@ docs/test-plan.md ("Results: 0.6.4 gate").
   sacdfs's folder was inside a shared folder, it moves sacdfs's files to a folder only root can
   change (on QNAP `/share/CACHEDEV1_DATA/.sacdfs`, with the DSF and WAV files in
   `/share/CACHEDEV1_DATA/sacd`) and removes the old copy; then share the new `sacd` folder and
-  point your players at it. By hand: [where the files go](docs/install/README.md#where-the-files-go)
+  point your players at it. By hand: [where the files go](docs/install/installer.md#where-the-files-go)
   and the [QNAP guide](docs/install/qnap.md#moving-an-earlier-install-out-of-the-shared-folder).
 - **Docker, Podman, TrueNAS, Unraid:** take the image `ghcr.io/aclater/sacdfs:0.6.4`, and for least
   privilege the new `cap_drop`, `cap_add` and `security_opt` lines from
@@ -1153,7 +1117,7 @@ stalls the player for seconds, as 0.6.2 does.
   CPU. Still stalls there (four copies at real time need more than those cores). Slower: a second
   player starting beside four copies on 4 cores waits longer for its first reads than on 0.6.2
   (worst 1.3 s against 0.8 s; 0.6.1 2.6 s). Over NFS, copies whose reads reach sacdfs in order
-  are not covered ([performance](docs/performance.md#a-player-beside-copies-on-a-slow-server-357)).
+  are not covered ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-on-a-slow-server-357)).
   Audio bytes are unchanged: only when frames are decoded ahead changes.
 
 ### Changed
@@ -1164,7 +1128,7 @@ stalls the player for seconds, as 0.6.2 does.
   unchanged. `cache=none` cuts it to 99 KB, with a round trip per player read; the share setting
   `smb2 max read = 262144` does what `rsize` does for every Linux client. No default changed. New
   `scripts/tag-scan.py` repeats the scan
-  ([performance](docs/performance.md#client-settings-on-a-nas-062), deployment, Linux client and
+  ([performance](docs/notes/performance-measurements.md#client-settings-on-a-nas-062), deployment, Linux client and
   Navidrome guides, clients).
 
 - **A tag scan through a Linux SMB mount with default settings uses 2–10 % more CPU than on
@@ -1242,7 +1206,7 @@ longer than on 0.6.1 (#357); it stalls on 0.6.1 too.
   23.06 s), six channels 73.84 s (81.41 s, 75.60 s). Local reads take no new rule (and were not
   affected by #323's). The change decides only when frames are decoded ahead, not what they hold.
   Needs a soak in the next release
-  ([performance](docs/performance.md#a-player-beside-copies-starting-together-271)).
+  ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-starting-together-271)).
 - **`sacdfs-ctl start` could report a start that worked as a failure.** It looked at the new process's
   name right after starting it; before `setsid` had started sacdfs, the name was still the shell's, so a
   slow first start (seen right after the binary was replaced) gave "sacdfs did not mount", removed the
@@ -1361,7 +1325,7 @@ could stall a player beside four starting copies (#338); 0.6.1 keeps 0.6.0's pac
   file's header and tags. `cache=none` on the client mount, or `oplocks = no` on the share,
   brings it down to the direct mount's cost; `smb2 max read = 262144` halves it. Copies and
   playback were measured with each. The defaults are unchanged
-  ([performance](docs/performance.md#a-players-import-over-smb-266), Navidrome guide).
+  ([performance](docs/notes/performance-measurements.md#a-players-import-over-smb-266), Navidrome guide).
 
 ## [0.6.0] - 2026-11-10
 
@@ -1559,7 +1523,7 @@ What to do, or what you may see, after the move from 0.4.1 to 0.5.0.
   writes nothing and says why, and the exit status is 2. Values in a tags file win, and the disc's
   own text stays. Nothing goes on the network unless you run this command, or turn on
   `--musicbrainz` (below). It sends the numbers, names or times to MusicBrainz, at no more than 1 request per second
-  (docs/user-guide.md, "From MusicBrainz"). Run on 9 real discs by barcode or catalogue number: 7
+  (docs/tags.md, "From MusicBrainz"). Run on 9 real discs by barcode or catalogue number: 7
   matched the right release (checked by hand), and 2 are not on MusicBrainz and were refused.
 - **`--musicbrainz`: the mount looks up discs without text by itself, in the background** (#185,
   MusicBrainz part of phase 4; `SACDFS_MUSICBRAINZ=1` in the container, with `SACDFS_LOOKUP_NAME` and
@@ -1575,7 +1539,7 @@ What to do, or what you may see, after the move from 0.4.1 to 0.5.0.
   them matched, every tags file byte for byte what `tags fetch` writes (checked by hand in phase 2),
   and the other 372 were not asked about. A restart asked nothing. Listings and reads through the
   mount kept the latency of a mount without the option while it ran
-  ([user guide](docs/user-guide.md#in-the-background---musicbrainz)).
+  ([tags page](docs/tags.md#in-the-background---musicbrainz)).
 
 ### Changed
 
@@ -2450,7 +2414,9 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...HEAD
+[0.10.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...v0.10.3
+[0.10.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0
 [0.10.0-rc.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.9.1...v0.10.0-rc.2
