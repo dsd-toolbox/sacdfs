@@ -30,8 +30,9 @@
       ]
     },
     {
-      "why": "getfattr (package attr) is in the lab-fuse image (.forgejo/gate/Containerfile) but not in the UBI jobs on GitHub's runners, the 32-bit job or the candidate gate's image. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. `tests` and `tests-nfs` run in the lab-fuse image and are listed only until that image is rebuilt with attr; then drop them, and a skip there is a regression.",
+      "why": "getfattr (package attr) is in GitHub's UBI jobs, but the lab images (lab-fuse, the candidate gate's) lack it until rebuilt with this change's Containerfile. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. Optional because one job name runs in both: the skip is allowed, not required. `tests` and `tests-nfs` run in the lab-fuse image. Once the lab-fuse and candidate-gate images carry attr, remove this entry, so that a skip is a regression again.",
       "reason": "no getfattr: install attr (the getfattr checks did not run)",
+      "optional": true,
       "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
       "tests": ["probes::probes_are_answered_once"]
     },
