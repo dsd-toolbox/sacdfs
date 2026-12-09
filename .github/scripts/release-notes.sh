@@ -52,6 +52,10 @@ case ${1:-} in
         echo
         packages
         echo "Windows (x86_64, Windows 10 or 11): \`sacdfs-$VERSION-x86_64-windows.zip\`, \`sacdfs-win.exe\`, which needs [WinFsp](https://winfsp.dev) 2.1 or later ([Windows guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install/windows.md)). It uses WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos, https://github.com/winfsp/winfsp. $( [[ "${WINDOWS_SIGNING:-}" == required ]] && echo "Code-signed (Authenticode, timestamped)." || echo "Not code-signed." )"
+        if [[ "${WINDOWS_SIGNING:-}" == off ]]; then
+            echo
+            echo "Windows setup: \`sacdfs-$VERSION-x86_64-windows-setup.exe\` installs WinFsp (WinFsp's own signed installer, unmodified, only when it is missing or older than 2.1) and sacdfs in one step, with one administrator prompt. It is not code-signed: Windows warns before it runs. Uninstall it in Apps; WinFsp stays. WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos, https://github.com/winfsp/winfsp."
+        fi
         echo
         if [[ "${MACOS_RELEASE:-}" == true ]]; then macos; fi
         echo "Container image for a NAS (SMB and NFS): \`$IMAGE:$VERSION\` (generic CPU; amd64 and arm64)."
