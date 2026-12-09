@@ -1573,10 +1573,11 @@ jobs:
           ! ls | grep -q '~'
       - name: Checksums
         run: |
-          shopt -s nullglob   # the Windows setup is absent while WINDOWS_SIGNING is required
           cd dist
+          # The unsigned Windows setup exists only while WINDOWS_SIGNING is "off"; then it is required.
+          setup=(); [[ "$WINDOWS_SIGNING" == off ]] && setup=(./*-setup.exe.sha256)
           sha256sum -c ./*.sha256
-          cat ./*.tar.gz.sha256 ./*.zip.sha256 ./*-setup.exe.sha256 install.sh.sha256 ./*.rpm.sha256 ./*.deb.sha256 > SHA256SUMS
+          cat ./*.tar.gz.sha256 ./*.zip.sha256 "${setup[@]}" install.sh.sha256 ./*.rpm.sha256 ./*.deb.sha256 > SHA256SUMS
           cat SHA256SUMS
       - name: Attest build provenance
         id: attest
@@ -1596,8 +1597,8 @@ jobs:
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          shopt -s nullglob
-          for f in dist/*.tar.gz dist/*.zip dist/*-setup.exe dist/install.sh dist/*.rpm dist/*.deb; do
+          setup=(); [[ "$WINDOWS_SIGNING" == off ]] && setup=(dist/*-setup.exe)
+          for f in dist/*.tar.gz dist/*.zip "${setup[@]}" dist/install.sh dist/*.rpm dist/*.deb; do
             cp "$BUNDLE" "$f.intoto.jsonl"
             gh attestation verify "$f" --bundle "$f.intoto.jsonl" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
@@ -1605,7 +1606,7 @@ jobs:
       - name: Publish the release
         if: github.ref_type == 'tag'
         run: |
-          shopt -s nullglob
+          setup=(); [[ "$WINDOWS_SIGNING" == off ]] && setup=(dist/*-setup.exe)
           {
             cat notes.md
             echo
@@ -1655,7 +1656,7 @@ jobs:
           [[ "$VERSION" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
             --title "sacdfs $VERSION" --notes-file release-notes.md \
-            dist/*.tar.gz dist/*.zip dist/*-setup.exe dist/*.rpm dist/*.deb dist/*.sha256 dist/*.intoto.jsonl dist/SHA256SUMS dist/install.sh
+            dist/*.tar.gz dist/*.zip "${setup[@]}" dist/*.rpm dist/*.deb dist/*.sha256 dist/*.intoto.jsonl dist/SHA256SUMS dist/install.sh
 
   # Linux packages and the source RPM of an earlier release, added to that tag's existing
   # release (see the top of this file), after every package and SRPM test above passed. Every
