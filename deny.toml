@@ -13,10 +13,17 @@ version = 2
 # Dependencies: licences compatible with sacdfs's GPL-3.0-or-later (sacdfs itself is
 # GPL-3.0-or-later). Vendored, not a dependency: nfsserve 0.11.0 in src/nfs/proto
 # (BSD-3-Clause, its LICENSE beside it; #420). Last compared with upstream's protocol layer
-# (nfs3_server 0.12.0, nfs3_types 0.6.0) for hostile-input limits on 8 Dec 2026 (#266); `cargo
-# audit` and `cargo deny` cannot see vendored code, so compare again when upstream releases.
+# (nfs3_server 0.12.0, nfs3_types 0.6.0) for hostile-input limits on 8 Dec 2026 (#266) and
+# fully on 9 Dec 2026 (docs/notes/nfs-upstream.md, #287). `cargo audit` and `cargo deny` cannot see
+# vendored code, so Cargo.toml lists nfs3_server as an unused optional dependency for them.
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "GPL-3.0-or-later", "LGPL-2.1-or-later", "GPL-2.0-or-later", "ISC", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
+# Unlicense (a public-domain dedication, compatible with GPL-3.0-or-later) only for the two crates
+# of upstream's NFS server that Cargo.toml lists to make its advisories visible (#287).
+exceptions = [
+    { crate = "nfs3_types", allow = ["Unlicense"] },
+    { crate = "nfs3_macros", allow = ["Unlicense"] },
+]
 
 [bans]
 multiple-versions = "warn"

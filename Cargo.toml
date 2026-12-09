@@ -50,6 +50,10 @@ async-trait = { version = "0.1", optional = true }
 byteorder = { version = "1.4", optional = true }
 num-derive = { version = "0.5", optional = true }
 num-traits = { version = "0.2", optional = true }
+# Not used by any code, and not part of the `nfs` feature: upstream's NFSv3 server, here so that
+# Cargo.lock names it and `cargo deny` / `cargo audit` see its advisories (the vendored copy in
+# src/nfs/proto is invisible to them). Never enable it. docs/notes/nfs-upstream.md (#287).
+nfs3_server = { version = "0.12.0", optional = true }
 
 # Unix: the platform layer's calls (src/platform/unix.rs).
 [target.'cfg(unix)'.dependencies]
@@ -76,7 +80,7 @@ windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_Fil
 # only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`
 # on a `Read + Seek` of the track's own bytes), so no FLAC (or WAV or DFF) parser sees anything an
 # image or a user put there.
-[target.'cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))'.dependencies]
+[target.'cfg(any(all(any(target_os = "linux", windows), target_arch = "x86_64"), target_os = "macos"))'.dependencies]
 dsd-upsample = "=0.1.0"
 
 [dev-dependencies]
@@ -95,7 +99,7 @@ crossbeam-epoch = "=0.9.21"
 # may point the lookups at a loopback stand-in (scripts/mock-lookup.py), over plain HTTP.
 mock-endpoints = []
 
-# Windows cache folder (src/upsample/cachefs.rs): not enabled until tested on Windows and reviewed (#168).
+# Windows cache folder (src/upsample/cachefs_windows.rs): not enabled until tested on Windows and reviewed (#168).
 win-cachefs = []
 
 # `sacdfs-nfs` and `sacdfs::nfs`, the NFS front end (#420): macOS's, and NFS clients' without FUSE.
