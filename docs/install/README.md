@@ -28,7 +28,15 @@ sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files tha
 
 What the TrueNAS and Unraid app-store entries hold is in [store-apps.md](store-apps.md). To play the discs on a Windows PC or Mac from a sacdfs server, see [mounting the shares on clients](../deployment.md#mounting-the-shares-on-clients).
 
-Some clients cannot name a port: Windows drive mapping, Roon's "Add network share" and Plex's SMB storage always use port 445. A NAS's own file sharing holds 445, so sacdfs's SMB share is on 10445 and those clients cannot reach it. On TrueNAS SCALE, let TrueNAS share sacdfs's files on 445 ([truenas-scale.md](truenas-scale.md#share-through-truenass-own-smb-port-445); checked with a Linux SMB client and the Plex app, not with Windows or Roon). No other NAS has a port-445 route yet; there, name the port ([linux-client.md](linux-client.md#on-other-ports)).
+Some clients cannot name a port: Windows drive mapping, Roon's "Add network share" and Plex's SMB storage always use port 445. A NAS's own file sharing holds 445, so sacdfs's SMB share is on 10445 and those clients cannot reach it. On TrueNAS SCALE, let TrueNAS share sacdfs's files on 445 ([truenas-scale.md](truenas-scale.md#share-through-truenass-own-smb-port-445); checked with a Linux SMB client and the Plex app, not with Windows or Roon). The table says what each NAS has; where there is no route, name the port ([linux-client.md](linux-client.md#on-other-ports)).
+
+| NAS | How sacdfs runs | Route to port 445 | Checked |
+|---|---|---|---|
+| TrueNAS SCALE | container (app) | TrueNAS's own SMB service shares sacdfs's files ([guide](truenas-scale.md#share-through-truenass-own-smb-port-445)) | yes: a Linux SMB client and the Plex app; not Windows, not Roon |
+| Synology, QNAP, ASUSTOR, TerraMaster, UGREEN, ReadyNAS, any other NAS with the release file | a program on the NAS; the files are a folder of the NAS | share that folder with the NAS's own SMB service, which is on 445 (the last step of each guide) | partly: ReadyNAS's own Samba, and ASUSTOR's Samba with a hand-made configuration on another port, served the folder to a client on the NAS itself ([record](../notes/install-tests.md)); no vendor's sharing screens, no Windows or Roon client |
+| Unraid, OpenMediaVault, and the container route on any NAS | container, SMB on 10445 | none as published. The general way is an address of its own for the container, or the NAS's own SMB service turned off ([deployment guide](../deployment.md#docker-or-podman)) | no: not tried on any of these systems |
+
+The TrueNAS route needs the app's mount folder to be visible to the NAS's own SMB service; whether Unraid's or OpenMediaVault's container managers allow the same is not known.
 
 ## The installer: one line
 
