@@ -2,7 +2,7 @@
 # (WiX bundle: WinFsp's own signed MSI, then sacdfs.msi). This job builds it, checks WinFsp's MSI
 # against its SHA-256 and its Authenticode signature, and runs packaging/windows/ci/test-installer.ps1
 # from a machine without WinFsp and from one with WinFsp 2.1: install, mount, unmount, uninstall.
-# Not wired into release.yml yet (publishing and signing the setup are the next step of #220).
+# The release builds, tests and publishes the setup in release.yml (jobs windows-setup and windows-sign).
 name: windows-installer
 
 on:
