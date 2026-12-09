@@ -11,7 +11,7 @@ pcm::tests::short_output_gets_whole_sample_frames	TIMEOUT	compute-heavy under th
 pcm::tests::silence_is_zero	TIMEOUT	compute-heavy under the interpreter
 printable::tests::nothing_unescaped_is_left	TIMEOUT	compute-heavy under the interpreter
 verify::container::tests::truncated_and_garbage_files_are_errors_not_panics	TIMEOUT	compute-heavy under the interpreter
-platform::tests::a_plain_file_is_all_data	platform/mod.rs:491	SEEK_DATA is not supported by Miri's file emulation (EINVAL)
+platform::tests::a_plain_file_is_all_data	platform/mod.rs:493	SEEK_DATA is not supported by Miri's file emulation (EINVAL)
 watchdog::tests::a_request_left_unanswered_fails_with_eio_and_logs	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 vfs::volume::up_pool_tests::a_failed_thread_start_takes_back_its_own_job_and_the_pool_goes_on	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 ident::tests::mtime_offsets	TIMEOUT	compute-heavy under the interpreter
