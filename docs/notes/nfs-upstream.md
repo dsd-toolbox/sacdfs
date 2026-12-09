@@ -1,8 +1,8 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Notes](README.md) › NFS upstream
+[sacdfs](../../README.md) › [Documentation](../README.md) › The NFS protocol layer and upstream
 
 # The NFS protocol layer and upstream
 
-The question (#287): should the NFS front end depend on upstream's NFSv3 server, nfs3_server, instead of the protocol layer vendored from nfsserve 0.11.0 in `src/nfs/proto`? This note holds the comparison with nfs3_server 0.12.0 (with nfs3_types 0.6.0), the decision, and what is left to do. Compared on 9 December 2026 by reading both source trees; the comparison was not run against a build of the two.
+The question (#287): should the NFS front end depend on upstream's NFSv3 server, nfs3_server, instead of the protocol layer vendored from nfsserve 0.11.0 in `src/nfs/proto`? This note holds the comparison with nfs3_server 0.12.0 (with nfs3_types 0.6.0), the decision, and what is left to do. Compared on 2026-12-09 by reading both source trees; the comparison was not run against a build of the two.
 
 ## Decision
 
