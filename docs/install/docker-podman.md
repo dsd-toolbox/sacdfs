@@ -44,7 +44,7 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
      -v sacdfs-cache:/cache \
      --health-cmd /usr/local/bin/healthcheck.sh --health-interval 30s \
      --health-timeout 10s --health-start-period 300s --health-retries 3 \
-     ghcr.io/dsd-toolbox/sacdfs:0.10.3
+     ghcr.io/dsd-toolbox/sacdfs:0.10.4
    # /facts
    ```
 
@@ -62,7 +62,7 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
      -p 445:445 -p 2049:2049 \
      -v /srv/music:/images:ro \
      -v sacdfs-cache:/cache \
-     ghcr.io/dsd-toolbox/sacdfs:0.10.3
+     ghcr.io/dsd-toolbox/sacdfs:0.10.4
    # /facts
    ```
 

@@ -55,7 +55,7 @@ sudo sh install.sh --iso-dir /volume1/music
 
 `gh attestation verify install.sh -R dsd-toolbox/sacdfs` also shows that this repository's release workflow built it.
 
-**Why not `wget | sh`:** if the download fails, `sh` gets an empty script and ends without an error, having done nothing. With `wget -O install.sh ... && sh install.sh`, a failed download stops with `wget`'s error before anything runs. BusyBox's own `wget`, on systems that have no other, may fail against GitHub with a TLS error (1.37 did), and it does not check the server's certificate: there this form stops with status 1. In that case download `install.sh`, the release archive for your CPU and its `.sha256` on another computer, copy all three to the NAS, and run <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sh install.sh --iso-dir /volume1/music --archive sacdfs-{version}-x86_64-linux.tar.gz`' -->`sh install.sh --iso-dir /volume1/music --archive sacdfs-0.10.3-x86_64-linux.tar.gz`<!-- /facts -->.
+**Why not `wget | sh`:** if the download fails, `sh` gets an empty script and ends without an error, having done nothing. With `wget -O install.sh ... && sh install.sh`, a failed download stops with `wget`'s error before anything runs. BusyBox's own `wget`, on systems that have no other, may fail against GitHub with a TLS error (1.37 did), and it does not check the server's certificate: there this form stops with status 1. In that case download `install.sh`, the release archive for your CPU and its `.sha256` on another computer, copy all three to the NAS, and run <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sh install.sh --iso-dir /volume1/music --archive sacdfs-{version}-x86_64-linux.tar.gz`' -->`sh install.sh --iso-dir /volume1/music --archive sacdfs-0.10.4-x86_64-linux.tar.gz`<!-- /facts -->.
 
 **A download cut short:** when the download piped into `sh` ends early, the installer stops with an error and changes nothing.
 
@@ -80,18 +80,18 @@ The latest release is <!-- facts:release repo=dsd-toolbox/sacdfs fmt='{version},
 |---|---|
 <!-- facts:assets repo=dsd-toolbox/sacdfs match='\.(tar\.gz|zip|rpm|deb)$|^install\.sh$' fmt='| `{name}` | {platform} |' -->
 | `install.sh` | any |
-| `sacdfs-0.10.3-1.aarch64.rpm` | Linux aarch64 |
-| `sacdfs-0.10.3-1.src.rpm` | Linux |
-| `sacdfs-0.10.3-1.x86_64.rpm` | Linux x86-64 |
-| `sacdfs-0.10.3-aarch64-linux.tar.gz` | Linux aarch64 |
-| `sacdfs-0.10.3-aarch64-macos.tar.gz` | macOS aarch64 |
-| `sacdfs-0.10.3-i686-linux.tar.gz` | Linux i686 |
-| `sacdfs-0.10.3-x86_64-linux.tar.gz` | Linux x86-64 |
-| `sacdfs-0.10.3-x86_64-macos.tar.gz` | macOS x86-64 |
-| `sacdfs-0.10.3-x86_64-v3-linux.tar.gz` | Linux x86-64 |
-| `sacdfs-0.10.3-x86_64-windows.zip` | Windows x86-64 |
-| `sacdfs_0.10.3-1_amd64.deb` | Linux x86-64 |
-| `sacdfs_0.10.3-1_arm64.deb` | Linux aarch64 |
+| `sacdfs-0.10.4-1.aarch64.rpm` | Linux aarch64 |
+| `sacdfs-0.10.4-1.src.rpm` | Linux |
+| `sacdfs-0.10.4-1.x86_64.rpm` | Linux x86-64 |
+| `sacdfs-0.10.4-aarch64-linux.tar.gz` | Linux aarch64 |
+| `sacdfs-0.10.4-aarch64-macos.tar.gz` | macOS aarch64 |
+| `sacdfs-0.10.4-i686-linux.tar.gz` | Linux i686 |
+| `sacdfs-0.10.4-x86_64-linux.tar.gz` | Linux x86-64 |
+| `sacdfs-0.10.4-x86_64-macos.tar.gz` | macOS x86-64 |
+| `sacdfs-0.10.4-x86_64-v3-linux.tar.gz` | Linux x86-64 |
+| `sacdfs-0.10.4-x86_64-windows.zip` | Windows x86-64 |
+| `sacdfs_0.10.4-1_amd64.deb` | Linux x86-64 |
+| `sacdfs_0.10.4-1_arm64.deb` | Linux aarch64 |
 <!-- /facts -->
 
 ## See also

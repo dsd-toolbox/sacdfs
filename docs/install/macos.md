@@ -21,8 +21,8 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-aarch64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-aarch64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.4/sacdfs-0.10.4-aarch64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.4/sacdfs-0.10.4-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
@@ -33,8 +33,8 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-x86_64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.3/sacdfs-0.10.3-x86_64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.4/sacdfs-0.10.4-x86_64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.10.4/sacdfs-0.10.4-x86_64-macos.tar.gz.sha256
    # /facts
    ```
 
@@ -45,12 +45,12 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   shasum -a 256 -c sacdfs-0.10.3-aarch64-macos.tar.gz.sha256
+   shasum -a 256 -c sacdfs-0.10.4-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.10.3-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.3-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.10.4-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.10.4-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
    GitHub's release workflow built it.
 
 3. **Unpack it:**
@@ -58,12 +58,12 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-   tar -xzf sacdfs-0.10.3-aarch64-macos.tar.gz
-   ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs --version
+   tar -xzf sacdfs-0.10.4-aarch64-macos.tar.gz
+   ~/sacdfs/sacdfs-0.10.4-aarch64-macos/sacdfs-nfs --version
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.10.3`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.10.4`<!-- /facts -->. The folder holds `sacdfs-nfs` (the mount), `sacdfs`
    (`verify` and `tags`), and the licences.
 
 4. **Make an empty folder to mount on, and start sacdfs.**
@@ -72,7 +72,7 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
    ```sh
    mkdir -p ~/SACD
    # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD'
-   ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
+   ~/sacdfs/sacdfs-0.10.4-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
    # /facts
    ```
 
@@ -93,13 +93,13 @@ A browser marks what it downloads as quarantined. The programs are signed and no
 ```sh
 cd ~/Downloads
 # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256\nxattr -d com.apple.quarantine sacdfs-{version}-aarch64-macos.tar.gz'
-shasum -a 256 -c sacdfs-0.10.3-aarch64-macos.tar.gz.sha256
-xattr -d com.apple.quarantine sacdfs-0.10.3-aarch64-macos.tar.gz
+shasum -a 256 -c sacdfs-0.10.4-aarch64-macos.tar.gz.sha256
+xattr -d com.apple.quarantine sacdfs-0.10.4-aarch64-macos.tar.gz
 # /facts
 mkdir -p ~/sacdfs
 # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz -C ~/sacdfs\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-tar -xzf sacdfs-0.10.3-aarch64-macos.tar.gz -C ~/sacdfs
-~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs --version
+tar -xzf sacdfs-0.10.4-aarch64-macos.tar.gz -C ~/sacdfs
+~/sacdfs/sacdfs-0.10.4-aarch64-macos/sacdfs-nfs --version
 # /facts
 ```
 
@@ -139,7 +139,7 @@ About 10 minutes and about 2 GB of disk for Apple's command line tools and Rust.
 
    *You should see* `Installed package sacdfs ...` (`executables sacdfs, sacdfs-nfs`), then
    `sacdfs-nfs` and its version. The programs are in `~/.cargo/bin`: use
-   `~/.cargo/bin/sacdfs-nfs` where this guide says <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs`' -->`~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs`<!-- /facts -->.
+   `~/.cargo/bin/sacdfs-nfs` where this guide says <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs`' -->`~/sacdfs/sacdfs-0.10.4-aarch64-macos/sacdfs-nfs`<!-- /facts -->.
 
 ## Start it at each login
 
@@ -148,7 +148,7 @@ Instead of step 4, write a launch agent with the same command and `--launch-agen
 <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD'
-~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
+~/sacdfs/sacdfs-0.10.4-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
 # /facts
 launchctl load -w ~/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist
 ```
@@ -216,8 +216,8 @@ Stop it (Control-C), or, for the launch agent, `launchctl unload -w ~/Library/La
   <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
   ```sh
   # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs verify ~/Music/"SACD images" ~/Music/DSF\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs tags key ~/Music/"SACD images"/disc.iso'
-  ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs verify ~/Music/"SACD images" ~/Music/DSF
-  ~/sacdfs/sacdfs-0.10.3-aarch64-macos/sacdfs tags key ~/Music/"SACD images"/disc.iso
+  ~/sacdfs/sacdfs-0.10.4-aarch64-macos/sacdfs verify ~/Music/"SACD images" ~/Music/DSF
+  ~/sacdfs/sacdfs-0.10.4-aarch64-macos/sacdfs tags key ~/Music/"SACD images"/disc.iso
   # /facts
   ```
 
