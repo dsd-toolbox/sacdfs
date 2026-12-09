@@ -77,7 +77,7 @@ API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), 
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
 (`DstDecoder`, `audio::decode_frame`).
 
-- **The pin is scarletbook 1.1.1, from crates.io (`=1.1.1`)**. *Why:* a release ships against the newest scarletbook that
+- **The pin is scarletbook 1.3.0, from crates.io (`=1.3.0`)**. *Why:* a release ships against the newest scarletbook that
   passes the correctness tests, and the pin is then frozen so that the performance measurements
   are of the code that ships. Each move of the pin is a change of its own, tested like a
   release: all 93 DSF files of the real discs byte-identical to the reference extractor's, and
