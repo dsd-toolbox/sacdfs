@@ -1,4 +1,4 @@
-[sacdfs](../README.md) › [Documentation](README.md) › [Release test plan](test-plan.md) › ARM (aarch64 Linux) test plan
+[sacdfs](../README.md) › [Documentation](README.md) › ARM (aarch64 Linux) test plan
 
 # ARM (aarch64 Linux) test plan
 
@@ -66,3 +66,10 @@ each), which this repository does not have; each is its own follow-up.
 - **Bare-board operating systems other than RHEL 9.8:** the board has none.
 
 Results go into the release notes and [clients](clients.md) as counts, like the rest of the plan.
+
+## See also
+
+- [Release test plan](test-plan.md)
+- [Clients](clients.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
