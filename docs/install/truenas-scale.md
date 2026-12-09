@@ -40,7 +40,7 @@ The form has no Formats option: for DSF only (Roon, MPD), use the YAML below.
    services:
      sacdfs:
        # facts:release repo=dsd-toolbox/sacdfs fmt='image: ghcr.io/dsd-toolbox/sacdfs:{version}'
-       image: ghcr.io/dsd-toolbox/sacdfs:0.10.3
+       image: ghcr.io/dsd-toolbox/sacdfs:0.10.4
        # /facts
        restart: unless-stopped
        devices:
@@ -95,7 +95,7 @@ Windows drive mapping, Roon's "Add network share" and the SMB storage of other T
    services:
      sacdfs:
        # facts:release repo=dsd-toolbox/sacdfs fmt='image: ghcr.io/dsd-toolbox/sacdfs:{version}'
-       image: ghcr.io/dsd-toolbox/sacdfs:0.10.3
+       image: ghcr.io/dsd-toolbox/sacdfs:0.10.4
        # /facts
        restart: unless-stopped
        devices:

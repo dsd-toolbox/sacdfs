@@ -6,6 +6,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-09
+
 ### Changed
 
 - The apt repository for Debian and Ubuntu is published, from release 0.10.3 on: `apt upgrade` now brings new releases. The install guide no longer says it is missing. See [packages](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt). (#74)
@@ -2339,7 +2341,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...HEAD
+[0.10.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.0...v0.10.1

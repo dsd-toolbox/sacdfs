@@ -24,7 +24,7 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 
 | System | Delivered as | Status | Guide |
 |---|---|---|---|
-| Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Supported | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [container](docs/install/docker-podman.md) |
+| Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Supported | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [apt repository](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt) · [container](docs/install/docker-podman.md) |
 | 32-bit x86 NAS | Static `.tar.gz` (from 0.7.1) | Stereo discs; slow on multichannel DST | [32-bit x86](docs/install/binary.md#32-bit-x86) |
 | Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.10.0-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Works; not code-signed | [windows.md](docs/install/windows.md) |
 | macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.10.0-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Works; signed and notarised | [macos.md](docs/install/macos.md) |
