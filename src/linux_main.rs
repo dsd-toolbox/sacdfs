@@ -1045,22 +1045,16 @@ fn unescape_mountinfo(s: &str) -> Vec<u8> {
     out
 }
 
-/// Serves the session until the kernel ends it, then returns, without unmounting.
+/// Serves the session until the kernel ends it, then returns.
 ///
-/// `Session::run` unmounts by path when it ends, and in fuser 0.18 its check that the
-/// mount still exists always passes (`is_mounted` reads `POLLERR` the wrong way round;
-/// fixed upstream after 0.18.0). After `fusermount3 -u`, a sacdfs on its way out would then
-/// unmount whatever was mounted on the path since: a restarted sacdfs (#51). `spawn` moves
-/// the mount out of the session, so its end unmounts nothing; the mount is then never
-/// dropped (its drop unmounts by path, too). sacdfs unmounts on a signal itself, by path
-/// but only after checking that the mount there is its own.
-#[allow(unsafe_code)]
+/// `Session::run` unmounts by path when it ends only if the mount still exists: since fuser
+/// 0.19 it asks the FUSE connection, and a connection ended by `fusermount3 -u` is not
+/// unmounted again. (In 0.18 that check always passed, and a sacdfs on its way out unmounted
+/// whatever was mounted on the path since: a restarted sacdfs, #51; this function then
+/// spawned the session and took its thread handle out by an unsafe read.) sacdfs unmounts on
+/// a signal itself, by path but only after checking that the mount there is its own.
 fn serve(session: Session<SacdFs>) -> io::Result<()> {
-    let background = std::mem::ManuallyDrop::new(session.spawn()?);
-    // SAFETY: the handle is read out once and `background` is never dropped or used again,
-    // so the handle has a single owner.
-    let guard = unsafe { std::ptr::read(&background.guard) };
-    guard.join().map_err(|_| io::Error::other("the FUSE session panicked"))?
+    session.run()
 }
 
 /// Unmounts the file system at `at`: `umount`, or `fusermount3 -u -z` (`fusermount -u -z` where

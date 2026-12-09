@@ -123,7 +123,14 @@ mod linux {
             reply.attr(&Duration::ZERO, &self.attr(ino));
         }
 
-        fn open(&self, _req: &Request, _ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
+        fn open(
+            &self,
+            _req: &Request,
+            _ino: INodeNo,
+            _flags: OpenFlags,
+            _kill_suid_gid: bool,
+            reply: ReplyOpen,
+        ) {
             let mut h = self.held.lock().unwrap();
             if h.stalled {
                 h.opens.push(reply);
