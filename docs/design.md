@@ -2092,7 +2092,9 @@ approval.
   `src/nfs/proto/mod.rs`): handles and FSSTAT from the file system, a credential check, bounded
   records, decoding that never allocates from a declared length, bounded calls in flight and
   connections, and READDIR from its cookie. The copy is temporary: sacdfs is not to maintain an
-  NFS server of its own, and moves to a maintained crate once these changes are upstream there.
+  NFS server of its own, and moves to a maintained crate once these changes are upstream there. The comparison with nfs3_server 0.12.0 and why the copy stays are in
+  [NFS upstream](notes/nfs-upstream.md); `Cargo.toml` lists nfs3_server, unused, so that the
+  dependency checks report its advisories.
   Only two files face the server crate: `src/nfs/mod.rs` (the file system it calls) and
   `src/nfs/serve.rs` (its listener); handles, the command line and the mount don't. The
   decoder is fuzzed (`fuzz/fuzz_targets/nfs_rpc.rs`).

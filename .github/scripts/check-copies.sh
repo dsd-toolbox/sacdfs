@@ -6,7 +6,8 @@
 #   c. the shipped container definitions drop all capabilities, set no-new-privileges, and are
 #      never privileged (the TrueNAS app's library drops all and sets no-new-privileges itself);
 #   d. one digest for each of the UBI 10 and Fedora 44 base images across the workflows and the
-#      Containerfile (other images, such as Fedora 45, are separate repositories and not compared).
+#      Containerfile (other images, such as Fedora 45, are separate repositories and not compared);
+#   e. the zig and cargo-zigbuild pins of .github/scripts/zig-setup.sh and of the lab image.
 set -u
 fail=0
 bad() { echo "check-copies: $*" >&2; fail=1; }
@@ -47,5 +48,14 @@ done
 n=$(grep -rhoE 'registry\.fedoraproject\.org/fedora(:44)?@sha256:[0-9a-f]{64}' .github/workflows Containerfile \
     | sed 's/.*@sha256://' | sort -u | wc -l)
 [ "$n" -le 2 ] || bad "Fedora base images: more digests than Fedora 44 and 45 (found $n)"
+
+# e
+s=.github/scripts/zig-setup.sh c=.forgejo/gate/Containerfile
+zv=$(sed -n 's/^zig_version=//p' "$s") zs=$(sed -n 's/^ *x86_64) zig_sha256=\([0-9a-f]*\) ;;/\1/p' "$s")
+cz=$(sed -n 's/^cargo_zigbuild_version=//p' "$s")
+[ -n "$zv" ] && [ -n "$zs" ] && [ -n "$cz" ] || bad "$s: pins not found"
+grep -q "download/$zv/zig-x86_64-linux-$zv.tar.xz" "$c" || bad "$c: zig is not $zv ($s)"
+grep -q "\"$zs  /tmp/zig.tar.xz\"" "$c" || bad "$c: zig's SHA-256 is not the one in $s"
+grep -q "cargo-zigbuild --version $cz " "$c" || bad "$c: cargo-zigbuild is not $cz ($s)"
 
 exit "$fail"
