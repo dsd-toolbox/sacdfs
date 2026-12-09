@@ -85,7 +85,7 @@ pub fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
     {
         std::os::windows::fs::FileExt::seek_read(file, buf, offset)
     }
-    #[cfg(not(any(unix, all(windows, feature = "win-cachefs"))))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (file, buf, offset);
         Err(io::Error::from(io::ErrorKind::Unsupported))
@@ -115,7 +115,7 @@ pub fn write_all_at(file: &File, mut buf: &[u8], mut offset: u64) -> io::Result<
         let r = std::os::unix::fs::FileExt::write_at(file, buf, offset);
         #[cfg(windows)]
         let r = std::os::windows::fs::FileExt::seek_write(file, buf, offset);
-        #[cfg(not(any(unix, all(windows, feature = "win-cachefs"))))]
+        #[cfg(not(any(unix, windows)))]
         let r: io::Result<usize> = Err(io::Error::from(io::ErrorKind::Unsupported));
         match r {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
