@@ -63,6 +63,7 @@ In Roon, Settings, Storage, remove the network share. Then remove the extra netw
 ## Details
 
 - **`SACDFS_FORMATS=dsf`.** With both formats every track shows twice; Roon plays DSD and converts it itself.
+- **Folder art and playlists** next to the images are on the share, byte for byte, and Roon uses them. Write a playlist's entries as relative paths inside the share, as sacdfs names its files; sacdfs never rewrites them. Files added or removed later show up within a few seconds.
 - **Port 445.** Roon needs it; see step 1. TrueNAS's own share needs no network change; the Docker network gives the share an address that only apps on the same NAS reach.
 - **Playlists.** Write entries as paths relative to the share.
 - **Multichannel areas.** Roon shows them as separate albums under its own canonical titles, so the "(Multichannel)" suffix is not visible there.

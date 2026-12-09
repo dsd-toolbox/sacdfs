@@ -707,29 +707,11 @@ tags. Both routes read faster than any track plays
 
 ### Roon on the same NAS
 
-Roon was not tested on the direct mount. The tested route is Roon's own "Add network share",
-which has no port field, so it needs SMB on port 445. The steps are in the
-[Roon guide](install/roon.md). What they rest on:
-
-- **Port 445.** Either TrueNAS's own SMB service shares sacdfs's mount, or sacdfs gets a fixed
-  address on a Docker network of its own, which Roon, on the host network, reaches on 445.
-- **Roon's container needs the right to mount SMB.** Roon on Linux mounts a network share with the
-  kernel's CIFS client inside its own container. Add `cap_add: [SYS_ADMIN, DAC_READ_SEARCH]` and
-  `security_opt: [apparmor=unconfined]` to the **Roon** app. This gives Roon's container the same
-  rights as sacdfs's; it is Roon's own way of reading network shares.
-- **Show DSF only** (`SACDFS_FORMATS: dsf`). With both formats every track appears twice in Roon,
-  which plays DSD natively and converts it to PCM where an endpoint needs that.
-- **Remove discs you have also extracted.** Roon merges the two copies into one album and plays
-  whichever it makes primary.
-- **Folder art and playlists** next to the images are on the share, byte for byte, and Roon uses
-  them. Write a playlist's entries as relative paths inside the share, as sacdfs names its files;
-  sacdfs never rewrites them. Files added or removed later show up within a few seconds.
-- **Roon's background audio analysis** reads every track in full, so sacdfs decodes each one as
-  Roon adds it. Expect a burst of CPU load after adding a large library, or set the analysis speed
-  lower in Roon's settings.
-
-Tested with Roon Server's official image as a TrueNAS app with host networking
-([client notes](clients.md#roon)).
+Roon's "Add network share" has no port field, so it needs SMB on port 445, and Roon's container
+needs the right to mount SMB. Serve `dsf` only (`SACDFS_FORMATS: dsf`), or every track appears
+twice. The steps, what Roon does with the share, and the problems you may meet are in the
+[Roon guide](install/roon.md); the notes on what was tested are in the
+[client notes](clients.md#roon).
 
 ## Mounting the shares on clients
 

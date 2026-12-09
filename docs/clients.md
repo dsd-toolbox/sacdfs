@@ -43,7 +43,7 @@ Roon Server's official image runs as an app on the same NAS as sacdfs, with the 
 Setup:
 - `SACDFS_FORMATS=dsf` (`--format dsf`): with both formats every track appears twice. Roon plays DSD and converts it itself.
 - `SACDFS_FLATTEN=1` and the default `SACDFS_CACHE_MB` (32; 16 also works).
-- Give sacdfs a fixed address on a Docker network of its own so that Roon can reach SMB on port 445, and give Roon's container `cap_add: [SYS_ADMIN, DAC_READ_SEARCH]` and `security_opt: [apparmor=unconfined]` so it may mount the share. The [deployment guide](deployment.md#roon-on-the-same-nas) has the Compose file.
+- Give sacdfs a fixed address on a Docker network of its own so that Roon can reach SMB on port 445, and give Roon's container `cap_add: [SYS_ADMIN, DAC_READ_SEARCH]` and `security_opt: [apparmor=unconfined]` so it may mount the share. The [Roon guide](install/roon.md) has the steps.
 - Write playlist entries as paths relative to the share.
 - Remove extracts of the same discs, or Roon may play either copy.
 
