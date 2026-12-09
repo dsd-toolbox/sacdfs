@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A Windows setup that installs WinFsp too (#220).** `sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step with one administrator prompt, puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: it removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs; the zip and the hand steps in the Windows guide stay.
+
 ## [0.10.4] - 2026-12-09
 
 ### Changed
