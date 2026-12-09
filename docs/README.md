@@ -43,6 +43,7 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 - [Performance](performance.md): what speed to expect, the targets and the settings that matter
   (the measurements are in the notes)
 - [Release test plan](test-plan.md): what is tested, on what, and when a result blocks a release
+- [ARM (aarch64 Linux) test plan](arm64-test-plan.md): what is built and tested on arm64, and what is not
   (the results are in the notes)
 - [Notes](notes/README.md): the engineering records, measurements and test logs
 - [Icon](assets/README.md): the sacdfs icon and its files
