@@ -1,0 +1,83 @@
+# Release quality comparison for sacdfs: the upsampled view (`--upsample`: DSD128 and DSD256 DSF
+# files made from a track's DSD64) of a release against the previous one.
+# Licence: CC BY 4.0, like the rest of the documentation; the sacdfs authors.
+#
+# Measurement suite: dsd-measure, https://github.com/dsd-toolbox/dsd-measure
+# Pinned: version 0.1.2, tag v0.1.2, commit 3eaec2df13634f3bfc3968326a1dd7604ddfaf08.
+#   pipx install git+https://github.com/dsd-toolbox/dsd-measure@3eaec2df13634f3bfc3968326a1dd7604ddfaf08
+#
+# What is measured: the conversion behind the upsampled files of a mount, through the example
+# `dsf_upsample`, which runs the engine's file conversion (dsd-upsample) with the view's options
+# (`sacdfs::upsample::options`: the engine's defaults, gain -6 dB) on a DSD64 DSF. The test
+# suite holds the view's render to exactly these bytes (tests/upsample.rs). Two builds of the
+# example sit under target/quality/ (new: the release candidate; old: the previous release from
+# its tag):
+#   cargo build --locked --release --example dsf_upsample
+#   mkdir -p target/quality/new && cp target/release/examples/dsf_upsample target/quality/new/
+# For old, check out the previous release's tag (0.10.0 or later: the first with the view), copy
+# examples/dsf_upsample.rs from the new tree when the tag does not have it, build the same way
+# and copy the program to target/quality/old/. Run from the top of the repository:
+#   dsd-measure run suites/sacdfs-upsample.toml --only reference_floor levels noise
+#
+# DSD64 input: dsd-measure has no device class that is fed DSD and returns DSD. Each device is
+# class B (fed PCM, its DSD read by the reference decoder) and runs scripts/quality-dsd-input.py,
+# which first makes the PCM test signal into DSD64 with dsd-measure's reference modulator. The
+# figures include that DSD64 stage: they compare builds on equal input and are not absolute
+# figures of the upsampling step.
+#
+# Level: DSD levels pass through the engine apart from its gain of -6 dB, so `gain_db = 6`
+# brings the output back to dsd-measure's levels; metrics.gain_error_db shows what is left.
+# A build whose engine has another default gain needs that gain here, with the sign changed.
+#
+# Metrics, from each device's results.json:
+#   SINAD                 metrics.tone_0dbsacd.sinad_db
+#   THD                   metrics.tone_0dbsacd.thd_db
+#   noise floor           metrics.noise.a_weighted_dbfs     20 Hz-20 kHz, A-weighted
+#   dynamic range         metrics.dynamic_range.dr_a_db     A-weighted
+#   gain error            metrics.gain_error_db             after the level correction
+#
+# A change of 0.1 dB or more (the resolution of dsd-measure's reports for a modulator) between old
+# and new is flagged. Alias rejection is not measured: dsd-measure measures it for DSD-to-PCM
+# devices only.
+
+[suite]
+name = "sacdfs upsampled view release comparison"
+profile = "quick"
+in_rate = 88200
+out = "target/quality/report-upsample"
+
+# ---- previous release ----
+
+[[device]]
+name = "old DSD128"
+adapter = "cli"
+class = "B"
+dsd_rate = 5644800
+gain_db = 6.0
+command = "scripts/quality-dsd-input.py target/quality/old/dsf_upsample {input} {output} --rate 128"
+
+[[device]]
+name = "old DSD256"
+adapter = "cli"
+class = "B"
+dsd_rate = 11289600
+gain_db = 6.0
+command = "scripts/quality-dsd-input.py target/quality/old/dsf_upsample {input} {output} --rate 256"
+
+# ---- this build ----
+
+[[device]]
+name = "new DSD128"
+adapter = "cli"
+class = "B"
+dsd_rate = 5644800
+gain_db = 6.0
+command = "scripts/quality-dsd-input.py target/quality/new/dsf_upsample {input} {output} --rate 128"
+
+[[device]]
+name = "new DSD256"
+adapter = "cli"
+class = "B"
+dsd_rate = 11289600
+gain_db = 6.0
+command = "scripts/quality-dsd-input.py target/quality/new/dsf_upsample {input} {output} --rate 256"
