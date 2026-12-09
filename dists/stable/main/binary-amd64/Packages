@@ -17,3 +17,22 @@ Description: Read-only FUSE filesystem that shows SACD disc images as DSF files
  sacdfs mounts a folder of SACD disc images (ISO) and shows each disc's tracks as DSF and
  WAV files, decoded on demand. It writes nothing to the images.
 
+Package: sacdfs
+Architecture: amd64
+Version: 0.10.4-1
+Priority: optional
+Section: utils
+Maintainer: aclater <105859+aclater@users.noreply.github.com>
+Installed-Size: 9701
+Depends: fuse3
+Filename: pool/main/s/sacdfs/sacdfs_0.10.4-1_amd64.deb
+Size: 3868878
+MD5sum: bddc9acf86bd85b9fd4572a1297cbf45
+SHA1: de0be2e47531b15418b9eb78d15d9e3a0b6371ae
+SHA256: 9f8896def6643d0d3c6f60de07f62c27feac2a1293fb29437e8181ce2e05fee4
+SHA512: 883191a5075500d5af7229681f8caafd5eaf672160f126ea3acafbce80f2a7613af2ac9a124257b66bc942b0bb2b94b566110a84d71d2bd83a13ae0b8ab7f52d
+Homepage: https://github.com/dsd-toolbox/sacdfs
+Description: Read-only FUSE filesystem that shows SACD disc images as DSF files
+ sacdfs mounts a folder of SACD disc images (ISO) and shows each disc's tracks as DSF and
+ WAV files, decoded on demand. It writes nothing to the images.
+
