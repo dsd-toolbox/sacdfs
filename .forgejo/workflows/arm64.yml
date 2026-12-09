@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 90
     container:
       # The image of the GitHub job of the same name (UBI 10), pinned by digest.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:63cb75cb0df7775e722843be050ed2cbd8dd8871d15dfd759b8c5014a42f62f0
+      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     defaults:
       run:
@@ -75,7 +75,7 @@ jobs:
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
-      image: registry.access.redhat.com/ubi10/ubi@sha256:63cb75cb0df7775e722843be050ed2cbd8dd8871d15dfd759b8c5014a42f62f0
+      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
       options: --device /dev/fuse --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH --security-opt apparmor=unconfined
     steps:
       - run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync && dnf clean all
