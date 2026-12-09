@@ -47,7 +47,7 @@ jobs:
         include:
           - name: fuzz
             # UBI 10 (ubi10/ubi 10.3), pinned by digest. See .github/scripts/ci-container-setup.sh.
-            image: registry.access.redhat.com/ubi10/ubi@sha256:63cb75cb0df7775e722843be050ed2cbd8dd8871d15dfd759b8c5014a42f62f0
+            image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
             triple: ""
             packages: ""
             cache: v0-rust-ubi10

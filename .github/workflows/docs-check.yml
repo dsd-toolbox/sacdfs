@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 10
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest; its python3 runs the check.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:63cb75cb0df7775e722843be050ed2cbd8dd8871d15dfd759b8c5014a42f62f0
+      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
     steps:
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core && dnf clean all
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
-      image: registry.access.redhat.com/ubi10/ubi@sha256:63cb75cb0df7775e722843be050ed2cbd8dd8871d15dfd759b8c5014a42f62f0
+      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
     steps:
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core && dnf clean all
@@ -75,7 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     container:
-      image: registry.access.redhat.com/ubi10/ubi@sha256:63cb75cb0df7775e722843be050ed2cbd8dd8871d15dfd759b8c5014a42f62f0
+      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
     steps:
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core && dnf clean all
