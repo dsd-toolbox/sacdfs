@@ -232,7 +232,7 @@ Run on the release they describe, following the docs as written, in a clean envi
 - **Container,** x86-64 and arm64, anonymous pull, under Docker and rootful and rootless Podman.
   Rootless Podman runs SMB only (NFS needs a rootful container, documented). Podman has no
   health check from the published OCI image: give it `--health-*` options. Docker reads it from the
-  image. arm64 runs natively under CI and, once the lab runner is registered, in the lab ([arm64 plan](arm64-test-plan.md)); there is no arm64 NAS to test on, and the docs say so;
+  image. arm64 runs natively under CI and, once the project's arm64 test machine runs CI jobs, there ([arm64 plan](arm64-test-plan.md)); there is no arm64 NAS to test on, and the docs say so;
   on an x86-64 host with `qemu-user` binfmt, `podman run --platform linux/arm64` can start the
   arm64 image for a smoke test of SMB.
 - **crates.io:** `cargo install --locked sacdfs` in a clean container; confirm the published

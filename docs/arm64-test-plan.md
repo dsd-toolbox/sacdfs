@@ -6,11 +6,11 @@ What is built for aarch64 Linux, what is tested on it, on what, and what is not 
 [release test plan](test-plan.md) covers the rest of the product; this page is only about arm64.
 
 **Status, plainly.** Until now the aarch64 binary, packages and image were built and tested on
-GitHub's native arm64 runners only. The project's own lab has an aarch64 board (a Jetson Orin Nano
+GitHub's native arm64 runners only. The project has an aarch64 board of its own (a Jetson Orin Nano
 class machine: 6 cores, 7 GiB of memory, NVMe, kernel 5.14, KVM and FUSE present) that already runs
-twenty container userlands and fifteen virtual machines for operating-system tests. The CI runner
-on it is **not registered yet**, so no lab leg below has run. The legs are written, and are skipped
-with a notice (not failed, not queued) until the repository variable `LAB_ARM64` is `1`. Every
+twenty container userlands and fifteen virtual machines for operating-system tests. Its CI job runner
+is **not set up yet**, so no leg below has run on it. The legs are written, and are skipped
+with a notice (not failed, not queued) until it is. Every
 "Last result" cell is empty for that reason; a row with no result is untested.
 
 ## The one slot
@@ -20,7 +20,7 @@ The board runs one job at a time (6 cores, 7 GiB). So each pull request gets a s
 
 ## What is published for aarch64
 
-| Artifact | Built by | Tested on GitHub's arm64 runners | Tested in the lab |
+| Artifact | Built by | Tested on GitHub's arm64 runners | Tested on the board |
 |---|---|---|---|
 | `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | Not yet: leg `tests-arm64` |
 | `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: install and remove in a container userland (see below) |
@@ -32,16 +32,16 @@ The board runs one job at a time (6 cores, 7 GiB). So each pull request gets a s
 
 | Leg (workflow `arm64.yml`) | Runs | Release-blocking | Needs | What it proves |
 |---|---|---|---|---|
-| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Every pull request, `main`, `-rc` tags | Yes, once it has run on a candidate: until then the GitHub job blocks | Runner `lab-arm64-fuse` | The code builds and the FUSE mount works on the board's kernel |
-| `file handles (arm64)`: export tests as root | Every pull request, `main`, `-rc` tags | Yes (same) | `lab-arm64-fuse`, `CAP_DAC_READ_SEARCH` | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
-| `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | Nightly and `-rc` tags | The candidate's run must be green | `lab-arm64-fuse` | Other glibc and FUSE packages than the PR leg; the kernel stays the host's 5.14 |
-| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Nightly and `-rc` tags | No (the GitHub share test blocks) | `lab-arm64`, rootless podman for the test account (image fix pending) | The image builds natively on the lab board |
+| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Every pull request, `main`, `-rc` tags | Yes, once it has run on a candidate: until then the GitHub job blocks | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
+| `file handles (arm64)`: export tests as root | Every pull request, `main`, `-rc` tags | Yes (same) | The board, `/dev/fuse`, `CAP_DAC_READ_SEARCH` | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
+| `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | Nightly and `-rc` tags | The candidate's run must be green | The board, `/dev/fuse` | Other glibc and FUSE packages than the PR leg; the kernel stays the host's 5.14 |
+| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Nightly and `-rc` tags | No (the GitHub share test blocks) | The board, rootless podman for the test account (not working yet) | The image builds natively on the board |
 
 The `-rc` tag run is read by hand into the candidate's results until the candidate gate reads it.
 
 ## Planned, not yet written
 
-These need the lab's own virtual-machine harness (the guests boot under KVM, one at a time, 2 GiB
+These need the project's own virtual-machine harness (the guests boot under KVM, one at a time, 2 GiB
 each), which this repository does not have; each is its own follow-up.
 
 | Leg | Runs | Release-blocking | What it will prove |
@@ -61,8 +61,8 @@ each), which this repository does not have; each is its own follow-up.
   run against the x86-64 build only.
 - **The soak, the sanitizers, Miri, fuzzing and the performance record on arm64:** x86-64 only.
   Performance on aarch64 is unmeasured; the converter takes its portable path there.
-- **The released binary itself** is not run in the lab: the legs test a build from the same source.
-- **Raspberry Pi and other boards** with other cores or kernels: only the one lab board's CPU.
-- **Bare-board operating systems other than RHEL 9.8:** the lab has none.
+- **The released binary itself** is not run on the board: the legs test a build from the same source.
+- **Raspberry Pi and other boards** with other cores or kernels: only the one board's CPU.
+- **Bare-board operating systems other than RHEL 9.8:** the board has none.
 
 Results go into the release notes and [clients](clients.md) as counts, like the rest of the plan.
