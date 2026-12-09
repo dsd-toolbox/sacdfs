@@ -19,7 +19,9 @@
 //! - what is not ours (another owner, not a regular file, a symlink, another name) is listed as
 //!   foreign and left alone: it is logged by the caller and never removed.
 //!
-//! **Windows (`cachefs_windows.rs`):** the same interface over a directory handle opened once
+//! **Windows: OFF by default (feature `win-cachefs`).** `cachefs_windows.rs` is built, but the view is
+//! not enabled until a Windows run of its tests passes (#168); without the feature Windows refuses the view.
+//! What the code does: the same interface over a directory handle opened once
 //! (`CreateFileW` semantics with `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`; the
 //! owner compared with the process's token, and the folder's access list read: it must exist and
 //! allow only this user, Owner Rights, SYSTEM and Administrators); entries opened relative to that
@@ -83,7 +85,7 @@ pub fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
     {
         std::os::windows::fs::FileExt::seek_read(file, buf, offset)
     }
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(any(unix, all(windows, feature = "win-cachefs"))))]
     {
         let _ = (file, buf, offset);
         Err(io::Error::from(io::ErrorKind::Unsupported))
@@ -113,7 +115,7 @@ pub fn write_all_at(file: &File, mut buf: &[u8], mut offset: u64) -> io::Result<
         let r = std::os::unix::fs::FileExt::write_at(file, buf, offset);
         #[cfg(windows)]
         let r = std::os::windows::fs::FileExt::seek_write(file, buf, offset);
-        #[cfg(not(any(unix, windows)))]
+        #[cfg(not(any(unix, all(windows, feature = "win-cachefs"))))]
         let r: io::Result<usize> = Err(io::Error::from(io::ErrorKind::Unsupported));
         match r {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
@@ -410,11 +412,11 @@ mod imp {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "win-cachefs"))]
 #[path = "cachefs_windows.rs"]
 mod imp;
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(unix, all(windows, feature = "win-cachefs"))))]
 mod imp {
     use super::*;
 
@@ -574,7 +576,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, windows, feature = "win-cachefs"))]
 #[allow(clippy::unwrap_used)]
 mod win_tests {
     use super::*;
