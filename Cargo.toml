@@ -76,7 +76,7 @@ windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_Fil
 # only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`
 # on a `Read + Seek` of the track's own bytes), so no FLAC (or WAV or DFF) parser sees anything an
 # image or a user put there.
-[target.'cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))'.dependencies]
+[target.'cfg(any(all(any(target_os = "linux", windows), target_arch = "x86_64"), target_os = "macos"))'.dependencies]
 dsd-upsample = "=0.1.0"
 
 [dev-dependencies]
@@ -95,7 +95,7 @@ crossbeam-epoch = "=0.9.21"
 # may point the lookups at a loopback stand-in (scripts/mock-lookup.py), over plain HTTP.
 mock-endpoints = []
 
-# Windows cache folder (src/upsample/cachefs.rs): not enabled until tested on Windows and reviewed (#168).
+# Windows cache folder (src/upsample/cachefs_windows.rs): not enabled until tested on Windows and reviewed (#168).
 win-cachefs = []
 
 # `sacdfs-nfs` and `sacdfs::nfs`, the NFS front end (#420): macOS's, and NFS clients' without FUSE.
