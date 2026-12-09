@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The NAS files (TrueNAS, Unraid, the compose file) named 0.10.4 but were pinned to the 0.10.3 image. They now pin the 0.10.4 image.
+
 ## [0.10.4] - 2026-12-09
 
 ### Changed
