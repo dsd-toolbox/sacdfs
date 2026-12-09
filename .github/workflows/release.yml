@@ -38,8 +38,11 @@
 #     the secrets; any other value stops a tag's run in preflight;
 #   - the Windows setup (#220), sacdfs-<version>-x86_64-windows-setup.exe: a bundle of WinFsp's
 #     own signed MSI (pinned SHA-256 and signature checked) and sacdfs.msi, tested by install,
-#     mount, uninstall on a machine without WinFsp (job "windows-setup"). Not code-signed yet,
-#     so it is published, with .sha256 and attestation, only while WINDOWS_SIGNING is "off";
+#     mount, uninstall on a machine without WinFsp (job "windows-setup"), with .sha256 and
+#     attestation. While WINDOWS_SIGNING is "off" that unsigned setup is published; when it is
+#     "required", job "windows-sign" builds the setup again from the signed program, signs
+#     sacdfs.msi, the bundle's engine and the bundle, runs the same test on a machine that has
+#     WinFsp, and that signed setup is published instead;
 #   - Linux packages (#460), packed with nfpm from the x86_64 and aarch64 archives' files (the
 #     same binaries, not rebuilt; packaging/): sacdfs-<version>-1.<x86_64|aarch64>.rpm and
 #     sacdfs_<version>-1_<amd64|arm64>.deb, each with a .sha256 and an attestation, after each
@@ -785,9 +788,9 @@ jobs:
   # (packaging/windows). The release job checks the MSI against a pinned SHA-256 and WinFsp's
   # Authenticode signature, takes sacdfs-win.exe from the tested zip of job "windows", builds
   # the bundle and runs packaging/windows/ci/test-installer.ps1 on a machine without WinFsp:
-  # install, mount, unmount, uninstall. The setup is NOT signed yet (the MSI and the bundle
-  # engine need their own signing step): it is published only while WINDOWS_SIGNING is "off",
-  # and not at all when it is "required", so that no unsigned setup sits beside a signed zip.
+  # install, mount, unmount, uninstall. This setup is unsigned: the release takes it only
+  # while WINDOWS_SIGNING is "off". When it is "required", job "windows-sign" builds and signs
+  # its own from the signed program, and this job is the test from a machine without WinFsp.
   windows-setup:
     name: setup (x86_64-windows)
     needs: [preflight, windows]
@@ -870,12 +873,20 @@ jobs:
   # publishes nothing. CodeSignTool is SSL.com's release from GitHub, checked against its
   # SHA-256. It takes job "windows"'s tested zip, signs the program, packs the zip again the
   # same way and runs the same corpus check on the signed program.
+  # The setup (#220) is then built again from the signed program and signed in the order a
+  # bundle needs: sacdfs.msi first; the bundle is built around the signed MSI, its engine is
+  # detached, signed and attached again (Windows runs the engine from a copy, so an unsigned
+  # engine would still warn), and the finished bundle is signed last. WinFsp's MSI stays
+  # WinFsp's own signed file. The signed setup then passes packaging/windows/ci/test-installer.ps1
+  # on this machine, which has WinFsp already (job "windows-setup" covers the machine without).
+  # The setup's signing has not run yet (no certificate): its first run is the first tag with
+  # WINDOWS_SIGNING "required", and any step that fails stops the release before publishing.
   windows-sign:
     name: sign (x86_64-windows)
     if: github.ref_type == 'tag' && vars.WINDOWS_SIGNING == 'required'
     needs: [preflight, binaries, windows]
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: release
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -885,7 +896,9 @@ jobs:
       # SSL.com CodeSignTool 1.3.2 for Windows (with its own Java runtime).
       CST_ZIP: https://github.com/SSLcom/CodeSignTool/releases/download/v1.3.2/CodeSignTool-v1.3.2-windows.zip
       CST_SHA256: 4afc32e8b7f79bbe1de7e4e7049aaad4e0f754357613b9bbec0e3052f06fd36b
-      # WinFsp 2.1 (2.1.25156), for the check only (as in job "windows").
+      WIX_VERSION: "4.0.5"
+      # WinFsp 2.1 (2.1.25156): for the corpus check, and the MSI inside the signed setup
+      # (the same two lines as in job "windows-setup").
       WINFSP_MSI: https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi
       WINFSP_SHA256: 073a70e00f77423e34bed98b86e600def93393ba5822204fac57a29324db9f7a
     defaults:
@@ -969,6 +982,103 @@ jobs:
           Expand-Archive "dist\$env:PKG.zip" "$env:RUNNER_TEMP\check"
           winfsp\ci\checks.ps1 -Exe "$env:RUNNER_TEMP\check\sacdfs-win.exe" -Source tests\corpus\images `
             -Mount X: -Reference (Join-Path $env:RUNNER_TEMP "host.sha256") -Work $env:RUNNER_TEMP
+      - name: WinFsp's MSI is the signed original (Authenticode; its SHA-256 was checked above)
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sig = Get-AuthenticodeSignature (Join-Path $env:RUNNER_TEMP "winfsp.msi")
+          if ($sig.Status -ne 'Valid') { throw "WinFsp MSI signature: $($sig.Status)" }
+          if ($sig.SignerCertificate.Subject -notmatch "Bill Zissimopoulos|Navimatics") { throw "WinFsp MSI signer: $($sig.SignerCertificate.Subject)" }
+      - name: WiX
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix extension add --global "WixToolset.BootstrapperApplications.wixext/$env:WIX_VERSION"
+          wix extension add --global "WixToolset.Util.wixext/$env:WIX_VERSION"
+      - name: Build and sign the setup (sacdfs.msi, the bundle's engine, the bundle)
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          $cst = Join-Path $env:RUNNER_TEMP "codesigntool"
+          $work = Join-Path $env:RUNNER_TEMP "setup"
+          New-Item -ItemType Directory $work | Out-Null
+          # Signs FILE into the new folder DIR under the same name and returns that path. A
+          # signing that left no file stops here; the signatures are verified in the next step.
+          function Sign([string] $file, [string] $dir) {
+            New-Item -ItemType Directory $dir | Out-Null
+            Push-Location $cst
+            try {
+              & .\jdk-11.0.2\bin\java.exe -jar .\jar\code_sign_tool-1.3.2.jar sign `
+                "-username=$env:ES_USERNAME" "-password=$env:ES_PASSWORD" `
+                "-credential_id=$env:ES_CREDENTIAL_ID" "-totp_secret=$env:ES_TOTP_SECRET" `
+                "-input_file_path=$file" "-output_dir_path=$dir" | Out-Host
+            } finally { Pop-Location }
+            $out = Join-Path $dir (Split-Path $file -Leaf)
+            if (-not (Test-Path $out)) { throw "CodeSignTool wrote no $out" }
+            $out
+          }
+          # The MSI version is the dotted number: a pre-release's "-rc.1" is left off.
+          $v = $env:VERSION.Split("-")[0]
+          wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=$v -d Exe="$env:RUNNER_TEMP\signed\sacdfs-win.exe" `
+            -d Copying=COPYING -o "$work\sacdfs.msi"
+          $msi = Sign "$work\sacdfs.msi" "$work\msi"
+          wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.BootstrapperApplications.wixext `
+            -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
+            -d SacdfsMsi=$msi -d Notice=packaging\windows\notice.rtf -o "$work\setup.exe"
+          wix burn detach "$work\setup.exe" -engine "$work\engine.exe"
+          $engine = Sign "$work\engine.exe" "$work\eng"
+          New-Item -ItemType Directory "$work\joined" | Out-Null
+          wix burn reattach "$work\setup.exe" -engine $engine -o "$work\joined\setup.exe"
+          $setup = Sign "$work\joined\setup.exe" "$work\out"
+          "SETUP=$setup" >> $env:GITHUB_ENV
+          "SETUP_MSI=$msi" >> $env:GITHUB_ENV
+          "SETUP_ENGINE=$engine" >> $env:GITHUB_ENV
+      # CodeSignTool may exit 0 on an error: the signatures themselves are what counts. The
+      # engine is checked as the file that was attached, and through the bundle's own signature.
+      - name: The setup's signatures verify, with a timestamp
+        run: |
+          $ErrorActionPreference = "Stop"
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          foreach ($f in $env:SETUP_MSI, $env:SETUP_ENGINE, $env:SETUP) {
+            $sig = Get-AuthenticodeSignature $f
+            $sig | Format-List Path, Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+            if ($sig.Status -ne 'Valid') { throw "${f}: signature $($sig.Status) $($sig.StatusMessage)" }
+            if ($null -eq $sig.TimeStamperCertificate) { throw "${f}: signature has no timestamp" }
+            & $signtool.FullName verify /pa /tw /v $f
+            if ($LASTEXITCODE -ne 0) { throw "${f}: signtool verify $LASTEXITCODE" }
+          }
+          # The same certificate as the program's.
+          $exe = Get-AuthenticodeSignature (Join-Path $env:RUNNER_TEMP "signed\sacdfs-win.exe")
+          foreach ($f in $env:SETUP_MSI, $env:SETUP_ENGINE, $env:SETUP) {
+            $t = (Get-AuthenticodeSignature $f).SignerCertificate.Thumbprint
+            if ($t -ne $exe.SignerCertificate.Thumbprint) { throw "${f}: signed with another certificate ($t)" }
+          }
+          # WinFsp's MSI went in unmodified.
+          if ((Get-FileHash (Join-Path $env:RUNNER_TEMP "winfsp.msi") -Algorithm SHA256).Hash -ne $env:WINFSP_SHA256) { throw "WinFsp MSI: SHA-256 differs" }
+      - name: Signed setup, install, mount, uninstall (WinFsp already on the machine)
+        run: |
+          pwsh -File packaging\windows\ci\test-installer.ps1 -Setup $env:SETUP `
+            -Source tests\corpus\images -Files 1 -Work $env:RUNNER_TEMP -WinFspPreinstalled
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Name and checksum (setup)
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory dist-setup | Out-Null
+          $name = "sacdfs-$env:VERSION-x86_64-windows-setup.exe"
+          Copy-Item $env:SETUP "dist-setup\$name"
+          $h = (Get-FileHash "dist-setup\$name" -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\dist-setup\$name.sha256", "$h  $name`n")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: win-setup-signed
+          path: |
+            dist-setup/*-setup.exe
+            dist-setup/*-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: win-signed
@@ -1465,7 +1575,7 @@ jobs:
             (cd dist && ls -l && cat ./*.sha256)
             echo '```'
             echo
-            echo "A tag publishes the macOS archives signed and notarised, without \`-unsigned\` (job macos-sign), and the Windows zip signed when WINDOWS_SIGNING is required (job windows-sign)."
+            echo "A tag publishes the macOS archives signed and notarised, without \`-unsigned\` (job macos-sign), and the Windows zip and setup signed when WINDOWS_SIGNING is required (job windows-sign)."
             echo
             echo "Image that a tag would push: \`$IMAGE:$VERSION\` and \`$IMAGE:latest\` (share test passed)."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -1497,8 +1607,6 @@ jobs:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      # Read by the Checksums, Provenance bundles and Publish steps (the setup is required only while "off").
-      WINDOWS_SIGNING: ${{ vars.WINDOWS_SIGNING }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -1516,7 +1624,12 @@ jobs:
         with:
           name: win-unsigned
           path: dist
-      # The Windows setup: unsigned, so only while WINDOWS_SIGNING is "off".
+      # The Windows setup, the same way: signed (windows-sign) or unsigned (windows-setup), never both.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: vars.WINDOWS_SIGNING == 'required'
+        with:
+          name: win-setup-signed
+          path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         if: vars.WINDOWS_SIGNING == 'off'
         with:
@@ -1561,10 +1674,8 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          # The unsigned Windows setup exists only while WINDOWS_SIGNING is "off"; then it is required.
-          setup=(); [[ "$WINDOWS_SIGNING" == off ]] && setup=(./*-setup.exe.sha256)
           sha256sum -c ./*.sha256
-          cat ./*.tar.gz.sha256 ./*.zip.sha256 "${setup[@]}" install.sh.sha256 ./*.rpm.sha256 ./*.deb.sha256 > SHA256SUMS
+          cat ./*.tar.gz.sha256 ./*.zip.sha256 ./*-setup.exe.sha256 install.sh.sha256 ./*.rpm.sha256 ./*.deb.sha256 > SHA256SUMS
           cat SHA256SUMS
       - name: Attest build provenance
         id: attest
@@ -1584,8 +1695,7 @@ jobs:
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          setup=(); [[ "$WINDOWS_SIGNING" == off ]] && setup=(dist/*-setup.exe)
-          for f in dist/*.tar.gz dist/*.zip "${setup[@]}" dist/install.sh dist/*.rpm dist/*.deb; do
+          for f in dist/*.tar.gz dist/*.zip dist/*-setup.exe dist/install.sh dist/*.rpm dist/*.deb; do
             cp "$BUNDLE" "$f.intoto.jsonl"
             gh attestation verify "$f" --bundle "$f.intoto.jsonl" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
@@ -1593,14 +1703,13 @@ jobs:
       - name: Publish the release
         if: github.ref_type == 'tag'
         run: |
-          setup=(); [[ "$WINDOWS_SIGNING" == off ]] && setup=(dist/*-setup.exe)
           # release-notes.md: written by job "preflight", in the artifact "notes".
           [[ -s release-notes.md ]] || { echo "::error::no release-notes.md"; exit 1; }
           pre=()
           [[ "$VERSION" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
             --title "sacdfs $VERSION" --notes-file release-notes.md \
-            dist/*.tar.gz dist/*.zip "${setup[@]}" dist/*.rpm dist/*.deb dist/*.sha256 dist/*.intoto.jsonl dist/SHA256SUMS dist/install.sh
+            dist/*.tar.gz dist/*.zip dist/*-setup.exe dist/*.rpm dist/*.deb dist/*.sha256 dist/*.intoto.jsonl dist/SHA256SUMS dist/install.sh
 
   # Linux packages and the source RPM of an earlier release, added to that tag's existing
   # release (see the top of this file), after every package and SRPM test above passed. Every

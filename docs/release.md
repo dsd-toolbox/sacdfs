@@ -62,8 +62,12 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER`, `MACOS_NOTARY_KEY_P8_BASE64`), and, when the
    repository variable `WINDOWS_SIGNING` is `required`, `windows-sign` signs `sacdfs-win.exe`
    through SSL.com eSigner (`ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID`,
-   `ES_TOTP_SECRET`). The run waits for that approval; nothing else does. A missing secret
-   stops the release before anything is published. `WINDOWS_SIGNING` is `off` (the zip is
+   `ES_TOTP_SECRET`), then builds the Windows setup from the signed program and signs
+   `sacdfs.msi`, the bundle's engine and the bundle the same way; the signed setup is
+   published in place of the unsigned one. The setup's signing has not run yet: its first
+   run is the first tag with `WINDOWS_SIGNING` set to `required`, so make that tag a release
+   candidate. The run waits for that approval; nothing else does. A missing secret
+   stops the release before anything is published. `WINDOWS_SIGNING` is `off` (the zip and the setup are
    published unsigned) until the certificate is in place; any value other than `off` or
    `required` stops the run in preflight. Dry runs never sign: their macOS archives are named
    `-unsigned`.
