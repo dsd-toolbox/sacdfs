@@ -4,9 +4,10 @@
 #   forge try REPO REF -- "windows: pwsh -File packaging\windows\ci\lab-test.ps1 [-WinFspPreinstalled]"
 # (or powershell -File). It builds sacdfs-win and the setup with WiX, then runs test-installer.ps1.
 # The test needs administrator rights (it installs a driver); the script says so and stops if it
-# has none. WinFsp's MSI is the pinned 2.1 one, checked by SHA-256 and signature, as in the
-# windows-installer workflow.
-param([switch] $WinFspPreinstalled, [switch] $ProbeOnly)
+# has none. -BuildOnly needs none: it builds sacdfs.msi and the setup, proves that the WiX sources
+# compile, prints the two files' sizes and stops before anything is installed. WinFsp's MSI is the
+# pinned 2.1 one, checked by SHA-256 and signature, as in the windows-installer workflow.
+param([switch] $WinFspPreinstalled, [switch] $ProbeOnly, [switch] $BuildOnly)
 $ErrorActionPreference = "Stop"
 $WixVersion = "4.0.5"
 $WinFspUrl = "https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi"
@@ -19,7 +20,7 @@ foreach ($t in "cargo", "dotnet", "wix", "msiexec") {
     Write-Host ("{0}: {1}" -f $t, $(if ($c) { $c.Source } else { "MISSING" }))
 }
 if ($ProbeOnly) { exit 0 }
-if (-not $admin) { Write-Host "NEEDS-ADMIN: the installer test installs a driver and writes HKLM"; exit 2 }
+if (-not $admin -and -not $BuildOnly) { Write-Host "NEEDS-ADMIN: the installer test installs a driver and writes HKLM"; exit 2 }
 
 $work = Join-Path $env:TEMP "sacdfs-installer-test"
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
@@ -50,6 +51,10 @@ if ($LASTEXITCODE -ne 0) { throw "wix build sacdfs.msi" }
 wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.BootstrapperApplications.wixext -ext WixToolset.Util.wixext `
     -d Version=0.0.1 -d WinFspMsi=$msi -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\setup.exe"
 if ($LASTEXITCODE -ne 0) { throw "wix build setup.exe" }
+if ($BuildOnly) {
+    foreach ($f in "$out\sacdfs.msi", "$out\setup.exe") { Write-Host ("BUILT {0}: {1} bytes" -f (Split-Path $f -Leaf), (Get-Item $f).Length) }
+    exit 0
+}
 
 $a = @()
 if ($WinFspPreinstalled) {
