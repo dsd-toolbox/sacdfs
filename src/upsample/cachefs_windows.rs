@@ -473,10 +473,7 @@ impl CacheDir {
         let writer = self.nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true)?;
         let reader = self.open_read(name)?;
         // The same file: nothing was swapped in between (the folder is ours alone, but the check is cheap).
-        let (a, b) = (
-            info(writer.as_raw_handle(), &self.sids)?,
-            info(reader.as_raw_handle(), &self.sids)?,
-        );
+        let (a, b) = (info(writer.as_raw_handle(), &self.sids)?, info(reader.as_raw_handle(), &self.sids)?);
         if a.id != b.id {
             return Err(io::Error::other("the cache file changed while it was created"));
         }
