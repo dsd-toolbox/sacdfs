@@ -23,6 +23,24 @@ A change of 0.01 dB or more, or a null that is no longer identical, is flagged, 
 regression blocks the release unless it is accepted and recorded in that version's page and its
 CHANGELOG entry.
 
+## The upsampled view
+
+The DSD128 and DSD256 files of `--upsample` are made by a separate converter, the `dsd-upsample`
+engine, and have a suite of their own, [suites/sacdfs-upsample.toml](../../suites/sacdfs-upsample.toml),
+with the same pinned dsd-measure. The example `dsf_upsample` runs the engine's file conversion
+with the view's options, which the test suite holds the view's files to byte for byte. dsd-measure
+has no device that is fed DSD and returns DSD, so the suite's wrapper
+(`scripts/quality-dsd-input.py`) first makes each test signal into DSD64 with dsd-measure's
+reference modulator; the figures (SINAD and THD of a 1 kHz tone at 0 dB SACD, A-weighted noise
+floor and dynamic range) include that DSD64 stage and compare two builds on equal input. They
+are not absolute figures of the upsampling step. A change of 0.1 dB or more between the previous
+release and the candidate is flagged.
+
+Every release so far (0.10.0 to 0.10.4) has the same engine, dsd-upsample 0.1.0, so no page
+compares two engines yet, and no page carries figures of this suite yet: it was added after
+0.10.4. The first release whose `Cargo.lock` names another `dsd-upsample` version is measured
+with it, and its page carries the table.
+
 ## When the converter did not change
 
 If the converter's path is byte for byte the same as in the previous release's tag, the page may
