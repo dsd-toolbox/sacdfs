@@ -18,6 +18,15 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - Dependency updates: scarletbook 1.3.0, fuser 0.19, nix 0.32 and the other crates of the cargo groups; the build tools' updates (GitHub Actions, the base image digest, ruff 0.17.6).
 
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
+
 ## [0.10.4] - 2026-12-09
 
 ### Changed
