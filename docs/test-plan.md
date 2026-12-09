@@ -10,7 +10,7 @@ album copies, a read stalling for hours on a NAS. So a release is not ready unti
 people use have run it.
 
 **Who runs it.** The pull-request level is CI, which anyone can read and run. The rest is run by
-the maintainers on their own hardware, because it needs real discs, NAS systems, virtual machines
+the project on its own hardware, because it needs real discs, NAS systems, virtual machines
 and real players. You can run parts of it yourself; the scripts are in this repository and named
 below.
 
@@ -68,7 +68,7 @@ about it.
 
 ## Test libraries
 
-All libraries are images of real discs, which the maintainers own and cannot publish. The
+All libraries are images of real discs, which the project owns and cannot publish. The
 synthetic corpus in `tests/corpus/` is for CI only: what breaks clients comes from real pressings,
 so gaps in coverage are filled by real discs as the library grows.
 
@@ -204,7 +204,7 @@ Each past client-visible bug gets its scenario re-run at every candidate.
 Real images can't go into CI, so four `#[ignore]`d tests (`dsf_header::real_discs_head_reads`,
 `library_index::real_discs`, `wav::real_discs`, `sequential_reads::real_discs_sequential_reads`)
 run by hand. Before each release candidate the
-maintainers run, on a build of the candidate commit:
+project runs, on a build of the candidate commit:
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh

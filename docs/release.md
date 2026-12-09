@@ -12,7 +12,7 @@ A maintainer tags the release; the workflow `.github/workflows/release.yml` then
 publishes it. Version tags (`v*`) are immutable, so a tag that went wrong is followed by a new
 version, never moved.
 
-The tests of step 2 are run by the maintainers on their own hardware, because they need real
+The tests of step 2 are run on the project's own hardware, because they need real
 discs, NAS systems and real players, which CI does not have. Their results go into
 [clients](clients.md), the "Tested" line of each install guide and the release notes.
 

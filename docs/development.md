@@ -239,7 +239,7 @@ truncated copies of it, in CI.
 The WAV test takes most of the time. As a guide, 18 images (36 GB) took 18 minutes on a lightly
 loaded 32-core machine, 16 of them in the WAV test.
 
-The maintainers run this before every release candidate ([test plan](test-plan.md#real-disc-tests)).
+This is run before every release candidate ([test plan](test-plan.md#real-disc-tests)).
 
 ## Fuzzing
 
@@ -516,7 +516,7 @@ Four things make the tests run under valgrind as they do without it:
 reported the shell's own blocks), the second a copy of `sleep` that must keep its process name.
 
 The whole suite takes many hours in one process: `stall`, `open_files` and `listing_budget` each run for
-hours. Split it with `ONLY=` and `SHARD=` into jobs that run side by side. The maintainers run thirteen
+hours. Split it with `ONLY=` and `SHARD=` into jobs that run side by side. Thirteen are run
 before a release: `upsample` in four shards, `stall` and `open_files` in three each, and the other binaries
 in three.
 
