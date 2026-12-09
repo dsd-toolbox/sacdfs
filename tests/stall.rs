@@ -179,7 +179,7 @@ impl Filesystem for StallFs {
         reply.attr(&Duration::ZERO, &stall_attr(ino));
     }
 
-    fn open(&self, _req: &Request, _ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
+    fn open(&self, _req: &Request, _ino: INodeNo, _flags: OpenFlags, _kill_suid_gid: bool, reply: ReplyOpen) {
         let mut s = self.0.lock().unwrap();
         if s.released {
             reply.error(Errno::EIO);
