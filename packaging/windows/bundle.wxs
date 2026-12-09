@@ -21,7 +21,7 @@
     <util:RegistrySearch Id="WinFspDirSearch" Variable="WinFspDir" Root="HKLM"
                          Key="SOFTWARE\WinFsp" Value="InstallDir" Result="value" Bitness="always32" />
     <util:FileSearch Id="WinFspDllSearch" Variable="WinFspDllVersion" Result="version"
-                     Path="[WinFspDir]bin\winfsp-x64.dll" />
+                     Path="[WinFspDir]bin\winfsp-x64.dll" After="WinFspDirSearch" />
 
     <Chain>
       <!-- Permanent: uninstalling sacdfs leaves WinFsp. -->
