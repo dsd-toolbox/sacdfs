@@ -160,5 +160,106 @@ class Base(unittest.TestCase):
         self.assertIn("cannot compare", out[0])
 
 
+GUIDE_TEXT = {
+    "docs/install/windows.md": "# Windows\n\n**Tested:** 0.10.2, on Windows 11.\n",
+    "docs/install/macos.md": "# macOS\n\n**Tested:** 0.10.2, on macOS 27.\n",
+    "docs/install/truenas-scale.md": "# TrueNAS\n\n**Tested:** 0.7.0, the catalog app.\n",
+    "docs/install/store-apps.md": "# Stores\n\n**Tested:** 0.7.0, the catalog app.\n",
+}
+GUIDE_LIST = [
+    "- Windows: not walked, last on 0.10.2",
+    "- macOS: not walked, last on 0.10.2",
+    "- TrueNAS: not walked, last on 0.7.0",
+    "- Store apps: not walked, last on 0.7.0",
+]
+
+
+def guide_problems(bullets, version="0.11.0", guides=None, heading="### Install guides"):
+    log = f"# Changelog\n\n## [Unreleased]\n\n## [{version}] - 2026-12-20\n\n### Fixed\n\n- A fault.\n\n"
+    if bullets is not None:
+        log += heading + "\n\n" + "\n".join(bullets) + "\n\n"
+    log += "## [0.10.4] - 2026-12-09\n\n### Install guides\n\n- Windows: walked on 0.10.4-rc2, 2026-12-09\n"
+    texts = dict(GUIDE_TEXT, **(guides or {}))
+    out = []
+
+    def read(path):
+        if texts[path] is None:
+            raise OSError("missing")
+        return texts[path]
+
+    pages.check_guides(log, version, read, out)
+    return out
+
+
+class Guides(unittest.TestCase):
+    def test_four_guides_not_walked_and_agreeing_pass(self):
+        self.assertEqual(guide_problems(GUIDE_LIST), [])
+
+    def test_versions_up_to_0_10_4_are_not_checked(self):
+        self.assertEqual(guide_problems(None, version="0.10.4"), [])
+        self.assertEqual(guide_problems(None, version="0.9.12"), [])
+
+    def test_a_section_without_the_list_fails(self):
+        out = guide_problems(None)
+        self.assertEqual(len(out), 1)
+        self.assertIn("no `### Install guides` list", out[0])
+
+    def test_the_list_of_an_older_section_does_not_count(self):
+        # the 0.10.4 section of the fixture has a list; 0.11.0 has none
+        self.assertEqual(len(guide_problems(None, version="0.11.0")), 1)
+
+    def test_a_missing_guide_fails(self):
+        out = guide_problems(GUIDE_LIST[:3])
+        self.assertEqual(len(out), 1)
+        self.assertIn("Store apps", out[0])
+
+    def test_a_walk_on_a_candidate_of_this_version_passes(self):
+        bullets = ["- Windows: walked on 0.11.0-rc.2, 2026-12-19"] + GUIDE_LIST[1:]
+        guides = {"docs/install/windows.md": "**Tested:** 0.11.0-rc.2, on Windows 11.\n"}
+        self.assertEqual(guide_problems(bullets, guides=guides), [])
+        guides = {"docs/install/windows.md": "**Tested:** 0.11.0, on Windows 11.\n"}
+        self.assertEqual(
+            guide_problems(["- Windows: walked on 0.11.0-rc2, 2026-12-19"] + GUIDE_LIST[1:], guides=guides), []
+        )
+
+    def test_walked_but_the_guide_still_names_the_old_version_fails(self):
+        out = guide_problems(["- Windows: walked on 0.11.0-rc.2, 2026-12-19"] + GUIDE_LIST[1:])
+        self.assertEqual(len(out), 1)
+        self.assertIn("docs/install/windows.md: the Tested line says 0.10.2", out[0])
+
+    def test_walked_on_another_version_fails(self):
+        out = guide_problems(["- Windows: walked on 0.10.2, 2026-12-07"] + GUIDE_LIST[1:])
+        self.assertEqual(len(out), 1)
+        self.assertIn("not a candidate of 0.11.0", out[0])
+
+    def test_a_guide_moved_to_the_new_version_while_the_list_says_not_walked_fails(self):
+        guides = {"docs/install/macos.md": "**Tested:** 0.11.0, on macOS 27.\n"}
+        out = guide_problems(GUIDE_LIST, guides=guides)
+        self.assertEqual(len(out), 1)
+        self.assertIn("docs/install/macos.md: the Tested line says 0.11.0", out[0])
+
+    def test_a_stale_last_on_version_fails(self):
+        out = guide_problems(GUIDE_LIST[:2] + ["- TrueNAS: not walked, last on 0.7.2"] + GUIDE_LIST[3:])
+        self.assertEqual(len(out), 1)
+        self.assertIn("last on 0.7.2", out[0])
+
+    def test_free_text_and_a_walk_without_a_date_fail(self):
+        for text in ("walked", "walked on 0.11.0-rc.1", "fine", "not walked"):
+            out = guide_problems([f"- Windows: {text}"] + GUIDE_LIST[1:])
+            self.assertEqual(len(out), 1, text)
+            self.assertIn("write `walked on", out[0])
+
+    def test_a_guide_without_a_tested_line_or_unreadable_fails(self):
+        out = guide_problems(GUIDE_LIST, guides={"docs/install/macos.md": "# macOS\n"})
+        self.assertIn("no line starting with `**Tested:**", out[0])
+        out = guide_problems(GUIDE_LIST, guides={"docs/install/macos.md": None})
+        self.assertIn("cannot read", out[0])
+
+    def test_the_guides_of_this_checkout_have_a_tested_line(self):
+        root = Path(__file__).resolve().parent.parent
+        for path in pages.GUIDES.values():
+            self.assertIsNotNone(pages.TESTED.search((root / path).read_text()), path)
+
+
 if __name__ == "__main__":
     unittest.main()

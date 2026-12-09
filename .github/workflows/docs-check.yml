@@ -8,7 +8,8 @@
 #     the scarletbook pin quoted in the docs, CHANGELOG dates against the releases
 #     (scripts/check-version-drift.py; reads the releases through the API).
 #   - release pages: every Added or Changed item of the new CHANGELOG section is covered in the README
-#     or skipped with a reason, and a release pull request changes the README (scripts/check-release-pages.py).
+#     or skipped with a reason, a release pull request changes the README, and the section lists which
+#     install guides were followed on the release (scripts/check-release-pages.py).
 # A failed weekly run opens an issue, or comments on the open one.
 
 name: docs-check

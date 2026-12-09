@@ -23,9 +23,12 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    [exit criteria](test-plan.md#exit-criteria) decide whether the final version is tagged. Also
    follow the install guides ([Windows](install/windows.md), [macOS](install/macos.md),
    [TrueNAS](install/truenas-scale.md), [store apps](install/store-apps.md)) on the candidate.
-   A guide's "Tested" line is changed only to a version the guide was followed on. In
-   the release notes list, for each of the four, either "walked on X.Y.Z-rc.N, date" or "not
-   walked, last on A.B.C"; a guide missing from that list blocks the tag.
+   A guide's "Tested" line is changed only to a version the guide was followed on. The
+   release notes list each of the four under `### Install guides` in CHANGELOG.md, one bullet
+   each: `- Windows: walked on X.Y.Z-rc.N, YYYY-MM-DD` or `- Windows: not walked, last on
+   A.B.C` (the names are Windows, macOS, TrueNAS, Store apps). `scripts/check-release-pages.py`
+   fails the release pull request when the list is missing, a guide is missing from it, or a
+   bullet and the guide's "Tested" line name different versions.
 3. **Dry run:** on the `main` commit that will be tagged, run the workflow by hand: Actions,
    "release", "Run workflow" (or `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main`).
    It builds and tests every archive, package and the image, runs the container share test, and
