@@ -3,6 +3,7 @@
 # `forge try REPO REF -- CMD...`. Same label, image, capability handling and checkout style as the
 # `tests` job in ci.yml. It is a scratch check, not a replacement for the CI; it holds no secrets.
 # The command reaches the shell through an environment variable, never through the script text.
+# macOS: `--os macos` runs the command in a throwaway Mac VM (macos-27) through macvm, see the step below.
 # Windows: a command that starts with `windows:` runs on the lab's Windows 11 laptop instead (runner label lab-windows, a host runner:
 # no container, standard user, Rust, MSVC build tools, Git and WinFsp installed), in PowerShell, from the checkout. Example:
 #   forge try REPO REF -- "windows: cargo test --locked -p sacdfs-win"
@@ -38,12 +39,32 @@ jobs:
         if: ${{ !startsWith(inputs.cmd, 'windows:') || inputs.os == 'macos' }}
         run: git log -1 --format='commit %H %s'
       - name: Run the command on macOS
+        id: mac
         if: ${{ inputs.os == 'macos' }}
         env:
           TRY_CMD: ${{ inputs.cmd }}
         run: |
-          head -c 6000 /usr/local/bin/macvm | grep "^#"
-          exit 1
+          set -o pipefail
+          # The lab-macos runner is a Linux container; the Mac is reached through `macvm` (throwaway VM, always deleted).
+          # `macvm session` runs the helper below inside a session: it copies the checkout in, then runs the command in the VM.
+          cat > "$RUNNER_TEMP/mac-run.sh" <<'HELPER'
+          set -o pipefail
+          tar --exclude=./.git --exclude=./target -czf - . | macvm put
+          {
+            echo 'set -o pipefail'
+            echo 'export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
+            echo 'uname -a'
+            echo '[ "$(uname -s)" = Darwin ] || { echo "not a macOS host"; exit 3; }'
+            echo 'sw_vers'
+            printf 'bash -c %q 2>&1\n' "$TRY_CMD"
+          } | macvm exec
+          HELPER
+          macvm session macos-27 -- bash "$RUNNER_TEMP/mac-run.sh" 2>&1
+      - name: Mac unavailable is not a pass
+        if: ${{ inputs.os == 'macos' && steps.mac.outputs.mac_available == 'false' }}
+        run: |
+          echo "the Mac did not answer or is busy: nothing ran on a Mac"
+          exit 3
       - name: Run the command (FUSE tests enabled)
         if: ${{ inputs.os != 'macos' && !startsWith(inputs.cmd, 'windows:') }}
         env:
