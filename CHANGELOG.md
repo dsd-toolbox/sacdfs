@@ -12,6 +12,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- Slow NAS: an album is ready to play 2 s sooner after a player opens its folder. Players that also look into the folder beside it (Stereo next to Multichannel) and come back were taken for a client that keeps switching folders, so sacdfs waited longer before it prepared the tracks, and a track started within about 3 s stuttered. The `-vv` log now also says which files the machine is fast enough for (`fast enough for 2ch DSF files`), since it can be fast enough for stereo and too slow for multichannel. (#456)
 - The NAS files (TrueNAS, Unraid, the compose file) named 0.10.4 but were pinned to the 0.10.3 image. They now pin the 0.10.4 image.
 
 ### Changed

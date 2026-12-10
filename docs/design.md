@@ -1638,9 +1638,11 @@ decoding them twice.
     audio of each file of the first listed file's area and format is decoded. *Why:* a player
     that lists the folder and probes nothing re-reads the head of every file when it plays,
     taking turns with its track, and each re-read decodes. A client that keeps listing folders
-    gets at most one warming per 33 s: from the third listing within 30 s the wait doubles, up
-    to 32 s. There is no setting for it, since the figures only bound background work on an idle
-    mount.
+    gets at most one warming per 33 s: from the third warming in a run of listings less than 30 s
+    apart the wait doubles, up to 32 s. *Why it counts warmings and not listings:* a player that
+    lists the folder it shows, its sibling and the folder again, all within 3 s, waited 2 s longer
+    for each folder it opened, and a track started in that time found nothing warm. There is no
+    setting for it, since the figures only bound background work on an idle mount.
 
   Any read stops the warming after the batch in progress. It stays within the heads an idle
   release keeps (`FrameCache::heads_budget`) and does nothing while the mount is short of memory.
