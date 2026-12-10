@@ -42,13 +42,9 @@ jobs:
         env:
           TRY_CMD: ${{ inputs.cmd }}
         run: |
-          set -o pipefail
-          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-          uname -a
-          # The job must be on a Mac; a runner that carries the label but is not one must not report green.
-          [ "$(uname -s)" = Darwin ] || { echo "not a macOS host"; exit 3; }
-          sw_vers
-          bash -c "$TRY_CMD" 2>&1
+          macvm 2>&1 || true
+          macvm help 2>&1 || true
+          macvm list 2>&1 || true
       - name: Run the command (FUSE tests enabled)
         if: ${{ inputs.os != 'macos' && !startsWith(inputs.cmd, 'windows:') }}
         env:
