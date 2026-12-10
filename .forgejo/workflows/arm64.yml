@@ -54,6 +54,7 @@ jobs:
       - name: Rust and the build user
         shell: bash
         run: |
+          id; echo "HOME=$HOME"; ls -ld /root "$HOME" "$GITHUB_WORKSPACE"; cat /proc/self/uid_map
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
       - run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
         shell: bash
@@ -143,7 +144,7 @@ jobs:
       # The runner does not hand its podman socket to jobs: podman runs inside the job (vfs storage, chroot
       # isolation), which needs /dev/fuse-free storage but a privileged-enough container.
       image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
-      options: --cap-add SYS_ADMIN --cap-add MKNOD --security-opt apparmor=unconfined --security-opt seccomp=unconfined --device /dev/fuse
+      options: --privileged --security-opt apparmor=unconfined
     steps:
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
