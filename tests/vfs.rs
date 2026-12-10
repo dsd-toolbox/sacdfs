@@ -93,6 +93,25 @@ fn reads_match(image: &str) {
     }
 }
 
+/// #326: Linux 6.9 to 6.12 keep a cached listing that an open told them to drop, so a folder
+/// whose listing was made again must be read past the cache, from then on.
+#[test]
+fn a_changed_folder_is_listed_past_a_cache_that_is_not_dropped() {
+    let opens = |stays: bool| {
+        let (v, tree, _) = volume(IMAGE, Output::dsf_only());
+        if stays {
+            v.listings_stay_cached();
+        }
+        let open = || ask(|r| v.opendir(ROOT, r)).unwrap();
+        let before = [open(), open()];
+        tree.unkeep_listing(ROOT); // as when the listing is made again
+        [before[0], before[1], open(), open()]
+    };
+    use DirOpen::{Bypass, Keep, Renew};
+    assert_eq!(opens(false), [Renew, Keep, Renew, Keep]);
+    assert_eq!(opens(true), [Renew, Keep, Bypass, Bypass]);
+}
+
 #[test]
 fn requests_answer_as_the_fuse_front_end_expects() {
     let (v, _tree, _) = volume(IMAGE, Output::dsf_only());
@@ -114,7 +133,7 @@ fn requests_answer_as_the_fuse_front_end_expects() {
     let (file, _, fattr) = all.iter().find(|(_, _, a)| a.kind == Kind::File).unwrap();
     assert_eq!((fattr.perm, fattr.nlink, fattr.blocks), (0o444, 1, fattr.size.div_ceil(512)));
     assert_eq!(ask(|r| v.open(*dir, r)), Err(Error::IsDir));
-    assert!(matches!(ask(|r| v.opendir(*dir, r)), Ok(DirOpen { .. })));
+    assert!(matches!(ask(|r| v.opendir(*dir, r)), Ok(DirOpen::Renew)));
     assert_eq!(ask(|r: To<DirOpen>| v.opendir(*file, r)), Err(Error::NotDir));
     assert_eq!(ask(|r: To<Listing>| v.readdir(*file, r)).err(), Some(Error::NotDir));
     assert_eq!(ask(|r: To<ListingPlus>| v.readdir_plus(*file, 0, r)).err(), Some(Error::NotDir));
