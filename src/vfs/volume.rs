@@ -11,12 +11,12 @@
 //! reads blocked past it has its new reads failed at once, so that clients retrying through a
 //! long hang can't take every read thread ([`super::HUNG_READS_PER_IMAGE`], #241).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use super::{Error, ImageReads, ShareSize, Workers};
@@ -144,10 +144,16 @@ pub enum Lookup {
     },
 }
 
-/// An open folder: whether the client's cached listing of it is still its listing (#205).
+/// An open folder: what becomes of the client's cached listing of it (#205).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DirOpen {
-    pub keep_cache: bool,
+pub enum DirOpen {
+    /// It is still the folder's listing: the client keeps it.
+    Keep,
+    /// The client drops it, and caches the listing this open reads.
+    Renew,
+    /// The client reads past it: it may hold an old listing that it would not drop (see
+    /// [`Volume::listings_stay_cached`]).
+    Bypass,
 }
 
 /// What `access` is asked about; reading is always allowed.
@@ -234,6 +240,10 @@ struct Shared {
     next_fh: AtomicU64,
     uid: u32,
     gid: u32,
+    /// Set for a client that does not drop a cached listing at [`DirOpen::Renew`] (#326): the
+    /// folders it may have cached a listing of, and whether that listing has been made again
+    /// since. At most one entry per folder of the tree.
+    cached_listings: OnceLock<Mutex<HashMap<u64, bool>>>,
 }
 
 /// An open file.
@@ -463,6 +473,7 @@ impl Volume {
                 next_fh: AtomicU64::new(1),
                 uid,
                 gid,
+                cached_listings: OnceLock::new(),
             }),
             engine,
             requests,
@@ -777,6 +788,13 @@ impl Volume {
         }
     }
 
+    /// For a client that keeps a cached listing even when an open tells it to drop it (Linux
+    /// 6.9 to 6.12, #326): a folder whose listing was made again is read past that cache from
+    /// then on.
+    pub fn listings_stay_cached(&self) {
+        let _ = self.shared.cached_listings.set(Mutex::default());
+    }
+
     /// Opens folder `ino`.
     pub fn opendir(&self, ino: u64, reply: impl Reply<DirOpen>) {
         // A folder listed already and never re-read is answered here; one that may be re-read
@@ -787,7 +805,7 @@ impl Volume {
                 _ => Some(false),
             };
             if let Some(keep) = keep {
-                reply.reply(self.shared.opendir(Some(node), keep));
+                reply.reply(self.shared.opendir(ino, Some(node), keep));
                 return;
             }
         }
@@ -796,7 +814,7 @@ impl Volume {
             reply,
             move |sh| {
                 let keep = sh.tree.keep_listing(ino, true).unwrap_or(false);
-                sh.opendir(sh.tree.get(ino), keep)
+                sh.opendir(ino, sh.tree.get(ino), keep)
             },
             |reply, r| {
                 if let Some(reply) = reply {
@@ -1157,9 +1175,29 @@ impl Shared {
     /// Opens directory `ino` (`keep`: from [`Tree::keep_listing`]). The kernel caches every
     /// listing (#205), and keeps it at an open only while it is still the directory's: a
     /// folder that is re-read gets the cache dropped when its listing was made again.
-    fn opendir(&self, node: Option<Arc<Node>>, keep: bool) -> Result<DirOpen, Error> {
+    /// Where the kernel does not drop it ([`Volume::listings_stay_cached`]), the folder is
+    /// read past the cache instead, at this and every later open: the old listing stays there.
+    fn opendir(&self, ino: u64, node: Option<Arc<Node>>, keep: bool) -> Result<DirOpen, Error> {
         match node.as_deref() {
-            Some(Node::Dir(_)) => Ok(DirOpen { keep_cache: keep }),
+            Some(Node::Dir(_)) => {
+                if let Some(cached) = self.cached_listings.get() {
+                    let mut cached = cached.lock().unwrap_or_else(|p| p.into_inner());
+                    match cached.entry(ino) {
+                        hash_map::Entry::Vacant(first) => {
+                            first.insert(false);
+                        }
+                        hash_map::Entry::Occupied(mut old) => {
+                            if !keep {
+                                old.insert(true);
+                            }
+                            if *old.get() {
+                                return Ok(DirOpen::Bypass);
+                            }
+                        }
+                    }
+                }
+                Ok(if keep { DirOpen::Keep } else { DirOpen::Renew })
+            }
             Some(Node::File(_) | Node::Sidecar(_) | Node::Up(_)) => Err(Error::NotDir),
             None => Err(self.not_found()),
         }
