@@ -184,7 +184,7 @@ jobs:
           # build from a plain copy of the context and keep the build in the host user namespace.
           ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
           cp -a . "$ctx/"
-          podman build --userns=host -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
+          podman build --userns=host --cap-add=all -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
           rm -rf "$ctx"
           podman run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
           podman rmi sacdfs-arm64-smoke
