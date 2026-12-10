@@ -57,9 +57,16 @@ jobs:
             echo '[ "$(uname -s)" = Darwin ] || { echo "not a macOS host"; exit 3; }'
             echo 'sw_vers'
             printf 'bash -c %q 2>&1\n' "$TRY_CMD"
+            # `macvm exec` is not shown to return the command's status, so the VM prints it as a marker line.
+            echo 'echo "TRY_RC=$?"'
           } | macvm exec
           HELPER
-          macvm session macos-27 -- bash "$RUNNER_TEMP/mac-run.sh" 2>&1
+          # mac_available is an output that only macvm sets (to false when the Mac does not answer or is busy); the next step reads it.
+          rc=0
+          macvm session macos-27 -- bash "$RUNNER_TEMP/mac-run.sh" 2>&1 | tee "$RUNNER_TEMP/mac.log" || rc=$?
+          [ "$rc" -eq 0 ] || exit "$rc"
+          # The result is the command's own status, carried back by the marker line: no marker, or a marker other than 0, is red.
+          grep -qx 'TRY_RC=0' "$RUNNER_TEMP/mac.log" || { echo "the command did not report TRY_RC=0 on the Mac"; exit 1; }
       - name: Mac unavailable is not a pass
         if: ${{ inputs.os == 'macos' && steps.mac.outputs.mac_available == 'false' }}
         run: |
