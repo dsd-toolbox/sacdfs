@@ -54,6 +54,7 @@ jobs:
     needs: [pin]
     name: tests (full suite, FUSE, nfs feature)
     runs-on: lab-fuse
+    outputs: {kernel: "${{ steps.host.outputs.kernel }}"}
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' tests ') }}
     timeout-minutes: 120
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
@@ -62,6 +63,9 @@ jobs:
         with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: The kernel the mounts are tested on (the verdict names it)
+        id: host
+        run: k=$(uname -r | tr -cd 'A-Za-z0-9._+-'); echo "kernel $k"; echo "kernel=$k" >> "$GITHUB_OUTPUT"
       - name: Full suite with the FUSE tests, as a normal user (the NAS jobs of the plan, "Pull request" level)
         env: {SACDFS_FUSE_TESTS: "1"}
         run: |
@@ -85,6 +89,7 @@ jobs:
     needs: [pin]
     name: helper, capability drop and file handles as root (real binary, real FUSE mount)
     runs-on: lab-fuse
+    outputs: {kernel: "${{ steps.host.outputs.kernel }}"}
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' privileged-real ') }}
     timeout-minutes: 60
     container:
@@ -96,6 +101,9 @@ jobs:
         with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: The kernel the mounts are tested on (the verdict names it)
+        id: host
+        run: k=$(uname -r | tr -cd 'A-Za-z0-9._+-'); echo "kernel $k"; echo "kernel=$k" >> "$GITHUB_OUTPUT"
       - run: id; grep Cap /proc/self/status; mkdir -p ../gate-out
       - run: cargo build --locked
       - name: tests/unmount_helper_real.sh
@@ -116,6 +124,7 @@ jobs:
     needs: [pin]
     name: release recipe build and tests, glibc 2.17
     runs-on: lab-fuse
+    outputs: {kernel: "${{ steps.host.outputs.kernel }}"}
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' glibc217 ') }}
     timeout-minutes: 120
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
@@ -127,6 +136,9 @@ jobs:
         with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: The kernel the mounts are tested on (the verdict names it)
+        id: host
+        run: k=$(uname -r | tr -cd 'A-Za-z0-9._+-'); echo "kernel $k"; echo "kernel=$k" >> "$GITHUB_OUTPUT"
       - name: Build and test, linked against glibc 2.17 (FUSE tests required), as release.yml does
         env: {SACDFS_FUSE_TESTS: "1"}
         run: |
@@ -255,6 +267,7 @@ jobs:
     needs: [pin]
     name: stop checks, 20 held-open + 200 early SIGTERM + 100 outside unmount, as a normal user
     runs-on: lab-fuse
+    outputs: {kernel: "${{ steps.host.outputs.kernel }}"}
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' stop-checks ') }}
     timeout-minutes: 90
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
@@ -263,6 +276,9 @@ jobs:
         with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: The kernel the mounts are tested on (the verdict names it)
+        id: host
+        run: k=$(uname -r | tr -cd 'A-Za-z0-9._+-'); echo "kernel $k"; echo "kernel=$k" >> "$GITHUB_OUTPUT"
       - name: Build the release recipe (glibc 2.17)
         env: {CARGO_PROFILE_RELEASE_STRIP: symbols}
         run: |
@@ -285,6 +301,7 @@ jobs:
     needs: [pin]
     name: stop checks as root with the unmount helper armed (a NAS service's way)
     runs-on: lab-fuse
+    outputs: {kernel: "${{ steps.host.outputs.kernel }}"}
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' stop-checks-root ') }}
     timeout-minutes: 90
     container:
@@ -298,6 +315,9 @@ jobs:
         with: {path: gate, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: The kernel the mounts are tested on (the verdict names it)
+        id: host
+        run: k=$(uname -r | tr -cd 'A-Za-z0-9._+-'); echo "kernel $k"; echo "kernel=$k" >> "$GITHUB_OUTPUT"
       - name: Build the release recipe (glibc 2.17)
         env: {CARGO_PROFILE_RELEASE_STRIP: symbols}
         run: |
@@ -416,6 +436,7 @@ jobs:
       - name: Verdict
         env:
           RESULTS: ${{ needs.tests.result }} ${{ needs.privileged-real.result }} ${{ needs.glibc217.result }} ${{ needs.heap-flat.result }} ${{ needs.memcheck.result }} ${{ needs.soak.result }} ${{ needs.fuzz.result }} ${{ needs.stop-checks.result }} ${{ needs.stop-checks-root.result }} ${{ needs.audio-identity.result }} ${{ needs.perf.result }} ${{ needs.quality.result }}
+          KERNELS: ${{ needs.tests.outputs.kernel }} ${{ needs.privileged-real.outputs.kernel }} ${{ needs.glibc217.outputs.kernel }} ${{ needs.stop-checks.outputs.kernel }} ${{ needs.stop-checks-root.outputs.kernel }}   # FUSE behaves differently per kernel (#326), so the verdict says which ones were tested
           NAMES: tests privileged-real glibc217 heap-flat memcheck soak fuzz stop-checks stop-checks-root audio-identity perf quality
           SHA: ${{ needs.pin.outputs.sha }}
           TOKEN: ${{ secrets.VERDICT_TOKEN }}   # the token of the account `gate-verdict`; the job's own token is not accepted as a verdict
@@ -428,8 +449,9 @@ jobs:
           [ -n "$sha" ] || { echo "no commit was resolved: no verdict"; exit 1; }
           set -- $RESULTS; for n in $NAMES; do r=$1; shift; echo "$n: $r"; [ "$r" = success ] || state=failure; done
           echo "tested commit $sha: $state"
+          kernels=$(printf '%s\n' $KERNELS | sort -u | paste -sd, - | sed 's/,/, /g'); echo "mounts tested on Linux ${kernels:-(not recorded)}"
           code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
-            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
+            -d "{\"state\":\"$state\",\"context\":\"candidate-gate / verdict\",\"description\":\"candidate gate: $state (mounts on Linux ${kernels:-not recorded})\",\"target_url\":\"$RUN_URL\"}" "$API/repos/$REPO/statuses/$sha")
           echo "status post http $code"; head -c 300 /tmp/out; echo
           [ "$code" = 201 ] || { echo "could not record the status"; exit 1; }
           [ "$state" = success ]
