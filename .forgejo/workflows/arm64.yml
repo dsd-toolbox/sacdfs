@@ -174,6 +174,10 @@ jobs:
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Id mapping (diagnostics)
+        run: |
+          cat /proc/self/uid_map /proc/self/gid_map; grep -E '^Cap(Eff|Bnd)' /proc/self/status
+          touch /var/tmp/idprobe; chown 32:32 /var/tmp/idprobe && echo chown-ok || echo chown-failed; rm -f /var/tmp/idprobe
       - name: Build the image, then ask the binary for its version
         run: |
           set -o pipefail
