@@ -468,6 +468,12 @@ fn killed_detaches(d: &Path) {
 
 /// The armed mount went, another took its path, and then the daemon died: the successor stays.
 fn killed_successor(d: &Path) {
+    if best_level() < 3 {
+        // Below level 3 a successor that got the old mount ID and device number cannot be told from the
+        // armed mount (documented), so what the helper does with it is not fixed.
+        println!("  needs level 3 (Linux 6.8+): not run on this kernel");
+        return;
+    }
     let m = d.join("m");
     let (daemon, helper) = fork_daemon(&m, 3);
     assert_eq!(umount(&m, 0), 0);
