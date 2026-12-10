@@ -6,6 +6,8 @@
 # waits until its timeout. The switch is the repository variable LAB_ARM64. Unset or anything but "1": the
 # legs are skipped and the `notice` job says so in its log. Set it to "1" when the runner is registered.
 # To undo: unset the variable.
+# The per-pull-request legs run only for a pull request whose head is in this repository (they run the
+# pull request's code with /dev/fuse and CAP_SYS_ADMIN); a pull request from a fork gets no legs.
 name: arm64
 on:
   push:
@@ -35,7 +37,7 @@ jobs:
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
@@ -79,7 +81,7 @@ jobs:
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
   handles-arm64:
     name: file handles (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
