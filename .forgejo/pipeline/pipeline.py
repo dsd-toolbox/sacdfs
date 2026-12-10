@@ -10,7 +10,7 @@ Config on the base branch: .forgejo/pipeline.json
 {"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict","verdict_account":"gate-verdict",
 "mirror_account":"github-mirror","rc_quiet_minutes":30,"release_owner":true,"public":"<public repo>","changelog":"CHANGELOG.md"}.
 `verdict_account`: the gate verdict counts only when this account posted it (default gate-verdict; not a job's own token).
-`mirror_account`: `github-checks` counts only when this account posted it (default github-mirror).
+`mirror_account`: `github-checks` counts only when this account posted it (default github-mirror; the older key `checks_account` is read when `mirror_account` is absent).
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
@@ -310,24 +310,6 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     return "rc", version
 
 
-def github_state(runs, combined):
-    """runs: GitHub check runs of a commit; combined: its combined legacy status. -> (state, names of the red ones)"""
-    bad, running = [], False
-    for r in runs:
-        if r.get("status") != "completed":
-            running = True
-        elif r.get("conclusion") not in ("success", "neutral", "skipped"):
-            bad.append(r.get("name", "?"))
-    for st in combined.get("statuses", []):
-        if st.get("state") in ("failure", "error"):
-            bad.append(st.get("context", "?"))
-        elif st.get("state") == "pending":
-            running = True
-    if bad:
-        return "red", sorted(set(bad))
-    return ("running" if running or not runs else "ok"), []
-
-
 def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
     """The mirror (venus, with the GitHub App's token) reads GitHub's check runs of the commit it pushed and posts the commit status `github-checks` here
     (the lab's runners share one address and the unauthenticated GitHub limit is 60 an hour for all of it).
@@ -462,12 +444,21 @@ def label_id(api, repo, name):
     return j["id"] if c == 201 else None
 
 
+def issue_prefix(title):
+    """The title start that an older open issue of the same kind shares (it is closed when a new one opens), or None."""
+    if title.startswith("Release preparation:"):
+        return title.split(":")[0] + ":"
+    if title.startswith("GitHub checks red on "):
+        return "GitHub checks red on " + title.split(" ")[4]
+    return None
+
+
 def issue_once(api, repo, title, body, labels):
-    prefix = title.split(":")[0] + ":" if title.startswith("Release preparation:") else ("GitHub checks red on " + title.split(" ")[4]) if title.startswith("GitHub checks red on ") else None
+    prefix = issue_prefix(title)
     for i in api.pages("/repos/%s/issues?state=open&type=issues" % repo):
         if i["title"] == title:
             return
-        if prefix and i["title"].startswith(prefix):      # an older preparation issue for a version that is not the next one any more
+        if prefix and i["title"].startswith(prefix):      # closes an older "Release preparation" issue for another version; a "GitHub checks red" issue is closed only for the same commit
             api.call("PATCH", "/repos/%s/issues/%d" % (repo, i["number"]), {"state": "closed"})
     ids = [x for x in (label_id(api, repo, l) for l in labels) if x]
     api.call("POST", "/repos/%s/issues" % repo, {"title": title, "body": body + FOOT, "labels": ids})
@@ -507,7 +498,7 @@ def cmd_tag(env, major=False):
     changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
     st = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tip))
     verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-    gh = github_from_status(st, cfg.get("mirror_account", MIRROR_ACCOUNT_DEFAULT)) if cfg.get("public") else None
+    gh = github_from_status(st, cfg.get("mirror_account", cfg.get("checks_account", MIRROR_ACCOUNT_DEFAULT))) if cfg.get("public") else None
     quiet = 0 if major else int(cfg.get("rc_quiet_minutes", 0))
     freeze = None
     allowed = RC_BUDGET
