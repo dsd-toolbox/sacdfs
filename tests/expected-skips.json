@@ -30,7 +30,7 @@
       ]
     },
     {
-      "why": "getfattr (package attr) is in GitHub's UBI jobs, but the lab images (lab-fuse, the candidate gate's) lack it until rebuilt with this change's Containerfile. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. Optional because one job name runs in both: the skip is allowed, not required. `tests` and `tests-nfs` run in the lab-fuse image. Once the lab-fuse and candidate-gate images carry attr, remove this entry, so that a skip is a regression again.",
+      "why": "getfattr (package attr) is in GitHub's UBI jobs and in the candidate gate's ci-sacdfs:3 image, but the lab-fuse runner image still lacks it. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. Optional because one job name runs in both: the skip is allowed, not required. Once the lab-fuse image carries attr, remove this entry, so that a skip is a regression again.",
       "reason": "no getfattr: install attr (the getfattr checks did not run)",
       "optional": true,
       "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
