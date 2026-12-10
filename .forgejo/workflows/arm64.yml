@@ -178,13 +178,14 @@ jobs:
         run: |
           set -o pipefail
           export BUILDAH_ISOLATION=chroot
-          alias podman='podman --storage-driver vfs --storage-opt vfs.ignore_chown_errors=true'
-          shopt -s expand_aliases
+          # vfs storage; no ignore_chown_errors: the container is privileged and root, so chown works and
+          # the image keeps the right file owners.
+          pod() { podman --storage-driver vfs "$@"; }
           # buildah puts an overlay over the context; that needs a tmpfs /var/tmp (overlay on overlay fails):
           # build from a plain copy of the context and keep the build in the host user namespace.
           ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
+          trap 'rm -rf "$ctx"' EXIT
           cp -a . "$ctx/"
-          podman build --userns=host --cap-add=all -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
-          rm -rf "$ctx"
-          podman run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
-          podman rmi sacdfs-arm64-smoke
+          pod build --userns=host --cap-add=all -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
+          pod run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
+          pod rmi sacdfs-arm64-smoke
