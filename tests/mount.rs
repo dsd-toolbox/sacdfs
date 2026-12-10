@@ -1574,7 +1574,8 @@ fn new_sidecars_are_listed_in_folders_listed_before_and_not() {
     let listed = |a: &str| names(a).contains(&"new.m3u8".to_owned());
     // Each folder once only, as a scanner looks: the first listing of A3 and A4 must have it.
     let mut seen = [false; 4];
-    while t0.elapsed() < Duration::from_secs(3) && !seen.iter().all(|s| *s) {
+    // Ends as soon as all four are seen; the long limit is for slow runners (valgrind, busy hosts).
+    while t0.elapsed() < Duration::from_secs(30) * common::time_scale() && !seen.iter().all(|s| *s) {
         let _ = std::fs::metadata(&mnt);
         for (i, a) in albums.iter().enumerate() {
             if !seen[i] && (i < 2 || t0.elapsed() > Duration::from_millis(200)) {

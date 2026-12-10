@@ -239,7 +239,7 @@ pub fn is_mounted(mountpoint: &Path) -> bool {
 pub fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
     let start = Instant::now();
     while !cond() {
-        assert!(start.elapsed() < Duration::from_secs(30), "timed out waiting for {what}");
+        assert!(start.elapsed() < Duration::from_secs(30) * time_scale(), "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
