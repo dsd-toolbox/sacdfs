@@ -98,7 +98,11 @@ pub fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()>
 }
 
 /// Calls `read` until `buf` is full: after a short read it goes on behind it, after an interrupted one it asks again.
-fn fill(mut buf: &mut [u8], mut offset: u64, mut read: impl FnMut(&mut [u8], u64) -> io::Result<usize>) -> io::Result<()> {
+fn fill(
+    mut buf: &mut [u8],
+    mut offset: u64,
+    mut read: impl FnMut(&mut [u8], u64) -> io::Result<usize>,
+) -> io::Result<()> {
     while !buf.is_empty() {
         match read(buf, offset) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
@@ -133,7 +137,11 @@ pub fn write_all_at(file: &File, buf: &[u8], offset: u64) -> io::Result<()> {
 }
 
 /// Calls `write` until all of `buf` is written: after a short write it goes on behind it, after an interrupted one it tries again.
-fn drain(mut buf: &[u8], mut offset: u64, mut write: impl FnMut(&[u8], u64) -> io::Result<usize>) -> io::Result<()> {
+fn drain(
+    mut buf: &[u8],
+    mut offset: u64,
+    mut write: impl FnMut(&[u8], u64) -> io::Result<usize>,
+) -> io::Result<()> {
     while !buf.is_empty() {
         match write(buf, offset) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
