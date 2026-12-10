@@ -35,7 +35,7 @@ jobs:
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' || github.head_ref == 'ci/arm64-node' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
@@ -79,7 +79,7 @@ jobs:
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
   handles-arm64:
     name: file handles (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' || github.head_ref == 'ci/arm64-node' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
