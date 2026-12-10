@@ -168,7 +168,7 @@ jobs:
       # The runner does not hand its podman socket to jobs: podman runs inside the job (vfs storage, chroot
       # isolation), which needs /dev/fuse-free storage but a privileged-enough container.
       image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
-      options: --privileged --security-opt apparmor=unconfined
+      options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
     steps:
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
@@ -180,7 +180,7 @@ jobs:
           export BUILDAH_ISOLATION=chroot
           alias podman='podman --storage-driver vfs'
           shopt -s expand_aliases
-          # buildah cannot put its overlay over the checkout (itself on the job container's overlay):
+          # buildah puts an overlay over the context; that needs a tmpfs /var/tmp (overlay on overlay fails):
           # build from a plain copy of the context and keep the build in the host user namespace.
           ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
           cp -a . "$ctx/"
