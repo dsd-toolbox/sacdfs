@@ -406,7 +406,13 @@ fn a_repeated_listing_comes_from_the_kernel_until_the_folder_changes() {
     let reads = mount.requests("READDIR", || {
         names(area);
     });
-    assert_eq!(reads, 0, "the new listing was not kept");
+    // Linux 6.9 to 6.12 would bring the old listing back (#326): there the folder is read each time.
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap();
+    if sacdfs::fuse::keeps_old_listings(&release) {
+        assert!(reads > 0, "the new listing came from a cache that may hold the old one");
+    } else {
+        assert_eq!(reads, 0, "the new listing was not kept");
+    }
     // Art removed: gone at the next listing after the interval.
     std::fs::remove_file(src.join("Album/back.jpg")).unwrap();
     std::thread::sleep(Duration::from_secs(3));

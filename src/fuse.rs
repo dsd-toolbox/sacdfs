@@ -154,10 +154,12 @@ impl Reply<Opened> for ReplyOpen {
 impl Reply<DirOpen> for ReplyOpen {
     fn reply(self, r: Result<DirOpen, vfs::Error>) {
         match r {
-            Ok(DirOpen { keep_cache: true }) => {
+            Ok(DirOpen::Keep) => {
                 self.opened(FileHandle(0), FopenFlags::FOPEN_KEEP_CACHE | FopenFlags::FOPEN_CACHE_DIR)
             }
-            Ok(DirOpen { keep_cache: false }) => self.opened(FileHandle(0), FopenFlags::FOPEN_CACHE_DIR),
+            Ok(DirOpen::Renew) => self.opened(FileHandle(0), FopenFlags::FOPEN_CACHE_DIR),
+            // Neither read from the kernel's cache nor written to it.
+            Ok(DirOpen::Bypass) => self.opened(FileHandle(0), FopenFlags::empty()),
             Err(e) => self.error(errno(e)),
         }
     }
@@ -236,6 +238,15 @@ fn guarded(op: &'static str, work: impl FnOnce()) {
     }
 }
 
+/// Whether the kernel `release` (as `uname -r` prints it) may keep serving a cached listing
+/// after an open without `FOPEN_KEEP_CACHE` (#326). Linux 6.9 stopped dropping it (commit
+/// 7de64d521bf9) and 6.13 does so again (03f275adb8fb). Some 6.12 kernels have the fix too,
+/// others do not (RHEL 10.3), and neither the release nor the FUSE version tells them apart.
+pub fn keeps_old_listings(release: &str) -> bool {
+    let mut parts = release.split(|c: char| !c.is_ascii_digit()).map(str::parse::<u32>);
+    matches!((parts.next(), parts.next()), (Some(Ok(6)), Some(Ok(9..=12))))
+}
+
 /// The filesystem, as fuser sees it.
 #[derive(Debug)]
 pub struct SacdFs {
@@ -254,8 +265,14 @@ impl SacdFs {
         uid: u32,
         gid: u32,
     ) -> io::Result<Self> {
+        let volume = Volume::new(tree, engine, request_threads, uid, gid)?;
+        let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+        if keeps_old_listings(&release) {
+            log::debug!("kernel {}: folders that change are listed past its cache", release.trim());
+            volume.listings_stay_cached();
+        }
         Ok(SacdFs {
-            volume: Volume::new(tree, engine, request_threads, uid, gid)?,
+            volume,
             #[cfg(test)]
             panic_in: Arc::default(),
         })
@@ -462,6 +479,26 @@ mod tests {
 
     use super::*;
     use crate::tree::SourceDir;
+
+    #[test]
+    fn the_kernels_that_keep_old_listings_are_known_by_their_release() {
+        for r in ["6.9.0", "6.10.14-200.fc40.x86_64", "6.12.0-264.14.1.el10_3.x86_64\n", "6.12"] {
+            assert!(keeps_old_listings(r), "{r}");
+        }
+        for r in [
+            "6.8.0-31-generic",
+            "6.13.0",
+            "6.1.0",
+            "5.12.0",
+            "7.3.6-300.fc45.x86_64",
+            "3.4.26",
+            "16.9",
+            "6",
+            "",
+        ] {
+            assert!(!keeps_old_listings(r), "{r}");
+        }
+    }
 
     fn fuse_available() -> bool {
         let ok = Path::new("/dev/fuse").exists()

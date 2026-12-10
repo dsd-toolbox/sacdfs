@@ -1767,6 +1767,13 @@ changes:
   goes to a request thread instead of being answered on fuser's own; a stalled source then times out
   the open instead of the listing that follows it. *Why not the folder's mtime:* the kernel also drops
   its copy when the folder's mtime moves, but an area's does not move when its art does.
+  *Kernels that do not drop it (#326):* Linux 6.9 to 6.12 ignore an open without `FOPEN_KEEP_CACHE` for
+  folders ([fixed in 6.13](https://git.kernel.org/torvalds/c/03f275adb8fb), and in some 6.12 kernels but
+  not in RHEL 10.3's), so a folder listed once never showed a new file. On those releases a folder whose
+  listing was made again is opened without `FOPEN_CACHE_DIR` from then on: the kernel neither reads nor
+  fills its cache, and asks for the listing each time. *Why for good:* the old listing stays in the
+  cache, and an open that kept it would bring it back. *Why by release:* RHEL 10's 6.12 reports a newer
+  FUSE version than the kernel that has the fix, so the version says nothing.
 - **Samba's `STATFS` per folder.** Samba reopens a folder it lists through `/proc/self/fd/N` with
   `openat2(RESOLVE_NO_XDEV)`; the link leads out of `/proc`'s mount, so that always fails with `EXDEV`,
   and before retrying without the flag Samba calls `fstatfs` to see whether the folder is an automount
@@ -1923,7 +1930,7 @@ these requests, by inode number:
 | `open(ino)` | a file handle (a `u64`) |
 | `read(ino, fh, offset, size)` | the bytes, fewer only at the end of the file |
 | `release(fh)` | closes the handle |
-| `opendir(ino)` | whether the cached listing is still the directory's (`keep_cache`) |
+| `opendir(ino)` | whether the cached listing is still the directory's, is to be dropped, or is to be read past |
 | `readdir(ino)` | the listing (`.`, `..` and the entries, borrowed, not copied) |
 | `readdir_plus(ino, offset)` | the entries from `offset`, each with what its `lookup` would answer |
 | `access(ino, write, execute)` | allowed, or read-only, or not executable |
