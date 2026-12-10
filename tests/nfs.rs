@@ -910,3 +910,41 @@ fn every_changing_call_is_refused() {
     drop(s);
     assert_eq!(snapshot(src.path()), before, "the source is unchanged");
 }
+
+/// The MOUNT calls other than MNT "/" (reachable from the network without a mount): a path
+/// that is no export or no folder, a path over MNTPATHLEN, EXPORT, UMNT, UMNTALL, and DUMP,
+/// which the server does not have.
+#[test]
+fn mount_calls_are_answered() {
+    const MNT3ERR_NOENT: u32 = 2;
+    const MNT3ERR_NAMETOOLONG: u32 = 63;
+    const DUMP: u32 = 2;
+    const UMNT: u32 = 3;
+    const UMNTALL: u32 = 4;
+    const EXPORT: u32 = 5;
+    let src = source();
+    let s = serve(src.path());
+    let mut c = Client::new(s.addr);
+    let mount = |c: &mut Client, proc_: u32, args: Xdr| c.call(Cred::Sys(UID), MOUNT, proc_, args);
+
+    let (a, mut r) = mount(&mut c, MNT, Xdr::default().opaque(b"elsewhere"));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), MNT3ERR_NOENT), "no such export");
+    let (a, mut r) = mount(&mut c, MNT, Xdr::default().opaque(b"/no-such-folder"));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), MNT3ERR_NOENT), "no such folder");
+    let (a, mut r) = mount(&mut c, MNT, Xdr::default().opaque(&[b'a'; 1025]));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), MNT3ERR_NAMETOOLONG), "a path over MNTPATHLEN");
+
+    let (a, mut r) = mount(&mut c, EXPORT, Xdr::default());
+    assert_eq!(a, Answer::Accepted(0));
+    assert_eq!(r.u32(), 1, "one export");
+    assert_eq!(r.opaque(), b"/");
+    assert_eq!((r.u32(), r.u32()), (0, 0), "no groups, no next export");
+
+    let (a, mut r) = mount(&mut c, UMNT, Xdr::default().opaque(b"/"));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK));
+    let (a, mut r) = mount(&mut c, UMNTALL, Xdr::default());
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK));
+    let (a, _) = mount(&mut c, DUMP, Xdr::default());
+    assert_eq!(a, Answer::Accepted(3), "DUMP: procedure unavailable");
+    assert_eq!(c.mount().len(), handle::LEN, "the connection still mounts");
+}
