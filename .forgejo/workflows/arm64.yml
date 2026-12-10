@@ -35,7 +35,7 @@ jobs:
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' || github.head_ref == 'ci/arm64-workflow-fixes' }}
+    if: ${{ vars.LAB_ARM64 == '1' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
@@ -79,7 +79,7 @@ jobs:
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
   handles-arm64:
     name: file handles (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' || github.head_ref == 'ci/arm64-workflow-fixes' }}
+    if: ${{ vars.LAB_ARM64 == '1' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
@@ -112,7 +112,7 @@ jobs:
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') || github.head_ref == 'ci/arm64-workflow-fixes' }}
+    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -161,7 +161,7 @@ jobs:
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
-    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') || github.head_ref == 'ci/arm64-workflow-fixes' }}
+    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
     runs-on: lab-arm64
     timeout-minutes: 90
     container:
@@ -188,8 +188,3 @@ jobs:
           rm -rf "$ctx"
           podman run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
           podman rmi sacdfs-arm64-smoke
-      - name: Id mapping (diagnostics)
-        if: ${{ failure() }}
-        run: |
-          cat /proc/self/uid_map /proc/self/gid_map; grep -E '^Cap(Eff|Bnd)' /proc/self/status
-          touch /var/tmp/idprobe; chown 32:32 /var/tmp/idprobe && echo chown-ok || echo chown-failed; rm -f /var/tmp/idprobe
