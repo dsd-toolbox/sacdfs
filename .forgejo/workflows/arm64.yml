@@ -48,16 +48,20 @@ jobs:
     steps:
       - name: Packages
         shell: bash
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Rust and the build user
         shell: bash
         run: |
+          id; echo "HOME=$HOME"; ls -ld /root "$HOME" "$GITHUB_WORKSPACE"; cat /proc/self/uid_map
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
       - run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
         shell: bash
-      - run: ls -l /dev/fuse
+      - name: Kernel and capabilities (diagnostics)
+        shell: bash
+        run: |
+          uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
       - name: Tests (FUSE tests required)
         env:
           SACDFS_FUSE_TESTS: "1"
@@ -66,6 +70,10 @@ jobs:
           cargo test --locked 2>&1 | tee "$HOME/test-output.txt"
       - name: Only the expected tests skipped
         run: python3 -I scripts/check_skips.py --job tests-arm64 "$HOME/test-output.txt"
+      - name: Panic messages (diagnostics)
+        if: ${{ failure() }}
+        shell: bash
+        run: grep -h -A3 'panicked at' "$HOME/test-output.txt" | tail -n 25 || true
 
   # Per pull request: the file handle tests as root. open_by_handle_at and the handle layout are the
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
@@ -78,25 +86,33 @@ jobs:
       image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
       options: --device /dev/fuse --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH --security-opt apparmor=unconfined
     steps:
-      - run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync && dnf clean all
+      - run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Rust
         run: |
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Kernel and capabilities (diagnostics)
+        shell: bash
+        run: |
+          uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
       - name: File handles across a restart (as root)
         run: |
           set -o pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
           SACDFS_FUSE_TESTS=1 SACDFS_EXPORT_TESTS=1 cargo test --locked --test export 2>&1 | tee "$HOME/test-output.txt"
           python3 -I scripts/check_skips.py --job nfs-arm64 "$HOME/test-output.txt"
+      - name: Panic messages (diagnostics)
+        if: ${{ failure() }}
+        shell: bash
+        run: grep -h -A3 'panicked at' "$HOME/test-output.txt" | tail -n 25 || true
 
   # Nightly and on a candidate tag: the suite on other userlands (other glibc, other FUSE and libc
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && github.event_name != 'pull_request' }}
+    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -115,15 +131,19 @@ jobs:
       - name: Packages
         run: |
           if [ "${{ matrix.pm }}" = apt ]; then
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends nodejs git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux
           else
-            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux
+            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux nodejs
           fi
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Rust and the build user
         run: |
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+      - name: Kernel and capabilities (diagnostics)
+        shell: bash
+        run: |
+          uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
       - name: Tests (FUSE tests required)
         env:
           SACDFS_FUSE_TESTS: "1"
@@ -131,20 +151,40 @@ jobs:
           set -o pipefail
           chown -R ci "$GITHUB_WORKSPACE" "$HOME"
           runuser -u ci -- bash --noprofile --norc -eo pipefail -c 'cargo test --locked 2>&1 | tee "$HOME/test-output.txt" && python3 -I scripts/check_skips.py --job tests-arm64 "$HOME/test-output.txt"'
+      - name: Panic messages (diagnostics)
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          grep -h -A3 'panicked at' "$(getent passwd ci | cut -d: -f6)/test-output.txt" | tail -n 25 || true
 
   # Nightly: the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && github.event_name != 'pull_request' }}
+    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
     runs-on: lab-arm64
     timeout-minutes: 90
+    container:
+      # The runner does not hand its podman socket to jobs: podman runs inside the job (vfs storage, chroot
+      # isolation), which needs /dev/fuse-free storage but a privileged-enough container.
+      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
+      options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
     steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Build the image, then ask the binary for its version
         run: |
           set -o pipefail
-          podman build -t sacdfs-arm64-smoke -f Containerfile .
+          export BUILDAH_ISOLATION=chroot
+          alias podman='podman --storage-driver vfs --storage-opt vfs.ignore_chown_errors=true'
+          shopt -s expand_aliases
+          # buildah puts an overlay over the context; that needs a tmpfs /var/tmp (overlay on overlay fails):
+          # build from a plain copy of the context and keep the build in the host user namespace.
+          ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
+          cp -a . "$ctx/"
+          podman build --userns=host --cap-add=all -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
+          rm -rf "$ctx"
           podman run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
           podman rmi sacdfs-arm64-smoke
