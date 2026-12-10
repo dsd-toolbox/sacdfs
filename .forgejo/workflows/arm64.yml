@@ -178,7 +178,7 @@ jobs:
         run: |
           set -o pipefail
           export BUILDAH_ISOLATION=chroot
-          alias podman='podman --storage-driver vfs'
+          alias podman='podman --storage-driver vfs --storage-opt vfs.ignore_chown_errors=true'
           shopt -s expand_aliases
           # buildah puts an overlay over the context; that needs a tmpfs /var/tmp (overlay on overlay fails):
           # build from a plain copy of the context and keep the build in the host user namespace.
