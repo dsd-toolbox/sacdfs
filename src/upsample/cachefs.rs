@@ -93,9 +93,14 @@ pub fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
 }
 
 /// Fills `buf` from `offset`.
-pub fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+pub fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+    fill(buf, offset, |b, at| read_at(file, b, at))
+}
+
+/// Calls `read` until `buf` is full: after a short read it goes on behind it, after an interrupted one it asks again.
+fn fill(mut buf: &mut [u8], mut offset: u64, mut read: impl FnMut(&mut [u8], u64) -> io::Result<usize>) -> io::Result<()> {
     while !buf.is_empty() {
-        match read_at(file, buf, offset) {
+        match read(buf, offset) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
             Ok(n) => {
                 buf = &mut buf[n..];
@@ -109,15 +114,28 @@ pub fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Re
 }
 
 /// Writes all of `buf` at `offset`.
-pub fn write_all_at(file: &File, mut buf: &[u8], mut offset: u64) -> io::Result<()> {
-    while !buf.is_empty() {
+pub fn write_all_at(file: &File, buf: &[u8], offset: u64) -> io::Result<()> {
+    drain(buf, offset, |b, at| {
         #[cfg(unix)]
-        let r = std::os::unix::fs::FileExt::write_at(file, buf, offset);
+        {
+            std::os::unix::fs::FileExt::write_at(file, b, at)
+        }
         #[cfg(windows)]
-        let r = std::os::windows::fs::FileExt::seek_write(file, buf, offset);
+        {
+            std::os::windows::fs::FileExt::seek_write(file, b, at)
+        }
         #[cfg(not(any(unix, windows)))]
-        let r: io::Result<usize> = Err(io::Error::from(io::ErrorKind::Unsupported));
-        match r {
+        {
+            let _ = (file, b, at);
+            Err(io::Error::from(io::ErrorKind::Unsupported))
+        }
+    })
+}
+
+/// Calls `write` until all of `buf` is written: after a short write it goes on behind it, after an interrupted one it tries again.
+fn drain(mut buf: &[u8], mut offset: u64, mut write: impl FnMut(&[u8], u64) -> io::Result<usize>) -> io::Result<()> {
+    while !buf.is_empty() {
+        match write(buf, offset) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
             Ok(n) => {
                 buf = &buf[n..];
@@ -217,6 +235,8 @@ mod imp {
                 unsafe { libc::close(dup) };
                 return Err(e);
             }
+            // SAFETY: a valid DIR*; the copy shares its position with our descriptor, so start over.
+            unsafe { libc::rewinddir(dir) };
             let mut names = Vec::new();
             loop {
                 // SAFETY: a valid DIR*; readdir returns null at the end or on an error.
@@ -568,6 +588,20 @@ mod tests {
     }
 
     #[test]
+    fn every_listing_shows_the_folder_as_it_is_now() {
+        let d = private();
+        let dir = CacheDir::open(&d.path().join("c"), true).unwrap();
+        let (a, b) = (format!("{}.dsf", key('a')), format!("{}.dsf", key('b')));
+        drop(dir.create(&a).unwrap());
+        assert_eq!(dir.list().unwrap().0.len(), 1, "made after the folder was opened");
+        assert_eq!(dir.list().unwrap().0.len(), 1, "listed twice");
+        drop(dir.create(&b).unwrap());
+        assert_eq!(dir.list().unwrap().0.len(), 2);
+        dir.remove(&a).unwrap();
+        assert_eq!(dir.list().unwrap().0.len(), 1);
+    }
+
+    #[test]
     fn free_space_and_sync_work() {
         let d = private();
         let dir = CacheDir::open(&d.path().join("c"), true).unwrap();
@@ -655,5 +689,80 @@ mod win_tests {
             .unwrap();
         assert!(st.status.success(), "{st:?}");
         assert!(CacheDir::open(&link, false).is_err());
+    }
+}
+
+/// The retry loops behind `read_exact_at` and `write_all_at`. A real file rarely gives a short or an interrupted
+/// call, so the tests play the file.
+#[cfg(test)]
+mod loop_tests {
+    use super::*;
+
+    const DATA: &[u8] = b"0123456789";
+
+    #[test]
+    fn a_short_read_goes_on_behind_it_and_an_interrupted_one_is_asked_again() {
+        let mut asked = Vec::new();
+        let mut buf = [0u8; 6];
+        fill(&mut buf, 2, |b, at| {
+            asked.push((at, b.len()));
+            if asked.len() == 2 {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            let n = b.len().min(2);
+            b[..n].copy_from_slice(&DATA[at as usize..at as usize + n]);
+            Ok(n)
+        })
+        .unwrap();
+        assert_eq!(&buf, b"234567");
+        assert_eq!(asked, [(2, 6), (4, 4), (4, 4), (6, 2)]);
+    }
+
+    #[test]
+    fn a_read_error_and_the_end_of_the_file_are_returned_at_once() {
+        for (answer, want) in [
+            (Err(io::ErrorKind::PermissionDenied), io::ErrorKind::PermissionDenied),
+            (Ok(0), io::ErrorKind::UnexpectedEof),
+        ] {
+            let mut calls = 0;
+            let got = fill(&mut [0u8; 4], 0, |_, _| {
+                calls += 1;
+                assert_eq!(calls, 1, "asked again after {want:?}");
+                answer.map_err(io::Error::from)
+            });
+            assert_eq!(got.unwrap_err().kind(), want);
+        }
+    }
+
+    #[test]
+    fn a_short_write_goes_on_behind_it_and_an_interrupted_one_is_tried_again() {
+        let (mut file, mut calls) = ([b'.'; 10], 0);
+        drain(b"abcdef", 3, |b, at| {
+            calls += 1;
+            if calls == 2 {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            let n = b.len().min(2);
+            file[at as usize..at as usize + n].copy_from_slice(&b[..n]);
+            Ok(n)
+        })
+        .unwrap();
+        assert_eq!(&file, b"...abcdef.");
+        assert_eq!(calls, 4);
+    }
+
+    #[test]
+    fn a_write_error_and_a_write_of_nothing_are_returned_at_once() {
+        for (answer, want) in
+            [(Err(io::ErrorKind::StorageFull), io::ErrorKind::StorageFull), (Ok(0), io::ErrorKind::WriteZero)]
+        {
+            let mut calls = 0;
+            let got = drain(b"abcd", 0, |_, _| {
+                calls += 1;
+                assert_eq!(calls, 1, "tried again after {want:?}");
+                answer.map_err(io::Error::from)
+            });
+            assert_eq!(got.unwrap_err().kind(), want);
+        }
     }
 }
