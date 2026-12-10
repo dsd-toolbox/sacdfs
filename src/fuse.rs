@@ -242,7 +242,7 @@ fn guarded(op: &'static str, work: impl FnOnce()) {
 /// after an open without `FOPEN_KEEP_CACHE` (#326). Linux 6.9 stopped dropping it (commit
 /// 7de64d521bf9) and 6.13 does so again (03f275adb8fb). Some 6.12 kernels have the fix too,
 /// others do not (RHEL 10.3), and neither the release nor the FUSE version tells them apart.
-fn keeps_old_listings(release: &str) -> bool {
+pub fn keeps_old_listings(release: &str) -> bool {
     let mut parts = release.split(|c: char| !c.is_ascii_digit()).map(str::parse::<u32>);
     matches!((parts.next(), parts.next()), (Some(Ok(6)), Some(Ok(9..=12))))
 }
