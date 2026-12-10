@@ -1287,6 +1287,7 @@ fn folder_art_in_the_areas_and_changes_without_a_remount() {
     assert!(!mnt.join("Artist/Album/disc/Stereo/back.png").exists());
     let mut open = std::fs::File::open(mnt.join("Artist/Album/folder.jpg")).unwrap();
 
+    common::settle_mtime();
     std::fs::write(album.join("back.png"), b"back").unwrap();
     std::fs::remove_file(album.join("folder.jpg")).unwrap();
     std::fs::create_dir_all(src.join("Artist/Second")).unwrap();
@@ -1567,6 +1568,7 @@ fn new_sidecars_are_listed_in_folders_listed_before_and_not() {
     };
     assert!(names("A1").contains(&"disc".to_owned()));
     assert!(names("A2").contains(&"disc".to_owned()));
+    common::settle_mtime();
     for a in albums {
         std::fs::write(src.join("Artist").join(a).join("new.m3u8"), b"#EXTM3U\n").unwrap();
     }

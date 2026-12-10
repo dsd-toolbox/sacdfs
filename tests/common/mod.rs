@@ -235,7 +235,14 @@ pub fn is_mounted(mountpoint: &Path) -> bool {
     })
 }
 
-/// Waits for `cond`, looking every 20 ms, and fails the test after 30 s with `what`.
+/// Lets the clock of the filesystem under the source pass one tick of its time stamps (up to a
+/// second on some filesystems): the tree notices a change in a folder by its modification time,
+/// so a change made in the same tick as the folder's last scan would never be seen.
+pub fn settle_mtime() {
+    std::thread::sleep(Duration::from_millis(1100));
+}
+
+/// Waits for `cond`, looking every 20 ms, and fails the test after 30 s (times the time scale) with `what`.
 pub fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
     let start = Instant::now();
     while !cond() {
