@@ -35,7 +35,7 @@ jobs:
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' || github.head_ref == 'ci/arm64-workflow-fixes' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
@@ -48,7 +48,7 @@ jobs:
     steps:
       - name: Packages
         shell: bash
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Rust and the build user
@@ -71,14 +71,14 @@ jobs:
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
   handles-arm64:
     name: file handles (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' || github.head_ref == 'ci/arm64-workflow-fixes' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
       image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
       options: --device /dev/fuse --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH --security-opt apparmor=unconfined
     steps:
-      - run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync && dnf clean all
+      - run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Rust
@@ -96,7 +96,7 @@ jobs:
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && github.event_name != 'pull_request' }}
+    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') || github.head_ref == 'ci/arm64-workflow-fixes' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -115,9 +115,9 @@ jobs:
       - name: Packages
         run: |
           if [ "${{ matrix.pm }}" = apt ]; then
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends nodejs git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux
           else
-            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux
+            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux nodejs
           fi
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -136,15 +136,25 @@ jobs:
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && github.event_name != 'pull_request' }}
+    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') || github.head_ref == 'ci/arm64-workflow-fixes' }}
     runs-on: lab-arm64
     timeout-minutes: 90
+    container:
+      # The runner does not hand its podman socket to jobs: podman runs inside the job (vfs storage, chroot
+      # isolation), which needs /dev/fuse-free storage but a privileged-enough container.
+      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
+      options: --cap-add SYS_ADMIN --cap-add MKNOD --security-opt apparmor=unconfined --security-opt seccomp=unconfined --device /dev/fuse
     steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Build the image, then ask the binary for its version
         run: |
           set -o pipefail
+          export BUILDAH_ISOLATION=chroot
+          alias podman='podman --storage-driver vfs'
+          shopt -s expand_aliases
           podman build -t sacdfs-arm64-smoke -f Containerfile .
           podman run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
           podman rmi sacdfs-arm64-smoke
