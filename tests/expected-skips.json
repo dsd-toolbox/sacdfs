@@ -30,6 +30,13 @@
       ]
     },
     {
+      "why": "getfattr (package attr) is in GitHub's UBI jobs and in the candidate gate's ci-sacdfs:3 image, but the lab-fuse runner image still lacks it. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. Optional because one job name runs in both: the skip is allowed, not required. Once the lab-fuse image carries attr, remove this entry, so that a skip is a regression again.",
+      "reason": "no getfattr: install attr (the getfattr checks did not run)",
+      "optional": true,
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": ["probes::probes_are_answered_once"]
+    },
+    {
       "why": "ffprobe (ffmpeg) is in no CI image: its size is not worth one cross-check; check_rf64.py reads the same file and always runs. Only the ffprobe check of the test is skipped. Run on a machine with ffmpeg to cover it.",
       "reason": "no ffprobe: install ffmpeg (the ffprobe check did not run)",
       "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
