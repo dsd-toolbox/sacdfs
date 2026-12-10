@@ -58,7 +58,10 @@ jobs:
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
       - run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
         shell: bash
-      - run: ls -l /dev/fuse
+      - name: Kernel and capabilities (diagnostics)
+        shell: bash
+        run: |
+          uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
       - name: Tests (FUSE tests required)
         env:
           SACDFS_FUSE_TESTS: "1"
@@ -67,6 +70,10 @@ jobs:
           cargo test --locked 2>&1 | tee "$HOME/test-output.txt"
       - name: Only the expected tests skipped
         run: python3 -I scripts/check_skips.py --job tests-arm64 "$HOME/test-output.txt"
+      - name: Panic messages (diagnostics)
+        if: ${{ failure() }}
+        shell: bash
+        run: grep -h -A3 'panicked at' "$HOME/test-output.txt" | tail -n 25 || true
 
   # Per pull request: the file handle tests as root. open_by_handle_at and the handle layout are the
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
@@ -86,12 +93,20 @@ jobs:
         run: |
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Kernel and capabilities (diagnostics)
+        shell: bash
+        run: |
+          uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
       - name: File handles across a restart (as root)
         run: |
           set -o pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
           SACDFS_FUSE_TESTS=1 SACDFS_EXPORT_TESTS=1 cargo test --locked --test export 2>&1 | tee "$HOME/test-output.txt"
           python3 -I scripts/check_skips.py --job nfs-arm64 "$HOME/test-output.txt"
+      - name: Panic messages (diagnostics)
+        if: ${{ failure() }}
+        shell: bash
+        run: grep -h -A3 'panicked at' "$HOME/test-output.txt" | tail -n 25 || true
 
   # Nightly and on a candidate tag: the suite on other userlands (other glibc, other FUSE and libc
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
@@ -125,6 +140,10 @@ jobs:
       - name: Rust and the build user
         run: |
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+      - name: Kernel and capabilities (diagnostics)
+        shell: bash
+        run: |
+          uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
       - name: Tests (FUSE tests required)
         env:
           SACDFS_FUSE_TESTS: "1"
@@ -132,6 +151,11 @@ jobs:
           set -o pipefail
           chown -R ci "$GITHUB_WORKSPACE" "$HOME"
           runuser -u ci -- bash --noprofile --norc -eo pipefail -c 'cargo test --locked 2>&1 | tee "$HOME/test-output.txt" && python3 -I scripts/check_skips.py --job tests-arm64 "$HOME/test-output.txt"'
+      - name: Panic messages (diagnostics)
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          grep -h -A3 'panicked at' "$(getent passwd ci | cut -d: -f6)/test-output.txt" | tail -n 25 || true
 
   # Nightly: the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
   # Needs rootless podman for the lab's test account.
