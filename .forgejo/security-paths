@@ -10,6 +10,8 @@ src/sidecar.rs              # art/scan/playlist files passed through from the so
 src/tags.rs                 # reads user tag files (TOML) that override disc text
 src/lookup/**               # MusicBrainz/AcoustID web answers, read as hostile input; runs fpcalc
 src/nfs/**                  # NFS server: network listener, file handles, RPC/XDR parsing
+src/engine.rs               # the frame caches and their raw buffers (FrameBuf); 13 unsafe
+src/decode_pool.rs          # runs borrowed decode jobs on long-lived threads; 1 unsafe
 src/upsample/**             # "upsampled view" cache on disk; 25 unsafe blocks in cachefs.rs
 # Privilege, mount and permission decisions
 src/privs.rs                # gives up CAP_SYS_ADMIN after mounting; 7 unsafe
