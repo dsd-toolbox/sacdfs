@@ -15,8 +15,9 @@ with a notice (not failed, not queued) until it is. Every
 
 ## The one slot
 
-The board runs one job at a time (6 cores, 7 GiB). So each pull request gets a small set
-(two jobs, an hour at most), and the wide matrix runs nightly and on release candidates.
+The board runs one job at a time (6 cores, 7 GiB). So all legs run
+nightly, on release candidates and by hand, none on a pull request. ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
+The ARM files of a release may come out later than the others, but every release gets them.
 
 ## What is published for aarch64
 
@@ -32,9 +33,9 @@ The board runs one job at a time (6 cores, 7 GiB). So each pull request gets a s
 
 | Leg (workflow `arm64.yml`) | Runs | Release-blocking | Needs | What it proves |
 |---|---|---|---|---|
-| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Every pull request, `main`, `-rc` tags | Yes, once it has run on a candidate: until then the GitHub job blocks | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
+| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Nightly, `-rc` tags, by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
 | `file handles (arm64)`: export tests as root | Skipped in the lab until `LAB_ARM64_ROOT` is `1`; GitHub's `nfs.yml` runs them | Yes (the GitHub job) | The board, `/dev/fuse`, and a runner with real root: the lab's is rootless, where `CAP_DAC_READ_SEARCH` does not reach the kernel's initial user namespace | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
-| `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | Nightly and `-rc` tags | The candidate's run must be green | The board, `/dev/fuse` | Other glibc and FUSE packages than the PR leg; the kernel stays the host's 5.14 |
+| `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | Nightly, `-rc` tags, by hand | No: it blocks the ARM files only | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
 | `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Nightly and `-rc` tags | No (the GitHub share test blocks) | The board, rootless podman for the test account (not working yet: the image build fails in the Containerfile dnf step, "Rpm transaction failed"; this job has not run green and is recorded as not run until a nightly or manual run is green) | The image builds natively on the board |
 
 The `-rc` tag run is read by hand into the candidate's results until the candidate gate reads it.
