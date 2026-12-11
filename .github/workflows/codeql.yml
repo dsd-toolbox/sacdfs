@@ -61,4 +61,5 @@ jobs:
           jq -r '.runs[].results[] | "\(.ruleId): \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine) \(.message.text)"' \
             "$RUNNER_TEMP"/codeql/*.sarif
           echo "CodeQL findings: $n"
-          test "$n" -eq 0
+          # Annotations are public on the mirror: the count only, no rule, path or message.
+          test "$n" -eq 0 || { echo "::error::CodeQL findings: $n"; exit 1; }
