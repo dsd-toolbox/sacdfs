@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The part of the upsampled view that runs the engine (Linux x86_64 only, the engine's platform
+//! The part of the upsampled view that runs the engine (Linux x86_64 and aarch64, the engine's platform
 //! at 0.1.0).
 
 //! **What the engine is given:** only the plain DSF that sacdfs makes itself (`PlainDsf` below, read
