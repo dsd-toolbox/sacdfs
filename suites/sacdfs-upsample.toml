@@ -25,6 +25,9 @@
 # figures include that DSD64 stage: they compare builds on equal input and are not absolute
 # figures of the upsampling step.
 #
+# scripts/quality-upsample.sh PREVIOUS_TAG does the builds and the run in one step (docs/quality/0.10.5.md).
+# Not moved to dsd-measure 0.1.3: its figures differ from 0.1.2 by up to 0.17 dB on the same builds.
+#
 # Level: DSD levels pass through the engine apart from its gain of -6 dB, so `gain_db = 6`
 # brings the output back to dsd-measure's levels; metrics.gain_error_db shows what is left.
 # A build whose engine has another default gain needs that gain here, with the sign changed.
