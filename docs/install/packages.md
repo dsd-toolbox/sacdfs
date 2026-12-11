@@ -6,7 +6,9 @@ Each release has sacdfs as `.rpm` and `.deb` packages, for x86_64 and aarch64, a
 Fedora and RHEL can also get it from a COPR repository that dnf keeps up to date
 ([COPR](#fedora-and-rhel-copr-updates-through-dnf)). A package installs `/usr/bin/sacdfs`, with
 `sacdfs-ctl`, a systemd unit and a settings file, and needs FUSE 3 (package `fuse3`, which the
-package manager installs with it). About 5 minutes.
+package manager installs with it). About 5 minutes. The aarch64 and arm64 packages may follow
+the x86_64 ones of a new release by some time: the release notes say so while they are not on
+the release page yet.
 
 **Tested:** 0.6.5, the packages built by the release workflow: install, verify, upgrade from a 0.6.4 package and removal in containers of UBI 9 and 10, Fedora 44 and 45, Debian 12 and 13 and Ubuntu 22.04 and 24.04 (x86_64 and aarch64), and the service at boot on RHEL 10 and Debian 13 in VMs; 0.7.2, the download, check and install steps on UBI 10 and Debian 13 containers; the COPR steps in containers. 0.10.3, the apt repository as published: the three steps in clean containers of Debian 13 and Ubuntu 24.04 (x86_64), and the key file's fingerprint. Not tested: the COPR packages on aarch64. [Record](../notes/install-tests.md#linux-packages).
 
