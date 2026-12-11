@@ -69,7 +69,11 @@ kill -TERM "$pid"
 check "SIGTERM: mount gone" wait_for unmounted 100
 check "SIGTERM: sacdfs exits" wait_for "dead $pid" 100
 check "SIGTERM: helper gone" wait_for "dead $helper" 50
-check "SIGTERM: log says the helper detached it" grep -q 'detached by the unmount helper' "$log"
+# (The line "detached by the unmount helper" is debug-level and written by the signal thread after the
+# helper answers; it can lose the race with the process exit once the mount is gone, so the signal line,
+# written before, is checked, as in tests/drop_caps_real.sh. That the helper did it: no "cannot unmount" line.)
+check "SIGTERM: log says it is unmounting (signal 15)" grep -q 'signal 15: unmounting' "$log"
+check "SIGTERM: the daemon did not unmount from here" bash -c "! grep -q 'unmounting from here' '$log'"
 
 # 3. crash (#57): SIGKILL of the daemon only
 start
