@@ -948,3 +948,57 @@ fn mount_calls_are_answered() {
     assert_eq!(a, Answer::Accepted(3), "DUMP: procedure unavailable");
     assert_eq!(c.mount().len(), handle::LEN, "the connection still mounts");
 }
+
+/// The calls that only read and need no test of their own elsewhere, from the network: ACCESS
+/// grants no more than reading and looking up, FSINFO and PATHCONF answer, READLINK of a file
+/// is an error, COMMIT (which the server does not have) is "procedure unavailable", and each
+/// of them given a handle that is no file's is an error, with the connection still served.
+#[test]
+fn the_other_read_calls_are_answered() {
+    const ACCESS: u32 = 4;
+    const READLINK: u32 = 5;
+    const FSINFO: u32 = 19;
+    const PATHCONF: u32 = 20;
+    const COMMIT: u32 = 21;
+    const ALL_BITS: u32 = 0x3f;
+    const READ_AND_LOOKUP: u32 = 0x03;
+    const PROC_UNAVAIL: u32 = 3;
+    let src = source();
+    let s = serve(src.path());
+    let mut c = Client::new(s.addr);
+    let root = c.mount();
+    let file = first_track(&mut c, &root, IMAGE);
+
+    let (a, mut r) = c.call(Cred::Sys(UID), NFS, ACCESS, Xdr::default().opaque(&file).u32(ALL_BITS));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK), "ACCESS");
+    r.post_op_attr();
+    assert_eq!(r.u32(), READ_AND_LOOKUP, "ACCESS grants reading and looking up only");
+
+    for (name, proc_) in [("FSINFO", FSINFO), ("PATHCONF", PATHCONF)] {
+        let (a, mut r) = c.call(Cred::Sys(UID), NFS, proc_, Xdr::default().opaque(&root));
+        assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK), "{name}");
+    }
+
+    let (a, mut r) = c.call(Cred::Sys(UID), NFS, READLINK, Xdr::default().opaque(&file));
+    assert_eq!(a, Answer::Accepted(0), "READLINK of a file");
+    assert_ne!(r.u32(), NFS3_OK, "READLINK of a file is an error");
+
+    let (a, _) = c.call(Cred::Sys(UID), NFS, COMMIT, Xdr::default().opaque(&file).u64(0).u32(0));
+    assert_eq!(a, Answer::Accepted(PROC_UNAVAIL), "COMMIT: not supported");
+
+    let nobody = [0u8; handle::LEN];
+    for (name, proc_, args) in [
+        ("ACCESS", ACCESS, Xdr::default().opaque(&nobody).u32(1)),
+        ("FSINFO", FSINFO, Xdr::default().opaque(&nobody)),
+        ("PATHCONF", PATHCONF, Xdr::default().opaque(&nobody)),
+        ("READLINK", READLINK, Xdr::default().opaque(&nobody)),
+        ("FSSTAT", FSSTAT, Xdr::default().opaque(&nobody)),
+        ("READ", READ, Xdr::default().opaque(&nobody).u64(0).u32(16)),
+        ("LOOKUP", LOOKUP, Xdr::default().opaque(&nobody).opaque(b"x")),
+    ] {
+        let (a, mut r) = c.call(Cred::Sys(UID), NFS, proc_, args);
+        assert_eq!(a, Answer::Accepted(0), "{name}");
+        assert_ne!(r.u32(), NFS3_OK, "{name}: a handle that is no file's");
+        assert_eq!(c.getattr(&root).0, NFS3_OK, "{name}: the connection still works");
+    }
+}
