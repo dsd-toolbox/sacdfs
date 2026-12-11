@@ -6,20 +6,18 @@
 # waits until its timeout. The switch is the repository variable LAB_ARM64. Unset or anything but "1": the
 # legs are skipped and the `notice` job says so in its log. Set it to "1" when the runner is registered.
 # To undo: unset the variable.
-# The per-pull-request legs run only for a pull request whose head is in this repository (they run the
-# pull request's code with /dev/fuse and CAP_SYS_ADMIN); a pull request from a fork gets no legs.
+# ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
+# They run nightly, on a candidate tag and by hand (also on a branch, to prove a change to this file).
 name: arm64
 on:
   push:
-    branches: [main]
     tags: ['v*-rc*']
-  pull_request:
   schedule:
     - cron: '47 2 * * *'
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: never
 jobs:
@@ -33,11 +31,11 @@ jobs:
           echo "::notice::The arm64 legs did not run: no lab runner with the labels lab-arm64 and lab-arm64-fuse is registered (repository variable LAB_ARM64 is not 1)."
           echo "arm64 test legs SKIPPED, not failed: see docs/arm64-test-plan.md"
 
-  # Per pull request, and on the candidate tag: the same tests as .github/workflows/ci.yml's tests (arm64),
+  # Nightly, by hand and on the candidate tag: the same tests as .github/workflows/ci.yml's tests (arm64),
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ vars.LAB_ARM64 == '1' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
@@ -77,14 +75,14 @@ jobs:
         shell: bash
         run: grep -h -A3 'panicked at' "$HOME/test-output.txt" | tail -n 25 || true
 
-  # Per pull request: the file handle tests as root. open_by_handle_at and the handle layout are the
+  # The file handle tests as root. open_by_handle_at and the handle layout are the
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
   # Skipped unless LAB_ARM64_ROOT is "1": judy's runner is rootless, and open_by_handle_at needs
   # CAP_DAC_READ_SEARCH in the initial user namespace on its 5.14 kernel, which no rootless container has. Until a runner with
   # real root exists, .github/workflows/nfs.yml runs these tests on GitHub's arm64 runner.
   handles-arm64:
     name: file handles (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && vars.LAB_ARM64_ROOT == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ vars.LAB_ARM64 == '1' && vars.LAB_ARM64_ROOT == '1' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
@@ -117,7 +115,7 @@ jobs:
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
+    if: ${{ vars.LAB_ARM64 == '1' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -166,7 +164,7 @@ jobs:
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
-    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
+    if: ${{ vars.LAB_ARM64 == '1' }}
     runs-on: lab-arm64
     timeout-minutes: 90
     container:
