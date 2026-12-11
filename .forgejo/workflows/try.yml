@@ -3,6 +3,7 @@
 # `forge try REPO REF -- CMD...`. Same label, image, capability handling and checkout style as the
 # `tests` job in ci.yml. It is a scratch check, not a replacement for the CI; it holds no secrets.
 # The command reaches the shell through an environment variable, never through the script text.
+# macOS: `--os macos` runs the command in a throwaway Mac VM (macos-27) through macvm, see the step below.
 # Windows: a command that starts with `windows:` runs on the lab's Windows 11 laptop instead (runner label lab-windows, a host runner:
 # no container, standard user, Rust, MSVC build tools, Git and WinFsp installed), in PowerShell, from the checkout. Example:
 #   forge try REPO REF -- "windows: cargo test --locked -p sacdfs-win"
@@ -38,17 +39,39 @@ jobs:
         if: ${{ !startsWith(inputs.cmd, 'windows:') || inputs.os == 'macos' }}
         run: git log -1 --format='commit %H %s'
       - name: Run the command on macOS
+        id: mac
         if: ${{ inputs.os == 'macos' }}
         env:
           TRY_CMD: ${{ inputs.cmd }}
         run: |
           set -o pipefail
-          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-          uname -a
-          # The job must be on a Mac; a runner that carries the label but is not one must not report green.
-          [ "$(uname -s)" = Darwin ] || { echo "not a macOS host"; exit 3; }
-          sw_vers
-          bash -c "$TRY_CMD" 2>&1
+          # The lab-macos runner is a Linux container; the Mac is reached through `macvm` (throwaway VM, always deleted).
+          # `macvm session` runs the helper below inside a session: it copies the checkout in, then runs the command in the VM.
+          cat > "$RUNNER_TEMP/mac-run.sh" <<'HELPER'
+          set -o pipefail
+          tar --exclude=./.git --exclude=./target -czf - . | macvm put
+          {
+            echo 'set -o pipefail'
+            echo 'export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
+            echo 'uname -a'
+            echo '[ "$(uname -s)" = Darwin ] || { echo "not a macOS host"; exit 3; }'
+            echo 'sw_vers'
+            printf 'bash -c %q 2>&1\n' "$TRY_CMD"
+            # `macvm exec` is not shown to return the command's status, so the VM prints it as a marker line.
+            echo 'echo "TRY_RC=$?"'
+          } | macvm exec
+          HELPER
+          # mac_available is an output that only macvm sets (to false when the Mac does not answer or is busy); the next step reads it.
+          rc=0
+          macvm session macos-27 -- bash "$RUNNER_TEMP/mac-run.sh" 2>&1 | tee "$RUNNER_TEMP/mac.log" || rc=$?
+          [ "$rc" -eq 0 ] || exit "$rc"
+          # The result is the command's own status, carried back by the marker line: no marker, or a marker other than 0, is red.
+          grep -qx 'TRY_RC=0' "$RUNNER_TEMP/mac.log" || { echo "the command did not report TRY_RC=0 on the Mac"; exit 1; }
+      - name: Mac unavailable is not a pass
+        if: ${{ inputs.os == 'macos' && steps.mac.outputs.mac_available == 'false' }}
+        run: |
+          echo "the Mac did not answer or is busy: nothing ran on a Mac"
+          exit 3
       - name: Run the command (FUSE tests enabled)
         if: ${{ inputs.os != 'macos' && !startsWith(inputs.cmd, 'windows:') }}
         env:

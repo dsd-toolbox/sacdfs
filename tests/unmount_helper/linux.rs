@@ -8,6 +8,30 @@ use crate::unmount_helper::{FUSE_TYPE, Refused, UnmountHelper, filter};
 const CAP_SYS_ADMIN_MASK: &str = "0000000000200000";
 /// The proof levels the kernel here (6.8+ for level 3) lets each test run at.
 const LEVELS: [u8; 3] = [3, 2, 1];
+
+/// The best proof level this kernel has: 3 when `statx` knows `STATX_MNT_ID_UNIQUE` (6.8+), else 2.
+/// A test that asks for level 3 on an older kernel (some aarch64 distribution kernels) runs at 2.
+fn best_level() -> u8 {
+    // SAFETY: statx on "/" with a zeroed result of its own size; only the returned mask is read.
+    let mask = unsafe {
+        let mut stx: libc::statx = std::mem::zeroed();
+        let r = libc::syscall(
+            libc::SYS_statx,
+            libc::AT_FDCWD,
+            c"/".as_ptr(),
+            libc::AT_STATX_DONT_SYNC,
+            libc::STATX_MNT_ID_UNIQUE,
+            &raw mut stx,
+        );
+        if r == 0 { stx.stx_mask } else { 0 }
+    };
+    if mask & libc::STATX_MNT_ID_UNIQUE != 0 { 3 } else { 2 }
+}
+
+/// `LEVELS` the kernel can reach, each once (level 3 asked for on an older kernel is level 2).
+fn levels() -> Vec<u8> {
+    LEVELS.iter().copied().filter(|&l| l <= best_level()).collect()
+}
 /// The source name the tests mount tmpfs under (what a daemon's file system name is in production).
 const SRC: &str = "t";
 
@@ -120,6 +144,7 @@ fn refused_of<T: std::fmt::Debug>(r: std::io::Result<T>) -> Refused {
 
 /// A helper for `m` expecting tmpfs, at most at `level`, and the mount made and armed.
 fn armed(d: &Path, level: u8) -> (UnmountHelper, PathBuf) {
+    let level = level.min(best_level());
     let m = d.join("m");
     let mut h =
         UnmountHelper::spawn_for(&m, "tmpfs", SRC, level).unwrap().expect("CAP_SYS_ADMIN in the namespace");
@@ -185,7 +210,7 @@ fn hardened(d: &Path) {
 }
 
 fn unmount_on_command(d: &Path) {
-    for level in LEVELS {
+    for level in levels() {
         let (mut h, m) = armed(d, level);
         assert!(is_mounted(&m));
         let t = Instant::now();
@@ -240,7 +265,7 @@ fn second_arming(d: &Path) {
 /// Another mount on top of the armed one (so a different device number, at every level): refused,
 /// with both identities, nothing unmounted, and the helper ends.
 fn stacked_refused(d: &Path) {
-    for level in LEVELS {
+    for level in levels() {
         let (mut h, m) = armed(d, level);
         let armed_dev = std::fs::metadata(&m).unwrap().dev();
         mount_tmpfs(&m);
@@ -272,7 +297,7 @@ fn table_id(m: &Path) -> u64 {
 /// weaker levels cannot tell the two apart (documented), and the test says so instead of
 /// failing; when it gave another, they must refuse.
 fn recycled_refused(d: &Path) {
-    for level in LEVELS {
+    for level in levels() {
         let (mut h, m) = armed(d, level);
         let id_before = table_id(&m);
         let dev_before = std::fs::metadata(&m).unwrap().dev();
@@ -367,7 +392,7 @@ fn no_pin(d: &Path) {
 
 /// After an unmount from outside, the helper must not touch what is under the path.
 fn external_then_command(d: &Path) {
-    for level in LEVELS {
+    for level in levels() {
         let (mut h, m) = armed(d, level);
         assert_eq!(umount(&m, 0), 0);
         let r = refused_of(h.detach());
@@ -389,6 +414,7 @@ fn in_child(f: impl FnOnce()) -> ! {
 
 /// Forks a "daemon" that arms a helper on a tmpfs mount of `m` and waits; returns its pid and the helper's.
 fn fork_daemon(m: &Path, level: u8) -> (i32, i32) {
+    let level = level.min(best_level());
     let mut pipe = [0; 2];
     // SAFETY: a raw libc call on local values, in a process with a single thread.
     assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
@@ -428,7 +454,7 @@ fn kill_and_reap(pid: i32) {
 /// The daemon dies without a word: the helper sees end of file and detaches ITS mount, with no
 /// wait and no call to the daemon.
 fn killed_detaches(d: &Path) {
-    for level in LEVELS {
+    for level in levels() {
         let m = d.join("m");
         let (daemon, helper) = fork_daemon(&m, level);
         assert!(is_mounted(&m));
@@ -442,6 +468,12 @@ fn killed_detaches(d: &Path) {
 
 /// The armed mount went, another took its path, and then the daemon died: the successor stays.
 fn killed_successor(d: &Path) {
+    if best_level() < 3 {
+        // Below level 3 a successor that got the old mount ID and device number cannot be told from the
+        // armed mount (documented), so what the helper does with it is not fixed.
+        println!("  needs level 3 (Linux 6.8+): not run on this kernel");
+        return;
+    }
     let m = d.join("m");
     let (daemon, helper) = fork_daemon(&m, 3);
     assert_eq!(umount(&m, 0), 0);

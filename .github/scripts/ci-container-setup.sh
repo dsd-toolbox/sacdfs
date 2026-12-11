@@ -37,6 +37,7 @@ getent group "$gid" >/dev/null || groupadd -g "$gid" ci
 useradd -u "$uid" -g "$gid" -M -d "$HOME" -s /bin/bash ci
 mkdir -p "$HOME"
 chown -R ci: "$GITHUB_WORKSPACE" "$HOME"
+chmod u+w "$HOME"  # the UBI 10 arm64 image ships /root as dr-xr-x---
 git config --system --add safe.directory '*'
 
 dir=$(mktemp -d)

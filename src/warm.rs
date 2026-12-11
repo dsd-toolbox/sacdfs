@@ -25,16 +25,23 @@
 //!   warming there. On a machine whose speed is not measured yet the first frames decoded
 //!   measure it, and a fast one stops there.
 //! - **Cool-down while the listed folder keeps changing (#593):** a client that lists a different
-//!   folder every few seconds would keep the CPU decoding heads on an otherwise idle mount. Each
-//!   listing that arms the warming again (another folder, or the same one after it was warmed)
-//!   within [`CHURN_WINDOW`] of the last such listing counts as a repeat; from the third on, the
-//!   folder must have stayed the last listed for [`SETTLE`] plus a wait that starts at
-//!   [`COOL_STEP`], doubles with each repeat and stops at [`COOL_MAX`]. A listing more than
-//!   [`CHURN_WINDOW`] after the last arming starts the count over, so a folder that stays put
+//!   folder every few seconds would keep the CPU decoding heads on an otherwise idle mount. Listings
+//!   that arm the warming again (another folder, or the same one after it was warmed) within
+//!   [`CHURN_WINDOW`] of one another are a run, and the warmings begun in a run are counted: from
+//!   the third on, the folder must have stayed the last listed for [`SETTLE`] plus a wait that
+//!   starts at [`COOL_STEP`], doubles with each warming and stops at [`COOL_MAX`]. A listing more
+//!   than [`CHURN_WINDOW`] after the last arming starts the count over, so a folder that stays put
 //!   (or a client that comes back later) is warmed after [`SETTLE`] as before. *Why a growing
 //!   wait and no setting:* browsing a few albums in turn costs nothing extra, and only a
 //!   client that keeps switching is slowed, to one warming per [`COOL_MAX`] at most; no
-//!   client needs a different figure.
+//!   client needs a different figure. *Why the warmings are counted, not the listings (#456):* the
+//!   player of #456 lists the folder it shows, its sibling and, 1 to 3 s later, the folder again.
+//!   Counted as three listings, every folder it opened waited [`COOL_STEP`] more, and a track
+//!   started within 3 s had nothing warm. A folder left before it settled cost no decoding.
+//! - **The way back (#362):** when the folder listed last turns out fast enough and nothing was
+//!   warmed, the warming goes back to the folder listed before it, if that was listed within
+//!   [`CHURN_WINDOW`] and never warmed, after the cool-down's wait. A later listing of a folder
+//!   being warmed does not stop it.
 //! - **Only on a CPU slower than players' start-up bursts** (`--start-burst`): a fast one decodes
 //!   the heads in the moment the player asks.
 //! - **Only while the mount is idle:** it starts after [`QUIET`] with no read, and stops at the
@@ -68,7 +75,7 @@ pub const SETTLE: Duration = Duration::from_secs(1);
 /// longer; a client that cycles through folders does not.
 pub const CHURN_WINDOW: Duration = Duration::from_secs(30);
 
-/// The extra wait before warming at the third arming in a run, doubled at each later one (#593).
+/// The extra wait before the third warming in a run, doubled at each later one (#593).
 pub const COOL_STEP: Duration = Duration::from_secs(2);
 
 /// The longest extra wait: warming goes on at most once per this and [`SETTLE`] while a client
@@ -114,9 +121,9 @@ impl Cool {
         max: COOL_MAX.as_millis() as u64,
     };
 
-    /// The extra wait at the `repeats`th arming within the window (0 for the first).
-    fn extra(&self, repeats: u32) -> u64 {
-        match repeats {
+    /// The extra wait before a warming that follows `warmed` others in the run.
+    fn extra(&self, warmed: u32) -> u64 {
+        match warmed {
             0..=1 => 0,
             n => self.step.saturating_mul(1u64 << (n - 2).min(32)).min(self.max),
         }
@@ -179,9 +186,13 @@ struct State {
     closed: bool,
     /// The folder of track files listed last.
     listed: Option<Listed>,
-    /// Armings of the listed folder's warming in the run so far, and when the last came (as
-    /// [`Warmer::now_ms`], 0 for none): the cool-down's count (#593).
-    repeats: u32,
+    /// The folder listed before it, if it was never warmed: the way back when the one listed
+    /// last turns out fast enough (#362).
+    before: Option<Listed>,
+    /// Warmings of listed folders begun in the run so far: the cool-down's count (#593).
+    warmed: u32,
+    /// When a listing last armed the warming, as [`Warmer::now_ms`] (0 for none): the run ends
+    /// [`CHURN_WINDOW`] later.
     armed: u64,
 }
 
@@ -320,13 +331,19 @@ impl Warmer {
             // An arming: another folder, or the same one again after it was warmed (the heads
             // warm already cost nothing, but a client may keep doing it, #593).
             let within = st.armed != 0 && now.saturating_sub(st.armed) < self.cool.window;
-            st.repeats = if within { st.repeats.saturating_add(1) } else { 0 };
+            if !within {
+                st.warmed = 0;
+            }
             st.armed = now;
-            if st.repeats > 0 {
-                crate::trace_line!("warm listing again within the window: {} in a run", st.repeats + 1);
+            if st.warmed > 0 {
+                crate::trace_line!(
+                    "warm listing again within the window: {} warmed in the run, {} ms more to wait",
+                    st.warmed,
+                    self.cool.extra(st.warmed)
+                );
             }
         }
-        let extra = self.cool.extra(st.repeats);
+        let extra = self.cool.extra(st.warmed);
         match &mut st.listed {
             // Listed again: warmed again (the heads warm already cost nothing), not stopped.
             Some(l) if same => {
@@ -335,11 +352,40 @@ impl Warmer {
                 l.extra = extra;
             }
             l => {
-                *l = Some(Listed { file: file.clone(), at: now, taken: false, extra });
+                let old = l.replace(Listed { file: file.clone(), at: now, taken: false, extra });
+                // Kept for the way back if it was not warmed (and is not the one listed now).
+                st.before = old.filter(|o| !o.taken && !o.file.beside(file));
                 self.listings.fetch_add(1, Ordering::SeqCst);
             }
         }
         self.run(st);
+    }
+
+    /// The folder listed last was found fast enough and nothing was warmed (#362): go back to
+    /// the folder listed before it, if that was listed within the window and never warmed, and
+    /// no read or listing came since `mark`. It waits what the cool-down asks, not the settle
+    /// again, so the limit of one warming per [`COOL_MAX`] holds.
+    fn go_back(&self, mark: Mark) {
+        let now = self.now_ms();
+        let mut st = self.lock();
+        let st = &mut *st;
+        if self.interrupted(mark) {
+            return;
+        }
+        let Some(b) = st.before.take() else { return };
+        if now.saturating_sub(b.at) >= self.cool.window {
+            return;
+        }
+        let extra = self.cool.extra(st.warmed);
+        crate::trace_line!("warm listed: back to the folder listed before, {extra} ms more to wait");
+        st.listed = Some(Listed {
+            file: b.file,
+            at: now.saturating_sub(self.settle.as_millis() as u64),
+            taken: false,
+            extra,
+        });
+        st.armed = now;
+        self.wake.notify_all();
     }
 
     /// Notes, after `reader` read the file's audio, how far it read as a probe, if it is one.
@@ -429,6 +475,7 @@ impl Warmer {
             return Ready::NotYet(wait);
         }
         l.taken = true;
+        st.warmed = st.warmed.saturating_add(1);
         Ready::Probe(Probe { file: l.file.clone(), reader: 0, extent: LISTED_HEAD, listed: true }, mark())
     }
 
@@ -464,8 +511,9 @@ impl Warmer {
         let mut room = engine.cache().heads_budget();
         let began = Instant::now();
         crate::trace_line!(
-            "warm {who} start: {} files beside, {} bytes of audio each",
+            "warm {who} start: {} {} files beside, {} bytes of audio each",
             order.len() - usize::from(own),
+            kind(file),
             extent
         );
         let threads = engine.threads().max(1) as u32;
@@ -498,7 +546,14 @@ impl Warmer {
                 // measured yet decodes enough frames to measure it, and stops on a fast one.
                 let slow = slow(engine, f);
                 if probe.listed && slow == Some(false) {
-                    crate::trace_line!("warm {who} stopped: a fast machine, after {done} files");
+                    crate::trace_line!(
+                        "warm {who} stopped: fast enough for {} files ({:.1} times real time), after {done} files",
+                        kind(f),
+                        engine.rates().rate(f.format() == Format::Wav, f.layout.channels).unwrap_or(0.0)
+                    );
+                    if done == 0 {
+                        self.go_back(mark);
+                    }
                     return (done, false);
                 }
                 let step = if slow.is_none() { threads.max(crate::engine::RATE_BATCH) } else { threads };
@@ -517,6 +572,12 @@ impl Warmer {
         log::debug!("warm: decoded the heads of {done} files of a folder");
         (done, false)
     }
+}
+
+/// What the decoding speed is measured for, as the trace names it: a machine can be fast enough
+/// for 2-channel files and slow for 6-channel ones.
+fn kind(f: &TrackFile) -> String {
+    format!("{}ch {}", f.layout.channels, if f.format() == Format::Wav { "WAV" } else { "DSF" })
 }
 
 /// Whether `engine` decodes `f`'s frames slower than players' start-up bursts (`--start-burst`);
@@ -633,6 +694,10 @@ mod tests {
         }
 
         /// Whether the thread would take a probe now (and takes it), without waiting.
+        fn before_is_empty(&self) -> bool {
+            self.lock().before.is_none()
+        }
+
         fn take(&self) -> bool {
             matches!(self.ready(&mut self.lock()), Ready::Probe(..))
         }
@@ -800,7 +865,7 @@ mod tests {
         let (_, mark) = w.wait_for_probe(Duration::ZERO).unwrap();
         w.listed(&other);
         assert!(w.interrupted(mark));
-        // The third arming in a run (#593): the settle and the first extra wait.
+        // The third warming in a run (#593): the settle and the first extra wait.
         w.advance(SETTLE_MS + COOL.step);
         let (p, _) = w.wait_for_probe(Duration::ZERO).unwrap();
         assert!(p.file.beside(&other));
@@ -850,8 +915,8 @@ mod tests {
     }
 
     /// A client that lists another folder every 30 ms keeps the warming off for as long as it
-    /// goes on, however long that is (#593); the folder it ends on is warmed after the wait its
-    /// run has built up, and a folder listed after a pause is warmed after the settle alone.
+    /// goes on, however long that is (#593); the folder it ends on is warmed after the wait that
+    /// the run's warmings have built up, and a folder listed after a pause after the settle alone.
     #[test]
     fn a_folder_that_keeps_changing_cools_the_warming_down() {
         let tree = corpus();
@@ -875,12 +940,22 @@ mod tests {
             warmed += usize::from(w.take());
         }
         assert_eq!(warmed, 0, "no warming while the folder keeps changing");
-        // It ends on one folder: the wait is the settle plus the cap, then it warms.
-        w.advance(389);
+        // It ends on one folder: the wait is the settle plus the third warming's, 100 ms.
+        w.advance(89);
         assert!(!w.take(), "not before the wait is out");
         w.advance(1);
-        assert!(w.take(), "after the settle and the cap");
+        assert!(w.take(), "after the settle and the extra wait");
         assert!(!w.take(), "once");
+        // A client that stays just long enough each time waits twice as long for each warming, up
+        // to the cap.
+        for extra in [200, 400, 400] {
+            w.listed(&files[0]);
+            w.listed(&other);
+            w.advance(SETTLE_MS + extra - 1);
+            assert!(!w.take(), "not before {extra} ms more");
+            w.advance(1);
+            assert!(w.take(), "after {extra} ms more");
+        }
         // A pause longer than the window ends the run: the settle alone again.
         w.advance(1000);
         w.listed(&files[0]);
@@ -902,7 +977,7 @@ mod tests {
         w.listed(&files[2]);
         w.advance(SETTLE_MS);
         assert!(w.take(), "listings before the warming are one");
-        // The second arming: the settle alone.
+        // The second warming: the settle alone.
         w.listed(&files[0]);
         w.advance(SETTLE_MS);
         assert!(w.take());
@@ -912,6 +987,113 @@ mod tests {
         assert!(!w.take());
         w.advance(100);
         assert!(w.take());
+    }
+
+    /// The player of #456 lists the folder it shows, its sibling and the folder again 1 to 3 s
+    /// later, each time a folder is opened. The way back is not a client that keeps changing
+    /// the folder: only the sibling was warmed, so the folder shown waits the settle alone.
+    #[test]
+    fn a_look_at_a_sibling_folder_does_not_delay_the_folder_shown() {
+        let tree = corpus();
+        let engine = slow_engine(64 << 20);
+        let files = folder(&tree, 3);
+        let sibling = elsewhere(&tree, &files);
+        let w = driven(&engine, &tree);
+        w.advance(QUIET_MS);
+        w.listed(&files[0]);
+        // Within the settle: the folder shown is not warmed yet.
+        w.advance(SETTLE_MS / 2);
+        w.listed(&sibling);
+        w.advance(SETTLE_MS + 10);
+        assert!(w.take(), "the sibling settled");
+        w.listed(&files[0]);
+        w.advance(SETTLE_MS);
+        // Not `wait_for_probe`: a wait on a clock that stands still would not end.
+        let ready = w.ready(&mut w.lock());
+        let Ready::Probe(p, _) = ready else { panic!("the folder shown waits longer than the settle") };
+        assert!(p.file.beside(&files[0]));
+    }
+
+    /// #362: the player lists the folder shown, its sibling 0.1 s later and the folder again 1.2 s
+    /// later. The sibling is fast enough, so nothing is warmed for it and the warming goes back
+    /// to the folder shown at once, and the later listing neither stops nor restarts it.
+    #[test]
+    fn a_fast_sibling_sends_the_warming_back_to_the_folder_listed_before() {
+        let tree = corpus();
+        let engine = slow_engine(64 << 20);
+        let files = folder(&tree, 3);
+        let channels = files[0].layout.channels;
+        let sibling = tree
+            .all_files()
+            .into_iter()
+            .map(|(_, f)| f)
+            .find(|f| f.layout.channels != channels && f.format() == files[0].format())
+            .expect("a folder of another channel count");
+        engine.rates().set(false, sibling.layout.channels, 1e9);
+        engine.rates().set(true, sibling.layout.channels, 1e9);
+        let w = driven(&engine, &tree);
+        w.advance(QUIET_MS);
+        w.listed(&files[0]);
+        w.advance(SETTLE_MS / 2);
+        w.listed(&sibling);
+        w.advance(SETTLE_MS);
+        let (p, mark) = w.wait_for_probe(Duration::ZERO).expect("the sibling settled");
+        assert!(p.file.beside(&sibling));
+        // Fast enough: nothing warmed, and the way back is armed.
+        assert_eq!(w.warm(&engine, &tree, &p, mark), (0, false));
+        assert!(!cached(&engine, &files[0], 1));
+        // No second settle: the folder shown is ready at once, without a listing of it.
+        let ready = w.ready(&mut w.lock());
+        let Ready::Probe(p, mark) = ready else { panic!("the way back waits") };
+        assert!(p.file.beside(&files[0]));
+        // The player lists it again while it is warmed: neither stopped nor restarted.
+        w.advance(10);
+        w.listed(&files[1]);
+        assert!(!w.interrupted(mark));
+        assert_eq!(w.warm(&engine, &tree, &p, mark), (files.len(), false));
+        for f in &files {
+            assert!(cached(&engine, f, f.head_frames(LISTED_HEAD)), "track {} not warmed", f.number);
+        }
+        // Not again, only the listing re-armed it (as every listing of a warmed folder does).
+        assert!(w.before_is_empty());
+    }
+
+    /// #362: the way back is taken once, only within the window, and the cool-down still counts it.
+    #[test]
+    fn the_way_back_needs_the_folder_listed_within_the_window_and_counts_as_a_warming() {
+        let tree = corpus();
+        let engine = slow_engine(64 << 20);
+        let files = folder(&tree, 3);
+        let channels = files[0].layout.channels;
+        let sibling = tree
+            .all_files()
+            .into_iter()
+            .map(|(_, f)| f)
+            .find(|f| f.layout.channels != channels && f.format() == files[0].format())
+            .expect("a folder of another channel count");
+        engine.rates().set(false, sibling.layout.channels, 1e9);
+        engine.rates().set(true, sibling.layout.channels, 1e9);
+        // Listed too long before: no way back.
+        let w = driven(&engine, &tree);
+        w.advance(QUIET_MS);
+        w.listed(&files[0]);
+        w.advance(COOL.window);
+        w.listed(&sibling);
+        w.advance(SETTLE_MS);
+        let (p, mark) = w.wait_for_probe(Duration::ZERO).unwrap();
+        assert_eq!(w.warm(&engine, &tree, &p, mark), (0, false));
+        assert!(!w.take());
+        // Within it: the way back counts as a warming of the run.
+        w.listed(&files[0]);
+        w.advance(10);
+        w.listed(&sibling);
+        w.advance(SETTLE_MS);
+        let (p, mark) = w.wait_for_probe(Duration::ZERO).unwrap();
+        assert_eq!(w.warm(&engine, &tree, &p, mark), (0, false));
+        assert!(!w.take(), "the second warming of the run waits what the cool-down asks");
+        w.advance(COOL.step);
+        assert!(w.take());
+        assert_eq!(w.lock().warmed, 3);
     }
 
     /// The deadlines here only keep a broken thread from hanging the test; nothing waits on them.
