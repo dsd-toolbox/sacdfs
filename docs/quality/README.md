@@ -38,7 +38,7 @@ are not absolute figures of the upsampling step. A change of 0.1 dB or more betw
 release and the candidate is flagged.
 
 `scripts/quality-upsample.sh PREVIOUS_TAG` builds both examples, runs the suite and prints the
-figures; it runs on a lab runner (`forge try`), not on a small host. [0.10.5](0.10.5.md) carries
+figures; it runs on a dedicated test machine, not on a small host. [0.10.5](0.10.5.md) carries
 the first figures: every release so far (0.10.0 to 0.10.4) has the same engine, dsd-upsample 0.1.0,
 so old and new are equal there. The first release whose `Cargo.lock` names another `dsd-upsample`
 version is measured with it, and its page carries the table. dsd-measure stays at 0.1.2:
