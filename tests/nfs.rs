@@ -12,6 +12,8 @@
 //! - Other clients are answered while one reads its replies slowly.
 //! - While a new connection waits for a place, an idle one is closed to make room; while none
 //!   waits, idle connections stay open.
+//! - Every call that changes something is refused, and the connection and the source stay as
+//!   they were.
 //! - A folder is listed page by page from the cookie of the last entry read, by READDIR and
 //!   READDIRPLUS; a cookie that is no entry's is refused; `.` and `..` are looked up.
 
@@ -51,6 +53,7 @@ const MNT: u32 = 1;
 
 /// nfsstat3 values.
 const NFS3_OK: u32 = 0;
+const NFS3ERR_ROFS: u32 = 30;
 const NFS3ERR_STALE: u32 = 70;
 const NFS3ERR_BADHANDLE: u32 = 10001;
 const NFS3ERR_BAD_COOKIE: u32 = 10003;
@@ -795,4 +798,153 @@ fn a_file_handle_over_64_bytes_is_refused() {
     assert_eq!(c.record(), None);
     let mut c = Client::new(s.addr);
     c.mount();
+}
+
+/// The folder's entries with their bytes, to see that a call did not change the source.
+fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (e.file_name().to_string_lossy().into_owned(), std::fs::read(e.path()).unwrap_or_default())
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// Every call that changes something is refused with a valid handle: the read-only error from
+/// those that test the capability, "procedure unavailable" from those the server does not
+/// have; the connection still answers, and the source is unchanged.
+#[test]
+fn every_changing_call_is_refused() {
+    const SETATTR: u32 = 2;
+    const WRITE: u32 = 7;
+    const CREATE: u32 = 8;
+    const MKDIR: u32 = 9;
+    const SYMLINK: u32 = 10;
+    const MKNOD: u32 = 11;
+    const REMOVE: u32 = 12;
+    const RMDIR: u32 = 13;
+    const RENAME: u32 = 14;
+    const LINK: u32 = 15;
+    const PROC_UNAVAIL: u32 = 3;
+    let src = source();
+    let before = snapshot(src.path());
+    let s = serve(src.path());
+    let mut c = Client::new(s.addr);
+    let root = c.mount();
+    let file = first_track(&mut c, &root, IMAGE);
+    let (_, size) = c.getattr(&file);
+    let (_, bytes) = c.read(&file, 0, 4096);
+
+    let calls: Vec<(&str, u32, Xdr, Option<u32>)> = vec![
+        (
+            "SETATTR",
+            SETATTR,
+            Xdr::default().opaque(&file).u32(0).u32(0).u32(0).u32(0).u32(0).u32(0).u32(0),
+            Some(NFS3ERR_ROFS),
+        ),
+        (
+            "WRITE",
+            WRITE,
+            Xdr::default().opaque(&file).u64(0).u32(4).u32(2).opaque(b"evil"),
+            Some(NFS3ERR_ROFS),
+        ),
+        (
+            "CREATE",
+            CREATE,
+            Xdr::default().opaque(&root).opaque(b"new").u32(0).u32(0).u32(0).u32(0).u32(0).u32(0).u32(0),
+            Some(NFS3ERR_ROFS),
+        ),
+        (
+            "MKDIR",
+            MKDIR,
+            Xdr::default().opaque(&root).opaque(b"dir").u32(0).u32(0).u32(0).u32(0).u32(0).u32(0),
+            Some(NFS3ERR_ROFS),
+        ),
+        (
+            "SYMLINK",
+            SYMLINK,
+            Xdr::default()
+                .opaque(&root)
+                .opaque(b"ln")
+                .u32(0)
+                .u32(0)
+                .u32(0)
+                .u32(0)
+                .u32(0)
+                .u32(0)
+                .opaque(b"/etc/passwd"),
+            Some(NFS3ERR_ROFS),
+        ),
+        (
+            "MKNOD",
+            MKNOD,
+            Xdr::default().opaque(&root).opaque(b"dev").u32(3).u32(0).u32(0).u32(0).u32(0).u32(0).u32(0),
+            None,
+        ),
+        ("REMOVE", REMOVE, Xdr::default().opaque(&root).opaque(IMAGE.as_bytes()), Some(NFS3ERR_ROFS)),
+        ("RMDIR", RMDIR, Xdr::default().opaque(&root).opaque(b"dsd-stereo-mch-2048"), Some(NFS3ERR_ROFS)),
+        (
+            "RENAME",
+            RENAME,
+            Xdr::default().opaque(&root).opaque(IMAGE.as_bytes()).opaque(&root).opaque(b"moved"),
+            Some(NFS3ERR_ROFS),
+        ),
+        ("LINK", LINK, Xdr::default().opaque(&file).opaque(&root).opaque(b"hard"), None),
+    ];
+    for (name, proc_, args, want) in calls {
+        let (a, mut r) = c.call(Cred::Sys(UID), NFS, proc_, args);
+        match want {
+            Some(status) => {
+                assert_eq!(a, Answer::Accepted(0), "{name}");
+                assert_eq!(r.u32(), status, "{name}: the read-only error");
+            }
+            None => assert_eq!(a, Answer::Accepted(PROC_UNAVAIL), "{name}: not supported"),
+        }
+        assert_eq!(c.getattr(&file), (NFS3_OK, size), "{name}: the connection still works");
+    }
+    assert_eq!(c.read(&file, 0, 4096), (NFS3_OK, bytes), "the file reads as before");
+    drop(c);
+    drop(s);
+    assert_eq!(snapshot(src.path()), before, "the source is unchanged");
+}
+
+/// The MOUNT calls other than MNT "/" (reachable from the network without a mount): a path
+/// that is no export or no folder, a path over MNTPATHLEN, EXPORT, UMNT, UMNTALL, and DUMP,
+/// which the server does not have.
+#[test]
+fn mount_calls_are_answered() {
+    const MNT3ERR_NOENT: u32 = 2;
+    const MNT3ERR_NAMETOOLONG: u32 = 63;
+    const DUMP: u32 = 2;
+    const UMNT: u32 = 3;
+    const UMNTALL: u32 = 4;
+    const EXPORT: u32 = 5;
+    let src = source();
+    let s = serve(src.path());
+    let mut c = Client::new(s.addr);
+    let mount = |c: &mut Client, proc_: u32, args: Xdr| c.call(Cred::Sys(UID), MOUNT, proc_, args);
+
+    let (a, mut r) = mount(&mut c, MNT, Xdr::default().opaque(b"elsewhere"));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), MNT3ERR_NOENT), "no such export");
+    let (a, mut r) = mount(&mut c, MNT, Xdr::default().opaque(b"/no-such-folder"));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), MNT3ERR_NOENT), "no such folder");
+    let (a, mut r) = mount(&mut c, MNT, Xdr::default().opaque(&[b'a'; 1025]));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), MNT3ERR_NAMETOOLONG), "a path over MNTPATHLEN");
+
+    let (a, mut r) = mount(&mut c, EXPORT, Xdr::default());
+    assert_eq!(a, Answer::Accepted(0));
+    assert_eq!(r.u32(), 1, "one export");
+    assert_eq!(r.opaque(), b"/");
+    assert_eq!((r.u32(), r.u32()), (0, 0), "no groups, no next export");
+
+    let (a, mut r) = mount(&mut c, UMNT, Xdr::default().opaque(b"/"));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK));
+    let (a, mut r) = mount(&mut c, UMNTALL, Xdr::default());
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK));
+    let (a, _) = mount(&mut c, DUMP, Xdr::default());
+    assert_eq!(a, Answer::Accepted(3), "DUMP: procedure unavailable");
+    assert_eq!(c.mount().len(), handle::LEN, "the connection still mounts");
 }
