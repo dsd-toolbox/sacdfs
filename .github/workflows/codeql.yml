@@ -58,7 +58,7 @@ jobs:
         if: needs.changes.outputs.code != 'false' && (matrix.language == 'rust' && needs.changes.outputs.rust != 'false' || matrix.language == 'actions' && needs.changes.outputs.workflows != 'false')
         run: |
           n=$(jq -s '[.[].runs[].results[]] | length' "$RUNNER_TEMP"/codeql/*.sarif)
-          jq -r '.runs[].results[] | "\(.ruleId): \(.locations[0].physicalLocation.artifactLocation.uri // ""):\(.locations[0].physicalLocation.region.startLine // "") \(.message.text // "")"' \
+          jq -r '.runs[].results[] | "\(.ruleId): \(.locations[0].physicalLocation.artifactLocation.uri // ""):\(.locations[0].physicalLocation.region.startLine // "") \((.message.text // "") | gsub("[\r\n]"; " "))"' \
             "$RUNNER_TEMP"/codeql/*.sarif
           echo "CodeQL findings: $n"
           # Annotations are public on the mirror: the count only, no rule, path or message
