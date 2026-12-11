@@ -3175,6 +3175,8 @@ mod tests {
         assert!(data == whole(&f));
         assert_eq!(engine.traffic().starting.load(Ordering::Relaxed), 0);
         let again = |off: u64| reader.plan_read_ahead(&engine, off, off + 4096, 3, 4);
+        // The read above can take longer than `START_IDLE` on a busy machine, so set the clock here.
+        reader.start.lock().unwrap().planned = Some(std::time::Instant::now());
         assert!(again(HEAD_WINDOW + (256 << 10)).is_none(), "planned a moment ago");
         reader.start.lock().unwrap().planned = Some(std::time::Instant::now() - START_IDLE);
         assert!(again(HEAD_WINDOW + (384 << 10)).is_some_and(|a| a.start), "planned again");
