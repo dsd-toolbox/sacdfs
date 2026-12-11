@@ -15,6 +15,7 @@ dsd-measure --version 2>&1 | head -n 1 || true
 cargo build --locked --release --example dsf_upsample
 mkdir -p target/quality/new target/quality/old
 cp target/release/examples/dsf_upsample target/quality/new/
+git rev-parse -q --verify "$prev^{commit}" >/dev/null || git fetch -q --depth 1 origin "refs/tags/$prev:refs/tags/$prev"
 git worktree add --detach "$work/old" "$prev" >/dev/null 2>&1
 [ -f "$work/old/examples/dsf_upsample.rs" ] || cp examples/dsf_upsample.rs "$work/old/examples/"
 (cd "$work/old" && CARGO_TARGET_DIR=$work/old-target cargo build --locked --release --example dsf_upsample)
