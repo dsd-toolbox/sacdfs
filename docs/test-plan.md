@@ -321,7 +321,7 @@ fail, to show that the check can fail.
 **In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute).** It
 measures with `dhat`, which counts every live byte of the process.
 
-- The test file is pinned by its hash: sha256 `3c39ceaf8a9b83ba77781cd0cc848f3ef54528579502b029961f07d79f4c4fb8`.
+- The test file is pinned by its hash: sha256 `3d201ee05ef55c2b502fe549acabb08fb955d42f6a2ae004788162d385c1a619`.
   A release candidate records the hash of the file it ran; a changed hash is a changed check, to be reviewed
   again (the history of the hash is in [the record](notes/test-results.md#memory-of-the-upsampled-view-measurements)).
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing

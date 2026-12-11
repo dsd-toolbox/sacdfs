@@ -675,6 +675,7 @@ Moved from the plan: the history of the check's file hash, its measurements, and
   The one-cache series also collects epoch garbage before each sample (it frees only deferred memory).
   The baseline thread names (taken before the flat window) now stay in the thread-count failure message; the hash changed again. Read and approved as a changed gate.
   The hash changed again (pull request 137): the exact flat check of the heap series is kept for the `tests` job and the candidate gate; only when `CARGO_LLVM_COV` is set (the coverage run, instrumented and slower) the series may range over a 4096-byte band, far below the 280 KiB that a 4 KiB leak per conversion adds, and the leaking control still has to fail the exact check. The candidate gate does not set that variable, so its check is unchanged. To be read and approved as a changed gate.
+  The hash changed again (`3c39ceaf…` to `3d201ee0…`): the file's `cfg` also builds on Linux aarch64 (#364); nothing else changed. Read and approved as a changed gate.
 
 - *Measured on this gate (the tree of 0.10.0-rc.2), Linux x86-64 only:* quiet host, 10 runs on each of two lab
   hosts (an Intel Core i9-13900H and an AMD Ryzen 9 3950X), 20 of 20 passed; under 60 busy processes (3 times the
