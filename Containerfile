@@ -12,7 +12,7 @@
 # three. sacdfs links only glibc and libgcc_s, which Fedora's newer glibc runs.
 
 # Build stage: UBI 10 and RHEL's Rust (AppStream).
-FROM registry.access.redhat.com/ubi10/ubi:latest@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446 AS build
+FROM registry.access.redhat.com/ubi10/ubi:latest@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07 AS build
 RUN dnf -y --setopt=install_weak_deps=False install cargo gcc && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
