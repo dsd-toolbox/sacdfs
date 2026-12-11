@@ -12,6 +12,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- Slow NAS: when a player looks at the Stereo folder beside a Multichannel one and sacdfs finds the stereo files fast enough, it goes back to the Multichannel folder at once instead of waiting for the player to list it again, so about 1 s more of the album is prepared before a track starts. (#456)
 - Slow NAS: an album is ready to play 2 s sooner after a player opens its folder. Players that also look into the folder beside it (Stereo next to Multichannel) and come back were taken for a client that keeps switching folders, so sacdfs waited longer before it prepared the tracks, and a track started within about 3 s stuttered. The `-vv` log now also says which files the machine is fast enough for (`fast enough for 2ch DSF files`), since it can be fast enough for stereo and too slow for multichannel. (#456)
 - On Linux 6.9 to 6.12 (seen on RHEL 10.3), new and removed files did not show in a folder that had been listed before, until a remount: these kernels keep an old listing when they are told to drop it. sacdfs now has them read a changed folder again. (#326)
 - The NAS files (TrueNAS, Unraid, the compose file) named 0.10.4 but were pinned to the 0.10.3 image. They now pin the 0.10.4 image.
