@@ -295,9 +295,9 @@ dependencies = [
 
 [[package]]
 name = "dsd2pcm"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb31e8aab858c3bc3d15d07332b263cbdfd7b745fb2337d57e90184a8647fc70"
+checksum = "904186099469e17d4e70597bf3d4e87e9446f130eb894be506aaef928353079e"
 
 [[package]]
 name = "either"
@@ -877,7 +877,7 @@ version = "0.10.4"
 dependencies = [
  "clap",
  "dsd-upsample",
- "dsd2pcm 0.2.0",
+ "dsd2pcm 0.2.1",
  "env_logger",
  "fuser",
  "libc",
@@ -919,9 +919,9 @@ dependencies = [
 
 [[package]]
 name = "scarletbook"
-version = "1.3.0"
+version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ab74ac181535b9c2ff5ca450d7ed3413e7ddaacd7f7fcbf22aae22ba73019ff"
+checksum = "c8fbb5471933b7411e5c70145127d540adb10a824cfc96c5bf1650e7adf55b96"
 dependencies = [
  "thiserror",
 ]
@@ -977,9 +977,9 @@ dependencies = [
 
 [[package]]
 name = "serde_spanned"
-version = "1.1.2"
+version = "1.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e7523beb55eece201a2356bee0bbca0d1ab466c14c07703b2e0ee6d42cb0c2c"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
 ]
@@ -1095,9 +1095,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.2.0+spec-1.1.0"
+version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5ffcdf8f50436dbbfd675c1fe1b8e0854f42b7defea8584bdebe1aee900e561"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
  "serde_core",
  "serde_spanned",
@@ -1109,9 +1109,9 @@ dependencies = [
 
 [[package]]
 name = "toml_datetime"
-version = "1.1.2+spec-1.1.0"
+version = "1.1.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b86d767906c6c42421dcba507eb9d203e779497710a47782a224bb871653053"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
 dependencies = [
  "serde_core",
 ]
@@ -1130,9 +1130,9 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
