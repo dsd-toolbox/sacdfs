@@ -2516,7 +2516,7 @@ An opt-in view that shows each image's first stereo area as DSD128 and DSD256 DS
   0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
-  (`cachefs`); only the engine call is Linux x86-64 today. The Windows equivalent of the no-follow,
+  (`cachefs`); only the engine call is Linux x86-64 and aarch64 today. The Windows equivalent of the no-follow,
   handle-relative operations is designed in that module's documentation.
 
 ## PCM conversion
