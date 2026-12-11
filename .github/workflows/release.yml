@@ -67,7 +67,7 @@
 # arm64 image to the version's tag (a manifest list of both) and the arm64 package to the apt
 # repository; "arm-finish" takes the "files follow" line out of the notes. Each step checks
 # its own list of files exactly (.github/scripts/arm-files.sh). When one of those jobs fails,
-# the release stays as it is, job "arm-issue" opens an issue labelled "agent: go", and
+# the release stays as it is, job "arm-issue" opens an issue with the label named by the repository variable RELEASE_ISSUE_LABEL, and
 # "Re-run failed jobs" of the same run does the rest, without a new version; the issue closes
 # itself when the files are out. Releases on GitHub can have assets added after publishing
 # (their "immutable" setting is off; docs/release.md).
@@ -2559,7 +2559,7 @@ jobs:
           ! grep -q 'files follow' new-notes.md
           gh release edit "$TAG" --notes-file new-notes.md
 
-  # The issue that says the aarch64 files are not out: opened (labelled "agent: go") when the
+  # The issue that says the aarch64 files are not out: opened (with the label of the repository variable RELEASE_ISSUE_LABEL) when the
   # main release is out and the aarch64 part did not finish, closed when it did. One issue per
   # release; its text says what to run again.
   arm-issue:
@@ -2577,6 +2577,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       ARM_FINISH: ${{ needs.arm-finish.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # The label that sends the issue to the maintainers; a variable, so that no internal text is published here.
+      ISSUE_LABEL: ${{ vars.RELEASE_ISSUE_LABEL }}
     steps:
       - name: Open or close the issue
         run: |
@@ -2590,7 +2592,11 @@ jobs:
             exit 0
           fi
           [[ -z "$n" ]] || { echo "issue #$n is open already"; exit 0; }
-          gh label create "agent: go" --color 0e8a16 --description "work for the maintenance agent" 2>/dev/null || true
+          label=()
+          if [[ -n "$ISSUE_LABEL" ]]; then
+            gh label create "$ISSUE_LABEL" --color 0e8a16 2>/dev/null || true
+            label=(--label "$ISSUE_LABEL")
+          fi
           {
             echo "$TAG is published for the other platforms. Its Linux aarch64 files (the archive, the .rpm and .deb, the apt repository's arm64 package and the arm64 image) are not on it yet: a job of the aarch64 part of the release run failed or did not run. The release notes say that they follow."
             echo
@@ -2600,7 +2606,7 @@ jobs:
             echo
             echo "This issue closes itself when the files are out."
           } > body.md
-          gh issue create --title "$title" --label "agent: go" --body-file body.md
+          gh issue create --title "$title" "${label[@]}" --body-file body.md
 
   # What a dry run shows of the aarch64 part: the other platforms' summary (job "dry run
   # summary") does not wait for it. With the aarch64 jobs green, this lists the files that the

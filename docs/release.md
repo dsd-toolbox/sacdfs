@@ -141,7 +141,7 @@ out of the notes. `.github/scripts/arm-files.sh` checks the file list of each st
 first release's Linux files (no aarch64 file) and the aarch64 step's six files.
 
 If an aarch64 job fails, the release stays as it is, job `arm-issue` opens an issue
-"Release vX.Y.Z: the Linux aarch64 files are not out yet" labelled `agent: go`, and running the
+"Release vX.Y.Z: the Linux aarch64 files are not out yet" labelled with the repository variable `RELEASE_ISSUE_LABEL` (the maintenance label), and running the
 failed jobs of the release run again ("Re-run failed jobs") does the rest, with no new version.
 The aarch64 artifacts are kept for 30 days. The issue closes itself when the files are out.
 Every step is safe to run again: `release-arm` stops with a notice when the release has the
