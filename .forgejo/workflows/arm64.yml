@@ -79,9 +79,12 @@ jobs:
 
   # Per pull request: the file handle tests as root. open_by_handle_at and the handle layout are the
   # kernel's, not Rust's, so they are the arm64 test the unprivileged job cannot be.
+  # Skipped unless LAB_ARM64_ROOT is "1": judy's runner is rootless, and open_by_handle_at needs
+  # CAP_DAC_READ_SEARCH in the initial user namespace on its 5.14 kernel, which no rootless container has. Until a runner with
+  # real root exists, .github/workflows/nfs.yml runs these tests on GitHub's arm64 runner.
   handles-arm64:
     name: file handles (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ vars.LAB_ARM64 == '1' && vars.LAB_ARM64_ROOT == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
