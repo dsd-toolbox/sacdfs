@@ -6,7 +6,9 @@ Each release has sacdfs as `.rpm` and `.deb` packages, for x86_64 and aarch64, a
 Fedora and RHEL can also get it from a COPR repository that dnf keeps up to date
 ([COPR](#fedora-and-rhel-copr-updates-through-dnf)). A package installs `/usr/bin/sacdfs`, with
 `sacdfs-ctl`, a systemd unit and a settings file, and needs FUSE 3 (package `fuse3`, which the
-package manager installs with it). About 5 minutes. The aarch64 and arm64 packages may follow
+package manager installs with it). About 5 minutes.
+
+The aarch64 and arm64 packages may follow
 the x86_64 ones of a new release by some time: the release notes say so while they are not on
 the release page yet.
 
