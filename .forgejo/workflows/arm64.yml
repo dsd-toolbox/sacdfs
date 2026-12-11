@@ -37,7 +37,7 @@ jobs:
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && github.event_name != 'pull_request' }}
+    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
@@ -117,7 +117,7 @@ jobs:
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || github.head_ref == 'ci/arm64-image-prove') }}
+    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/arm64-image-prove')) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -166,7 +166,7 @@ jobs:
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || github.head_ref == 'ci/arm64-image-prove') }}
+    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/arm64-image-prove')) }}
     runs-on: lab-arm64
     timeout-minutes: 90
     container:
