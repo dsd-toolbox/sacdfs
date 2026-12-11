@@ -77,7 +77,7 @@ API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), 
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
 (`DstDecoder`, `audio::decode_frame`).
 
-- **The pin is scarletbook 1.3.0, from crates.io (`=1.3.0`)**. *Why:* a release ships against the newest scarletbook that
+- **The pin is scarletbook 1.3.2, from crates.io (`=1.3.2`)**. *Why:* a release ships against the newest scarletbook that
   passes the correctness tests, and the pin is then frozen so that the performance measurements
   are of the code that ships. Each move of the pin is a change of its own, tested like a
   release: all 93 DSF files of the real discs byte-identical to the reference extractor's, and
@@ -2516,7 +2516,7 @@ An opt-in view that shows each image's first stereo area as DSD128 and DSD256 DS
   0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
-  (`cachefs`); only the engine call is Linux x86-64 today. The Windows equivalent of the no-follow,
+  (`cachefs`); only the engine call is Linux x86-64 and aarch64 today. The Windows equivalent of the no-follow,
   handle-relative operations is designed in that module's documentation.
 
 ## PCM conversion

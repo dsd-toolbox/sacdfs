@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 180
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest. See .github/scripts/ci-container-setup.sh. FUSE: the device and the right to mount.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     defaults:
       run:

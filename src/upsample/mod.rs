@@ -18,13 +18,13 @@ use std::sync::Arc;
 pub mod cache;
 pub mod cachefs;
 #[cfg(any(
-    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
     target_os = "macos",
     all(windows, target_arch = "x86_64", feature = "win-cachefs")
 ))]
 mod engine;
 #[cfg(any(
-    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
     target_os = "macos",
     all(windows, target_arch = "x86_64", feature = "win-cachefs")
 ))]
@@ -412,7 +412,7 @@ impl Config {
 /// a platform without the engine.
 pub fn setup(cfg: &Config, engine: &Arc<crate::engine::Engine>) -> std::io::Result<Arc<Setup>> {
     #[cfg(any(
-        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
         target_os = "macos",
         all(windows, target_arch = "x86_64", feature = "win-cachefs")
     ))]
@@ -443,7 +443,7 @@ pub fn setup(cfg: &Config, engine: &Arc<crate::engine::Engine>) -> std::io::Resu
         Ok(Arc::new(Setup { mults: cfg.mults.clone(), cache: c }))
     }
     #[cfg(not(any(
-        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
         target_os = "macos",
         all(windows, target_arch = "x86_64", feature = "win-cachefs")
     )))]
@@ -451,7 +451,7 @@ pub fn setup(cfg: &Config, engine: &Arc<crate::engine::Engine>) -> std::io::Resu
         let _ = (cfg, engine);
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
-            "--upsample is only available on Linux x86_64 and macOS in this version",
+            "--upsample is only available on Linux (x86_64 and aarch64) and macOS in this version",
         ))
     }
 }

@@ -19,7 +19,7 @@ WAV files are always 24-bit.
 
 A change to any of these changes the WAV files' bytes and modification times, never the DSF files'.
 
-The converter is the crate `dsd2pcm` (0.2.0); `sacdfs::pcm` maps sacdfs's options to it and feeds
+The converter is the crate `dsd2pcm` (0.2.1); `sacdfs::pcm` maps sacdfs's options to it and feeds
 it the decoded frames. The [targets and results](#targets-and-results) below are those of the `fast`
 filter, which `tests/pcm.rs` asserts in CI; the figures for both filters are in
 [Precise and fast](#precise-and-fast). Throughput is in

@@ -27,7 +27,7 @@ exceptions = [
 
 [bans]
 multiple-versions = "warn"
-# Two dsd2pcm versions are in the binary on purpose: 0.2.0 converts the WAV files; the upsampling
+# Two dsd2pcm versions are in the binary on purpose: 0.2.1 converts the WAV files; the upsampling
 # engine (dsd-upsample =0.1.0) brings 0.1.2, which only src/upsample uses, through
 # `dsd_upsample::dsd2pcm`. Exactly this pair, nothing else is skipped.
 skip = [{ crate = "dsd2pcm@0.1.2", reason = "the upsampling engine's own copy; see Cargo.toml" }]

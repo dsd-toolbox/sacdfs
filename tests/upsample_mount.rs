@@ -12,7 +12,7 @@
 //!
 //! Needs `/dev/fuse` and `fusermount3`, like `tests/mount.rs`: it skips without them (the lab runs it).
 
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;

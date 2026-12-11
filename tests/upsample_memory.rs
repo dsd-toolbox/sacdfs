@@ -18,7 +18,7 @@
 //! [`MAPPED_SLACK_KB`] and [`PEAK_BYTES`]. Needs no FUSE: the view's tree and cache are driven directly.
 //! One test in the file: dhat allows one profiler per process.
 
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
