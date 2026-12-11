@@ -8,6 +8,7 @@ of that release against the previous one.
 - [0.9.0](0.9.0.md): `precise` becomes the default filter
 - [0.10.0](0.10.0.md): converter unchanged; not measured
 - [0.10.1](0.10.1.md): converter unchanged; not measured
+- [0.10.5](0.10.5.md): the upsampled view measured for the first time; both builds equal
 
 The WAV view is measured with [dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.2
 (commit 3eaec2d, pinned in [suites/sacdfs.toml](../../suites/sacdfs.toml)): the same synthetic
@@ -36,10 +37,12 @@ floor and dynamic range) include that DSD64 stage and compare two builds on equa
 are not absolute figures of the upsampling step. A change of 0.1 dB or more between the previous
 release and the candidate is flagged.
 
-Every release so far (0.10.0 to 0.10.4) has the same engine, dsd-upsample 0.1.0, so no page
-compares two engines yet, and no page carries figures of this suite yet: it was added after
-0.10.4. The first release whose `Cargo.lock` names another `dsd-upsample` version is measured
-with it, and its page carries the table.
+`scripts/quality-upsample.sh PREVIOUS_TAG` builds both examples, runs the suite and prints the
+figures; it runs on a lab runner (`forge try`), not on a small host. [0.10.5](0.10.5.md) carries
+the first figures: every release so far (0.10.0 to 0.10.4) has the same engine, dsd-upsample 0.1.0,
+so old and new are equal there. The first release whose `Cargo.lock` names another `dsd-upsample`
+version is measured with it, and its page carries the table. dsd-measure stays at 0.1.2:
+0.1.3 gives figures that differ by up to 0.17 dB (see the 0.10.5 page).
 
 ## When the converter did not change
 
