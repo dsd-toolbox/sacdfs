@@ -60,5 +60,8 @@ jobs:
           n=$(jq -s '[.[].runs[].results[]] | length' "$RUNNER_TEMP"/codeql/*.sarif)
           jq -r '.runs[].results[] | "\(.ruleId): \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine) \(.message.text)"' \
             "$RUNNER_TEMP"/codeql/*.sarif
+          # The same list as annotations: the job log needs a login, annotations do not.
+          jq -r '.runs[].results[] | "::error file=\(.locations[0].physicalLocation.artifactLocation.uri),line=\(.locations[0].physicalLocation.region.startLine)::\(.ruleId) \(.message.text | gsub("\n"; " "))"' \
+            "$RUNNER_TEMP"/codeql/*.sarif
           echo "CodeQL findings: $n"
           test "$n" -eq 0
