@@ -570,7 +570,7 @@ jobs:
             dist/*.tar.gz
             dist/*.sha256
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   # 32-bit x86 (#488), for 32-bit NAS units such as Atom-based ones: a static
   # i686-unknown-linux-musl binary for Pentium 4 and later (SSE2 at most), so it needs no C
