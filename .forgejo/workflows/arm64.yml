@@ -199,5 +199,5 @@ jobs:
            "syscalls": [{"names": ["chown", "fchown", "lchown", "fchownat"], "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
           JSON
           pod build --userns=host --cap-add=all --security-opt seccomp="$ctx.seccomp.json" -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
-          pod run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
+          pod run --rm --network=none --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
           pod rmi sacdfs-arm64-smoke
