@@ -203,7 +203,10 @@ pub(crate) mod tests {
         LINES.lock().unwrap_or_else(|p| p.into_inner()).iter().filter(|l| l.contains(text)).cloned().collect()
     }
 
+    // Not under Miri: the 11 calls must fall inside one 300 ms real-time window, which the interpreter
+    // can outlast, so the test has no stable result there (same as the cap test below, #80).
     #[test]
+    #[cfg_attr(miri, ignore = "real-time window; no stable result under the interpreter")]
     fn one_line_per_key_per_window_and_the_count_left_out() {
         let l = Limiter::new(Duration::from_millis(300), 100);
         assert!(l.failed("a.iso", format_args!("limit-test a.iso: read at 0: EIO")));
