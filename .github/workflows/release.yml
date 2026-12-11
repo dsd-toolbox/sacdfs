@@ -1,10 +1,9 @@
 # The release (#44). On a version tag (v0.1.0, ...; tags are immutable by ruleset): check
 # that the tag matches Cargo.toml and has a CHANGELOG.md section, build and test the Linux
 # binaries and the container image, then publish:
-#   - a GitHub release with the notes from CHANGELOG.md and three Linux binaries (glibc 2.17+,
-#     #244), sacdfs-<version>-x86_64-linux.tar.gz (generic x86-64),
-#     sacdfs-<version>-x86_64-v3-linux.tar.gz (x86-64-v3: AVX2 CPUs) and
-#     sacdfs-<version>-aarch64-linux.tar.gz, each with COPYING,
+#   - a GitHub release with the notes from CHANGELOG.md and two Linux binaries (glibc 2.17+,
+#     #244), sacdfs-<version>-x86_64-linux.tar.gz (generic x86-64) and
+#     sacdfs-<version>-x86_64-v3-linux.tar.gz (x86-64-v3: AVX2 CPUs), each with COPYING,
 #     README.md, CHANGELOG.md, sacdfs-ctl, sacdfs.service, sacdfs.conf.example, install.sh and
 #     nas-compose.yaml, a .sha256 checksum and a build provenance attestation (and the manual
 #     pages, man/sacdfs.1 and man/sacdfs-ctl.8, #581);
@@ -43,18 +42,35 @@
 #     "required", job "windows-sign" builds the setup again from the signed program, signs
 #     sacdfs.msi, the bundle's engine and the bundle, runs the same test on a machine that has
 #     WinFsp, and that signed setup is published instead;
-#   - Linux packages (#460), packed with nfpm from the x86_64 and aarch64 archives' files (the
-#     same binaries, not rebuilt; packaging/): sacdfs-<version>-1.<x86_64|aarch64>.rpm and
-#     sacdfs_<version>-1_<amd64|arm64>.deb, each with a .sha256 and an attestation, after each
+#   - Linux packages (#460), packed with nfpm from the x86_64 archive's files (the same binary,
+#     not rebuilt; packaging/): sacdfs-<version>-1.x86_64.rpm and
+#     sacdfs_<version>-1_amd64.deb (the aarch64 and arm64 ones follow, below), each with a .sha256 and an attestation, after each
 #     passed packaging/test-packages.sh in containers of the distributions they are for (job
 #     "packages-test"); and the source RPM for COPR, sacdfs-<version>-1.src.rpm (the tag's
 #     source, its vendored crates and packaging/sacdfs.spec), after it rebuilt offline on UBI 9,
 #     UBI 10 and Fedora (job "srpm-test");
-#   - the container image, ghcr.io/dsd-toolbox/sacdfs:<version> and :latest, a multi-arch manifest
-#     (amd64 and arm64, #43), attested, after the container share test passed on each very image.
+#   - the container image, ghcr.io/dsd-toolbox/sacdfs:<version> and :latest, the amd64 image
+#     first and then a multi-arch manifest (amd64 and arm64, #43), attested, after the
+#     container share test passed on each very image.
 #   - the crate on crates.io (#155), for final versions only (no hyphen: not 0.4.0-rc.1),
 #     through crates.io trusted publishing (no token stored here). A version already on
 #     crates.io is skipped, so the first one, published by hand, doesn't fail the release.
+#
+# Linux aarch64 may follow the other platforms. The release above is published without any
+# aarch64 file and its notes say that they follow; no job of the main release waits for an
+# aarch64 job (the jobs with the suffix -arm: binaries-arm, packages-arm, packages-test-arm,
+# apt-test-arm, srpm-test-arm, image-arm). Once those pass, job "release-arm" adds, to the
+# same release from the same tagged commit, sacdfs-<version>-aarch64-linux.tar.gz, the
+# aarch64 .rpm and the arm64 .deb with their .sha256 and attestations, and replaces
+# install.sh by the one that has the aarch64 archive's checksum built in (with its .sha256,
+# attestation and its line of SHA256SUMS); "image-publish-arm" and "apt-publish-arm" add the
+# arm64 image to the version's tag (a manifest list of both) and the arm64 package to the apt
+# repository; "arm-finish" takes the "files follow" line out of the notes. Each step checks
+# its own list of files exactly (.github/scripts/arm-files.sh). When one of those jobs fails,
+# the release stays as it is, job "arm-issue" opens an issue with the label named by the repository variable RELEASE_ISSUE_LABEL, and
+# "Re-run failed jobs" of the same run does the rest, without a new version; the issue closes
+# itself when the files are out. Releases on GitHub can have assets added after publishing
+# (their "immutable" setting is off; docs/release.md).
 #
 # Dry run: run by hand (workflow_dispatch), or on a pull request that changes the release's
 # files, it builds and tests everything and publishes nothing. Every job or step that
@@ -96,6 +112,10 @@ on:
         default: ""
       packages_tag:
         description: "Publish only: an existing release's tag (e.g. v0.6.5) to add Linux packages to (empty: dry run)"
+        required: false
+        default: ""
+      arm_fail:
+        description: "Dry run only: \"true\" makes the Linux aarch64 build fail on purpose, to show that the other platforms are complete without the aarch64 files (job \"dry run summary\")"
         required: false
         default: ""
       sign_check:
@@ -242,7 +262,6 @@ jobs:
           # target-cpu is always set on x86_64, never left to a toolchain's default.
           - {name: x86_64, arch: x86_64, runner: ubuntu-latest, rustflags: "-C target-cpu=x86-64"}
           - {name: x86_64-v3, arch: x86_64, runner: ubuntu-latest, rustflags: "-C target-cpu=x86-64-v3"}
-          - {name: aarch64, arch: aarch64, runner: ubuntu-24.04-arm, rustflags: ""}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       NAME: ${{ matrix.name }}
@@ -386,6 +405,172 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
           retention-days: 7
+
+  # Linux aarch64 (it may lag the other platforms, but is
+  # released): the same steps as job "binaries" above, kept in step with it, as a job of its
+  # own so that nothing of the main release waits for it or fails with it. Its archive goes on
+  # the release, once published, through job "release-arm". Its artifact is named armbin-*
+  # (not bin-*): the main release takes bin-* and never an aarch64 file.
+  binaries-arm:
+    name: binary (${{ matrix.name }})
+    needs: preflight
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: aarch64, arch: aarch64, runner: ubuntu-24.04-arm, rustflags: ""}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      NAME: ${{ matrix.name }}
+      TARGET: ${{ matrix.arch }}-unknown-linux-gnu
+      GLIBC_MAX: "2.17"
+      MATRIX_RUSTFLAGS: ${{ matrix.rustflags }}
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      # registry.access.redhat.com/ubi7/ubi, pinned by digest: glibc 2.17 (x86_64 only).
+      UBI7: registry.access.redhat.com/ubi7/ubi@sha256:046e525722f14702c360dc6092324af7c21656e76b0c254b067871f1d4d3df68
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # To show that a failed aarch64 build holds nothing else back: a dry run by hand with
+      # `arm_fail` set stops here. A tag's run never does (the condition).
+      - name: Fail on purpose (dry run with arm_fail only)
+        if: github.ref_type != 'tag' && inputs.arm_fail == 'true'
+        run: |
+          echo "::error::arm_fail is set: this job fails on purpose, to show what the release does without the aarch64 files"
+          exit 1
+      - name: The runner can run an x86-64-v3 build
+        if: matrix.name == 'x86_64-v3'
+        run: |
+          # The v3 binary is published only if it passed its tests on this runner.
+          for f in avx2 bmi1 bmi2 fma movbe; do
+            grep -qw "$f" /proc/cpuinfo || { echo "::error::runner CPU has no $f: the x86-64-v3 build cannot be tested"; exit 1; }
+          done
+      - name: Rust, zig, cargo-zigbuild and fusermount3
+        run: |
+          rustup toolchain install "$RUST_STABLE" --profile minimal --target "$TARGET"
+          rustup default "$RUST_STABLE"
+          .github/scripts/zig-setup.sh
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fuse3
+          ls -l /dev/fuse
+          # The runner's paths are left out of the binary.
+          echo "RUSTFLAGS=$MATRIX_RUSTFLAGS --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/sacdfs" >> "$GITHUB_ENV"
+      - name: Build and test, linked against glibc 2.17 (FUSE tests required)
+        env:
+          SACDFS_FUSE_TESTS: "1"
+        run: |
+          zig version
+          cargo zigbuild --release --locked --bin sacdfs --target "$TARGET.$GLIBC_MAX"
+          cargo-zigbuild test --release --locked --target "$TARGET.$GLIBC_MAX"
+      - name: glibc 2.17 or later, stripped
+        run: |
+          bin="target/$TARGET/release/sacdfs"
+          file "$bin"
+          readelf -d "$bin" | grep NEEDED
+          max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          echo "newest glibc symbol version: $max"
+          if [[ "$(printf '%s\n' "$max" "$GLIBC_MAX" | sort -V | tail -n 1)" != "$GLIBC_MAX" ]]; then
+            echo "::error::the binary needs glibc $max, newer than $GLIBC_MAX"; exit 1
+          fi
+          if readelf -S "$bin" | grep -q '\.symtab'; then
+            echo "::error::the binary is not stripped"; exit 1
+          fi
+      - name: Package
+        run: |
+          pkg="sacdfs-$VERSION-$NAME-linux"
+          mkdir -p "dist/$pkg"
+          install -m 0755 "target/$TARGET/release/sacdfs" "dist/$pkg/sacdfs"
+          install -m 0644 COPYING README.md CHANGELOG.md "dist/$pkg/"
+          # The files for starting and stopping sacdfs on a NAS (#289): the script for systems
+          # without systemd, the systemd unit and the settings file both read.
+          install -m 0755 deploy/sacdfs-ctl "dist/$pkg/"
+          # The manual pages (#581), committed and checked current by CI.
+          mkdir -p "dist/$pkg/man"
+          install -m 0644 man/sacdfs.1 man/sacdfs-ctl.8 "dist/$pkg/man/"
+          install -m 0644 deploy/systemd/sacdfs.service deploy/sacdfs.conf.example "dist/$pkg/"
+          # The installer (#340), stamped with this version, and the Compose file it uses.
+          sed "s/^DEFAULT_VERSION=[^ ]*/DEFAULT_VERSION=$VERSION/" deploy/install.sh > "dist/$pkg/install.sh"
+          chmod 0755 "dist/$pkg/install.sh"
+          # The Compose file names this release's image, or the container route would run whatever
+          # version main's copy names (0.6.2-rc.1 shipped one naming 0.6.1).
+          sed "s#ghcr.io/dsd-toolbox/sacdfs:[^ ]*\$#ghcr.io/dsd-toolbox/sacdfs:$VERSION#" deploy/nas-compose.yaml > "dist/$pkg/nas-compose.yaml"
+          grep -q "image: ghcr.io/dsd-toolbox/sacdfs:$VERSION\$" "dist/$pkg/nas-compose.yaml"
+          chmod 0644 "dist/$pkg/nas-compose.yaml"
+          # install.sh verifies release files beside it against built-in checksums: this
+          # archive's, from the exact files packed. Last before packing, so nothing changes them.
+          sh .github/scripts/stamp-members.sh fill "dist/$pkg/install.sh" "dist/$pkg"
+          # Reproducible: fixed order, owner and times (the commit's), no gzip timestamp.
+          mtime=$(git log -1 --format=%ct)
+          tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
+            -cf - "$pkg" | gzip -n -9 > "dist/$pkg.tar.gz"
+          (cd dist && sha256sum "$pkg.tar.gz" > "$pkg.tar.gz.sha256" && cat "$pkg.tar.gz.sha256")
+          # The finished archive, unpacked: its release files match the checksums in its own
+          # install.sh.
+          sh .github/scripts/stamp-members.sh check "dist/$pkg.tar.gz"
+          echo "PKG=$pkg" >> "$GITHUB_ENV"
+      - name: The packaged binary serves the corpus
+        run: |
+          mkdir -p /tmp/check /tmp/mnt
+          tar -C /tmp/check -xzf "dist/$PKG.tar.gz"
+          bin="/tmp/check/$PKG/sacdfs"
+          "$bin" --version
+          "$bin" tests/corpus/images /tmp/mnt 2> /tmp/serve.log
+          status=0
+          python3 -I deploy/check-share.py tests/corpus/manifest.json /tmp/mnt --min 400 --wav || status=$?
+          .github/scripts/hash-tree.sh /tmp/mnt > /tmp/host.sha256
+          fusermount3 -u /tmp/mnt
+          exit $status
+      - name: The corpus hashed with each PCM filter named (the reference of the i686 build)
+        if: matrix.name == 'x86_64'
+        # The i686 build's default filter is fast and this build's is precise, so the WAV bytes differ by
+        # design: the i686 build is compared with each filter named on both sides, and the default itself
+        # is asserted here (no option = precise on this build).
+        run: |
+          for f in precise fast; do
+            "/tmp/check/$PKG/sacdfs" --pcm-filter "$f" tests/corpus/images /tmp/mnt 2> "/tmp/serve-$f.log"
+            .github/scripts/hash-tree.sh /tmp/mnt > "/tmp/host-$f.sha256"
+            fusermount3 -u /tmp/mnt
+          done
+          wc -l /tmp/host.sha256 /tmp/host-precise.sha256 /tmp/host-fast.sha256
+          cmp /tmp/host.sha256 /tmp/host-precise.sha256
+          if cmp -s /tmp/host-precise.sha256 /tmp/host-fast.sha256; then echo "::error::the two filters gave the same bytes: the comparison would prove nothing"; exit 1; fi
+      - name: The same bytes on glibc 2.17, mounted without fusermount (UBI 7)
+        if: matrix.arch == 'x86_64'
+        run: |
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
+            -v "/tmp/check/$PKG:/d:ro" -v "$PWD/tests/corpus/images:/images:ro" -v "$PWD/.github/scripts:/s:ro" -v /tmp:/out \
+            "$UBI7" bash -euc '
+              rpm -q glibc
+              if command -v fusermount3 || command -v fusermount; then echo "this image has fusermount: the mount below would not show that sacdfs mounts without it"; exit 1; fi
+              /d/sacdfs --version
+              mkdir -p /mnt/s
+              /d/sacdfs /images /mnt/s 2> /out/ubi7.log
+              /s/hash-tree.sh /mnt/s > /out/ubi7.sha256
+              umount /mnt/s'
+          wc -l /tmp/host.sha256 /tmp/ubi7.sha256
+          cmp /tmp/host.sha256 /tmp/ubi7.sha256
+      # The Windows binary is checked against these bytes (job "windows").
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: matrix.name == 'x86_64'
+        with:
+          name: corpus-sha256
+          path: |
+            /tmp/host.sha256
+            /tmp/host-precise.sha256
+            /tmp/host-fast.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: armbin-${{ matrix.name }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30
 
   # 32-bit x86 (#488), for 32-bit NAS units such as Atom-based ones: a static
   # i686-unknown-linux-musl binary for Pentium 4 and later (SSE2 at most), so it needs no C
@@ -1113,9 +1298,11 @@ jobs:
         run: |
           mkdir -p installer
           sh .github/scripts/stamp-installer.sh "$VERSION" dist deploy/install.sh installer/install.sh
-          # All four builds (the installer itself stops on i686, #488), and the release files
-          # of each.
-          for a in x86_64 x86_64-v3 aarch64 i686; do
+          ! grep -q "aarch64-linux" installer/install.sh
+          # The builds of this step (the installer itself stops on i686, #488), and the release
+          # files of each. The aarch64 archive follows (job "release-arm" stamps the installer
+          # again with it).
+          for a in x86_64 x86_64-v3 i686; do
             grep -q "^[0-9a-f]\{64\}  sacdfs-$VERSION-$a-linux\.tar\.gz\$" installer/install.sh
             grep -q "^[0-9a-f]\{64\}  sacdfs-$VERSION-$a-linux/sacdfs\$" installer/install.sh
             grep -q "^[0-9a-f]\{64\}  sacdfs-$VERSION-$a-linux/sacdfs-ctl\$" installer/install.sh
@@ -1169,11 +1356,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Linux packages (#460): the x86_64 and aarch64 archives' files packed as .rpm and .deb with
-  # nfpm (packaging/pack-linux.sh); the binary as built and tested above. On a manual run with
-  # `packages_tag`, the archives are that release's, downloaded and checked against their
-  # checksums and attestations instead. The previous final release's archives are packed the
-  # same way, for the upgrade test.
+  # Linux packages (#460): the x86_64 archive's files packed as .rpm and .deb with nfpm
+  # (packaging/pack-linux.sh); the binary as built and tested above. The aarch64 packages are
+  # job "packages-arm", the same steps. On a manual run with `packages_tag`, the archive is
+  # that release's, downloaded and checked against its checksum and attestation instead. The
+  # previous final release's archive is packed the same way, for the upgrade test.
   packages:
     name: Linux packages (rpm, deb)
     needs: [preflight, binaries]
@@ -1192,6 +1379,7 @@ jobs:
       PREFLIGHT_VERSION: ${{ needs.preflight.outputs.version }}
       PACKAGES_TAG: ${{ inputs.packages_tag }}
       MACOS_RUN: ${{ inputs.macos_run }}
+      ARCH: x86_64
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       NFPM_VERSION: 2.48.0
@@ -1223,22 +1411,16 @@ jobs:
         with:
           name: bin-x86_64
           path: in
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        if: inputs.packages_tag == ''
-        with:
-          name: bin-aarch64
-          path: in
-      # fetch TAG DIR: a release's two archives, checked against SHA256SUMS and their
+      # fetch TAG DIR: a release's archive of this job's architecture, checked against SHA256SUMS and their
       # attestations (made by this workflow, from that tag; for 0.7.2 and earlier by the aclater account's).
       - name: The archives (manual run, the release's) and the previous release's
         run: |
           fetch() {
             local tag=$1 dir=$2 v=${1#v} a
             mkdir -p "$dir"
-            gh release download "$tag" -D "$dir" -p SHA256SUMS \
-              -p "sacdfs-$v-x86_64-linux.tar.gz" -p "sacdfs-$v-aarch64-linux.tar.gz"
+            gh release download "$tag" -D "$dir" -p SHA256SUMS -p "sacdfs-$v-$ARCH-linux.tar.gz"
             (cd "$dir" && sha256sum -c --ignore-missing SHA256SUMS \
-              && [[ $(sha256sum -c --ignore-missing SHA256SUMS | grep -c ': OK$') == 2 ]] && rm SHA256SUMS)
+              && [[ $(sha256sum -c --ignore-missing SHA256SUMS | grep -c ': OK$') == 1 ]] && rm SHA256SUMS)
             # Releases up to 0.7.2 were built and attested while the repository was aclater/sacdfs;
             # GitHub does not move attestations with a repository, so those are looked up by owner
             # and must have been signed by that account's workflow. Later releases: this repository.
@@ -1247,7 +1429,7 @@ jobs:
             else
               where=(--repo "$GH_REPO"); signer=$GH_REPO
             fi
-            for a in x86_64 aarch64; do
+            for a in "$ARCH"; do
               gh attestation verify "$dir/sacdfs-$v-$a-linux.tar.gz" "${where[@]}" \
                 --signer-workflow "$signer/.github/workflows/release.yml" --source-ref "refs/tags/$tag" > /dev/null
               echo "$tag $a: checksum and attestation verified"
@@ -1256,7 +1438,7 @@ jobs:
           if [[ -n "$PACKAGES_TAG" ]]; then
             fetch "$PACKAGES_TAG" in
           else
-            (cd in && sha256sum -c "sacdfs-$VERSION-x86_64-linux.tar.gz.sha256" "sacdfs-$VERSION-aarch64-linux.tar.gz.sha256")
+            (cd in && sha256sum -c "sacdfs-$VERSION-$ARCH-linux.tar.gz.sha256")
           fi
           # The newest final release before this version (0.7.0-rc.1 counts as 0.7.0).
           base=${VERSION%%-*}
@@ -1279,13 +1461,11 @@ jobs:
       - name: Pack
         run: |
           nfpm --version | tail -n 3
-          for a in x86_64 aarch64; do
-            packaging/pack-linux.sh "in/sacdfs-$VERSION-$a-linux.tar.gz" pkg
-            packaging/pack-linux.sh "$(ls prev-in/sacdfs-*-"$a"-linux.tar.gz)" prev
-          done
+          packaging/pack-linux.sh "in/sacdfs-$VERSION-$ARCH-linux.tar.gz" pkg
+          packaging/pack-linux.sh "$(ls prev-in/sacdfs-*-"$ARCH"-linux.tar.gz)" prev
           cd pkg
           ls -l
-          [[ $(ls | wc -l) == 4 ]] || { echo "::error::not four packages"; exit 1; }
+          [[ $(ls | wc -l) == 2 ]] || { echo "::error::not two packages"; exit 1; }
           for f in *; do sha256sum "$f" > "$f.sha256"; cat "$f.sha256"; done
           mkdir ../tarballs && cp ../in/sacdfs-"$VERSION"-*-linux.tar.gz ../tarballs/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -1307,6 +1487,135 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The aarch64 packages: the same steps as job "packages", kept in step with it, for the
+  # aarch64 archive (armbin-aarch64). Its artifacts are named armpkg-* so that the main
+  # release never takes them; job "release-arm" does.
+  packages-arm:
+    name: Linux packages (rpm, deb), aarch64
+    needs: [preflight, binaries-arm]
+    if: >-
+      !cancelled() && (needs.binaries-arm.result == 'success'
+      || (github.event_name == 'workflow_dispatch' && inputs.packages_tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # gh attestation verify of the downloaded archives.
+      attestations: read
+    outputs:
+      version: ${{ steps.inputs.outputs.version }}
+    env:
+      PREFLIGHT_VERSION: ${{ needs.preflight.outputs.version }}
+      PACKAGES_TAG: ${{ inputs.packages_tag }}
+      MACOS_RUN: ${{ inputs.macos_run }}
+      ARCH: aarch64
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NFPM_VERSION: 2.48.0
+      NFPM_SHA256: 6d7f9a28b2f397934403950fcbba83f598b08d02edbe79a0815b3b4897341750
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: This release's version; on a manual run, the release can take packages
+        id: inputs
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          if [[ -n "$PACKAGES_TAG" ]]; then
+            [[ -z "$MACOS_RUN" ]] || fail "packages_tag and macos_run go in separate runs"
+            [[ "$GITHUB_REF" == refs/heads/main ]] || fail "run this from main"
+            [[ "$PACKAGES_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail "packages_tag is not a version tag"
+            assets=$(gh release view "$PACKAGES_TAG" --json assets --jq '.assets[].name')
+            ! grep -qE '\.(rpm|deb)$' <<< "$assets" || fail "the release already has packages"
+            grep -qx SHA256SUMS <<< "$assets" || fail "the release has no SHA256SUMS"
+            version=${PACKAGES_TAG#v}
+          else
+            version=$PREFLIGHT_VERSION
+          fi
+          [[ -n "$version" ]] || fail "no version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: inputs.packages_tag == ''
+        with:
+          name: armbin-aarch64
+          path: in
+      # fetch TAG DIR: a release's archive of this job's architecture, checked against SHA256SUMS and their
+      # attestations (made by this workflow, from that tag; for 0.7.2 and earlier by the aclater account's).
+      - name: The archives (manual run, the release's) and the previous release's
+        run: |
+          fetch() {
+            local tag=$1 dir=$2 v=${1#v} a
+            mkdir -p "$dir"
+            gh release download "$tag" -D "$dir" -p SHA256SUMS -p "sacdfs-$v-$ARCH-linux.tar.gz"
+            (cd "$dir" && sha256sum -c --ignore-missing SHA256SUMS \
+              && [[ $(sha256sum -c --ignore-missing SHA256SUMS | grep -c ': OK$') == 1 ]] && rm SHA256SUMS)
+            # Releases up to 0.7.2 were built and attested while the repository was aclater/sacdfs;
+            # GitHub does not move attestations with a repository, so those are looked up by owner
+            # and must have been signed by that account's workflow. Later releases: this repository.
+            if [[ $(printf '%s\n' "${v%%-*}" 0.7.2 | sort -V | head -n 1) == "${v%%-*}" ]]; then
+              where=(--owner aclater); signer=aclater/sacdfs
+            else
+              where=(--repo "$GH_REPO"); signer=$GH_REPO
+            fi
+            for a in "$ARCH"; do
+              gh attestation verify "$dir/sacdfs-$v-$a-linux.tar.gz" "${where[@]}" \
+                --signer-workflow "$signer/.github/workflows/release.yml" --source-ref "refs/tags/$tag" > /dev/null
+              echo "$tag $a: checksum and attestation verified"
+            done
+          }
+          if [[ -n "$PACKAGES_TAG" ]]; then
+            fetch "$PACKAGES_TAG" in
+          else
+            (cd in && sha256sum -c "sacdfs-$VERSION-$ARCH-linux.tar.gz.sha256")
+          fi
+          # The newest final release before this version (0.7.0-rc.1 counts as 0.7.0).
+          base=${VERSION%%-*}
+          prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' \
+            | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' \
+            | while read -r v; do
+                [[ "$v" != "$base" && $(printf '%s\n' "$v" "$base" | sort -V | head -n 1) == "$v" ]] && echo "$v"
+              done | sort -V | tail -n 1)
+          [[ -n "$prev" ]] || { echo "::error::no earlier release"; exit 1; }
+          echo "previous release: $prev"
+          fetch "v$prev" prev-in
+      - name: nfpm ${{ env.NFPM_VERSION }} (checked against its SHA-256)
+        run: |
+          curl -sSfL --proto =https --tlsv1.2 -o "$RUNNER_TEMP/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/nfpm"
+          tar -C "$RUNNER_TEMP/nfpm" -xzf "$RUNNER_TEMP/nfpm.tar.gz" nfpm
+          echo "$RUNNER_TEMP/nfpm" >> "$GITHUB_PATH"
+      - name: Pack
+        run: |
+          nfpm --version | tail -n 3
+          packaging/pack-linux.sh "in/sacdfs-$VERSION-$ARCH-linux.tar.gz" pkg
+          packaging/pack-linux.sh "$(ls prev-in/sacdfs-*-"$ARCH"-linux.tar.gz)" prev
+          cd pkg
+          ls -l
+          [[ $(ls | wc -l) == 2 ]] || { echo "::error::not two packages"; exit 1; }
+          for f in *; do sha256sum "$f" > "$f.sha256"; cat "$f.sha256"; done
+          mkdir ../tarballs && cp ../in/sacdfs-"$VERSION"-*-linux.tar.gz ../tarballs/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: armpkg-linux
+          path: pkg/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: armpkg-prev
+          path: prev/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: armpkg-tarballs
+          path: tarballs/
+          if-no-files-found: error
+          retention-days: 30
+
   # Each package in a container of each distribution it is for, on its own processor
   # (packaging/test-packages.sh): install, package verify, systemd-analyze verify, the same
   # binary and the same mounted files as the archive's, sacdfs-ctl with the package's settings,
@@ -1321,7 +1630,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
+        arch: [x86_64]
         distro:
           - {name: UBI 9, fmt: rpm, image: "registry.access.redhat.com/ubi9/ubi@sha256:1e9f0ed9fceafb40878bc1705ff124aa150e3fed873f18c42cdc2dded319e0a8"}
           - {name: UBI 10, fmt: rpm, image: "registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07"}
@@ -1357,6 +1666,53 @@ jobs:
             -v "$PWD:/src:ro" -v "$RUNNER_TEMP/pk:/pk:ro" -v "$RUNNER_TEMP/tar/sacdfs-$VERSION-$ARCH-linux:/tar:ro" \
             "$IMAGE" bash /src/packaging/test-packages.sh /pk /tar /src/tests/corpus/images
 
+  # packages-test on aarch64: the same steps as job "packages-test", kept in step with it, on the aarch64
+  # packages (job "packages-arm"), so that an aarch64 failure holds nothing else back.
+  packages-test-arm:
+    name: package test (${{ matrix.distro.name }}, ${{ matrix.arch }})
+    needs: packages-arm
+    if: ${{ !cancelled() && needs.packages-arm.result == 'success' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64]
+        distro:
+          - {name: UBI 9, fmt: rpm, image: "registry.access.redhat.com/ubi9/ubi@sha256:1e9f0ed9fceafb40878bc1705ff124aa150e3fed873f18c42cdc2dded319e0a8"}
+          - {name: UBI 10, fmt: rpm, image: "registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446"}
+          - {name: Fedora 44, fmt: rpm, image: "registry.fedoraproject.org/fedora@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26"}
+          - {name: Fedora 45, fmt: rpm, image: "registry.fedoraproject.org/fedora@sha256:8430348a73c5a0e607b5de2cf9dd4741d9aa0891bbce3108588298102015f8c6"}
+          - {name: Debian 12, fmt: deb, image: "docker.io/library/debian@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8"}
+          - {name: Debian 13, fmt: deb, image: "docker.io/library/debian@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"}
+          - {name: Ubuntu 22.04, fmt: deb, image: "docker.io/library/ubuntu@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde"}
+          - {name: Ubuntu 24.04, fmt: deb, image: "docker.io/library/ubuntu@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8"}
+    env:
+      VERSION: ${{ needs.packages-arm.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      FMT: ${{ matrix.distro.fmt }}
+      IMAGE: ${{ matrix.distro.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: armpkg-*
+          path: ${{ runner.temp }}/a
+      - name: packaging/test-packages.sh in the container
+        run: |
+          a=$RUNNER_TEMP/a
+          [[ $ARCH == x86_64 ]] && deb=amd64 || deb=arm64
+          [[ $FMT == rpm ]] && glob="sacdfs-*.$ARCH.rpm" || glob="sacdfs_*_$deb.deb"
+          mkdir -p "$RUNNER_TEMP/pk" "$RUNNER_TEMP/tar"
+          find "$a/armpkg-linux" "$a/armpkg-prev" -name "$glob" -exec cp {} "$RUNNER_TEMP/pk/" \;
+          ls -l "$RUNNER_TEMP/pk"
+          tar -C "$RUNNER_TEMP/tar" -xzf "$a/armpkg-tarballs/sacdfs-$VERSION-$ARCH-linux.tar.gz"
+          docker run --rm --privileged --device /dev/fuse \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/pk:/pk:ro" -v "$RUNNER_TEMP/tar/sacdfs-$VERSION-$ARCH-linux:/tar:ro" \
+            "$IMAGE" bash /src/packaging/test-packages.sh /pk /tar /src/tests/corpus/images
+
   # The apt repository (#74), tested the way a user uses it: built with a throwaway key from
   # this build's .deb, then in a clean container of each release, key into /etc/apt/keyrings,
   # one .sources file, apt install, smoke test, and apt upgrade to a higher scratch version
@@ -1370,7 +1726,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
+        arch: [x86_64]
         distro:
           - {name: Debian 12, image: "docker.io/library/debian@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8"}
           - {name: Debian 13, image: "docker.io/library/debian@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"}
@@ -1386,6 +1742,43 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: pkg-linux
+          path: ${{ runner.temp }}/a
+      - name: apt-utils
+        run: sudo apt-get update -q && sudo apt-get install -y -q apt-utils
+      - name: packaging/test-apt-repo.sh
+        run: |
+          [[ $ARCH == x86_64 ]] && deb=amd64 || deb=arm64
+          mkdir "$RUNNER_TEMP/deb"
+          cp "$RUNNER_TEMP"/a/sacdfs_*_"$deb".deb "$RUNNER_TEMP/deb/"
+          packaging/test-apt-repo.sh "$RUNNER_TEMP/deb" tests/corpus/images "$IMAGE"
+
+  # apt-test on aarch64: the same steps as job "apt-test", kept in step with it, on the aarch64
+  # packages (job "packages-arm"), so that an aarch64 failure holds nothing else back.
+  apt-test-arm:
+    name: apt repository test (${{ matrix.distro.name }}, ${{ matrix.arch }})
+    needs: packages-arm
+    if: ${{ !cancelled() && needs.packages-arm.result == 'success' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64]
+        distro:
+          - {name: Debian 12, image: "docker.io/library/debian@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8"}
+          - {name: Debian 13, image: "docker.io/library/debian@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"}
+          - {name: Ubuntu 22.04, image: "docker.io/library/ubuntu@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde"}
+          - {name: Ubuntu 24.04, image: "docker.io/library/ubuntu@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8"}
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ matrix.distro.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: armpkg-linux
           path: ${{ runner.temp }}/a
       - name: apt-utils
         run: sudo apt-get update -q && sudo apt-get install -y -q apt-utils
@@ -1433,7 +1826,7 @@ jobs:
           name: srpm
           path: srpm/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   # The SRPM rebuilt with each distribution's own Rust, without network (as COPR builds), then
   # the built package installed and its mount checked against the archive's binary
@@ -1447,7 +1840,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
+        arch: [x86_64]
         distro:
           - {name: UBI 9, image: "registry.access.redhat.com/ubi9/ubi@sha256:1e9f0ed9fceafb40878bc1705ff124aa150e3fed873f18c42cdc2dded319e0a8"}
           - {name: UBI 10, image: "registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07"}
@@ -1478,8 +1871,50 @@ jobs:
             -v "$PWD:/src:ro" -v "$RUNNER_TEMP/srpm:/srpm:ro" -v "$RUNNER_TEMP/tar/sacdfs-$VERSION-$ARCH-linux:/tar:ro" \
             "$IMAGE" bash /src/packaging/test-srpm.sh "/srpm/${srpm#./}" /tar /src/tests/corpus/images
 
+  # srpm-test on aarch64: the same steps as job "srpm-test", kept in step with it, on the aarch64
+  # packages (job "packages-arm"), so that an aarch64 failure holds nothing else back.
+  srpm-test-arm:
+    name: SRPM rebuild (${{ matrix.distro.name }}, ${{ matrix.arch }})
+    needs: [packages-arm, srpm]
+    if: ${{ !cancelled() && needs.packages-arm.result == 'success' && needs.srpm.result == 'success' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64]
+        distro:
+          - {name: UBI 9, image: "registry.access.redhat.com/ubi9/ubi@sha256:1e9f0ed9fceafb40878bc1705ff124aa150e3fed873f18c42cdc2dded319e0a8"}
+          - {name: UBI 10, image: "registry.access.redhat.com/ubi10/ubi@sha256:895f4775d73b4d6f7c58f8643b2d67a5000c035726247afbca09e8b3259b2446"}
+          - {name: Fedora 44, image: "registry.fedoraproject.org/fedora@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26"}
+          - {name: Fedora 45, image: "registry.fedoraproject.org/fedora@sha256:8430348a73c5a0e607b5de2cf9dd4741d9aa0891bbce3108588298102015f8c6"}
+    env:
+      VERSION: ${{ needs.packages-arm.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ matrix.distro.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: srpm
+          path: ${{ runner.temp }}/srpm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: armpkg-tarballs
+          path: ${{ runner.temp }}/tarballs
+      - name: packaging/test-srpm.sh in the container
+        run: |
+          mkdir -p "$RUNNER_TEMP/tar"
+          tar -C "$RUNNER_TEMP/tar" -xzf "$RUNNER_TEMP/tarballs/sacdfs-$VERSION-$ARCH-linux.tar.gz"
+          srpm=$(cd "$RUNNER_TEMP/srpm" && ls ./*.src.rpm)
+          docker run --rm --privileged --device /dev/fuse \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/srpm:/srpm:ro" -v "$RUNNER_TEMP/tar/sacdfs-$VERSION-$ARCH-linux:/tar:ro" \
+            "$IMAGE" bash /src/packaging/test-srpm.sh "/srpm/${srpm#./}" /tar /src/tests/corpus/images
+
   # The image is built and tested here without any write permission; publishing it (below,
-  # on a tag) loads the very image tested.
+  # on a tag) loads the very image tested. The arm64 image is job "image-arm".
   image:
     name: container image (${{ matrix.arch }})
     needs: preflight
@@ -1490,9 +1925,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # RUSTFLAGS is set explicitly (never a toolchain default); arm64 takes none.
+          # RUSTFLAGS is set explicitly (never a toolchain default).
           - {arch: amd64, runner: ubuntu-latest, rustflags: "-C target-cpu=x86-64"}
-          - {arch: arm64, runner: ubuntu-24.04-arm, rustflags: ""}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       ARCH: ${{ matrix.arch }}
@@ -1522,6 +1956,50 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The arm64 image: the same steps as job "image", kept in step with it, as a job of its own
+  # so that the amd64 image is published without waiting for it (job "image-publish"; the
+  # arm64 half follows in job "image-publish-arm"). Its artifact is armimage-*.
+  image-arm:
+    name: container image (${{ matrix.arch }})
+    needs: preflight
+    # Native runners for both architectures (#43): each image is tested where it runs.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # RUSTFLAGS is set explicitly (never a toolchain default); arm64 takes none.
+          - {arch: arm64, runner: ubuntu-24.04-arm, rustflags: ""}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      IMAGE_RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image (generic CPU)
+        run: |
+          docker build -f Containerfile \
+            --build-arg RUSTFLAGS="$IMAGE_RUSTFLAGS" \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            -t sacdfs:release .
+      - name: Container share test on this image (deploy/ci-share-test.sh)
+        run: deploy/ci-share-test.sh sacdfs:release
+      - name: Server log
+        if: always()
+        run: docker logs sacdfs 2>&1 | grep -v ' INFO  sacdfs::' | tail -n 200 || true
+      - name: Save the tested image
+        run: docker save sacdfs:release | gzip > "sacdfs-image-$ARCH.tar.gz" && ls -l sacdfs-image-*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: armimage-${{ matrix.arch }}
+          path: sacdfs-image-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
   # What a dry run would have published.
   dry-run:
     name: dry run summary
@@ -1529,6 +2007,10 @@ jobs:
     needs: [preflight, binaries, binary-i686, macos, windows, windows-setup, image, installer, packages-test, srpm-test]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: bin-*
@@ -1566,6 +2048,7 @@ jobs:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           (cd dist && sha256sum -c ./*.sha256)
+          .github/scripts/arm-files.sh main "$VERSION" dist
           {
             echo "## Dry run: sacdfs $VERSION, nothing published"
             echo
@@ -1577,7 +2060,9 @@ jobs:
             echo
             echo "A tag publishes the macOS archives signed and notarised, without \`-unsigned\` (job macos-sign), and the Windows zip and setup signed when WINDOWS_SIGNING is required (job windows-sign)."
             echo
-            echo "Image that a tag would push: \`$IMAGE:$VERSION\` and \`$IMAGE:latest\` (share test passed)."
+            echo "Image that a tag would push: \`$IMAGE:$VERSION\` and \`$IMAGE:latest\`, amd64 (share test passed)."
+            echo
+            echo "No Linux aarch64 file is in this list: they follow in their own step (job \"dry run summary, aarch64\")."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Publishing, on a tag only.
@@ -1608,6 +2093,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      # Only the scripts (.github/scripts), from this tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: bin-*
@@ -1671,6 +2161,10 @@ jobs:
             [[ "$f" == *.sha256 ]] && sed -i 's/~/./g' "$n"
           done
           ! ls | grep -q '~'
+      # The main release has no Linux aarch64 file (job "release-arm" adds them): the list of
+      # the Linux files is exact, so that none of them slips in and none is left out.
+      - name: The Linux files are exactly the main release's
+        run: .github/scripts/arm-files.sh main "$VERSION" dist
       - name: Checksums
         run: |
           cd dist
@@ -1716,11 +2210,12 @@ jobs:
   # check runs before anything is uploaded.
   packages-publish:
     name: publish Linux packages of an earlier release
-    needs: [packages, packages-test, srpm, srpm-test]
+    needs: [packages, packages-arm, packages-test, packages-test-arm, srpm, srpm-test, srpm-test-arm]
     if: >-
       !cancelled() && github.event_name == 'workflow_dispatch' && inputs.packages_tag != ''
-      && needs.packages.result == 'success' && needs.packages-test.result == 'success'
-      && needs.srpm.result == 'success' && needs.srpm-test.result == 'success'
+      && needs.packages.result == 'success' && needs.packages-arm.result == 'success'
+      && needs.packages-test.result == 'success' && needs.packages-test-arm.result == 'success'
+      && needs.srpm.result == 'success' && needs.srpm-test.result == 'success' && needs.srpm-test-arm.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # One job at a time changes a release's SHA256SUMS.
@@ -1756,6 +2251,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: pkg-linux
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: armpkg-linux
           path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -1840,6 +2339,360 @@ jobs:
               sleep 20
             done
           done
+
+
+  # The Linux aarch64 files of a release, added to it once they are built and tested: the
+  # archive, the .rpm and .deb, with their .sha256 and attestations, and the installer
+  # stamped again with the archive's checksum (install.sh is replaced, as its checksum, its
+  # attestation and its line in SHA256SUMS). The same tagged commit, the same tests (jobs
+  # binaries-arm, packages-test-arm, srpm-test-arm) and the same attestations as the other
+  # files. It runs after the release, with the other platforms' files already out; if a job
+  # before it fails, "Re-run failed jobs" of this run does it later, without a new version.
+  # Every check runs before anything is uploaded; the files go up before SHA256SUMS does.
+  release-arm:
+    name: add the Linux aarch64 files to the release
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.preflight.result == 'success'
+      && needs.release.result == 'success' && needs.binaries-arm.result == 'success'
+      && needs.packages-arm.result == 'success' && needs.packages-test-arm.result == 'success'
+      && needs.srpm-test-arm.result == 'success'
+    needs: [preflight, release, binaries-arm, packages-arm, packages-test-arm, srpm-test-arm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One job at a time changes a release's SHA256SUMS.
+    concurrency:
+      group: release-assets-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      # Uploading assets to the existing release.
+      contents: write
+      # Build provenance attestations (Sigstore, through the workflow's OIDC token), and gh
+      # attestation verify of the downloaded archives.
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: This tag's release, without the aarch64 files yet
+        id: state
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          tag_sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          [[ "$tag_sha" == "$GITHUB_SHA" ]] || fail "$TAG is $tag_sha, this run built $GITHUB_SHA"
+          gh release download "$TAG" -D rel -p SHA256SUMS -p install.sh -p install.sh.sha256 \
+            -p 'sacdfs-*-linux.tar.gz' -p 'sacdfs-*-linux.tar.gz.sha256'
+          if grep -qE 'aarch64-linux\.tar\.gz$' rel/SHA256SUMS; then
+            echo "::notice::the release has the aarch64 files already: nothing to add"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # No aarch64 file without its line in SHA256SUMS: a file of an earlier, stopped try is
+          # replaced (--clobber below); the files of the others are the release's own.
+          echo "done=false" >> "$GITHUB_OUTPUT"
+      # The archives that are out, checked as the packages job checks an earlier release's:
+      # against SHA256SUMS and their attestations from this workflow, this tag.
+      - name: The published archives are the ones this run built
+        if: steps.state.outputs.done != 'true'
+        run: |
+          cd rel
+          sha256sum -c --ignore-missing SHA256SUMS
+          [[ $(sha256sum -c --ignore-missing SHA256SUMS | grep -c ': OK$') == 4 ]] || { echo "::error::SHA256SUMS does not cover the three archives and install.sh"; exit 1; }
+          sha256sum -c ./*.sha256
+          for f in sacdfs-*-linux.tar.gz install.sh; do
+            gh attestation verify "$f" --repo "$GH_REPO" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG" > /dev/null
+            echo "$f: checksum and attestation verified"
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: steps.state.outputs.done != 'true'
+        with:
+          name: armbin-aarch64
+          path: arm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: steps.state.outputs.done != 'true'
+        with:
+          name: armpkg-linux
+          path: arm
+      # GitHub turns "~" into "." in asset names (see job "release").
+      - name: Name the packages as GitHub publishes them
+        if: steps.state.outputs.done != 'true'
+        run: |
+          cd arm
+          for f in *~*; do
+            [[ -e "$f" ]] || continue
+            n=${f//\~/.}
+            mv "$f" "$n"
+            [[ "$f" == *.sha256 ]] && sed -i 's/~/./g' "$n"
+          done
+          ! ls | grep -q '~'
+      - name: The aarch64 files are exactly these, and their checksums hold
+        if: steps.state.outputs.done != 'true'
+        run: |
+          .github/scripts/arm-files.sh arm "$VERSION" arm
+          (cd arm && sha256sum -c ./*.sha256)
+      # install.sh again, with the aarch64 archive's checksum built in beside the others (the
+      # same script, version and archives otherwise): only lines are added to the published one.
+      - name: The installer, stamped again with the aarch64 archive
+        if: steps.state.outputs.done != 'true'
+        run: |
+          mkdir stamp new
+          cp rel/sacdfs-*-linux.tar.gz rel/sacdfs-*-linux.tar.gz.sha256 arm/sacdfs-*-aarch64-linux.tar.gz arm/sacdfs-*-aarch64-linux.tar.gz.sha256 stamp/
+          sh .github/scripts/stamp-installer.sh "$VERSION" stamp deploy/install.sh new/install.sh
+          for a in x86_64 x86_64-v3 aarch64 i686; do
+            grep -q "^[0-9a-f]\{64\}  sacdfs-$VERSION-$a-linux\.tar\.gz\$" new/install.sh
+            grep -q "^[0-9a-f]\{64\}  sacdfs-$VERSION-$a-linux/sacdfs\$" new/install.sh
+            grep -q "^[0-9a-f]\{64\}  sacdfs-$VERSION-$a-linux/sacdfs-ctl\$" new/install.sh
+          done
+          # Nothing of the published installer is taken out or changed.
+          ! grep -q 'aarch64-linux' rel/install.sh
+          if diff rel/install.sh new/install.sh | grep -q '^<'; then
+            echo "::error::the new install.sh changes lines of the published one"; diff rel/install.sh new/install.sh | head -n 40; exit 1
+          fi
+          diff rel/install.sh new/install.sh | grep -c '^>' || true
+          cp new/install.sh arm/install.sh
+          (cd arm && sha256sum install.sh > install.sh.sha256 && cat install.sh.sha256)
+      - name: SHA256SUMS with the install.sh line replaced and the aarch64 lines appended
+        if: steps.state.outputs.done != 'true'
+        run: |
+          .github/scripts/arm-files.sh sums rel/SHA256SUMS arm arm/SHA256SUMS
+          (cd arm && sha256sum -c --ignore-missing SHA256SUMS)
+          cat arm/SHA256SUMS
+      - name: Attest build provenance
+        id: attest
+        if: steps.state.outputs.done != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: |
+            arm/*.tar.gz
+            arm/*.rpm
+            arm/*.deb
+            arm/install.sh
+      - name: Provenance bundles
+        if: steps.state.outputs.done != 'true'
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          for f in arm/*.tar.gz arm/*.rpm arm/*.deb arm/install.sh; do
+            cp "$BUNDLE" "$f.intoto.jsonl"
+            gh attestation verify "$f" --bundle "$f.intoto.jsonl" --repo "$GH_REPO" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+          done
+      - name: Add the files, then install.sh and SHA256SUMS, to the release
+        if: steps.state.outputs.done != 'true'
+        run: |
+          # SHA256SUMS unchanged since it was read above (another job may add assets too).
+          gh release download "$TAG" -p SHA256SUMS -D now
+          cmp now/SHA256SUMS rel/SHA256SUMS \
+            || { echo "::error::SHA256SUMS changed since it was read; run the failed jobs again"; exit 1; }
+          # The new files first: until SHA256SUMS lists them, nothing points to them. --clobber
+          # only for the files of an earlier try of this step that stopped half way.
+          gh release upload "$TAG" --clobber arm/sacdfs*
+          gh release upload "$TAG" --clobber arm/install.sh arm/install.sh.sha256 arm/install.sh.intoto.jsonl
+          gh release upload "$TAG" --clobber arm/SHA256SUMS
+      - name: The release as published
+        if: steps.state.outputs.done != 'true'
+        run: |
+          mkdir check && cd check
+          gh release download "$TAG" -p "*aarch64*" -p "*arm64*" -p install.sh -p install.sh.sha256 -p SHA256SUMS
+          ls -l
+          sha256sum -c ./*.sha256
+          sha256sum -c --ignore-missing SHA256SUMS
+          cmp SHA256SUMS ../arm/SHA256SUMS
+          cmp install.sh ../arm/install.sh
+          # A few tries: the API may lag the attestation.
+          for f in ./*.tar.gz ./*.rpm ./*.deb ./install.sh; do
+            for try in 1 2 3 4 5; do
+              gh attestation verify "$f" --repo "$GH_REPO" \
+                --signer-workflow "$GH_REPO/.github/workflows/release.yml" && break
+              [[ $try == 5 ]] && { echo "::error::no attestation verifies $f"; exit 1; }
+              sleep 20
+            done
+          done
+
+  # The last step of the aarch64 part, once the files, the arm64 image and (final versions) the
+  # arm64 package of the apt repository are out: the release notes say so (the line that said
+  # they follow goes away) and the open issue about them is closed or, if one of those jobs
+  # failed, opened (job "arm-issue").
+  arm-finish:
+    name: aarch64 files are out
+    if: >-
+      !cancelled() && github.ref_type == 'tag'
+      && needs.release-arm.result == 'success' && needs.image-publish-arm.result == 'success'
+      && (needs.apt-publish-arm.result == 'success'
+        || (needs.apt-publish-arm.result == 'skipped' && contains(needs.preflight.outputs.version, '-')))
+    needs: [preflight, release-arm, image-publish-arm, apt-publish-arm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-assets-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      # Editing the notes of the existing release.
+      contents: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Only the notes' text (.github/scripts/release-notes.sh), from this tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: The notes no longer say that the aarch64 files follow
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if ! grep -q 'Linux aarch64 (64-bit ARM) files follow' notes.md; then
+            echo "::notice::the notes do not say that the aarch64 files follow: left unchanged"
+            exit 0
+          fi
+          .github/scripts/release-notes.sh arm-later notes.md "$GITHUB_RUN_ID" > new-notes.md
+          ! grep -q 'files follow' new-notes.md
+          gh release edit "$TAG" --notes-file new-notes.md
+
+  # The issue that says the aarch64 files are not out: opened (with the label of the repository variable RELEASE_ISSUE_LABEL) when the
+  # main release is out and the aarch64 part did not finish, closed when it did. One issue per
+  # release; its text says what to run again.
+  arm-issue:
+    name: issue about the aarch64 files
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.release.result == 'success'
+    needs: [release, arm-finish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ARM_FINISH: ${{ needs.arm-finish.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # The label that sends the issue to the maintainers; a variable, so that no internal text is published here.
+      ISSUE_LABEL: ${{ vars.RELEASE_ISSUE_LABEL }}
+    steps:
+      - name: Open or close the issue
+        run: |
+          title="Release $TAG: the Linux aarch64 files are not out yet"
+          n=$(gh issue list --state open --limit 100 --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [[ "$ARM_FINISH" == success ]]; then
+            if [[ -n "$n" ]]; then
+              gh issue close "$n" --comment "The Linux aarch64 files of $TAG are on the release. ($RUN_URL)"
+            fi
+            exit 0
+          fi
+          [[ -z "$n" ]] || { echo "issue #$n is open already"; exit 0; }
+          label=()
+          if [[ -n "$ISSUE_LABEL" ]]; then
+            gh label create "$ISSUE_LABEL" --color 0e8a16 2>/dev/null || true
+            label=(--label "$ISSUE_LABEL")
+          fi
+          {
+            echo "$TAG is published for the other platforms. Its Linux aarch64 files (the archive, the .rpm and .deb, the apt repository's arm64 package and the arm64 image) are not on it yet: a job of the aarch64 part of the release run failed or did not run. The release notes say that they follow."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "What to do: read the failed jobs of that run. If the cause is a fault of the runner or of the build, run the failed jobs of that run again (the run keeps its files for 30 days). That adds the files to the same release, from the same tagged commit, with the same tests, checksums and attestations; no new version is needed. If a code change is needed, it goes in as a fix, and the aarch64 part is run again from the tag's commit."
+            echo
+            echo "This issue closes itself when the files are out."
+          } > body.md
+          gh issue create --title "$title" "${label[@]}" --body-file body.md
+
+  # What a dry run shows of the aarch64 part: the other platforms' summary (job "dry run
+  # summary") does not wait for it. With the aarch64 jobs green, this lists the files that the
+  # tag's step would add, checks their list and checksums, and stamps the installer with them;
+  # with one red (run by hand with `arm_fail`, which makes the build fail), it says so.
+  dry-run-arm:
+    name: dry run summary, aarch64
+    if: ${{ !cancelled() && github.ref_type != 'tag' && needs.preflight.result == 'success' }}
+    needs: [preflight, binaries-arm, packages-arm, packages-test-arm, apt-test-arm, srpm-test-arm, image-arm]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RESULTS: >-
+        binaries-arm=${{ needs.binaries-arm.result }} packages-arm=${{ needs.packages-arm.result }}
+        packages-test-arm=${{ needs.packages-test-arm.result }} apt-test-arm=${{ needs.apt-test-arm.result }}
+        srpm-test-arm=${{ needs.srpm-test-arm.result }} image-arm=${{ needs.image-arm.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Which aarch64 jobs passed
+        id: state
+        run: |
+          bad=$(tr ' ' '\n' <<<"$RESULTS" | grep -v '=success$' | grep -v '^$' || true)
+          if [[ -n "$bad" ]]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Dry run, aarch64: not complete"
+              echo
+              echo "The aarch64 files would not be added to the release; the other platforms' files do not wait for them. Jobs that did not pass:"
+              echo
+              echo '```'
+              echo "$bad"
+              echo '```'
+              echo
+              echo "On a tag, the release run opens an issue about it; running its failed jobs again adds the aarch64 files to the same release."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: steps.state.outputs.ok == 'true'
+        with:
+          pattern: bin-*
+          path: stamp
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: steps.state.outputs.ok == 'true'
+        with:
+          pattern: armbin-*
+          path: arm
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: steps.state.outputs.ok == 'true'
+        with:
+          name: armpkg-linux
+          path: arm
+      - name: The files the tag's step would add
+        if: steps.state.outputs.ok == 'true'
+        run: |
+          cd arm
+          for f in *~*; do
+            [[ -e "$f" ]] || continue
+            n=${f//\~/.}
+            mv "$f" "$n"
+            [[ "$f" == *.sha256 ]] && sed -i 's/~/./g' "$n"
+          done
+          cd ..
+          .github/scripts/arm-files.sh arm "$VERSION" arm
+          (cd arm && sha256sum -c ./*.sha256)
+          cp arm/sacdfs-*-aarch64-linux.tar.gz arm/sacdfs-*-aarch64-linux.tar.gz.sha256 stamp/
+          mkdir new
+          sh .github/scripts/stamp-installer.sh "$VERSION" stamp deploy/install.sh new/install.sh
+          grep -q "^[0-9a-f]\{64\}  sacdfs-$VERSION-aarch64-linux\.tar\.gz\$" new/install.sh
+          {
+            echo "## Dry run, aarch64: complete, nothing published"
+            echo
+            echo "The tag's step adds these files to the release, and the installer is stamped again with the aarch64 archive:"
+            echo
+            echo '```'
+            (cd arm && ls -l && cat ./*.sha256)
+            echo '```'
+            echo
+            echo "The arm64 image (share test passed) and, on a final version, the arm64 package of the apt repository follow in their own jobs."
+          } >> "$GITHUB_STEP_SUMMARY"
+
 
   # The macOS archives of an earlier release run, added to that tag's existing release (see
   # the top of this file). Every check runs before anything is uploaded.
@@ -1987,16 +2840,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: image-*
-      - name: Push both images and the multi-arch manifest
+      - name: Push the amd64 image and the version's tags
         id: push
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # Each architecture's tested image is pushed under <version>-<arch>, then
-          # <version> (and :latest) become a manifest list of the two.
-          for arch in amd64 arm64; do
+          # The tested image is pushed under <version>-<arch>, then <version> (and :latest) name
+          # it. The arm64 image follows (job "image-publish-arm"), which makes both a manifest
+          # list of the two.
+          for arch in amd64; do
             docker load < "image-$arch/sacdfs-image-$arch.tar.gz"
             docker tag sacdfs:release "$IMAGE:$VERSION-$arch"
             docker push "$IMAGE:$VERSION-$arch"
@@ -2020,7 +2874,7 @@ jobs:
           # A pre-release (0.2.0-rc.1) doesn't move :latest.
           [[ "$VERSION" == *-* ]] || tags+=("$IMAGE:latest")
           for t in "${tags[@]}"; do
-            docker buildx imagetools create -t "$t" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+            docker buildx imagetools create -t "$t" "$IMAGE:$VERSION-amd64"
           done
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -2039,19 +2893,111 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest_amd64 }}
           push-to-registry: true
-      - name: Attest build provenance (arm64 image)
-        if: github.ref_type == 'tag'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.digest_arm64 }}
-          push-to-registry: true
       - name: Attest build provenance (amd64 tag, when an index)
         if: github.ref_type == 'tag' && steps.push.outputs.tag_digest_amd64 != steps.push.outputs.digest_amd64
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.tag_digest_amd64 }}
+          push-to-registry: true
+      - name: Verify the image attestations
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGESTS: >-
+            ${{ steps.push.outputs.digest }} ${{ steps.push.outputs.digest_amd64 }}
+            ${{ steps.push.outputs.tag_digest_amd64 }}
+        run: |
+          # What a user checks: the version's tag, the image by the digest a pull resolves to,
+          # and the -<arch> tag (#379). A few tries: the API may lag the attestation.
+          for d in $(tr ' ' '\n' <<<"$DIGESTS" | sort -u); do
+            for try in 1 2 3 4 5; do
+              gh attestation verify "oci://$IMAGE@$d" -R "$GITHUB_REPOSITORY" > /dev/null && break
+              [[ $try == 5 ]] && { echo "::error::no attestation verifies $IMAGE@$d"; exit 1; }
+              sleep 15
+            done
+            echo "verified $IMAGE@$d"
+          done
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io || true
+
+  # The arm64 half of the container image, after the amd64 image is published and the release
+  # exists: pushes the tested arm64 image and makes the version's tag (and :latest, while it
+  # is still this version's) a manifest list of both, attested.
+  image-publish-arm:
+    name: publish arm64 image
+    # Not skipped when release ran after a skipped windows-sign (WINDOWS_SIGNING off).
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.preflight.result == 'success'
+      && needs.image-arm.result == 'success' && needs.release.result == 'success'
+      && needs.image-publish.result == 'success'
+    needs: [preflight, image-arm, release, image-publish]
+    runs-on: ubuntu-latest
+    permissions:
+      # Pushing to ghcr.io, and the attestation pushed next to the image.
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: armimage-*
+      - name: Push the arm64 image, then the version's tags as a manifest list of both
+        id: push
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          arch=arm64
+          docker load < "armimage-$arch/sacdfs-image-$arch.tar.gz"
+          docker tag sacdfs:release "$IMAGE:$VERSION-$arch"
+          docker push "$IMAGE:$VERSION-$arch"
+          tag_digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION-$arch")
+          tag_digest=${tag_digest#*@}
+          # The tag can be an index of the image and Docker's build record (amd64, #379):
+          # attest the image's own manifest, the digest a pull resolves to, and the tag too.
+          raw=$(docker buildx imagetools inspect --raw "$IMAGE:$VERSION-$arch")
+          case $(jq -r .mediaType <<<"$raw") in
+            *index* | *manifest.list*)
+              digest=$(jq -er --arg a "$arch" '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest]
+                | if length == 1 then .[0] else error("not one linux/\($a) image") end' <<<"$raw") ;;
+            *) digest=$tag_digest ;;
+          esac
+          echo "digest_$arch=$digest" >> "$GITHUB_OUTPUT"
+          echo "tag_digest_$arch=$tag_digest" >> "$GITHUB_OUTPUT"
+          echo "$arch: image $digest, tag $tag_digest"
+          # The amd64 image's own digest, from job "image-publish": the version's tag and
+          # :latest named it until now. A pre-release doesn't move :latest. :latest moves only
+          # while it still is this version's (a newer release may have taken it meanwhile).
+          before=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
+          tags=("$IMAGE:$VERSION")
+          if [[ "$VERSION" != *-* ]]; then
+            latest=$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{.Manifest.Digest}}' 2>/dev/null || true)
+            if [[ "$latest" == "$before" ]]; then tags+=("$IMAGE:latest"); else echo "::notice::$IMAGE:latest is not this version's ($latest): left as it is"; fi
+          fi
+          for t in "${tags[@]}"; do
+            docker buildx imagetools create -t "$t" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          done
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "pushed ${tags[*]} ($digest)"
+      - name: Attest build provenance (manifest list)
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Attest build provenance (arm64 image)
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest_arm64 }}
           push-to-registry: true
       - name: Attest build provenance (arm64 tag, when an index)
         if: github.ref_type == 'tag' && steps.push.outputs.tag_digest_arm64 != steps.push.outputs.digest_arm64
@@ -2065,12 +3011,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DIGESTS: >-
-            ${{ steps.push.outputs.digest }} ${{ steps.push.outputs.digest_amd64 }}
-            ${{ steps.push.outputs.digest_arm64 }} ${{ steps.push.outputs.tag_digest_amd64 }}
+            ${{ steps.push.outputs.digest }} ${{ steps.push.outputs.digest_arm64 }}
             ${{ steps.push.outputs.tag_digest_arm64 }}
         run: |
-          # What a user checks: the index, each image by the digest a pull resolves to, and
-          # each -<arch> tag (#379). A few tries: the API may lag the attestation.
+          # The index, the arm64 image by the digest a pull resolves to, and its -arm64 tag
+          # (#379); the amd64 ones were checked by job "image-publish". A few tries: the API
+          # may lag the attestation.
           for d in $(tr ' ' '\n' <<<"$DIGESTS" | sort -u); do
             for try in 1 2 3 4 5; do
               gh attestation verify "oci://$IMAGE@$d" -R "$GITHUB_REPOSITORY" > /dev/null && break
@@ -2149,7 +3095,8 @@ jobs:
         run: cargo publish --locked
 
   # The apt repository (#74) on GitHub Pages (branch gh-pages), for final versions only, after
-  # the GitHub release exists and the repository test passed. Every version in the pool
+  # the GitHub release exists and the repository test passed. It publishes the amd64 package;
+  # the arm64 one follows in job "apt-publish-arm", the same steps. Every version in the pool
   # stays (apt-ftparchive lists every version). The private-names scan (it prints file paths only) runs over
   # the whole tree before it is pushed. The signing key must have the fingerprint pinned in
   # packaging/apt-signing-key.fpr, which docs/install/packages.md states too. The key is the secret APT_SIGNING_KEY of the
@@ -2230,4 +3177,87 @@ jobs:
           git add -A
           git diff --cached --quiet && { echo "nothing changed"; exit 0; }
           git commit -q -m "apt repository: sacdfs $VERSION"
+          git push origin HEAD:gh-pages
+
+
+  # The arm64 package of the apt repository: the same steps as job "apt-publish", kept in step
+  # with it, after the arm64 files are on the release (job "release-arm") and the amd64 package
+  # is in the repository. The pool keeps the amd64 .deb, so both are in the index.
+  apt-publish-arm:
+    name: publish the apt repository, arm64
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && !contains(needs.preflight.outputs.version, '-')
+      && needs.preflight.result == 'success' && needs.release.result == 'success'
+      && needs.release-arm.result == 'success' && needs.apt-test-arm.result == 'success'
+      && needs.apt-publish.result == 'success'
+    needs: [preflight, release, release-arm, apt-test-arm, packages-arm, apt-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    # One publisher at a time changes gh-pages.
+    concurrency:
+      group: apt-publish
+      cancel-in-progress: false
+    permissions:
+      # Pushing the gh-pages branch.
+      contents: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      APT_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The gh-pages branch (created empty the first time)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code --heads "$url" gh-pages >/dev/null; then
+            git clone -q --depth 1 --branch gh-pages "$url" site
+          else
+            git init -q -b gh-pages site
+            git -C site remote add origin "$url"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: armpkg-linux
+          path: ${{ runner.temp }}/a
+      - name: apt-utils
+        run: sudo apt-get update -q && sudo apt-get install -y -q apt-utils
+      - name: Build and sign the tree
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          [[ -n "$APT_SIGNING_KEY" ]] || { echo "::error::secret APT_SIGNING_KEY is not set (vault entry sacdfs/apt-signing-key)"; exit 1; }
+          export GNUPGHOME=$RUNNER_TEMP/gnupg
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --import <<< "$APT_SIGNING_KEY"
+          key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          [[ -n $key ]] || { echo "::error::no key imported"; exit 1; }
+          # The pinned fingerprint (one line) is the one in the guide; both must say the same.
+          APT_KEY_FPR=$(tr -d ' \n' < packaging/apt-signing-key.fpr)
+          [[ $APT_KEY_FPR =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "::error::packaging/apt-signing-key.fpr holds no full fingerprint"; exit 1; }
+          grep -qi -- "$(sed 's/.\{4\}/& /g; s/ $//' <<< "$APT_KEY_FPR")" docs/install/packages.md \
+            || { echo "::error::the guide does not state the pinned fingerprint"; exit 1; }
+          export APT_KEY_FPR
+          mkdir "$RUNNER_TEMP/deb"
+          cp "$RUNNER_TEMP"/a/sacdfs_"$VERSION"-1_*.deb "$RUNNER_TEMP/deb/"
+          ls "$RUNNER_TEMP/deb"
+          packaging/apt-repo.sh site "$RUNNER_TEMP/deb" "$key"
+          gpgconf --kill gpg-agent || :
+          rm -rf "$GNUPGHOME"
+      - name: No private names in what is published
+        env:
+          PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
+        run: |
+          packaging/scan-private-names.sh site
+      - name: Push gh-pages
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "nothing changed"; exit 0; }
+          git commit -q -m "apt repository: sacdfs $VERSION, arm64"
           git push origin HEAD:gh-pages

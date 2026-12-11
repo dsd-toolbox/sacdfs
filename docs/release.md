@@ -118,6 +118,40 @@ fails after its first upload leaves the release half done, and a new run stops a
 macOS assets": delete the macOS assets it uploaded (`gh release delete-asset`), put back
 `SHA256SUMS` from the run's log if it was replaced, and run it again.
 
+## Linux aarch64 files that follow the release
+
+The release does not wait for any Linux aarch64 job (jobs with the suffix `-arm` in
+`release.yml`), and a red one does not stop it: the other platforms' files are published, and the
+notes say that the aarch64 files follow. Releases on GitHub can have assets added after they are
+published (the repository's "immutable releases" setting is off; check it before relying on this:
+`gh api repos/dsd-toolbox/sacdfs/releases/latest --jq .immutable` prints `false`). If it were
+turned on, files could not be added to a published release, and this part of the workflow would
+have to give way: either the release stays a draft until the aarch64 part ends, or the aarch64
+files get a release of their own.
+
+When the aarch64 builds and tests pass, job `release-arm` adds to the same release, from the
+same tagged commit: the aarch64 archive, the `.rpm` and the `.deb`, each with its `.sha256` and
+attestation (`.intoto.jsonl`). It also replaces `install.sh` by the one that has the aarch64
+archive's checksum built in (the lines of the published one stay, only lines are added), with
+its `.sha256`, attestation and line of `SHA256SUMS`; the other lines of `SHA256SUMS` stay byte
+for byte and three lines follow. Jobs `image-publish-arm` (the version's tag and `:latest`,
+while it is still this version's, become a manifest list of amd64 and arm64) and
+`apt-publish-arm` (final versions) add the rest; `arm-finish` then takes the "files follow" line
+out of the notes. `.github/scripts/arm-files.sh` checks the file list of each step exactly: the
+first release's Linux files (no aarch64 file) and the aarch64 step's six files.
+
+If an aarch64 job fails, the release stays as it is, job `arm-issue` opens an issue
+"Release vX.Y.Z: the Linux aarch64 files are not out yet" labelled with the repository variable `RELEASE_ISSUE_LABEL` (the maintenance label), and running the
+failed jobs of the release run again ("Re-run failed jobs") does the rest, with no new version.
+The aarch64 artifacts are kept for 30 days. The issue closes itself when the files are out.
+Every step is safe to run again: `release-arm` stops with a notice when the release has the
+aarch64 archive already, and replaces files of an earlier try that stopped half way.
+
+A dry run by hand shows the same: with `-f arm_fail=true` the aarch64 build fails on purpose,
+job "dry run summary" is complete without it, and "dry run summary, aarch64" says what did not
+pass; a second dry run without `arm_fail` lists the aarch64 files that the tag's step would add
+and stamps the installer with them.
+
 ## Linux packages of an earlier release
 
 Every release run packs and tests the `.rpm` and `.deb` packages and the source RPM

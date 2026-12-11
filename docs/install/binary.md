@@ -33,6 +33,9 @@ instead; to share the discs with other computers, use [Docker or Podman](docker-
 
 2. **Download sacdfs and its checksum.** `uname -m` prints your CPU. The commands are for
    `x86_64`; on `aarch64`, write `aarch64` for `x86_64` in every file name of steps 2 to 4.
+   The aarch64 files may follow the other files of a new release by some time: while the release
+   page does not list `sacdfs-<version>-aarch64-linux.tar.gz` yet, its notes say that the aarch64
+   files follow; come back later, or use the previous release meanwhile.
 
    <!-- docs-run: -->
    ```sh

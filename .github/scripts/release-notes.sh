@@ -6,6 +6,12 @@
 #     release-notes.sh full NOTES_MD     the whole notes: NOTES_MD (the CHANGELOG.md section, from
 #                                        changelog-notes.py), then the downloads, with the macOS
 #                                        lines if MACOS_RELEASE is "true"
+#     release-notes.sh arm-later NOTES_MD RUN
+#                                        NOTES_MD (the notes of a release as published, which say that
+#                                        the Linux aarch64 files follow) with that line and the
+#                                        image's arm64 mark replaced by the aarch64 files, added by
+#                                        run RUN (job "release-arm"); exit 1 if the notes do not
+#                                        have the line
 #     release-notes.sh packages-later    the package lines, for a release that gets its packages
 #                                        from a later run (job "packages-publish")
 #     release-notes.sh macos-later RUN   the macOS lines, for a release that gets its macOS
@@ -18,8 +24,24 @@ set -euo pipefail
 
 : "${VERSION:?}" "${GITHUB_REPOSITORY:?}"
 
+# The line of the notes of a release that has no aarch64 file yet (job "release") and the
+# words of the image line that go with it; job "release-arm" replaces both. Written here once.
+ARM_PENDING="Linux aarch64 (64-bit ARM) files follow: the archive, the \`.rpm\` and \`.deb\` packages, the apt repository and the arm64 image come for this version in a later step, from the same tag and with the same tests, checksums and attestations. This line goes away when they are published."
+IMAGE_PENDING="generic CPU; amd64; arm64 follows"
+IMAGE_DONE="generic CPU; amd64 and arm64"
+
+# packages [x86_64]: the package lines; with x86_64, without the aarch64 files.
 packages() {
-    local v=${VERSION/-/.}
+    local v=${VERSION/-/.} arch=${1:-all}
+    if [[ $arch == x86_64 ]]; then
+        echo "Linux packages of the binaries above, x86_64 (\`/usr/bin/sacdfs\` and a systemd unit, not enabled; they need fuse3; not signed with a package key: check the \`.sha256\` and the attestation; [packages guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install/packages.md)):"
+        echo
+        echo "- \`sacdfs-$v-1.x86_64.rpm\`: Fedora, RHEL 9 and 10."
+        echo "- \`sacdfs_$v-1_amd64.deb\`: Debian 12 and 13, Ubuntu 22.04 and 24.04."
+        echo "- \`sacdfs-$v-1.src.rpm\`: the source RPM, which rebuilds offline with the distribution's own Rust."
+        echo
+        return
+    fi
     echo "Linux packages of the binaries above, x86_64 and aarch64 (\`/usr/bin/sacdfs\` and a systemd unit, not enabled; they need fuse3; not signed with a package key: check the \`.sha256\` and the attestation; [packages guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install/packages.md)):"
     echo
     echo "- \`sacdfs-$v-1.x86_64.rpm\`, \`sacdfs-$v-1.aarch64.rpm\`: Fedora, RHEL 9 and 10."
@@ -47,16 +69,17 @@ case ${1:-} in
         echo
         echo "- \`sacdfs-$VERSION-x86_64-linux.tar.gz\`: generic x86-64, for any x86_64 CPU."
         echo "- \`sacdfs-$VERSION-x86_64-v3-linux.tar.gz\`: x86-64-v3 (AVX2, most Intel and AMD CPUs since about 2015): about 20 % less CPU for WAV files. It stops with an illegal-instruction error on older CPUs."
-        echo "- \`sacdfs-$VERSION-aarch64-linux.tar.gz\`: aarch64 (64-bit ARM)."
         echo "- \`sacdfs-$VERSION-i686-linux.tar.gz\`: 32-bit x86 (Pentium 4, Atom and later), static: it needs no C library. Install it by hand ([binary guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install/binary.md#32-bit-x86)); the installer and the image are 64-bit only."
         echo
-        packages
+        packages x86_64
+        echo "$ARM_PENDING"
+        echo
         echo "Windows (x86_64, Windows 10 or 11): \`sacdfs-$VERSION-x86_64-windows.zip\`, \`sacdfs-win.exe\`, which needs [WinFsp](https://winfsp.dev) 2.1 or later ([Windows guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install/windows.md)). It uses WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos, https://github.com/winfsp/winfsp. $( [[ "${WINDOWS_SIGNING:-}" == required ]] && echo "Code-signed (Authenticode, timestamped)." || echo "Not code-signed." )"
         echo
         echo "Windows setup: \`sacdfs-$VERSION-x86_64-windows-setup.exe\` installs WinFsp (WinFsp's own signed installer, unmodified, only when it is missing or older than 2.1) and sacdfs in one step, with one administrator prompt. $( [[ "${WINDOWS_SIGNING:-}" == required ]] && echo "Code-signed (Authenticode, timestamped)." || echo "It is not code-signed: Windows warns before it runs." ) Uninstall it in Apps; WinFsp stays. WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos, https://github.com/winfsp/winfsp."
         echo
         if [[ "${MACOS_RELEASE:-}" == true ]]; then macos; fi
-        echo "Container image for a NAS (SMB and NFS): \`$IMAGE:$VERSION\` (generic CPU; amd64 and arm64)."
+        echo "Container image for a NAS (SMB and NFS): \`$IMAGE:$VERSION\` ($IMAGE_PENDING)."
         echo
         echo "Installer: \`install.sh\` finds the system (a NAS or Linux computer) and sets sacdfs up ([install guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install/README.md)). Over SSH:"
         echo
@@ -68,6 +91,26 @@ case ${1:-} in
         echo "Verify a download: \`sha256sum -c <asset>.sha256\` and \`gh attestation verify <asset> -R $GITHUB_REPOSITORY\`; the image: \`gh attestation verify oci://$IMAGE:$VERSION -R $GITHUB_REPOSITORY\`. See the README, \"Install\"."
         echo
         echo "Built from $GITHUB_SHA."
+        ;;
+    arm-later)
+        : "${GITHUB_SERVER_URL:?}" "${GITHUB_RUN_ID:?}"
+        notes=${2:?NOTES_MD} run=${3:?RUN}
+        [[ $(grep -cxF "$ARM_PENDING" "$notes") == 1 ]] || { echo "release-notes.sh: no line saying that the aarch64 files follow" >&2; exit 1; }
+        [[ $(grep -cF "($IMAGE_PENDING)" "$notes") == 1 ]] || { echo "release-notes.sh: no image line with \"$IMAGE_PENDING\"" >&2; exit 1; }
+        # The files' own lines: the archive, then the packages, in place of the line.
+        added() {
+            local v=${VERSION/-/.}
+            echo "Linux aarch64 (64-bit ARM), added after the release from the same tag, with the same tests, checksums and attestations (run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run):"
+            echo
+            echo "- \`sacdfs-$VERSION-aarch64-linux.tar.gz\`: aarch64 (64-bit ARM), glibc 2.17 or later."
+            echo "- \`sacdfs-$v-1.aarch64.rpm\`: Fedora, RHEL 9 and 10."
+            echo "- \`sacdfs_$v-1_arm64.deb\`: Debian 12 and 13, Ubuntu 22.04 and 24.04, also from the apt repository (final versions)."
+        }
+        added > "$notes.added"
+        awk -v pending="$ARM_PENDING" -v ip="($IMAGE_PENDING)" -v id="($IMAGE_DONE)" -v addf="$notes.added" '
+            $0 == pending { while ((getline l < addf) > 0) print l; next }
+            { i = index($0, ip); if (i > 0) $0 = substr($0, 1, i - 1) id substr($0, i + length(ip)); print }' "$notes"
+        rm -f "$notes.added"
         ;;
     packages-later)
         : "${GITHUB_SERVER_URL:?}" "${GITHUB_RUN_ID:?}"
@@ -83,7 +126,7 @@ case ${1:-} in
         echo
         ;;
     *)
-        echo "usage: release-notes.sh full NOTES_MD | packages-later | macos-later RUN" >&2
+        echo "usage: release-notes.sh full NOTES_MD | arm-later NOTES_MD RUN | packages-later | macos-later RUN" >&2
         exit 2
         ;;
 esac
