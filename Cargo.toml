@@ -80,7 +80,7 @@ windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_Fil
 # only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`
 # on a `Read + Seek` of the track's own bytes), so no FLAC (or WAV or DFF) parser sees anything an
 # image or a user put there.
-[target.'cfg(any(all(any(target_os = "linux", windows), target_arch = "x86_64"), target_os = "macos"))'.dependencies]
+[target.'cfg(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), all(windows, target_arch = "x86_64"), target_os = "macos"))'.dependencies]
 dsd-upsample = "=0.1.0"
 
 [dev-dependencies]

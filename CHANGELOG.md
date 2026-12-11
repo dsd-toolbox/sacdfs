@@ -8,10 +8,12 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
+- **The upsampled view on Linux aarch64.** `--upsample` now works in the aarch64 packages and binaries too, with the same options; the converter runs at about 4 times real time for DSD128 on a small 6-core Arm board. (#302)
 - **A Windows setup that installs WinFsp too (#220).** `sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step with one administrator prompt, puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: it removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs; the zip and the hand steps in the Windows guide stay.
 
 ### Fixed
 
+- Slow NAS: when a player looks at the Stereo folder beside a Multichannel one and sacdfs finds the stereo files fast enough, it goes back to the Multichannel folder at once instead of waiting for the player to list it again, so about 1 s more of the album is prepared before a track starts. (#456)
 - Slow NAS: an album is ready to play 2 s sooner after a player opens its folder. Players that also look into the folder beside it (Stereo next to Multichannel) and come back were taken for a client that keeps switching folders, so sacdfs waited longer before it prepared the tracks, and a track started within about 3 s stuttered. The `-vv` log now also says which files the machine is fast enough for (`fast enough for 2ch DSF files`), since it can be fast enough for stereo and too slow for multichannel. (#456)
 - On Linux 6.9 to 6.12 (seen on RHEL 10.3), new and removed files did not show in a folder that had been listed before, until a remount: these kernels keep an old listing when they are told to drop it. sacdfs now has them read a changed folder again. (#326)
 - The NAS files (TrueNAS, Unraid, the compose file) named 0.10.4 but were pinned to the 0.10.3 image. They now pin the 0.10.4 image.

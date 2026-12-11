@@ -14,7 +14,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
+#[cfg(any(
+    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+    target_os = "macos"
+))]
 fn main() {
     let mut mult = None;
     let mut files = Vec::new();
@@ -42,7 +45,10 @@ fn main() {
     assert!(resets == 0, "a modulator reset {resets} times: the view would not keep this file");
 }
 
-#[cfg(not(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos")))]
+#[cfg(not(any(
+    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+    target_os = "macos"
+)))]
 fn main() {
     eprintln!("dsf_upsample: the upsampled view's engine is not built for this platform");
     std::process::exit(2);
