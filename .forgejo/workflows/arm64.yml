@@ -183,9 +183,10 @@ jobs:
         run: |
           set -o pipefail
           export BUILDAH_ISOLATION=chroot
-          # vfs storage; no ignore_chown_errors: the container is privileged and root, so chown works and
-          # the image keeps the right file owners.
-          pod() { podman --storage-driver vfs "$@"; }
+          # vfs storage. The job runs under a single id mapping ("Using rootless single mapping"), so
+          # lchown of layer files to other ids (the UBI layer has group 5 for /usr/bin/write) fails without
+          # ignore_chown_errors; the image keeps the files, only their owners flatten.
+          pod() { podman --storage-driver vfs --storage-opt vfs.ignore_chown_errors=true "$@"; }
           # buildah puts an overlay over the context; that needs a tmpfs /var/tmp (overlay on overlay fails):
           # build from a plain copy of the context and keep the build in the host user namespace.
           ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
