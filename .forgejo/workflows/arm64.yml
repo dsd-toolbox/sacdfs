@@ -190,8 +190,15 @@ jobs:
           # buildah puts an overlay over the context; that needs a tmpfs /var/tmp (overlay on overlay fails):
           # build from a plain copy of the context and keep the build in the host user namespace.
           ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
-          trap 'rm -rf "$ctx"' EXIT
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json"' EXIT
           cp -a . "$ctx/"
-          pod build --userns=host --cap-add=all -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
+          # rpm inside the build chowns files to ids the single mapping does not have (EINVAL/ENODATA, which
+          # fails the transaction); this build is a smoke test, so a seccomp profile lets chown calls succeed
+          # without effect. The image keeps its files; only owners flatten.
+          cat > "$ctx.seccomp.json" <<'JSON'
+          {"defaultAction": "SCMP_ACT_ALLOW",
+           "syscalls": [{"names": ["chown", "fchown", "lchown", "fchownat"], "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
+          JSON
+          pod build --userns=host --cap-add=all --security-opt seccomp="$ctx.seccomp.json" -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
           pod run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
           pod rmi sacdfs-arm64-smoke
