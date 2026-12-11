@@ -117,7 +117,7 @@ jobs:
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
+    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -166,7 +166,7 @@ jobs:
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
-    if: ${{ (vars.LAB_ARM64 == '1' && github.event_name != 'pull_request') }}
+    if: ${{ vars.LAB_ARM64 == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
     runs-on: lab-arm64
     timeout-minutes: 90
     container:
