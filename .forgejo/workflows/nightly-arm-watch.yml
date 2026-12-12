@@ -3,7 +3,7 @@ name: nightly-arm-watch
 # or did not happen, and closes that issue when a later run is green. Not a pull request status. Judges only scheduled runs on the default branch, and a run counts green only when its tests (arm64) job succeeded. Starts after the ARM runs.
 on:
   schedule:
-    - cron: '17 6 * * *'
+    - cron: '47 7 * * *'
   workflow_dispatch:
 jobs:
   nightly-arm-watch:
