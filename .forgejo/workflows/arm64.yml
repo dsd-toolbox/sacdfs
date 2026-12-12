@@ -11,7 +11,6 @@
 name: arm64
 on:
   push:
-    branches: ['ci/arm64-image-prove']  # TEMPORARY, proof branch only, not for merge
     tags: ['v*-rc*']
   schedule:
     - cron: '47 2 * * *'
