@@ -11,6 +11,7 @@
 name: arm64
 on:
   push:
+    branches: ['ci/arm64-image-prove']  # TEMPORARY, proof branch only, not for merge
     tags: ['v*-rc*']
   schedule:
     - cron: '47 2 * * *'
@@ -134,9 +135,9 @@ jobs:
       - name: Packages
         run: |
           if [ "${{ matrix.pm }}" = apt ]; then
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends nodejs git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends nodejs git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux procps
           else
-            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux nodejs
+            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux procps-ng nodejs
           fi
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -188,8 +189,22 @@ jobs:
           # buildah puts an overlay over the context; that needs a tmpfs /var/tmp (overlay on overlay fails):
           # build from a plain copy of the context and keep the build in the host user namespace.
           ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
-          trap 'rm -rf "$ctx"' EXIT
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json"' EXIT
           cp -a . "$ctx/"
-          pod build --userns=host --cap-add=all -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
-          pod run --rm --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
+          # rpm inside the build chowns files to ids the single mapping does not have (EINVAL/ENODATA, which
+          # fails the transaction); this build is a smoke test, so a seccomp profile lets chown calls succeed
+          # without effect. The image keeps its files; only owners flatten.
+          cat > "$ctx.seccomp.json" <<'JSON'
+          {"defaultAction": "SCMP_ACT_ALLOW",
+           "syscalls": [{"names": ["chown", "fchown", "lchown", "fchownat"], "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
+          JSON
+          pod build --userns=host --cap-add=all --security-opt seccomp="$ctx.seccomp.json" -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
+          # crun cannot mount proc inside this job (OCI permission denied, after the cgroup and network
+          # limits), so the image is not run as a container: export its files and run the binary in a chroot.
+          pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
+          root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json" "$root"' EXIT
+          pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
+          pod rm sacdfs-arm64-smoke-ctr >/dev/null
+          chroot "$root" /usr/local/bin/sacdfs --version
           pod rmi sacdfs-arm64-smoke
