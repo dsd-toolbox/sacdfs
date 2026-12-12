@@ -144,5 +144,59 @@ class SecurityFailClosed(unittest.TestCase):
         self.assertEqual([s["state"] for s in statuses], ["failure"])
 
 
+ng_spec = importlib.util.spec_from_file_location("nightly_gate", pathlib.Path(__file__).with_name("nightly_gate.py"))
+ng = importlib.util.module_from_spec(ng_spec)
+ng_spec.loader.exec_module(ng)
+
+
+class ArmWatch(unittest.TestCase):
+    NOW = 1_800_000_000
+
+    def run_of(self, rid, event="schedule", branch="main", status="success"):
+        return {"id": rid, "path": "arm64.yml@refs/heads/main", "event": event, "prettyref": branch, "status": status, "created": self.NOW - 3600}
+
+    def test_newer_dispatch_on_another_branch_is_ignored(self):
+        runs = [self.run_of(9, "workflow_dispatch", "proof"), self.run_of(8, "push", "proof"), self.run_of(5, status="failure")]
+        verdict, run = ng.arm_verdict(runs, self.NOW, workflow="arm64.yml", branch="main")
+        self.assertEqual((verdict, run["id"]), ("red", 5))
+
+    def test_only_unscheduled_runs_is_missing(self):
+        verdict, _ = ng.arm_verdict([self.run_of(9, "workflow_dispatch")], self.NOW, workflow="arm64.yml", branch="main")
+        self.assertEqual(verdict, "missing")
+
+    def test_scheduled_run_on_another_branch_is_ignored(self):
+        verdict, _ = ng.arm_verdict([self.run_of(9, branch="proof")], self.NOW, workflow="arm64.yml", branch="main")
+        self.assertEqual(verdict, "missing")
+
+    def test_notice_only_run_did_not_run_the_legs(self):
+        self.assertFalse(ng.arm_legs_ran({"jobs": [{"name": "arm64 legs skipped (no lab arm64 runner yet)", "conclusion": "success"}]}))
+        self.assertFalse(ng.arm_legs_ran(None))
+        self.assertTrue(ng.arm_legs_ran([{"name": "tests (arm64)", "conclusion": "success"}]))
+        self.assertFalse(ng.arm_legs_ran([{"name": "tests (arm64)", "conclusion": "failure"}]))
+
+    def test_notice_only_green_run_leaves_the_open_issue_open(self):
+        calls = []
+
+        def fake_soft(api, token, method, path):
+            if path.endswith("/jobs"):
+                return {"jobs": [{"name": "arm64 legs skipped (no lab arm64 runner yet)", "conclusion": "success"}]}
+            if path.startswith("/repos/r/actions/runs"):
+                return {"workflow_runs": [self.run_of(7)]}
+            return {"default_branch": "main"}
+
+        def fake_call(api, token, method, path, body=None):
+            calls.append((method, path))
+            return [{"number": 3, "title": ng.ARM_TITLE}]
+
+        saved = (ng.soft, ng.call, ng.open_issues, ng.ARM_WORKFLOW)
+        ng.soft, ng.call, ng.open_issues, ng.ARM_WORKFLOW = fake_soft, fake_call, (lambda *a: [{"number": 3, "title": ng.ARM_TITLE}]), "arm64.yml"
+        try:
+            code = ng.run_arm("http://x", "r", "t", wait=0, now=lambda: self.NOW)
+        finally:
+            ng.soft, ng.call, ng.open_issues, ng.ARM_WORKFLOW = saved
+        self.assertEqual(code, 0)
+        self.assertEqual([c for c in calls if c[0] in ("PATCH", "POST")], [])
+
+
 if __name__ == "__main__":
     unittest.main()
