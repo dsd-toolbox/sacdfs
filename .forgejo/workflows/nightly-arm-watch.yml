@@ -1,5 +1,5 @@
 name: nightly-arm-watch
-# Watches the nightly ARM run (nightly-arm.yml, on judy; devsys issue 1198): after it, files "Nightly ARM run red" (label agent: go) when the run is red
+# Watches the nightly ARM run (arm64.yml, on the arm64 runner; devsys issue 1198): after it, files "Nightly ARM run red" (label agent: go) when the run is red
 # or did not happen, and closes that issue when a later run is green. Not a pull request status. Starts after the ARM runs and judy's one slot per label.
 on:
   schedule:
@@ -15,7 +15,7 @@ jobs:
           TOKEN: ${{ secrets.BOT_TOKEN }}
           API: ${{ github.server_url }}/api/v1
           REPO: ${{ github.repository }}
-          ARM_WORKFLOW: nightly-arm.yml
+          ARM_WORKFLOW: arm64.yml
         run: |
           set -eu
           curl -fsS -H "Authorization: token $TOKEN" -o /tmp/nightly_gate.py "$API/repos/$REPO/raw/.forgejo/pipeline/nightly_gate.py?ref=main"
