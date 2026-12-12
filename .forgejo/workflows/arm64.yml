@@ -199,6 +199,12 @@ jobs:
            "syscalls": [{"names": ["chown", "fchown", "lchown", "fchownat"], "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
           JSON
           pod build --userns=host --cap-add=all --security-opt seccomp="$ctx.seccomp.json" -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
-          # host network: a new netns makes crun write /proc/sys/net/ipv4/ping_group_range, read-only in the job
-          pod run --rm --network=host --cgroups=disabled --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke --version
+          # crun cannot mount proc inside this job (OCI permission denied, after the cgroup and network
+          # limits), so the image is not run as a container: export its files and run the binary in a chroot.
+          pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
+          root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json" "$root"' EXIT
+          pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
+          pod rm sacdfs-arm64-smoke-ctr >/dev/null
+          chroot "$root" /usr/local/bin/sacdfs --version
           pod rmi sacdfs-arm64-smoke
