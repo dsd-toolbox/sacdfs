@@ -1129,7 +1129,10 @@ fn a_held_open_file_does_not_keep_sacdfs_after_sigterm() {
             break s;
         }
         // 60 s: the grace period is a few seconds, but valgrind (the memcheck leg) runs it many times slower.
-        assert!(start.elapsed() < Duration::from_secs(60) * common::time_scale(), "sacdfs still running 60 s after SIGTERM");
+        assert!(
+            start.elapsed() < Duration::from_secs(60) * common::time_scale(),
+            "sacdfs still running 60 s after SIGTERM"
+        );
         std::thread::sleep(Duration::from_millis(20));
     };
     assert!(status.success(), "sacdfs exited with {status}");
