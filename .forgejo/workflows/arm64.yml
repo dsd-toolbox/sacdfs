@@ -135,9 +135,9 @@ jobs:
       - name: Packages
         run: |
           if [ "${{ matrix.pm }}" = apt ]; then
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends nodejs git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends nodejs git ca-certificates curl gcc libc6-dev fuse3 python3 rsync util-linux procps
           else
-            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux nodejs
+            dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync util-linux procps-ng nodejs
           fi
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
