@@ -2,7 +2,7 @@
 """Standing candidate gate on a product's default branch (issue 364, point 4). Stdlib only, no model.
 
   nightly_gate.py run <api> <repo> <branch>   dispatch candidate-gate.yml with ref=<branch>, wait for its run, file "Nightly candidate gate red" when it ends red
-  nightly_gate.py arm <api> <repo>            judge the last scheduled ARM run (arm64.yml, on the arm64 runner): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
+  nightly_gate.py arm <api> <repo>            judge the last scheduled ARM run (the product's ARM workflow, on the arm64 runner): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
 Needs TOKEN (the repository's BOT_TOKEN secret). Exit 0: gate green or issue filed/already open; 1: the gate could not be started or followed.
 Not a gate itself: it posts no status on a pull request head. One open issue per product (title below), label `agent: go`.
 """
@@ -18,7 +18,7 @@ DONE = ("success", "failure", "cancelled", "skipped")
 
 
 ARM_WORKFLOW = "nightly-arm.yml"
-ARM_WORKFLOW_OF = {"dsd-measure": "arm64.yml"}   # a product whose ARM workflow has another name (dsd-measure has no nightly-arm.yml, only arm64.yml; devsys issue 1293)
+ARM_WORKFLOW_OF = {"dsd-measure": "arm64.yml", "sacdfs": "arm64.yml"}   # a product whose ARM workflow has another name (dsd-measure has no nightly-arm.yml, only arm64.yml; devsys issue 1293)
 
 
 def arm_workflow_for(name):
@@ -29,8 +29,8 @@ def arm_workflow():
     """The workflow the watch judges: the watch job's ARM_WORKFLOW (set from ARM_WORKFLOW_OF when the file is installed), else the default."""
     return os.environ.get("ARM_WORKFLOW") or ARM_WORKFLOW
 ARM_TITLE = "Nightly ARM run red"
-ARM_PRODUCTS = ("sacdfs", "dsd-upsample-rs", "dsd2pcm-rs")   # dsd-measure left out (issue 1293): it has no nightly-arm.yml (only arm64.yml), so the watch could only report "did not run"; add it back with the workflow; before that, a run whose ARM legs were skipped (LAB_ARM64 not yes) must count as not judged, issue 1300
-ARM_WATCH_START = {"sacdfs": (6, 17), "dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
+ARM_PRODUCTS = ("dsd-upsample-rs", "dsd2pcm-rs", "sacdfs")   # dsd-measure left out (issue 1293): it has no ARM watch yet; sacdfs is in since issue 1322 (arm64.yml; skipped ARM legs count as not judged, issue 1300)
+ARM_WATCH_START = {"dsd-upsample-rs": (6, 47), "dsd2pcm-rs": (7, 17), "sacdfs": (7, 47)}   # UTC, after the ARM runs (02:17 to 03:37); 30 minutes apart, more than the 25-minute job timeout, so at most one watch holds a pipeline-small seat; each waits up to ARM_WAIT (15 min) for a run still going
 ARM_AGE = 20 * 3600            # a run older than this is not last night's: the ARM run did not happen
 
 
