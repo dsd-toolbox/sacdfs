@@ -1021,9 +1021,12 @@ jobs:
           $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
           dotnet --list-runtimes
           wix --version
+          # A fresh image has no global extension cache and the listing then exits non-zero: read it as "nothing cached".
+          $PSNativeCommandUseErrorActionPreference = $false
+          $cached = (wix extension list --global 2>&1) -join "`n"
+          $PSNativeCommandUseErrorActionPreference = $true
           foreach ($ext in "WixToolset.BootstrapperApplications.wixext", "WixToolset.Util.wixext") {
-            # An extension the image's cache already holds is not an error.
-            if (-not ((wix extension list --global) -match [regex]::Escape("$ext $env:WIX_VERSION"))) {
+            if ($cached -notmatch [regex]::Escape("$ext $env:WIX_VERSION")) {
               wix extension add --global "$ext/$env:WIX_VERSION"
             }
           }
@@ -1200,9 +1203,12 @@ jobs:
           $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
           dotnet --list-runtimes
           wix --version
+          # A fresh image has no global extension cache and the listing then exits non-zero: read it as "nothing cached".
+          $PSNativeCommandUseErrorActionPreference = $false
+          $cached = (wix extension list --global 2>&1) -join "`n"
+          $PSNativeCommandUseErrorActionPreference = $true
           foreach ($ext in "WixToolset.BootstrapperApplications.wixext", "WixToolset.Util.wixext") {
-            # An extension the image's cache already holds is not an error.
-            if (-not ((wix extension list --global) -match [regex]::Escape("$ext $env:WIX_VERSION"))) {
+            if ($cached -notmatch [regex]::Escape("$ext $env:WIX_VERSION")) {
               wix extension add --global "$ext/$env:WIX_VERSION"
             }
           }
