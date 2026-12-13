@@ -7,6 +7,9 @@
 # Windows: a command that starts with `windows:` runs on the lab's Windows 11 laptop instead (runner label lab-windows, a host runner:
 # no container, standard user, Rust, MSVC build tools, Git and WinFsp installed), in PowerShell, from the checkout. Example:
 #   forge try REPO REF -- "windows: cargo test --locked -p sacdfs-win"
+# Performance: a command that starts with `perf:` runs on the quiet performance runner (runner label lab-perf-fuse, a homogeneous
+# AMD CPU, one slot, so it waits for the candidate gate's perf job), with the same container and FUSE handling. Example:
+#   forge try REPO REF -- "perf: bash scripts/cpu_ab.sh v0.10.1 5"
 # One job either way, so `forge try` reads it unchanged. That machine is a mid-range laptop with one job at a time: 40 minutes at most.
 name: try
 on:
@@ -28,8 +31,8 @@ env:
 jobs:
   try:
     name: try
-    runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows' || 'lab-fuse') }}
-    timeout-minutes: ${{ inputs.os == 'macos' && 40 || (startsWith(inputs.cmd, 'windows:') && 40 || 20) }}
+    runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows' || (startsWith(inputs.cmd, 'perf:') && 'lab-perf-fuse' || 'lab-fuse')) }}
+    timeout-minutes: ${{ inputs.os == 'macos' && 40 || (startsWith(inputs.cmd, 'windows:') && 40 || (startsWith(inputs.cmd, 'perf:') && 60 || 20)) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,6 +82,7 @@ jobs:
           TRY_CMD: ${{ inputs.cmd }}
         run: |
           set -o pipefail
+          case $TRY_CMD in perf:*) TRY_CMD=${TRY_CMD#perf:} ;; esac
           $NOCAP bash -c "$TRY_CMD" 2>&1
       - name: Run the command on Windows (PowerShell)
         if: ${{ inputs.os != 'macos' && startsWith(inputs.cmd, 'windows:') }}
