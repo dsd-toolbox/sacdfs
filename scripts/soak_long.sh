@@ -21,7 +21,7 @@ rc=0
 python3 -I scripts/soak.py --sacdfs target/release/sacdfs --images target/soak-images --work "$out/work" \
   --sample-paths --hours "$hours" --interval 60 --warmup 600 --out "$out/soak.tsv" > "$out/soak.log" 2>&1 || rc=$?
 # The per-sample lines stay in the file; the job log gets the verdict and the curve.
-grep -v '^[0-9:]* rss ' "$out/soak.log" | tail -n 60
+{ grep -v '^[0-9:]* rss ' "$out/soak.log" || true; } | tail -n 60
 python3 -I scripts/soak_curve.py "$out/soak.tsv" --warmup 600 --bucket 1800
 cat /proc/loadavg
 exit "$rc"
