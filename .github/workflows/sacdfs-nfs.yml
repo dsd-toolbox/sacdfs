@@ -4,6 +4,8 @@
 # commit, across a server restart with a file open (tests/macos-nfs.sh). On macOS (Apple
 # Silicon and Intel): the tests, and the same checks with the Mac's own NFS client, mounted
 # as the runner's user by `sacdfs-nfs SOURCE MOUNTPOINT`; nothing is installed on the runner.
+# Then the upsampled view over that mount (tests/macos-upsample.sh, #177): the view listed, one file
+# read whole and compared with the engine's own conversion, time and memory printed.
 name: sacdfs-nfs
 
 on:
@@ -29,6 +31,9 @@ on:
       - "tests/corpus.rs"
       - "tests/corpus/**"
       - "tests/macos-nfs.sh"
+      - "tests/macos-upsample.sh"
+      - "src/upsample/**"
+      - "examples/dsf_upsample.rs"
       - "tests/nfs-loopback.sh"
       - ".github/workflows/sacdfs-nfs.yml"
   push:
@@ -112,7 +117,7 @@ jobs:
       - run: cargo clippy --locked --features nfs --all-targets -- -D warnings
       - name: The tests
         run: cargo test --locked --features nfs --no-fail-fast
-      - run: cargo build --locked --release --features nfs --bins
+      - run: cargo build --locked --release --features nfs --bins --example dsf_upsample
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: fuse-sha256
@@ -121,6 +126,8 @@ jobs:
           tests/macos-nfs.sh target/release/sacdfs-nfs nfs.sha256
           cmp fuse.sha256 nfs.sha256
           echo "$(wc -l < nfs.sha256) files: identical to Linux"
+      - name: The upsampled view over NFS, compared with the engine's own conversion
+        run: tests/macos-upsample.sh target/release/sacdfs-nfs target/release/examples/dsf_upsample
       # For checks in a macOS VM (#420): the binary this job tested. Not from forks' pull
       # requests, whose binaries nobody should run.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
