@@ -12,7 +12,7 @@ What sacdfs does not do, and how it behaves at the edges.
   [Platforms](../README.md#platforms).
 - DSF and WAV output only: no DSDIFF (DFF), no FLAC, no DoP, no 44.1/48 kHz or 16-bit PCM.
 - The upsampled view (`--upsample`) has no WAV files and no multichannel folders, and is not
-  available on Windows or Linux aarch64 ([layout](layout.md#the-upsampled-view---upsample)).
+  available on Windows. It works on Linux x86-64 and aarch64 and on macOS ([layout](layout.md#the-upsampled-view---upsample)).
 - No tag editing: tags come from the disc, and `--tags` overrides them from files you write or
   fetch ([tags](tags.md)).
 - New or removed images and sidecar files show up without a remount, within a few seconds

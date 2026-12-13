@@ -386,7 +386,7 @@ names ([layout](layout.md#the-upsampled-view---upsample)). The files are made fr
 DSD64 by the [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) converter, and hold
 the same bytes as its command line makes from the DSD64 DSF file that sacdfs shows.
 
-**Where it works.** Linux x86-64 (0.10.0 and later), Linux aarch64 (the next release) and macOS (`sacdfs-nfs`, Apple Silicon and
+**Where it works.** Linux x86-64 (0.10.0 and later), Linux aarch64 (0.11.0 and later) and macOS (`sacdfs-nfs`, Apple Silicon and
 Intel, 0.10.2 and later; not yet tested on a Mac), with the same options. Not
 Windows: `sacdfs-win.exe` refuses `--upsample` at start. Stereo areas and DSF files
 only: no multichannel, no WAV.
