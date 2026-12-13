@@ -35,7 +35,7 @@ if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
     dotnet tool install --global wix --version $WixVersion
     $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
 }
-wix extension add --global "WixToolset.BootstrapperApplications.wixext/$WixVersion"
+wix extension add --global "WixToolset.Bal.wixext/$WixVersion"
 wix extension add --global "WixToolset.Util.wixext/$WixVersion"
 
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
@@ -48,7 +48,7 @@ $out = Join-Path $work "setup"
 New-Item -ItemType Directory $out | Out-Null
 wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=0.0.1 -d Exe=winfsp\target\release\sacdfs-win.exe -d Copying=COPYING -o "$out\sacdfs.msi"
 if ($LASTEXITCODE -ne 0) { throw "wix build sacdfs.msi" }
-wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.BootstrapperApplications.wixext -ext WixToolset.Util.wixext `
+wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext -ext WixToolset.Util.wixext `
     -d Version=0.0.1 -d WinFspMsi=$msi -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\setup.exe"
 if ($LASTEXITCODE -ne 0) { throw "wix build setup.exe" }
 if ($BuildOnly) {
