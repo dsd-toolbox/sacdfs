@@ -40,7 +40,9 @@ def cpu_sets() -> list[tuple[str, str]]:
 def perf_works() -> bool:
     if not shutil.which("perf"):
         return False
-    r = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", "true"], capture_output=True, text=True, check=False)
+    r = subprocess.run(
+        ["perf", "stat", "-x,", "-e", "instructions:u", "true"], capture_output=True, text=True, check=False
+    )
     return r.returncode == 0 and "not supported" not in r.stderr and "<not counted>" not in r.stderr
 
 
@@ -95,7 +97,14 @@ def measure(binary: str, fmt: str, cpus: str, perf: bool) -> list[float]:
 def main() -> None:
     base, head = sys.argv[1:3]
     rounds = int(sys.argv[3]) if len(sys.argv) > 3 else 7
-    model = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "?")
+    model = next(
+        (
+            line.split(":", 1)[1].strip()
+            for line in Path("/proc/cpuinfo").read_text().splitlines()
+            if line.startswith("model name")
+        ),
+        "?",
+    )
     perf = perf_works()
     print(f"CPU: {model}, {os.cpu_count()} CPUs; {rounds} rounds x {PASSES} mounts; perf instructions: {perf}")
     names = ["wall s", "cpu s", "vol cs", "invol cs", "insn:u"]
@@ -103,7 +112,7 @@ def main() -> None:
         for fmt in ("dsf", "wav"):
             res: dict[str, list[list[float]]] = {"base": [], "head": []}
             for r in range(rounds):
-                for which in (("base", "head") if r % 2 == 0 else ("head", "base")):
+                for which in ("base", "head") if r % 2 == 0 else ("head", "base"):
                     res[which].append(measure(base if which == "base" else head, fmt, cpus, perf))
             cols = []
             for i, n in enumerate(names):
