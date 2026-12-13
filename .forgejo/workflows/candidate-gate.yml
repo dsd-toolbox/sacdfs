@@ -373,12 +373,12 @@ jobs:
 
   players:
     # Not in the verdict yet (the first runs show whether the drivers hold on the lab's container engine); its result
-    # file and the generated docs/compatibility.md are artifacts. Add it to the verdict's needs once it ran green twice.
+    # file and the generated compatibility.md are artifacts (a Developer copies it into docs/ by pull request). Add it to the verdict's needs once it ran green twice.
     needs: [pin]
     name: players (Jellyfin, Navidrome, Lyrion, MPD) import the corpus; compatibility page
     runs-on: lab-fuse
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' players ') }}
-    timeout-minutes: 120
+    timeout-minutes: 150
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4

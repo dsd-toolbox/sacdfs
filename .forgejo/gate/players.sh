@@ -2,7 +2,7 @@
 # Player check of a release candidate (docs/test-plan.md, "Player check"): mount the test corpus with the
 # candidate, give it to each Tier 1 player that runs in a container, and compare what the player shows with
 # the files' own tags (scripts/player_check.py). One result file per player in OUTDIR; the page
-# docs/compatibility.md is written from them. A player that cannot run here gets a result "not run" with the
+# compatibility.md (a snapshot to copy into docs/ by pull request) is generated from them. Budget: at most 240 s port wait + 1200 s fetch per player, 96 min for four. A player that cannot run here gets a result "not run" with the
 # reason, never a pass. usage: players.sh BINARY IMAGES_DIR OUTDIR RELEASE [PLAYER...]   (default: all four)
 set -u
 bin=$(readlink -f "$1") imgs=$(readlink -f "$2") out=$3 release=$4; shift 4
@@ -15,6 +15,7 @@ names=()
 # shellcheck disable=SC2329
 cleanup() { for n in "${names[@]}"; do podman rm -f "$n" >/dev/null 2>&1; done; fusermount3 -u "$mnt" 2>/dev/null; rm -rf "$work"; }
 trap cleanup EXIT
+trap 'exit 143' INT TERM   # a stopped job still runs cleanup through the EXIT trap
 label() { case $1 in jellyfin) echo Jellyfin;; navidrome) echo Navidrome;; lms) echo "Lyrion (LMS)";; mpd) echo MPD;; esac; }
 notrun() { # PLAYER REASON
     printf '{"player": "%s", "version": "", "release": "%s", "result": "not run", "notes": ["%s"]}\n' "$(label "$1")" "$release" "$2" > "$out/$1.result.json"
@@ -48,7 +49,7 @@ for p in "${players[@]}"; do
     for ((i = 0; i < 120; i++)); do (exec 3<>"/dev/tcp/127.0.0.1/$hostport") 2>/dev/null && break; sleep 2; done
     ver=${VERSION[$p]}; [ "$p" = mpd ] && ver=$(podman exec "$name" sh -c 'mpd --version | head -1 | grep -o "[0-9][0-9.]*" | head -1')
     echo "== $p $ver at $url"
-    if timeout 2400 python3 -I "$pc" fetch "$p" "$url" > "$out/$p.got.json" 2> "$out/$p.fetch.log"; then
+    if timeout 1200 python3 -I "$pc" fetch "$p" "$url" > "$out/$p.got.json" 2> "$out/$p.fetch.log"; then
         python3 -I "$pc" compare "$mnt" "$out/$p.got.json" --player "$(label "$p")" --version "$ver" --release "$release" --out "$out/$p.result.json" || fail=1
     else
         tail -5 "$out/$p.fetch.log"; notrun "$p" "the player's library could not be read (see its fetch log)"; fail=1

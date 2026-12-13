@@ -2,7 +2,7 @@
 
 # Compatibility: what each player shows
 
-This page is written by the candidate gate's `players` job (`scripts/player_check.py page`); do not edit it by hand. On each release candidate the job imports a reference library, the CC0 test corpus, into each player and compares what the player shows (tracks, titles, artists, albums, art, and stereo and multichannel areas kept apart) with the files' own tags. A field a player cannot show is "not checked", and a player that was not run is "not run", never a pass. The settings to use with each player and the older hand-run results are in [Clients](clients.md).
+This page is a snapshot: the candidate gate's `players` job generates it (`scripts/player_check.py page`) into the job's `players` artifact, and a Developer copies it here in a pull request. Do not edit it by hand. On each release candidate the job imports a reference library, the CC0 test corpus, into each player and compares what the player shows (tracks, titles, artists, albums, art, and stereo and multichannel areas kept apart) with the files' own tags. A field a player cannot show is "not checked", and a player that was not run is "not run", never a pass. The settings to use with each player and the older hand-run results are in [Clients](clients.md).
 
 | Player | Version | Release tested | Result | Known issues |
 |---|---|---|---|---|
