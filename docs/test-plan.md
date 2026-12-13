@@ -140,7 +140,14 @@ share.
 The VM is prepared once: automatic login to the desktop (Music needs a window server), the
 share's password in the login keychain, and Automation (Music, System Events) and Accessibility
 granted to `sshd-keygen-wrapper`. Run it on macOS 27.2 and on macOS 15, and write the result into
-the macOS row of the release's [clients](#clients) table. A second player can be added as one
+the macOS row of the release's [clients](#clients) table.
+
+On a Mac or macOS VM without a Linux server, `tests/macos-player-import-nfs.sh SACDFS-NFS OUT`
+runs the same import on the Mac itself: it serves the test corpus with `sacdfs-nfs`, mounts it
+with the Mac's own NFS client and runs the same comparison, with the same desktop session and
+permissions. It counts no requests (the NFS front end logs none).
+
+A second player can be added as one
 function in `player_import.py`; a player that imports DSF is the useful next one.
 
 ## Behaviour: every client
