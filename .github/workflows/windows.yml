@@ -158,6 +158,10 @@ jobs:
           $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
           cargo clippy --lib --locked -- -D warnings
           cargo clippy --lib --profile test --locked -- -D warnings
+      - name: The core's cache folder tests on Windows (win-cachefs)
+        run: |
+          $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --lib --locked --features win-cachefs -- upsample::cachefs
       - name: Front end (clippy, tests, release build)
         working-directory: winfsp
         env:
