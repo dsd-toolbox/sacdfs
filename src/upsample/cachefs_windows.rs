@@ -29,7 +29,8 @@ use windows_sys::Wdk::Storage::FileSystem::{
 };
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree, RtlNtStatusToDosError, UNICODE_STRING};
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SE_FILE_OBJECT,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
+    SE_FILE_OBJECT,
 };
 use windows_sys::Win32::Security::{
     ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
@@ -247,6 +248,34 @@ fn dacl_allowed(h: HANDLE) -> io::Result<Option<Vec<Vec<u8>>>> {
     r
 }
 
+/// The text form (`S-1-5-...`) of a whole SID.
+#[allow(unsafe_code)]
+fn sid_text(sid: &[u8]) -> io::Result<String> {
+    let mut p: *mut u16 = std::ptr::null_mut();
+    // SAFETY: `sid` is a whole SID copied from a token; the result is checked.
+    if unsafe { ConvertSidToStringSidW(sid.as_ptr().cast_mut().cast(), &raw mut p) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: on success `p` is a NUL-terminated string that we free below.
+    let text = unsafe {
+        let mut n = 0;
+        while *p.add(n) != 0 {
+            n += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
+    };
+    // SAFETY: `p` was allocated by the conversion for us to free.
+    unsafe { LocalFree(p.cast()) };
+    Ok(text)
+}
+
+/// `rest` (the SDDL list) with this process's user named as the owner. Without it the owner of a new
+/// object is the token's default owner, which in an elevated administrator's token is the group
+/// Administrators, and the Owner Rights entry then does not give the user the access it names.
+fn owned_sddl(rest: &str) -> io::Result<String> {
+    Ok(format!("O:{}{rest}", sid_text(&token_sid(TokenUser)?)?))
+}
+
 /// A security descriptor from SDDL text, to be freed with `LocalFree`.
 #[allow(unsafe_code)]
 fn sd_from(sddl: &str) -> io::Result<*mut core::ffi::c_void> {
@@ -326,7 +355,7 @@ impl CacheDir {
                 let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
                 // Protected list: full access for the owner (OW, "owner rights") and nobody else; the
                 // files made inside get their own explicit list.
-                let sd = sd_from("D:P(A;OICI;FA;;;OW)")?;
+                let sd = sd_from(&owned_sddl("D:P(A;OICI;FA;;;OW)")?)?;
                 let sa = SECURITY_ATTRIBUTES {
                     nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
                     lpSecurityDescriptor: sd,
@@ -392,7 +421,7 @@ impl CacheDir {
         let bytes =
             u16::try_from(wide.len() * 2).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         let mut us = UNICODE_STRING { Length: bytes, MaximumLength: bytes, Buffer: wide.as_mut_ptr() };
-        let sd = if private { sd_from(FILE_SDDL)? } else { std::ptr::null_mut() };
+        let sd = if private { sd_from(&owned_sddl(FILE_SDDL)?)? } else { std::ptr::null_mut() };
         let oa = OBJECT_ATTRIBUTES {
             Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
             RootDirectory: self.root.as_raw_handle(),
@@ -473,10 +502,18 @@ impl CacheDir {
     /// Creates the unfinished file `name` (exclusively, never through a link), and opens a second
     /// handle on the same file for reading. Fails if the name exists.
     pub fn create(&self, name: &str) -> io::Result<(File, File)> {
-        let writer = self.nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true)?;
-        let reader = self.open_read(name)?;
+        // The step is named in the error, with the kind kept.
+        let step =
+            |what: &'static str| move |e: io::Error| io::Error::new(e.kind(), format!("{name}: {what}: {e}"));
+        let writer = self
+            .nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true)
+            .map_err(step("create"))?;
+        let reader = self.open_read(name).map_err(step("open for reading"))?;
         // The same file: nothing was swapped in between (the folder is ours alone, but the check is cheap).
-        let (a, b) = (info(writer.as_raw_handle(), &self.sids)?, info(reader.as_raw_handle(), &self.sids)?);
+        let (a, b) = (
+            info(writer.as_raw_handle(), &self.sids).map_err(step("examine the writer"))?,
+            info(reader.as_raw_handle(), &self.sids).map_err(step("examine the reader"))?,
+        );
         if a.id != b.id {
             return Err(io::Error::other("the cache file changed while it was created"));
         }
