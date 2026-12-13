@@ -14,6 +14,7 @@ on:
     # between platforms (or the front end itself) changes. Pushes to main, the nightly schedule and a release's own run are unfiltered.
     paths:
       - "src/platform/**"
+      - "src/serve.rs"
       - "src/nfs/**"
       - "src/bin/**"
       - "src/lib.rs"

@@ -108,7 +108,13 @@ echo "file: ${view_file#"$mnt"/}"
 
 # 2. The engine's own output for the plain DSF of the same mount.
 cp "$smallest" "$work/plain.dsf"
-/usr/bin/time -l -o "$work/convert.time" "$CONVERT" --rate "$RATE" "$work/plain.dsf" "$work/oracle.dsf"
+# The converter asserts a DSD64 input with no modulator reset (examples/dsf_upsample.rs): a corpus file it
+# refuses fails this step for that reason, not because of the view. time(1) reports on stderr.
+if ! /usr/bin/time -l "$CONVERT" --rate "$RATE" "$work/plain.dsf" "$work/oracle.dsf" 2> "$work/convert.time"; then
+    echo "FAIL: the converter refused $smallest" >&2
+    cat "$work/convert.time" >&2
+    exit 1
+fi
 want=$(shasum -a 256 "$work/oracle.dsf" | cut -d' ' -f1)
 oracle_size=$(wc -c < "$work/oracle.dsf" | tr -d ' ')
 
