@@ -52,6 +52,8 @@ cleanup() {
     if mounted; then unmount || true; fi
     if [ -n "$pid" ]; then kill "$pid" 2> /dev/null || true; fi
     sleep 0.2
+    # For the CI artifact: keep the server's log when asked to.
+    if [ -n "${SERVER_LOG_COPY:-}" ]; then cp "$work/server.log" "$SERVER_LOG_COPY" 2> /dev/null || true; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -76,6 +78,7 @@ echo "mounted on $mnt with --upsample dsd$RATE"
 discs=0
 files=0
 smallest=
+smallest_view=
 smallest_size=0
 for d in "$mnt"/*/; do
     [ -d "${d}Stereo" ] || continue
@@ -91,7 +94,8 @@ for d in "$mnt"/*/; do
         files=$((files + 1))
         size=$(wc -c < "${d}Stereo/$name" | tr -d ' ')
         if [ -z "$smallest" ] || [ "$size" -lt "$smallest_size" ]; then
-            smallest=${d}Stereo/$name
+            smallest=${d}Stereo/${name#./}
+            smallest_view="${d}Stereo [DSD$RATE]/${name#./}"
             smallest_size=$size
         fi
     done << EOF
@@ -103,8 +107,10 @@ if [ "$discs" -eq 0 ] || [ -z "$smallest" ]; then
     exit 1
 fi
 echo "view: $discs discs, $files DSD128 files with the plain names"
-view_file="$(dirname "$(dirname "$smallest")")/Stereo [DSD$RATE]/$(basename "$smallest")"
+view_file=$smallest_view
 echo "file: ${view_file#"$mnt"/}"
+# shellcheck disable=SC2012
+ls -l "$(dirname "$view_file")" | head -n 5
 
 # 2. The engine's own output for the plain DSF of the same mount.
 cp "$smallest" "$work/plain.dsf"
