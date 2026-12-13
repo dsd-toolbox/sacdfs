@@ -80,7 +80,7 @@ jobs:
           python3 -I scripts/check_skips.py --job coverage ../gate-out/test-output-nfs.txt | tee ../gate-out/skips-nfs.txt
       - name: The scripts' own tests
         run: |
-          for t in test_check_skips test_soak test_soak_curve test_trace_replay test_stall_gate test_bench_compare test_read_phases test_check_version_drift; do python3 -I scripts/$t.py; done 2>&1 | tail -20
+          for t in test_check_skips test_soak test_soak_curve test_trace_replay test_stall_gate test_bench_compare test_read_phases test_check_version_drift; do python3 -I scripts/$t.py || exit 1; done 2>&1 | tail -20
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: tests, path: gate-out, if-no-files-found: warn}
