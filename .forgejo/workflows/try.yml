@@ -11,8 +11,8 @@
 # AMD CPU, one slot, so it waits for the candidate gate's perf job), with the same container and FUSE handling. Example:
 #   forge try REPO REF -- "perf: bash scripts/cpu_ab.sh v0.10.1 5"
 # Long soak (#189): a command that starts with `soak:` runs on the same quiet performance runner with up to 8 hours, for a soak longer
-# than the candidate gate's 2 hours. It holds that runner for the whole run, so only by hand and when the runner is free. Example:
 # Check `forge runs REPO candidate-gate.yml` first: the gate's perf job needs this same single-slot runner and waits behind a soak (#473).
+# than the candidate gate's 2 hours. It holds that runner for the whole run, so only by hand and when the runner is free. Example:
 #   forge try REPO REF -- "soak: bash scripts/soak_long.sh 6"
 # forge try stops waiting after 25 minutes; read the result later with `forge try --result RUN_ID REPO`.
 # One job either way, so `forge try` reads it unchanged. That machine is a mid-range laptop with one job at a time: 40 minutes at most.
