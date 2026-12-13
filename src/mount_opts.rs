@@ -74,6 +74,7 @@ const VALUES: &[&str] = &[
     "start_burst_secs",
     "sidecars",
     "tags",
+    "acoustid_budget",
     "index_cache",
     "max_open_images",
     "request_timeout",

@@ -100,6 +100,10 @@ pub struct Options {
     #[arg(long, requires = "tags", value_name = "LOOKUPS", num_args = 0..=1, require_equals = true,
           default_missing_value = "", value_parser = parse_musicbrainz)]
     pub musicbrainz: Option<Musicbrainz>,
+    /// Most discs a day that `--musicbrainz=acoustid` fingerprints (default 20), counted in the
+    /// tags directory's `.acoustid-state`, as for `sacdfs tags fetch --acoustid-budget`.
+    #[arg(long, value_name = "N", requires = "musicbrainz")]
+    pub acoustid_budget: Option<usize>,
     /// Same as `--musicbrainz=name`.
     #[arg(long, hide = true, requires = "musicbrainz")]
     pub lookup_name: bool,
@@ -660,7 +664,11 @@ pub fn start_background(
                 pass_every: crate::lookup::worker::PASS_EVERY,
             };
             let client = crate::lookup::Client::new(crate::lookup::Http::new());
-            let acoustid = if mb.acoustid { Some(acoustid_session(&config.tags)?) } else { None };
+            let acoustid = if mb.acoustid {
+                Some(acoustid_session(&config.tags, options.acoustid_budget)?)
+            } else {
+                None
+            };
             let images = tree.clone();
             log::info!(
                 "musicbrainz: background lookups on, by number{}{}{}, from {} s after the mount",
@@ -679,7 +687,7 @@ pub fn start_background(
 /// The mount's AcoustID side (`--musicbrainz=acoustid`, #296): the user's key from
 /// `ACOUSTID_API_KEY` and `fpcalc` from `PATH`, or the mount is refused, as `tags fetch --acoustid`
 /// refuses to run without them. It waits while a client reads audio.
-fn acoustid_session(tags: &Path) -> io::Result<crate::lookup::acoustid::Session> {
+fn acoustid_session(tags: &Path, budget: Option<usize>) -> io::Result<crate::lookup::acoustid::Session> {
     use crate::lookup::acoustid;
     let refuse = |m: String| io::Error::new(io::ErrorKind::InvalidInput, m);
     let key = std::env::var("ACOUSTID_API_KEY").map_err(|_| {
@@ -695,6 +703,9 @@ fn acoustid_session(tags: &Path) -> io::Result<crate::lookup::acoustid::Session>
     }
     let mut config = acoustid::Config::new(key, fpcalc);
     config.quiet_after_read = Some(acoustid::QUIET_AFTER_READ);
+    if let Some(n) = budget {
+        config.budget = n;
+    }
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     Ok(acoustid::Session::new(config, Box::new(crate::lookup::Http::new()), tags, stop))
 }

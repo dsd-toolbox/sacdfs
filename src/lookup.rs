@@ -1001,12 +1001,18 @@ fn fingerprint_step<T: Transport>(
     ac: &mut acoustid::Session,
     say: &mut impl FnMut(String),
 ) -> Result<Option<Outcomes>, Failure> {
-    use acoustid::{Settled, Skip};
+    use acoustid::Skip;
     let shown = safe_file::shown(image);
     let Some(area) = disc.toc().areas.iter().position(|a| a.slot == Slot::TwoChannel) else {
         say(format!("{shown}: not fingerprinted: no stereo area"));
         return Ok(None);
     };
+    // A retry after a failed MusicBrainz read: the kept fingerprints, and no request or budget.
+    if let Some(prints) = ac.kept_prints(image) {
+        say(format!("{shown}: using the fingerprints kept from the last try"));
+        let clock = (acoustid::cpu_seconds(), std::time::Instant::now());
+        return finish_fingerprint(image, facts, options, client, ac, say, prints, clock);
+    }
     match ac.begin(image) {
         Ok(()) => {}
         Err(Skip::Settled(why)) => {
@@ -1036,9 +1042,34 @@ fn fingerprint_step<T: Transport>(
             });
         }
     };
-    facts.prints = Some(prints);
+    finish_fingerprint(image, facts, options, client, ac, say, prints, (cpu, started))
+}
+
+/// The MusicBrainz part of [`fingerprint_step`]. If it fails, the fingerprints are kept for a day.
+#[allow(clippy::too_many_arguments)]
+fn finish_fingerprint<T: Transport>(
+    image: &Path,
+    facts: &mut DiscFacts,
+    options: Options,
+    client: &mut Client<T>,
+    ac: &mut acoustid::Session,
+    say: &mut impl FnMut(String),
+    prints: acoustid::Prints,
+    (cpu, started): (f64, std::time::Instant),
+) -> Result<Option<Outcomes>, Failure> {
+    use acoustid::Settled;
+    let shown = safe_file::shown(image);
+    facts.prints = Some(prints.clone());
     let areas: Vec<&AreaFacts> = facts.areas.iter().collect();
-    let outcomes = look_up_steps(facts, &areas, &[Step::Fingerprint], client)?;
+    let outcomes = match look_up_steps(facts, &areas, &[Step::Fingerprint], client) {
+        Ok(o) => o,
+        Err(e) => {
+            if let Err(w) = ac.keep_prints(image, &prints) {
+                log::warn!("acoustid: {w}");
+            }
+            return Err(e);
+        }
+    };
     let matched = outcomes.0.iter().any(Option::is_some);
     if !options.dry_run {
         ac.settle(image, if matched { Settled::Matched } else { Settled::Refused })

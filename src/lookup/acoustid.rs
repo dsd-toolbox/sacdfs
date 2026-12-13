@@ -63,6 +63,12 @@ const LOAD_POLL: Duration = Duration::from_secs(15);
 const MAX_RECORDINGS: usize = 32;
 const MAX_RELEASES_PER_RECORDING: usize = 256;
 /// The first line of the state file.
+/// How long a disc's fingerprints are kept after a failed MusicBrainz read, so that the retry
+/// reads only MusicBrainz and spends neither AcoustID requests nor budget.
+pub const KEEP_PRINTS: Duration = Duration::from_secs(24 * 3600);
+/// Most tracks and ids of kept fingerprints read back from the state file.
+const MAX_KEPT_TRACKS: usize = 512;
+
 const STATE_HEADER: &str = "sacdfs acoustid 1";
 /// The state file, in the tags directory (hidden, so never taken for a tags file).
 pub const STATE_FILE: &str = ".acoustid-state";
@@ -214,6 +220,50 @@ struct Entry {
     at: u64,
 }
 
+/// Fingerprints kept for a disc whose MusicBrainz read failed.
+#[derive(Clone, Debug)]
+struct Kept {
+    len: u64,
+    mtime: u64,
+    at: u64,
+    prints: Prints,
+}
+
+fn id_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// `Prints` as one text field pair: tracks split by `|`, recordings by `,`.
+fn prints_text(p: &Prints) -> (String, String) {
+    let recs: Vec<String> =
+        p.recordings.iter().map(|t| t.iter().map(String::as_str).collect::<Vec<_>>().join(",")).collect();
+    let rels: Vec<&str> = p.releases.iter().map(|h| h.id.as_str()).collect();
+    (recs.join("|"), rels.join(","))
+}
+
+fn prints_from(recs: &str, rels: &str) -> Option<Prints> {
+    let mut recordings = Vec::new();
+    for t in recs.split('|') {
+        let set: BTreeSet<String> = t.split(',').filter(|r| !r.is_empty()).map(str::to_owned).collect();
+        if !set.iter().all(|r| id_ok(r)) {
+            return None;
+        }
+        recordings.push(set);
+    }
+    if recordings.len() > MAX_KEPT_TRACKS {
+        return None;
+    }
+    let releases: Vec<Hit> = rels
+        .split(',')
+        .filter(|r| !r.is_empty())
+        .map(|r| Hit { id: r.to_owned(), track_counts: Vec::new() })
+        .collect();
+    if releases.len() > MAX_RELEASES || !releases.iter().all(|h| id_ok(&h.id)) {
+        return None;
+    }
+    Some(Prints { recordings, releases })
+}
+
 /// The discs fingerprinted, by a hash of their path, and today's count.
 #[derive(Debug, Default)]
 struct State {
@@ -221,6 +271,7 @@ struct State {
     day: u64,
     count: usize,
     entries: HashMap<String, Entry>,
+    kept: HashMap<String, Kept>,
 }
 
 impl State {
@@ -244,6 +295,13 @@ impl State {
                 ["day", day, count] => {
                     if let (Ok(d), Ok(c)) = (day.parse(), count.parse()) {
                         (s.day, s.count) = (d, c);
+                    }
+                }
+                ["prints", hash, len, mtime, at, recs, rels] => {
+                    if let (Ok(len), Ok(mtime), Ok(at), Some(prints)) =
+                        (len.parse(), mtime.parse(), at.parse(), prints_from(recs, rels))
+                    {
+                        s.kept.insert(hash.to_owned(), Kept { len, mtime, at, prints });
                     }
                 }
                 [hash, len, mtime, how, at] => {
@@ -298,6 +356,25 @@ impl State {
     fn note(&mut self, image: &Path, how: Settled) -> bool {
         let Some((len, mtime)) = stamp(image) else { return false };
         self.entries.insert(path_hash(image), Entry { len, mtime, how, at: now_secs() });
+        // Settled: the kept fingerprints have done their work.
+        self.kept.remove(&path_hash(image));
+        true
+    }
+
+    /// The fingerprints kept for `image`, if not older than [`KEEP_PRINTS`] and the image is as it was.
+    fn kept_for(&self, image: &Path) -> Option<Prints> {
+        let st = stamp(image)?;
+        let k = self.kept.get(&path_hash(image))?;
+        ((k.len, k.mtime) == st && now_secs().saturating_sub(k.at) < KEEP_PRINTS.as_secs())
+            .then(|| k.prints.clone())
+    }
+
+    /// Whether it kept anything (`image` is still there). Also drops what has expired.
+    fn keep(&mut self, image: &Path, prints: &Prints) -> bool {
+        let Some((len, mtime)) = stamp(image) else { return false };
+        let now = now_secs();
+        self.kept.retain(|_, k| now.saturating_sub(k.at) < KEEP_PRINTS.as_secs());
+        self.kept.insert(path_hash(image), Kept { len, mtime, at: now, prints: prints.clone() });
         true
     }
 
@@ -309,6 +386,12 @@ impl State {
         for (h, e) in rows {
             let how = if e.how == Settled::Matched { "matched" } else { "refused" };
             text.push_str(&format!("{h}\t{}\t{}\t{how}\t{}\n", e.len, e.mtime, e.at));
+        }
+        let mut kept: Vec<_> = self.kept.iter().collect();
+        kept.sort_by(|a, b| a.0.cmp(b.0));
+        for (h, k) in kept {
+            let (recs, rels) = prints_text(&k.prints);
+            text.push_str(&format!("prints\t{h}\t{}\t{}\t{}\t{recs}\t{rels}\n", k.len, k.mtime, k.at));
         }
         file.parent()
             .map_or(Ok(()), fs::create_dir_all)
@@ -436,6 +519,17 @@ impl Session {
         self.state.update(|s| ((), s.note(image, how))).1
     }
 
+    /// The fingerprints kept for `image` after a failed MusicBrainz read: with them the disc is
+    /// neither fingerprinted nor counted against the budget again.
+    pub fn kept_prints(&mut self, image: &Path) -> Option<Prints> {
+        self.state.update(|s| (s.kept_for(image), false)).0
+    }
+
+    /// Keeps `prints` of `image` for [`KEEP_PRINTS`].
+    pub fn keep_prints(&mut self, image: &Path, prints: &Prints) -> Result<(), String> {
+        self.state.update(|s| ((), s.keep(image, prints))).1
+    }
+
     /// Whether `image` may be fingerprinted now: not settled, and within the day's budget.
     /// Counts it against the budget if so.
     pub fn begin(&mut self, image: &Path) -> Result<(), Skip> {
@@ -547,6 +641,7 @@ impl Session {
             .get(area)
             .map(|a| a.tracks.iter().map(|t| (t.start_frame, t.duration_frames)).collect())
             .unwrap_or_default();
+        let total = tracks.len();
         let mut recordings = Vec::with_capacity(tracks.len());
         let mut by_release: BTreeMap<String, usize> = BTreeMap::new();
         let (mut audio, mut answered) = (0u64, 0usize);
@@ -573,6 +668,7 @@ impl Session {
             self.counters.tracks += 1;
             audio += u64::from(fed.frames);
             let seconds = (u64::from(duration) + 37) / 75;
+            say(format!("track {} of {} fingerprinted", recordings.len() + 1, total));
             let found = self.lookup(&fp, seconds.max(1)).map_err(|e| match e {
                 Error::Failed(e) => Skip::Network(format!("AcoustID: {e}")),
                 Error::Stop(e) => Skip::Stop(format!("AcoustID: {e}")),

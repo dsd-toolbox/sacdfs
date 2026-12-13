@@ -817,7 +817,7 @@ fn a_disc_without_an_answer_gets_a_second_try_at_the_end() {
     let d = tempfile::tempdir().unwrap();
     let image = corpus_image("no-text");
     let formats = [("Hybrid SACD", Slot::TwoChannel)];
-    let t = Busy { bad: (0..5).map(|_| busy()).collect(), inner: answers(&image, &formats), asked: 0 };
+    let t = Busy { bad: (0..8).map(|_| busy()).collect(), inner: answers(&image, &formats), asked: 0 };
     let mut c = Client::paced(t, Duration::ZERO, Duration::ZERO);
     let mut lines = Vec::new();
     let images = vec![image.clone(); 2];
@@ -828,10 +828,10 @@ fn a_disc_without_an_answer_gets_a_second_try_at_the_end() {
 
     // Still nothing on the second try: it counts as failed, once.
     let d = tempfile::tempdir().unwrap();
-    let t = Busy { bad: (0..10).map(|_| busy()).collect(), inner: Recorded::default(), asked: 0 };
+    let t = Busy { bad: (0..16).map(|_| busy()).collect(), inner: Recorded::default(), asked: 0 };
     let mut c = Client::paced(t, Duration::ZERO, Duration::ZERO);
     let s = lookup::fetch(d.path(), &[image], Options::default(), &mut c, |_| {});
-    assert_eq!((s.failed, s.not_tried, s.requests), (1, 0, 10));
+    assert_eq!((s.failed, s.not_tried, s.requests), (1, 0, 16));
 }
 
 /// Told to stay away, a run asks nothing more: not the next try, not the next disc.
@@ -873,7 +873,7 @@ fn failures_in_a_row_end_the_run() {
     assert_eq!((s.failed, s.not_tried), (5, 2), "{lines:?}");
     assert!(!s.all_handled());
     assert!(s.render().contains("not tried"), "{}", s.render());
-    assert_eq!(c.transport().0, 25, "5 images, 5 tries of the first request of each");
+    assert_eq!(c.transport().0, 40, "5 images, 8 tries of the first request of each");
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
     assert!(lines[0].contains("connection refused"), "{lines:?}");
 }
