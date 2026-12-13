@@ -21,6 +21,7 @@ on:
       - "src/printable.rs"
       - "src/track.rs"
       - "src/tree.rs"
+      - "src/upsample/**"
       - "src/verify/**"
       - "src/vfs/**"
       - "Cargo.toml"
