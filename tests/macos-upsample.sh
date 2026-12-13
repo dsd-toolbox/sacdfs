@@ -109,8 +109,10 @@ fi
 echo "view: $discs discs, $files DSD128 files with the plain names"
 view_file=$smallest_view
 echo "file: ${view_file#"$mnt"/}"
+# Through a file, not a pipe: head closing the pipe early would SIGPIPE ls and abort under pipefail.
 # shellcheck disable=SC2012
-ls -l "$(dirname "$view_file")" | head -n 5
+ls -l "$(dirname "$view_file")" > "$work/listing"
+head -n 5 "$work/listing"
 
 # 2. The engine's own output for the plain DSF of the same mount.
 cp "$smallest" "$work/plain.dsf"
