@@ -131,7 +131,7 @@ Setup:
 
 Known problems:
 - A name with a colon or a question mark (14 of 186 in one library) lists and opens normally, but Windows shows a placeholder glyph in place of the character ([file names over SMB](deployment.md#file-names-over-smb)).
-- WAV `LIST`/`INFO` text is in Windows-1252, so accented Latin text shows correctly in Explorer; a field with characters outside it (CJK, Cyrillic, Greek) is left out of INFO and Explorer shows no value. Programs that read the `id3 ` chunk show the full text. Not yet checked on Windows.
+- WAV `LIST`/`INFO` text is in Windows-1252, so accented Latin text shows correctly in Explorer; a field with characters outside it (CJK, Cyrillic, Greek) is left out of INFO and Explorer shows no value. Programs that read the `id3 ` chunk show the full text. Windows reads `INFO` in the ANSI code page and the format has no field to name another, so this is the format's limit and not a fault to fix in sacdfs; a test with Japanese, Chinese, Korean, Cyrillic and Greek titles checks that the `id3 ` chunk keeps the full text and `INFO` has none of it. Not yet checked on Windows.
 - A file open during a sacdfs restart fails; the mapped drive works again without remounting.
 - In a Windows virtual machine with an emulated e1000e network card, Robocopy ran at one of two speeds, 3 to 4.5 times apart. The cause is the emulated card: use a virtio-net card with the NetKVM driver, or turn receive-side scaling off ([measurements](notes/client-tests.md#windows-explorer-powershell-and-robocopy)).
 
@@ -159,8 +159,8 @@ On the WinFsp drive, MPC-HC 2.8.5 plays DSF with audio byte-identical to a local
 
 ## Other servers and players
 
-- **Emby 4.10.2:** every track found, tags and streams correct, but no album art and no album for a disc without text, the same on a plain copy of the files. Works over FUSE, SMB, NFS, on macOS over local NFS, and on Windows over WinFsp and SMB.
-- **Kodi 21.3:** 70 of 93 tracks, because Kodi merges repeated discs (the same disc in three sector formats), the same on a plain copy. Works on Windows over WinFsp and SMB.
+- **Emby 4.10.2:** every track found, tags and streams correct, but no album art and no album for a disc without text. This is Emby's own behaviour: it is the same on a plain copy of the files, so sacdfs has nothing to change. Works over FUSE, SMB, NFS, on macOS over local NFS, and on Windows over WinFsp and SMB.
+- **Kodi 21.3:** 70 of 93 tracks, because Kodi merges repeated discs (the same disc in three sector formats). This is Kodi's own behaviour: it is the same on a plain copy of the files, so sacdfs has nothing to change. Works on Windows over WinFsp and SMB.
 - **Asset UPnP R2026-11-10 (trial):** 93 of 93 tracks with art, DSF as it is, and its own WAV and L16 conversions. On macOS it worked when started from a shell; started from the Finder session it stayed at "Scanning Library..." and sent no request to sacdfs, and the cause was not found.
 - **Windows Media Player library:** WAV files were added (93 of 93) with durations right; DSF is refused because Windows has no DSF support.
 - **VLC (command line):** no DSD decoder, as on Linux. A stereo WAV decodes; a 6-channel WAV of 0.17 s gave no output, also on a plain copy.

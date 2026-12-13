@@ -367,6 +367,38 @@ mod tests {
         assert!(none.get(TagItem::Album).is_empty());
     }
 
+    /// Text in Japanese, Chinese, Korean, Cyrillic and Greek (a generated title, not a real
+    /// disc's) is whole in the ID3 tag, so in the DSF file and the WAV `id3 ` chunk, and is left
+    /// out of WAV `INFO`, which has no way to name an encoding (#455).
+    #[test]
+    fn non_latin_titles_keep_their_text_in_id3() {
+        let image =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/full-text.iso");
+        let disc = crate::disc::Disc::open(&image, 0, crate::disc::Tuning::default()).unwrap();
+        let toc = disc.toc().clone();
+        for title in [
+            "\u{65e5}\u{672c}\u{8a9e}\u{306e}\u{30bf}\u{30a4}\u{30c8}\u{30eb}",
+            "\u{4e2d}\u{6587}\u{6807}\u{9898}",
+            "\u{d55c}\u{ad6d}\u{c5b4} \u{c81c}\u{baa9}",
+            "\u{41f}\u{440}\u{438}\u{43c}\u{435}\u{440}",
+            "\u{395}\u{3bb}\u{3bb}\u{3b7}\u{3bd}\u{3b9}\u{3ba}\u{3ac}",
+        ] {
+            let mut toc = toc.clone();
+            toc.areas[0].tracks[0].text.title = Some(title.to_owned());
+            let (area, track) = (&toc.areas[0], &toc.areas[0].tracks[0]);
+            let tagged = tagged(&toc, area, track, None).unwrap();
+            let tag = region(&tagged.layout, RegionKind::Trailer);
+            let frames = crate::verify::id3::frames(&tag);
+            let tit2 = frames.iter().find(|f| f.key == "TIT2").map(|f| f.value.clone());
+            assert_eq!(tit2.as_deref(), Some(title));
+
+            let info = crate::wav::trailer(&tagged.set, &tag);
+            assert_eq!(&info.bytes[info.tag.clone()], &tag[..]);
+            let fields = &info.bytes[..info.tag.start - 8];
+            assert!(!fields.windows(4).any(|w| w == b"INAM"), "{title}: INFO has the title");
+        }
+    }
+
     /// Control characters the library keeps in a disc's strings (C0 with NUL, DEL and C1 in the
     /// ISRC and catalogue numbers; DEL and C1 in free text) reach no tag frame, WAV INFO field,
     /// file name or lookup query.
