@@ -116,6 +116,12 @@ Each client has a tier, which says what a failure means:
 The version of each client is recorded with each run. Tier 1 clients are updated to their current
 version at each candidate; a result that changes after a client update is reported as such.
 
+## Player check
+
+The candidate gate's `players` job (`.forgejo/gate/players.sh`, `scripts/player_check.py`) mounts the test corpus with the candidate (`--format dsf`), starts Jellyfin, Navidrome, Lyrion and MPD in containers with the mount bound `ro,rslave`, lets each import it, and compares what the player shows with the files' own tags: tracks found against expected, titles, artists, albums, art, and that a stereo and a multichannel area stay separate albums. A field a player cannot report (MPD gives no art and no album id) is "not checked". The job writes one result file per player and a generated page in its `players` artifact; a Developer copies that page into [compatibility.md](compatibility.md) by pull request (the job does not push). The job is not yet part of the verdict.
+
+Still outside it: MinimServer (its library is read over UPnP; no driver yet), Windows Explorer (the Windows jobs), and Plex and Roon (they need an account or a licence, so they stay hand runs with the owner's accounts). Each shows as "not run" on the page, with the reason.
+
 ## macOS players
 
 The library import of a free player on macOS is scripted, so that it runs in a macOS VM without

@@ -371,6 +371,32 @@ jobs:
         if: always()
         with: {name: audio-identity, path: gate-out, if-no-files-found: warn}
 
+  players:
+    # Not in the verdict yet (the first runs show whether the drivers hold on the lab's container engine); its result
+    # file and the generated compatibility.md are artifacts (a Developer copies it into docs/ by pull request). Add it to the verdict's needs once it ran green twice.
+    needs: [pin]
+    name: players (Jellyfin, Navidrome, Lyrion, MPD) import the corpus; compatibility page
+    runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' players ') }}
+    timeout-minutes: 150
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - run: python3 -I ../gate/scripts/test_player_check.py
+      - run: cargo build --locked --release
+      - name: Each player imports the corpus; its library is compared with the files' tags
+        env:
+          RELEASE: ${{ inputs.ref || github.ref_name }}
+        run: |
+          mkdir -p ../gate-out
+          PREVIOUS_PAGE=docs/compatibility.md bash ../gate/.forgejo/gate/players.sh target/release/sacdfs tests/corpus/images ../gate-out/players "$RELEASE" 2>&1 | tee ../gate-out/players.log
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: players, path: gate-out, if-no-files-found: warn}
+
   perf:
     needs: [pin]
     name: performance against the previous release (quiet host only)
