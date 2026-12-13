@@ -361,8 +361,9 @@ The verdict looks only at what follows the 10-minute warm-up. **PASS** needs all
   one change between medians, a leak in all of them; a step down is dropped too, or it would
   hide a leak beside it. *Limit:* in a 2-hour run (about 0.6 h is left after the step) this
   fails a steady climb of about 5 MiB/h or more; a slower one needs a longer run (an 8-hour run
-  fails at 4 MiB/h). Two steps in the same direction count as a climb: only one of them is
-  set aside;
+  fails at 4 MiB/h). Besides the largest step, a run of steps in one direction that ends in a
+  plateau (at least 30 minutes to the end of the run in which the level stays within 1 MiB per
+  window) is set aside too; steps that are still climbing at the end count in full;
 - threads do not climb: the median and the end level (the median of the last sixth of the
   second half, at least five samples) are at most 4 above the first half's median. The staller
   makes sacdfs spawn spare threads on purpose, and a spare thread ends 10 s after
@@ -442,6 +443,17 @@ To look at a step yourself, add `--smaps` (writes `<out>.smaps.tsv`: every mappi
 more resident at each sample, as `t start perms size_kb rss_kb anon_kb name`) and
 `--malloc-info-every SECONDS` (glibc's `malloc_info` XML into `<out>.malloc-info/`, taken through
 `gdb`, which stops the mount for a moment: leave it off in a run whose verdict counts).
+
+**A long soak.** A 2-hour run cannot tell a slow leak from steps that end in a plateau.
+`scripts/soak_long.sh HOURS` runs the gate's soak for that many hours and then prints the memory
+curve with `scripts/soak_curve.py`: the median per half hour, and the trend over the whole run,
+its second half and its last third. A leak keeps climbing in the last third; a plateau is flat
+there.
+
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+bash scripts/soak_long.sh 6
+```
 
 On a hybrid CPU, pin the soak to the efficiency cores so that it leaves the host's
 benchmarks alone, for example `taskset -c 12-19 python3 scripts/soak.py ...` on a
