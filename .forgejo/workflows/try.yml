@@ -6,7 +6,8 @@
 # macOS: `--os macos` runs the command in a throwaway Mac VM (macos-27) through macvm, see the step below.
 # Windows: a command that starts with `windows:` runs on the lab's Windows 11 VM on uranus instead (runner label lab-windows-vm, a host runner
 # as SYSTEM: no container; MSVC build tools, Rust (C:\rust), MSYS2 UCRT64, Git, Node and the WinFsp runtime installed; recipe devsys#983), in PowerShell, from the checkout. Example:
-#   forge try REPO REF -- "windows: cargo test --locked -p sacdfs-win"
+#   forge try REPO REF -- "windows: Set-Location winfsp; cargo test --locked --features upsample"
+# (there is no sacdfs-win package; the Windows front end is its own workspace in winfsp/)
 # Performance: a command that starts with `perf:` runs on the quiet performance runner (runner label lab-perf-fuse, a homogeneous
 # AMD CPU, one slot, so it waits for the candidate gate's perf job), with the same container and FUSE handling. Example:
 #   forge try REPO REF -- "perf: bash scripts/cpu_ab.sh v0.10.1 5"
