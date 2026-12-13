@@ -24,6 +24,11 @@ clap = { version = "4.5", features = ["derive"] }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 log = "0.4"
 
+[features]
+# The upsampled view (--upsample) on Windows: the core's `win-cachefs`, not enabled until a
+# Windows run has tested it (#168, #23). Without it --upsample is refused at start with a reason.
+upsample = ["sacdfs/win-cachefs"]
+
 [target.'cfg(windows)'.dependencies]
 # GPL-3.0(-only), compatible with GPL-3.0-or-later. Loads winfsp-x64.dll lazily (delayload), so
 # the binary starts without WinFsp and can say that it is missing. `notify` for change

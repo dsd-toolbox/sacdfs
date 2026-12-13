@@ -142,6 +142,14 @@ fn raw_command_line() -> Option<Vec<u16>> {
     None
 }
 
+/// How many threads WinFsp dispatches requests on: one per decoder thread, 2 to 16, and always
+/// more than `--upsample-renders`. A read of an upsampled file waits in its dispatcher thread for
+/// its conversion, so with as many renders as dispatchers a full set of waiting reads could keep
+/// every request, even a listing, from being answered until a conversion ends.
+pub fn dispatchers(threads: usize, renders: usize) -> u32 {
+    u32::try_from(threads.clamp(2, 16).max(renders.saturating_add(1))).unwrap_or(16)
+}
+
 /// The SID of SYSTEM (LocalSystem), which services and WinFsp.Launcher run as.
 pub const SYSTEM_SID: &str = "S-1-5-18";
 
@@ -241,6 +249,40 @@ mod tests {
         assert!(parse(&["s", "X:", "--musicbrainz"]).is_err(), "--musicbrainz needs --tags");
         assert!(parse(&["s", "X:", "--index-cache", "d", "--no-index-cache"]).is_err());
         assert!(parse(&["s", "X:", "--max-open-images", "0"]).is_err());
+    }
+
+    #[test]
+    fn upsample_options_are_the_linux_ones() {
+        let a = parse(&["s", "X:"]).unwrap();
+        assert!(a.options.upsample.is_empty());
+        let a = parse(&[
+            "s",
+            "X:",
+            "--upsample",
+            "dsd128,DSD256",
+            "--upsample-cache",
+            "C:\\cache\\up",
+            "--upsample-renders",
+            "3",
+        ])
+        .unwrap();
+        assert_eq!(a.options.upsample, [128, 256]);
+        assert_eq!(a.options.upsample_cache, Some(PathBuf::from("C:\\cache\\up")));
+        assert_eq!(a.options.upsample_renders, 3);
+        assert!(parse(&["s", "X:", "--upsample", "dsd64"]).is_err());
+        assert!(parse(&["s", "X:", "--upsample-cache", "C:\\c"]).is_err(), "needs --upsample");
+        assert!(parse(&["s", "X:", "--upsample", "dsd128", "--upsample-renders", "9"]).is_err());
+    }
+
+    #[test]
+    fn dispatchers_outnumber_renders() {
+        assert_eq!(dispatchers(0, 1), 2);
+        assert_eq!(dispatchers(1, 1), 2);
+        assert_eq!(dispatchers(4, 1), 4);
+        assert_eq!(dispatchers(2, 2), 3);
+        assert_eq!(dispatchers(2, 8), 9);
+        assert_eq!(dispatchers(64, 8), 16);
+        assert_eq!(dispatchers(4, usize::MAX), 16);
     }
 
     #[test]

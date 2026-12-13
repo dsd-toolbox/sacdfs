@@ -167,7 +167,7 @@ fn start(args: &Args) -> io::Result<Mounted> {
         MountPoint::Folder(f) => f.to_string_lossy().into_owned(),
     };
     host.mount(&at).map_err(|e| io::Error::other(format!("cannot mount on {at}: {e:?}")))?;
-    let dispatchers = u32::try_from(threads.clamp(2, 16)).unwrap_or(4);
+    let dispatchers = crate::options::dispatchers(threads, options.upsample_renders);
     host.start_with_threads(dispatchers)
         .map_err(|e| io::Error::other(format!("WinFsp dispatcher: {e:?}")))?;
     let background = serve::start_background(options, sizing, &tree, &engine, cache_dir.as_deref())?;

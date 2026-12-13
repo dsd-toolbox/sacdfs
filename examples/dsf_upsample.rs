@@ -16,7 +16,8 @@
 
 #[cfg(any(
     all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-    target_os = "macos"
+    target_os = "macos",
+    all(windows, target_arch = "x86_64", feature = "win-cachefs")
 ))]
 fn main() {
     let mut mult = None;
@@ -47,7 +48,8 @@ fn main() {
 
 #[cfg(not(any(
     all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-    target_os = "macos"
+    target_os = "macos",
+    all(windows, target_arch = "x86_64", feature = "win-cachefs")
 )))]
 fn main() {
     eprintln!("dsf_upsample: the upsampled view's engine is not built for this platform");
