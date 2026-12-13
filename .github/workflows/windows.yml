@@ -165,9 +165,11 @@ jobs:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
         run: |
           $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-          cargo build --release --locked
+          cargo clippy --locked --all-targets --features upsample -- -D warnings
+          cargo test --locked --features upsample
+          cargo build --release --locked --features upsample
+      - name: The converter the view test compares with (the core's dsf_upsample example)
+        run: cargo build --release --locked --features win-cachefs --example dsf_upsample
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: linux-sha256
@@ -178,7 +180,8 @@ jobs:
         shell: powershell
         run: |
           winfsp\ci\checks.ps1 -Exe winfsp\target\release\sacdfs-win.exe -Source tests\corpus\images `
-            -Mount X: -Reference (Join-Path $env:RUNNER_TEMP "linux.sha256") -Work $env:RUNNER_TEMP
+            -Mount X: -Reference (Join-Path $env:RUNNER_TEMP "linux.sha256") -Work $env:RUNNER_TEMP `
+            -Converter target\release\examples\dsf_upsample.exe
       - name: "Through WinFsp.Launcher, SOURCE ending in a backslash (winfsp/ci/launcher.ps1, #466)"
         run: |
           $files = @(Get-Content (Join-Path $env:RUNNER_TEMP "linux.sha256")).Count

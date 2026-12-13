@@ -11,13 +11,17 @@
 # private-use characters, a trailing dot or space, bare reserved names), and the mount must hold
 # the same files with the same bytes. Then: end of file, case-insensitive lookups that return
 # the stored case, refused writes, `--version`'s WinFsp notice, and a clean stop on Ctrl+C and on
-# Ctrl+Break. Exits 1 on any failure.
+# Ctrl+Break. With -Converter (the core's `dsf_upsample` example, built with the `win-cachefs`
+# feature), also the upsampled view (#23): a second mount with `--upsample dsd128` lists a
+# `Stereo [DSD128]` folder with the names of `Stereo`, and the first read of its smallest file
+# gives the bytes of the converter's own output for the plain DSF. Exits 1 on any failure.
 param(
     [Parameter(Mandatory)] [string] $Exe,
     [Parameter(Mandatory)] [string] $Source,
     [string] $Mount = "X:",
     [Parameter(Mandatory)] [string] $Reference,
-    [string] $Work = $env:TEMP
+    [string] $Work = $env:TEMP,
+    [string] $Converter = ""
 )
 $ErrorActionPreference = "Stop"
 $failed = New-Object System.Collections.Generic.List[string]
@@ -195,6 +199,51 @@ try {
 $p = Start-Mount
 Stop-Mount $p 1 "Ctrl+Break"
 Remove-Item $ctrl -ErrorAction SilentlyContinue
+
+# The upsampled view: listed, and the first read converts to the converter's own bytes.
+if ($Converter) {
+    $cache = Join-Path $Work "sacdfs-upsample-cache-$PID"
+    $oracle = Join-Path $Work "sacdfs-upsample-oracle-$PID"
+    $plain = Join-Path $Work "sacdfs-upsample-plain-$PID.dsf"
+    # sacdfs makes the cache folder itself (owner-only access list); a folder made here is refused.
+    Remove-Item $cache, $oracle, $plain -Recurse -Force -ErrorAction SilentlyContinue
+    $p = Start-Mount "--upsample dsd128 --upsample-cache `"$cache`" --upsample-renders 2"
+    try {
+        $root = "$Mount\"
+        $pairs = @()
+        foreach ($d in Get-ChildItem -LiteralPath $root -Recurse -Directory -Filter "Stereo") {
+            $names = @(Get-ChildItem -LiteralPath $d.FullName -File -Filter *.dsf | Sort-Object Name)
+            if (-not $names) { continue }
+            $v = Join-Path $d.Parent.FullName "Stereo [DSD128]"
+            $vnames = if (Test-Path -LiteralPath $v) { @(Get-ChildItem -LiteralPath $v -File -Filter *.dsf | Sort-Object Name | ForEach-Object { $_.Name }) } else { @() }
+            $pairs += [pscustomobject]@{ Plain = $names; View = $v; Same = (($names | ForEach-Object { $_.Name }) -join "|") -ceq ($vnames -join "|") }
+        }
+        $bad = @($pairs | Where-Object { -not $_.Same })
+        Check "view lists the plain names" ($pairs.Count -gt 0 -and $bad.Count -eq 0) "$($pairs.Count) discs, $($bad.Count) differ"
+        if ($pairs.Count -gt 0) {
+            $small = $pairs | ForEach-Object { $pair = $_; $pair.Plain | ForEach-Object { [pscustomobject]@{ File = $_; View = $pair.View } } } |
+                Sort-Object { $_.File.Length } | Select-Object -First 1
+            $viewFile = Join-Path $small.View $small.File.Name
+            Copy-Item -LiteralPath $small.File.FullName -Destination $plain
+            & $Converter --rate 128 $plain $oracle
+            $convertOk = ($LASTEXITCODE -eq 0) -and (Test-Path $oracle)
+            Check "converter ran" $convertOk "exit $LASTEXITCODE"
+            if ($convertOk) {
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                $got = (Get-FileHash -LiteralPath $viewFile -Algorithm SHA256).Hash
+                $first = [int]$sw.Elapsed.TotalSeconds
+                $again = (Get-FileHash -LiteralPath $viewFile -Algorithm SHA256).Hash
+                $want = (Get-FileHash -LiteralPath $oracle -Algorithm SHA256).Hash
+                $size = (Get-Item -LiteralPath $viewFile).Length
+                Check "view file bytes" ($got -eq $want -and $again -eq $want -and $size -eq (Get-Item $oracle).Length) `
+                    "$($small.File.Name): $size bytes, first read $first s, SHA-256 $(if ($got -eq $want) { 'equals' } else { 'differs from' }) the converter's"
+            }
+        }
+    } finally {
+        Stop-Mount $p 0 "Ctrl+C (upsampled view)"
+        Remove-Item $cache, $oracle, $plain -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 if ($failed.Count) {
     "FAILED: $($failed -join ', ')"
     Get-Content $log -Tail 30 -ErrorAction SilentlyContinue
