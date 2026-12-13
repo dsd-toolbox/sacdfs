@@ -4,9 +4,10 @@
 # `tests` job in ci.yml. It is a scratch check, not a replacement for the CI; it holds no secrets.
 # The command reaches the shell through an environment variable, never through the script text.
 # macOS: `--os macos` runs the command in a throwaway Mac VM (macos-27) through macvm, see the step below.
-# Windows: a command that starts with `windows:` runs on the lab's Windows 11 laptop instead (runner label lab-windows, a host runner:
-# no container, standard user, Rust, MSVC build tools, Git and WinFsp installed), in PowerShell, from the checkout. Example:
-#   forge try REPO REF -- "windows: cargo test --locked -p sacdfs-win"
+# Windows: a command that starts with `windows:` runs on the lab's Windows 11 VM on uranus instead (runner label lab-windows-vm, a host runner
+# as SYSTEM: no container; MSVC build tools, Rust (C:\rust), MSYS2 UCRT64, Git, Node and the WinFsp runtime installed; recipe devsys#983), in PowerShell, from the checkout. Example:
+#   forge try REPO REF -- "windows: Set-Location winfsp; cargo test --locked --features upsample"
+# (there is no sacdfs-win package; the Windows front end is its own workspace in winfsp/)
 # Performance: a command that starts with `perf:` runs on the quiet performance runner (runner label lab-perf-fuse, a homogeneous
 # AMD CPU, one slot, so it waits for the candidate gate's perf job), with the same container and FUSE handling. Example:
 #   forge try REPO REF -- "perf: bash scripts/cpu_ab.sh v0.10.1 5"
@@ -15,7 +16,7 @@
 # than the candidate gate's 2 hours. It holds that runner for the whole run, so only by hand and when the runner is free. Example:
 #   forge try REPO REF -- "soak: bash scripts/soak_long.sh 6"
 # forge try stops waiting after 25 minutes; read the result later with `forge try --result RUN_ID REPO`.
-# One job either way, so `forge try` reads it unchanged. That machine is a mid-range laptop with one job at a time: 40 minutes at most.
+# One job either way, so `forge try` reads it unchanged. The Windows VM (8 cores of uranus) takes one job at a time: 40 minutes at most. The laptop (lab-windows) is the fallback.
 name: try
 on:
   workflow_dispatch:
@@ -24,7 +25,7 @@ on:
         description: Branch or commit to test
         required: true
       cmd:
-        description: One shell command line, e.g. cargo test --locked --test upsample_memory; prefix `windows:` to run it on the Windows laptop
+        description: One shell command line, e.g. cargo test --locked --test upsample_memory; prefix `windows:` to run it on the lab Windows VM
         required: true
       os:
         description: Runner OS; `macos` runs the command on the lab Mac (runner label lab-macos, a host runner, macOS arm64); empty is the Linux lab runner
@@ -36,7 +37,7 @@ env:
 jobs:
   try:
     name: try
-    runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows' || ((startsWith(inputs.cmd, 'perf:') || startsWith(inputs.cmd, 'soak:')) && 'lab-perf-fuse' || 'lab-fuse')) }}
+    runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows-vm' || ((startsWith(inputs.cmd, 'perf:') || startsWith(inputs.cmd, 'soak:')) && 'lab-perf-fuse' || 'lab-fuse')) }}
     timeout-minutes: ${{ inputs.os == 'macos' && 40 || (startsWith(inputs.cmd, 'windows:') && 40 || (startsWith(inputs.cmd, 'perf:') && 60 || (startsWith(inputs.cmd, 'soak:') && 480 || 20))) }}
     steps:
       - uses: actions/checkout@v4
