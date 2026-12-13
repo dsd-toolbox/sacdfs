@@ -80,7 +80,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           $cached = (wix extension list --global 2>&1) -join "`n"
           $PSNativeCommandUseErrorActionPreference = $true
-          foreach ($ext in "WixToolset.BootstrapperApplications.wixext", "WixToolset.Util.wixext") {
+          foreach ($ext in "WixToolset.Bal.wixext", "WixToolset.Util.wixext") {
             if ($cached -notmatch [regex]::Escape("$ext $env:WIX_VERSION")) {
               wix extension add --global "$ext/$env:WIX_VERSION" -v
             }
@@ -94,7 +94,7 @@ jobs:
           New-Item -ItemType Directory $out | Out-Null
           wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=$v -d Exe=winfsp\target\release\sacdfs-win.exe `
             -d Copying=COPYING -o "$out\sacdfs.msi"
-          wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.BootstrapperApplications.wixext `
+          wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext `
             -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
             -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\setup.exe"
       - name: Start state, ${{ matrix.state }}

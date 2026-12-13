@@ -4,7 +4,7 @@
      signed MSI (WinFsp's licence allows distributing it unmodified, with its notice shown), then
      sacdfs.msi. WinFsp is installed only when missing or older than 2.1 and is never removed by
      the uninstaller (other programs use it).
-     Build: wix build bundle.wxs -arch x64 -ext WixToolset.BootstrapperApplications.wixext
+     Build: wix build bundle.wxs -arch x64 -ext WixToolset.Bal.wixext
        -ext WixToolset.Util.wixext -d Version=X.Y.Z -d WinFspMsi=PATH -d SacdfsMsi=PATH
        -d Notice=notice.rtf -o setup.exe -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
