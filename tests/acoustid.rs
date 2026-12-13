@@ -544,3 +544,81 @@ fn the_command_reports_its_counters_without_the_key() {
     assert!(d.path().join("tags").is_dir(), "{err}");
     assert!(!d.path().join("args").exists(), "fpcalc fingerprinted nothing");
 }
+
+/// MusicBrainz shedding load: 503 (with `Retry-After: 1`) for the first `shed` reads of the release, then
+/// the release.
+#[derive(Debug)]
+struct Shedding {
+    inner: Mb,
+    shed: usize,
+    seen: usize,
+}
+
+impl Transport for Shedding {
+    fn get(&mut self, url: &str) -> Result<Reply, String> {
+        // Only the release read is shed: the searches before it find nothing, as in `Mb`.
+        if !url.contains(&format!("release/{HYBRID}")) {
+            return self.inner.get(url);
+        }
+        self.seen += 1;
+        if self.seen <= self.shed {
+            return Ok(Reply { status: 503, body: b"{}".to_vec(), retry_after: Some(1) });
+        }
+        self.inner.get(url)
+    }
+}
+
+fn counted_today(tags: &Path) -> usize {
+    let text = fs::read_to_string(tags.join(acoustid::STATE_FILE)).unwrap();
+    let line = text.lines().find(|l| l.starts_with("day\t")).unwrap();
+    line.split('\t').nth(2).unwrap().parse().unwrap()
+}
+
+#[test]
+fn a_busy_musicbrainz_costs_the_fingerprints_only_once() {
+    let d = tempfile::tempdir().unwrap();
+    let tagsdir = d.path().join("tags");
+    let image = corpus_image("no-text");
+    let fpcalc = fake_fpcalc(d.path());
+    common::spawns_children!();
+    let aid = Aid { answers: vec![heard(1, &[HYBRID]), heard(2, &[HYBRID])], ..Aid::default() };
+    let urls = aid.urls.clone();
+    let release = release_for(&image, &[("Hybrid SACD", Slot::TwoChannel)]);
+    let shedding =
+        |shed| Shedding { inner: Mb { release: Some(release.clone()), ..Mb::default() }, shed, seen: 0 };
+    let go = |s: &mut Session, mb: Shedding| {
+        let mut client = Client::paced(mb, Duration::ZERO, Duration::ZERO);
+        let mut lines = Vec::new();
+        let sum = lookup::fetch_with(
+            &tagsdir,
+            std::slice::from_ref(&image),
+            Options::default(),
+            &mut client,
+            Some(s),
+            |l| lines.push(l),
+        );
+        (sum, lines, client.transport().seen)
+    };
+
+    // First try: busy for more than all the tries of one request. Nothing is written.
+    let (mut s, _) = session(&tagsdir, fpcalc.clone(), aid.clone(), 20);
+    let (sum, lines, seen) = go(&mut s, shedding(1000));
+    assert_eq!(sum.matched, 0, "{lines:?}");
+    assert!(seen >= 8, "backed off over several tries: {seen}");
+    assert!(lines.iter().any(|l| l.contains("HTTP 503")), "{lines:?}");
+    assert!(!tags_file(&tagsdir, &image).exists());
+    assert_eq!(urls.lock().unwrap().len(), 2);
+    assert_eq!(counted_today(&tagsdir), 1);
+
+    // Second try, a new run: MusicBrainz answers, AcoustID is not asked, the budget not touched.
+    let (mut s, _) = session(&tagsdir, d.path().join("none"), Aid::default(), 20);
+    let (sum, lines, _) = go(&mut s, shedding(0));
+    assert_eq!(sum.matched, 1, "{lines:?}");
+    assert_eq!(s.counters.requests, 0);
+    assert_eq!(s.counters.done, 0);
+    assert_eq!(counted_today(&tagsdir), 1, "the retry is not counted again");
+    assert_eq!(urls.lock().unwrap().len(), 2, "no further AcoustID request");
+    assert!(tags_file(&tagsdir, &image).exists());
+    let state = fs::read_to_string(tagsdir.join(acoustid::STATE_FILE)).unwrap();
+    assert!(!state.contains("prints\t"), "kept fingerprints are dropped once used: {state}");
+}

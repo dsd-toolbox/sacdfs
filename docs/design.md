@@ -3043,7 +3043,7 @@ schedules it, or turns on `--musicbrainz`.
   limit (an unattended run could sit for days); 3 in a row and no second try (about 90 s of outage lost the
   batch). *Trade-off:* a run in an outage takes longer to say so.
 - **The client.** HTTPS only, no redirects, one fixed host, 8 MiB per response, 60 s per request,
-  5 tries with growing waits on 429 and 5xx. Every try starts at least 1.1 s after the last, as in
+  8 tries (waits of 2 s doubling, about four minutes) on 429 and 5xx, each wait at least the service's `Retry-After`. Every try starts at least 1.1 s after the last, as in
   pysacd; the limit is per process. Search
   results list track counts, so a release that can't fit isn't read: a popular album's name search
   would otherwise cost 25 requests. Responses are hostile input: control characters, overlong text,

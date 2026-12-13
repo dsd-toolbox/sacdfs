@@ -61,8 +61,10 @@ pub const MAX_RESPONSE: u64 = 8 << 20;
 /// What a release is read with.
 const RELEASE_INC: &str = "artist-credits+labels+recordings+release-groups+isrcs";
 /// Tries of one request.
-const ATTEMPTS: u32 = 5;
-/// Wait before the second try; it doubles after that.
+const ATTEMPTS: u32 = 8;
+/// Wait before the second try; it doubles after that, so that 8 tries span about four minutes: a
+/// service shedding load lets one request in several through, and a few seconds of tries do not
+/// find it.
 const BACKOFF: Duration = Duration::from_secs(2);
 /// Longest `Retry-After` waited out. Asked to wait longer, a run ends instead of asking early.
 const MAX_RETRY_AFTER: u64 = 3600;
@@ -635,7 +637,7 @@ mod tests {
     #[test]
     fn retries_are_bounded_and_answers_kept_for_one_disc() {
         let mut c = client((0..ATTEMPTS).map(|_| reply(503, "busy")).collect(), 0);
-        assert_eq!(c.by_barcode("1"), Err(Error::Failed("HTTP 503, after 5 tries".into())));
+        assert_eq!(c.by_barcode("1"), Err(Error::Failed("HTTP 503, after 8 tries".into())));
         assert_eq!(c.requests(), ATTEMPTS as usize);
 
         let mut c = client(vec![Err("reset".into()), reply(200, "{\"releases\":[]}")], 0);

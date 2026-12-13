@@ -60,6 +60,7 @@ TrueNAS and Unraid settings map to them ([deployment guide](deployment.md)).
 | `--upsample-keep-free-gb GIB` | Free space the cache's file system keeps, 0 to 100000 GiB (default `1`): no file is made that would leave less. Needs `--upsample`. |
 | `--upsample-wait SECS` | How long a read of an upsampled file waits for its conversion to get that far, 1 to 3600 seconds (default `120`), before it fails with an I/O error and a log line. Needs `--upsample`. |
 | `--upsample-renders N` | Upsampled files converted at once, 1 to 8 (default `1`); a conversion keeps a core busy, and the others wait for their turn. Needs `--upsample`. |
+| `--acoustid-budget N` | With `--musicbrainz=acoustid`: most discs a day to fingerprint (default `20`), counted in the tags directory's `.acoustid-state`, as for `tags fetch --acoustid-budget`. |
 | `--stop-grace SECS` | After SIGINT, SIGTERM or SIGHUP, sacdfs detaches the mount at once and keeps serving files clients still hold open for `SECS` seconds (default `10`), then exits even if they are open; their clients get I/O errors. It does not exit while the mount is still in the mount table, so no dead mount is left. `0` waits for the last file to close, however long. Keep the service manager's stop timeout above it: [stopping](user-guide.md#stopping-with-files-open). |
 
 ## Deprecated spellings

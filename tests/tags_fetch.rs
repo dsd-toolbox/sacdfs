@@ -873,7 +873,7 @@ fn failures_in_a_row_end_the_run() {
     assert_eq!((s.failed, s.not_tried), (5, 2), "{lines:?}");
     assert!(!s.all_handled());
     assert!(s.render().contains("not tried"), "{}", s.render());
-    assert_eq!(c.transport().0, 25, "5 images, 5 tries of the first request of each");
+    assert_eq!(c.transport().0, 40, "5 images, 8 tries of the first request of each");
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
     assert!(lines[0].contains("connection refused"), "{lines:?}");
 }

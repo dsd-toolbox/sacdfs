@@ -228,7 +228,7 @@ sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --ac
 - **How hard it works:** one disc at a time, on one thread, at the lowest CPU priority (nice 19) and
   the idle I/O class; `fpcalc` inherits both. The audio is decoded as it is fingerprinted, a
   second at a time, with a decoder of its own, in under 1 MiB of memory. While the 1-minute load average is over `--max-load` (default: the number of
-  CPUs), it waits; on macOS and Windows, which have no `/proc/loadavg`, it doesn't. At most `--acoustid-budget` discs a day are fingerprinted (default 20); the rest
+  CPUs), it waits; on macOS and Windows, which have no `/proc/loadavg`, it doesn't. At most `--acoustid-budget` discs a day are fingerprinted (default 20; a mount has the same option); the rest
   are left for the next run, which makes it suited to a daily cron job. At most 2.5 requests a
   second go to AcoustID (it allows 3), each with a timeout and up to 4 tries; a refused key ends
   the run.
@@ -236,6 +236,7 @@ sacdfs tags fetch --tags ~/music/sacd-tags --lookup-name --lookup-durations --ac
   `.acoustid-state` in the tags directory (by a hash of the image's path, with its size and
   modification time). A disc fingerprinted without a match isn't fingerprinted again for 30 days,
   unless its image changes; a match is also in its tags file, so it isn't asked about again at all.
+  If AcoustID answered but the MusicBrainz read after it failed (busy, over the rate), the recordings and release ids per track are kept for a day: the next try reads only MusicBrainz, makes no AcoustID request and does not count against the budget. MusicBrainz answers of 429 or 5xx are retried 8 times over about four minutes, at least as long as `Retry-After` says, in a mount and in `tags fetch` alike.
   Within a run, each answer is kept, so nothing is asked twice. `--dry-run` counts against the
   budget but keeps no verdict. Runs on the same tags directory (a cron job and a mount with
   `--musicbrainz=acoustid`) share the count: each reads and writes the file under the lock
