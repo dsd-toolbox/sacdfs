@@ -62,12 +62,13 @@ jobs:
           $sig = Get-AuthenticodeSignature $msi
           if ($sig.Status -ne 'Valid') { throw "WinFsp MSI signature: $($sig.Status)" }
           if ($sig.SignerCertificate.Subject -notmatch "Bill Zissimopoulos|Navimatics") { throw "WinFsp MSI signer: $($sig.SignerCertificate.Subject)" }
+      - name: .NET 6 runtime for WiX 4.0.5
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          dotnet-version: 6.0.x
       - name: WiX
         run: |
           $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true
-          # WiX 4.0.5 is built for .NET 6; the image may carry only newer runtimes: let it run on them (this and the later steps).
-          $env:DOTNET_ROLL_FORWARD = "Major"
-          "DOTNET_ROLL_FORWARD=Major" >> $env:GITHUB_ENV
           # The runner image may carry wix already: install only when it is not the pinned version.
           if (-not ((Get-Command wix -ErrorAction SilentlyContinue) -and ((wix --version) -like "$env:WIX_VERSION*"))) {
             dotnet tool update --global wix --version $env:WIX_VERSION
@@ -81,7 +82,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           foreach ($ext in "WixToolset.BootstrapperApplications.wixext", "WixToolset.Util.wixext") {
             if ($cached -notmatch [regex]::Escape("$ext $env:WIX_VERSION")) {
-              wix extension add --global "$ext/$env:WIX_VERSION"
+              wix extension add --global "$ext/$env:WIX_VERSION" -v
             }
           }
           wix extension list --global
