@@ -4,7 +4,7 @@
 
 This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's own NFS client mounts the folder, so there is nothing else to install and no security setting to change: no macFUSE, no FUSE-T, no kernel extension, no restart.
 
-**Tested:** 0.10.2, on macOS 27.2 on Apple Silicon, in a virtual machine over SSH: steps 1 to 6 with every file read to the end and writes refused (the stop with an interrupt signal in place of Control-C), the signature and notarisation checks, the port-in-use message, and a restart during a read. Not tested: the launch agent, a browser download, the Finder, players, sleep and wake, the Intel archive (beyond the release's own automated test on macOS 15), `gh attestation verify`, the options below, a second user, the upsampled view. Building from source was last run on 0.10.1-rc36. [Record](../notes/install-tests.md#macos).
+**Tested:** 0.10.2, on macOS 27.2 on Apple Silicon, in a virtual machine over SSH: steps 1 to 6 with every file read to the end and writes refused (the stop with an interrupt signal in place of Control-C), the signature and notarisation checks, the port-in-use message, and a restart during a read. Not tested: the launch agent, a browser download, the Finder, players, sleep and wake, the Intel archive (beyond the release's own automated test on macOS 15), `gh attestation verify`, the options below, a second user, the upsampled view by hand. Building from source was last run on 0.10.1-rc36. [Record](../notes/install-tests.md#macos).
 
 ## What you need
 
@@ -223,7 +223,7 @@ Stop it (Control-C), or, for the launch agent, `launchctl unload -w ~/Library/La
 
   `verify` takes the images, then the folders of extracted files; see [Before you delete extracts](../verify.md).
 - **Spotlight** doesn't index the mount, as for NFS mounts in general.
-- **Upsampled view (`--upsample`):** it is there on macOS, on Apple Silicon and Intel, with the options of [options](../options.md) (it is also on Linux x86-64 and aarch64, and not on Windows). It has not been tested on a Mac yet. See the [user guide](../user-guide.md#listening-in-dsd128-and-dsd256---upsample).
+- **Upsampled view (`--upsample`):** it is there on macOS, on Apple Silicon and Intel, with the options of [options](../options.md) (it is also on Linux x86-64 and aarch64, and not on Windows). The automated check on GitHub's Macs (Apple Silicon and Intel) lists the view, reads one file whole and compares its SHA-256 with the engine's own conversion; it has not been tried by hand or with a player. See the [user guide](../user-guide.md#listening-in-dsd128-and-dsd256---upsample).
 - **Upsample cache folder:** let sacdfs make it. A folder made by hand with `mkdir` (mode 0755)
   is refused; sacdfs creates its own with mode 0700, and the message says so.
 - <a id="signing"></a>**Signing:** `sacdfs-nfs` and `sacdfs` in the release
