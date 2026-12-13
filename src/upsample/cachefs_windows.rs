@@ -219,8 +219,11 @@ fn dacl_allowed(h: HANDLE) -> io::Result<Option<Vec<Vec<u8>>>> {
             if unsafe { GetAce(acl, n, &raw mut ace) } == 0 {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: every entry starts with an ACE_HEADER.
-            let kind = unsafe { (*ace.cast::<ACE_HEADER>()).AceType };
+            // SAFETY: a non-null entry starts with an ACE_HEADER; null is None.
+            let Some(header) = (unsafe { ace.cast::<ACE_HEADER>().as_ref() }) else {
+                return Err(io::Error::from(io::ErrorKind::InvalidData));
+            };
+            let kind = header.AceType;
             match kind {
                 // ACCESS_ALLOWED_ACE: header, mask (u32), then the SID.
                 0 => {
