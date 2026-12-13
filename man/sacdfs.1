@@ -8,7 +8,7 @@ sacdfs \- Read\-only FUSE filesystem that shows SACD disc images as DSF files, d
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBsacdfs\fR [\fB\-f\fR|\fB\-\-foreground\fR] [\fB\-\-threads\fR] [\fB\-\-cache\-mb\fR] [\fB\-\-listing\-mb\fR] [\fB\-\-start\-burst\fR] [\fB\-\-start\-burst\-secs\fR] [\fB\-\-format\fR] [\fB\-\-pauses\fR] [\fB\-\-pcm\-rate\fR] [\fB\-\-pcm\-cutoff\fR] [\fB\-\-pcm\-filter\fR] [\fB\-\-pcm\-gain\fR] [\fB\-\-no\-multichannel\-album\-suffix\fR] [\fB\-\-tags\fR] [\fB\-\-musicbrainz\fR] [\fB\-\-flatten\fR] [\fB\-\-sidecars\fR] [\fB\-\-upsample\fR] [\fB\-\-upsample\-cache\fR] [\fB\-\-upsample\-cache\-gb\fR] [\fB\-\-upsample\-keep\-free\-gb\fR] [\fB\-\-upsample\-wait\fR] [\fB\-\-upsample\-renders\fR] [\fB\-\-allow\-other\fR] [\fB\-\-index\-cache\fR] [\fB\-\-max\-open\-images\fR] [\fB\-\-request\-timeout\fR] [\fB\-\-stop\-grace\fR] [\fB\-\-log\-file\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fISOURCE\fR> <\fIMOUNTPOINT\fR> 
+\fBsacdfs\fR [\fB\-f\fR|\fB\-\-foreground\fR] [\fB\-\-threads\fR] [\fB\-\-cache\-mb\fR] [\fB\-\-listing\-mb\fR] [\fB\-\-start\-burst\fR] [\fB\-\-start\-burst\-secs\fR] [\fB\-\-format\fR] [\fB\-\-pauses\fR] [\fB\-\-pcm\-rate\fR] [\fB\-\-pcm\-cutoff\fR] [\fB\-\-pcm\-filter\fR] [\fB\-\-pcm\-gain\fR] [\fB\-\-no\-multichannel\-album\-suffix\fR] [\fB\-\-tags\fR] [\fB\-\-musicbrainz\fR] [\fB\-\-acoustid\-budget\fR] [\fB\-\-flatten\fR] [\fB\-\-sidecars\fR] [\fB\-\-upsample\fR] [\fB\-\-upsample\-cache\fR] [\fB\-\-upsample\-cache\-gb\fR] [\fB\-\-upsample\-keep\-free\-gb\fR] [\fB\-\-upsample\-wait\fR] [\fB\-\-upsample\-renders\fR] [\fB\-\-allow\-other\fR] [\fB\-\-index\-cache\fR] [\fB\-\-max\-open\-images\fR] [\fB\-\-request\-timeout\fR] [\fB\-\-stop\-grace\fR] [\fB\-\-log\-file\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fISOURCE\fR> <\fIMOUNTPOINT\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -77,6 +77,9 @@ Directory of tags files (#81), one per disc, named by its disc key (`sacdfs tags
 Look up, on MusicBrainz, discs without a track title, album or artist, in the background, and write what matches to the \-\-tags directory (which must be writable), as `sacdfs tags fetch` does: by barcode or catalogue number, confirmed by track count, durations and ISRCs. Off by default; nothing else in a mount uses the network. At most 1 request per second, once per disc; no client request waits for it.
 
 Takes `=LOOKUPS`, `name`, `durations` or both (`name,durations`), to try more when that finds nothing: `name` also searches by album and artist, from the disc\*(Aqs text or the image\*(Aqs path (sends those names); `durations` also asks by the tracks\*(Aq start times (a disc of 4 tracks or more; sends the times); `acoustid` last fingerprints the discs nothing else identifies and asks AcoustID (needs ACOUSTID_API_KEY and Chromaprint\*(Aqs `fpcalc`; sends the fingerprints; at most 20 discs a day, waiting while a client reads audio). Any of them, comma\-separated.
+.TP
+\fB\-\-acoustid\-budget\fR \fI<N>\fR
+Most discs a day that `\-\-musicbrainz=acoustid` fingerprints (default 20), counted in the tags directory\*(Aqs `.acoustid\-state`, as for `sacdfs tags fetch \-\-acoustid\-budget`
 .TP
 \fB\-\-flatten\fR
 Collapse each chain of folders below the top level that holds a single image into its outermost folder, which then holds the image\*(Aqs Stereo/Multichannel folders
