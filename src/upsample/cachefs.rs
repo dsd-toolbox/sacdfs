@@ -249,11 +249,12 @@ mod imp {
             loop {
                 // SAFETY: a valid DIR*; readdir returns null at the end or on an error.
                 let ent = unsafe { libc::readdir(dir) };
-                if ent.is_null() {
+                // SAFETY: a null result is None; otherwise the entry stays valid until the next readdir.
+                let Some(ent) = (unsafe { ent.as_ref() }) else {
                     break;
-                }
+                };
                 // SAFETY: d_name is a NUL-terminated name inside the entry just returned.
-                let n = unsafe { std::ffi::CStr::from_ptr((*ent).d_name.as_ptr()) }.to_bytes().to_vec();
+                let n = unsafe { std::ffi::CStr::from_ptr(ent.d_name.as_ptr()) }.to_bytes().to_vec();
                 if n != b"." && n != b".." {
                     names.push(n);
                 }

@@ -61,11 +61,12 @@ jobs:
           jq -r '.runs[].results[] | "\(.ruleId): \(.locations[0].physicalLocation.artifactLocation.uri // ""):\(.locations[0].physicalLocation.region.startLine // "") \((.message.text // "") | gsub("[\r\n]"; " "))"' \
             "$RUNNER_TEMP"/codeql/*.sarif
           echo "CodeQL findings: $n"
-          # Annotations are public on the mirror: the count and the rule ids only, no path or
-          # message. A rule id is reduced to [A-Za-z0-9/_.-], so nothing needs workflow-command escaping.
+          # Annotations are public on the mirror: the count, the rule ids and the file:line of each
+          # finding (the source is public too), no message. Every part is reduced to
+          # [A-Za-z0-9/_.:-], so nothing needs workflow-command escaping.
           if [ "$n" -ne 0 ]; then
-            rules=$(jq -r '.runs[].results[] | (.ruleId // "unknown") | gsub("[^A-Za-z0-9/_.-]"; "")' \
-              "$RUNNER_TEMP"/codeql/*.sarif | sort | uniq -c | awk '{printf "%s x%s; ", $2, $1}')
+            rules=$(jq -r '.runs[].results[] | "\((.ruleId // "unknown") | gsub("[^A-Za-z0-9/_.-]"; "")) at \((.locations[0].physicalLocation.artifactLocation.uri // "?") | gsub("[^A-Za-z0-9/_.-]"; ""))\(":" + ((.locations[0].physicalLocation.region.startLine // "?") | tostring | gsub("[^0-9?]"; "")))"' \
+              "$RUNNER_TEMP"/codeql/*.sarif | sort | uniq -c | awk '{printf "%s x%s; ", $2 " " $3 " " $4, $1}')
             echo "::error::CodeQL findings: $n (rules: ${rules})"
             exit 1
           fi
