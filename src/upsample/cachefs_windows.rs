@@ -506,7 +506,13 @@ impl CacheDir {
         let step =
             |what: &'static str| move |e: io::Error| io::Error::new(e.kind(), format!("{name}: {what}: {e}"));
         let writer = self
-            .nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true)
+            .nt_open(
+                name,
+                FILE_GENERIC_WRITE | READ_CONTROL | FILE_READ_ATTRIBUTES,
+                FILE_CREATE,
+                FILE_NON_DIRECTORY_FILE,
+                true,
+            )
             .map_err(step("create"))?;
         let reader = self.open_read(name).map_err(step("open for reading"))?;
         // The same file: nothing was swapped in between (the folder is ours alone, but the check is cheap).
