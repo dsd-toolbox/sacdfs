@@ -374,10 +374,11 @@ jobs:
   players:
     # Not in the verdict yet (the first runs show whether the drivers hold on the lab's container engine); its result
     # file and the generated compatibility.md are artifacts (a Developer copies it into docs/ by pull request). Add it to the verdict's needs once it ran green twice.
-    needs: [pin]
+    # It runs after the other FUSE jobs (whatever their result), so its slot, held for up to 150 minutes, never delays them.
+    needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity]
     name: players (Jellyfin, Navidrome, Lyrion, MPD) import the corpus; compatibility page
     runs-on: lab-fuse
-    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' players ') }}
+    if: ${{ !cancelled() && needs.pin.result == 'success' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' players ')) }}
     timeout-minutes: 150
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
