@@ -293,14 +293,23 @@ def expect(mount: str, ext: str) -> dict:
 
 # --- the page ------------------------------------------------------------------------------------
 
-HEAD = """[sacdfs](../README.md) › [Documentation](README.md) › Compatibility
+HEAD = """[sacdfs](../README.md) › [Documentation](README.md) › Compatibility: what each player shows
 
 # Compatibility: what each player shows
 
-This page is written by the candidate gate's `players` job (`scripts/player_check.py page`); do not edit it by hand. On each release candidate the job imports a reference library, the CC0 test corpus, into each player and compares what the player shows (tracks, titles, artists, albums, art, and stereo and multichannel areas kept apart) with the files' own tags. A field a player cannot show is "not checked", and a player that was not run is "not run", never a pass. The settings to use with each player and the older hand-run results are in [Clients](clients.md).
+This page is written by the candidate gate's `players` job (`scripts/player_check.py page`); do not edit it by hand. On each release candidate the job imports the CC0 test corpus into each player and compares what the player shows (tracks, titles, artists, albums, art, and stereo and multichannel areas kept apart) with the files' own tags; a field a player cannot show is "not checked" and a player that was not run is "not run", never a pass.
 
 | Player | Version | Release tested | Result | Known issues |
 |---|---|---|---|---|
+"""
+
+TAIL = """
+## See also
+
+- [Clients](clients.md)
+- [Test plan](test-plan.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
 """
 
 
@@ -355,7 +364,7 @@ def page(results: list, release: str, previous: str | None = None) -> str:
                     }
                 )
             )
-    return HEAD + "\n".join(lines) + "\n"
+    return HEAD + "\n".join(lines) + "\n" + TAIL
 
 
 def main() -> int:
