@@ -469,7 +469,7 @@ def new_stall_album(lib, image, slot):
 
 def stall_once(args, sfs, names):
     """One stall: reads of `names` (files of a fresh stall album) while the image is stalled."""
-    err, took, stopped = None, 0.0, True
+    err, took, stopped, slowest = None, 0.0, True, 0.0
     try:
         sfs.stall()
         t0 = time.monotonic()
@@ -483,6 +483,7 @@ def stall_once(args, sfs, names):
             except OSError as e:
                 err, took = e.errno, time.monotonic() - t
                 break
+            slowest = max(slowest, time.monotonic() - t)
             time.sleep(0.5)
         stopped = STOP.is_set() or time.monotonic() >= TIMES["end"]
     finally:
@@ -493,11 +494,19 @@ def stall_once(args, sfs, names):
         return
     if not held:
         count("stall_missed")
+    elif err is None and slowest < args.request_timeout * 0.5:
+        # Every read of ours came back at once, with data (answered by sacdfs's own cache), so
+        # none of them reached the stalled image; the requests held came from another reader
+        # (#534). Data served from the cache is not wrong data: nothing is judged.
+        count("stall_missed")
+        log(f"stall: none of our reads reached the image (slowest {slowest:.1f} s), {held} requests "
+            "held from elsewhere; not judged")
     elif err == errno.EIO and took >= args.request_timeout * 0.8:
         count("stalls")
     else:
         count("stall_fails")
-        log(f"stall: not failed by the watchdog: errno {err}, after {took:.1f} s, {held} requests held")
+        log(f"stall: not failed by the watchdog: errno {err}, after {took:.1f} s, "
+            f"slowest read {slowest:.1f} s, {held} requests held")
 
 
 FAKE_FPCALC = """#!/bin/sh
