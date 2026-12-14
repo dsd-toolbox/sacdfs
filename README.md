@@ -10,9 +10,9 @@ sacdfs shows Super Audio CD images (`.iso` files) as folders of DSF and WAV trac
 to any player or music server, with nothing extracted, so you keep the ISOs and can delete the
 extracted copies.
 
-It is for people who keep an SACD collection as ISO files on a NAS or a Linux computer and play
-it from other devices, and one command installs it there (for Windows, macOS and other ways to
-install, see [Platforms](#platforms)):
+It is for people who keep an SACD collection as ISO files on a NAS, a Linux computer, a Windows
+PC or a Mac, and play it there or from other devices. On a NAS or a Linux computer one command
+installs it (for Windows, macOS and other ways to install, see [Platforms](#platforms)):
 
 <!-- docs-run: skip="installs sacdfs for real, which needs /dev/fuse and a mount; the docs-run container has neither" -->
 ```sh
@@ -33,6 +33,10 @@ Any other system can play the discs from a NAS or Linux computer that runs sacdf
 NFS share ([clients](docs/clients.md)). What was tested on which system is on each install page.
 
 ## Quick start
+
+On a Windows PC or a Mac, sacdfs runs on that computer, with the ISO files on it, and needs no NAS:
+follow [windows.md](docs/install/windows.md) or [macos.md](docs/install/macos.md). The steps below
+are for a NAS or a Linux computer.
 
 You need a NAS or Linux computer you can log in to over SSH as an administrator, and the folder on
 it that holds your `.iso` files. The commands use `/volume1/music`, a music folder on a Synology
