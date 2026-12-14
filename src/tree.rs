@@ -341,8 +341,21 @@ impl SourceDir {
         // Added after the known ones and the files: sorted by name again.
         sidecars.sort_by(|a, b| a.name.cmp(&b.name));
         dirs.sort_by(|a, b| a.0.cmp(&b.0));
-        if dirs.is_empty() && images.is_empty() && sidecars.is_empty() && rejected.is_empty() {
+        // With the whole library shown (#507) a folder with nothing in it is shown too.
+        if dirs.is_empty()
+            && images.is_empty()
+            && sidecars.is_empty()
+            && rejected.is_empty()
+            && !(note && scan.sidecars.all())
+        {
             return Ok(None);
+        }
+        if note
+            && scan.sidecars.all()
+            && !images.is_empty()
+            && sidecars.iter().any(|s| sidecar::is_audio_name(&s.name))
+        {
+            log::info!("{}: holds an image and audio files: the music shows twice", dir.display());
         }
         Ok(Some(SourceDir {
             path: dir.to_owned(),
@@ -2177,7 +2190,9 @@ impl Tree {
             }
         }
         let mut reread: HashSet<PathBuf> = HashSet::new();
-        for (path, folder) in changed {
+        let mut changed = changed;
+        changed.reverse();
+        while let Some((path, folder)) = changed.pop() {
             let Some(now) = mtime_of(&path) else {
                 st.dirs.retain(|p, _| !p.starts_with(&path));
                 continue;
@@ -2221,6 +2236,26 @@ impl Tree {
             let depth = path.strip_prefix(&src).map_or(0, |r| r.components().count());
             let scan = Scan { sidecars: &self.sel, exclude: exclude.as_deref(), skip_exclude: true };
             match SourceDir::scan_dir(&path, depth, &scan, folder, Some(&known)) {
+                // A folder shown for what is not an image (#507) that gained an image is a
+                // source directory now, and so are the folders above it up to one that is
+                // one: forgotten here, read again from there.
+                Ok(Some(d)) if folder && self.sel.all() && d.holds_images() => {
+                    st.dirs.remove(&path);
+                    let mut up = path.clone();
+                    while let Some(parent) = up.parent().map(Path::to_owned) {
+                        match st.dirs.get(&parent) {
+                            Some((_, true)) => {
+                                st.dirs.remove(&parent);
+                                up = parent;
+                            }
+                            Some((_, false)) => {
+                                changed.push((parent, false));
+                                break;
+                            }
+                            None => break,
+                        }
+                    }
+                }
                 Ok(found) => {
                     let stamp = match &found {
                         Some(d) => {
@@ -3804,6 +3839,42 @@ mod tests {
         let sel = Sidecars::parse(sel).unwrap();
         let root = SourceDir::scan_with(dir, &sel, None).unwrap();
         Tree::new(root).with_flatten(flatten).watching(&sel).with_refresh(Duration::ZERO)
+    }
+
+    #[test]
+    fn the_whole_library_shows_every_folder_and_non_image_file() {
+        // #507: an image folder, a folder with no image, an empty folder, a hidden file.
+        let dir = source(&[
+            "Sacd/Album/x.iso",
+            "Sacd/Album/notes.txt",
+            "Sacd/Album/.hidden.txt",
+            "Flac/Album/01 One.flac",
+            "Flac/Album/CD2/02 Two.flac",
+            "Flac/Album/.hidden.flac",
+            "Empty/",
+            "top.mp3",
+        ]);
+        fs::create_dir_all(dir.path().join("Empty")).unwrap();
+        let sorted = |t: &Tree, p: &str| {
+            let mut v = names(t, p);
+            v.sort();
+            v
+        };
+        let sel = Sidecars::parse("all").unwrap();
+        let t = Tree::new(SourceDir::scan_with(dir.path(), &sel, None).unwrap());
+        assert_eq!(sorted(&t, ""), ["Empty", "Flac", "Sacd", "top.mp3"]);
+        assert!(sorted(&t, "Empty").is_empty());
+        assert_eq!(sorted(&t, "Flac/Album"), ["01 One.flac", "CD2"]);
+        assert_eq!(sorted(&t, "Flac/Album/CD2"), ["02 Two.flac"]);
+        // The image shows as its audio only, and its folder's other files beside it.
+        assert_eq!(sorted(&t, "Sacd/Album"), ["x", "notes.txt"]);
+        // The bytes are the source file's.
+        assert_eq!(read_sidecar(&t, "Flac/Album/CD2/02 Two.flac"), b"Flac/Album/CD2/02 Two.flac");
+        assert_eq!(read_sidecar(&t, "top.mp3"), b"top.mp3");
+        // The default tree is unchanged: no folder without an image, no audio file.
+        let plain = tree_sc(dir.path(), false);
+        assert_eq!(names(&plain, ""), ["Sacd"]);
+        assert_eq!(names(&plain, "Sacd/Album"), ["x"]);
     }
 
     #[test]

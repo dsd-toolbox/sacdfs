@@ -34,6 +34,9 @@ pub struct Sidecars {
     exts: Vec<String>,
     /// Folder names, lower case.
     folders: Vec<String>,
+    /// Whole-library mode (`all`, #507): every folder, and every file that is not an image,
+    /// is passed through.
+    all: bool,
 }
 
 impl Sidecars {
@@ -49,7 +52,8 @@ impl Sidecars {
 
     /// Parses a comma-separated list, applied from left to right to an empty list:
     /// `ext` or `.ext` adds an extension, `Name/` a folder name, `default` the default list,
-    /// `-item` removes an item, and `none` empties the list. So `default,cue` widens the
+    /// `-item` removes an item, `none` empties the list, and `all` passes every folder and
+    /// every file that is not an image (#507). So `default,cue` widens the
     /// default, `default,-webp` narrows it, and `jpg,png` replaces it.
     pub fn parse(s: &str) -> Result<Sidecars, String> {
         let mut out = Sidecars::none();
@@ -65,6 +69,7 @@ impl Sidecars {
             match item.to_ascii_lowercase().as_str() {
                 "none" if remove => return Err("-none: use none to pass nothing".to_owned()),
                 "none" => out = Sidecars::none(),
+                "all" => out.all = !remove,
                 "default" => {
                     for d in DEFAULT.split(',') {
                         out.apply(d, remove)?;
@@ -104,7 +109,12 @@ impl Sidecars {
 
     /// Whether nothing is passed through.
     pub fn is_empty(&self) -> bool {
-        self.exts.is_empty() && self.folders.is_empty()
+        self.exts.is_empty() && self.folders.is_empty() && !self.all
+    }
+
+    /// Whether the whole library is passed through (`all`): folders with no image show too.
+    pub fn all(&self) -> bool {
+        self.all
     }
 
     /// Whether a file named `name` is passed through.
@@ -112,6 +122,9 @@ impl Sidecars {
         let n = name.as_encoded_bytes();
         if n.first() == Some(&b'.') {
             return false;
+        }
+        if self.all {
+            return true;
         }
         let Some(dot) = n.iter().rposition(|&b| b == b'.') else { return false };
         let ext = &n[dot + 1..];
@@ -121,13 +134,17 @@ impl Sidecars {
     /// Whether a folder named `name` is passed through with all of its content.
     pub fn folder(&self, name: &OsStr) -> bool {
         let n = name.as_encoded_bytes();
-        n.first() != Some(&b'.') && self.folders.iter().any(|f| f.as_bytes().eq_ignore_ascii_case(n))
+        n.first() != Some(&b'.')
+            && (self.all || self.folders.iter().any(|f| f.as_bytes().eq_ignore_ascii_case(n)))
     }
 
     /// The list in the form [`Sidecars::parse`] reads (for logs).
     pub fn describe(&self) -> String {
         let mut v: Vec<String> = self.exts.clone();
         v.extend(self.folders.iter().map(|f| format!("{f}/")));
+        if self.all {
+            v.push("all".to_owned());
+        }
         if v.is_empty() { "none".to_owned() } else { v.join(",") }
     }
 }
@@ -176,6 +193,19 @@ pub fn is_art_name(name: &OsStr) -> bool {
     n.iter()
         .rposition(|&b| b == b'.')
         .is_some_and(|dot| ART_EXTS.iter().any(|e| e.as_bytes().eq_ignore_ascii_case(&n[dot + 1..])))
+}
+
+/// The extensions of audio files, lower case: with `all` (#507) one next to an image may
+/// show the same music twice.
+const AUDIO_EXTS: [&str; 12] =
+    ["dsf", "dff", "flac", "wav", "mp3", "m4a", "ape", "wv", "ogg", "opus", "aiff", "aif"];
+
+/// Whether `name` has the extension of an audio file, without regard to ASCII case.
+pub fn is_audio_name(name: &OsStr) -> bool {
+    let n = name.as_encoded_bytes();
+    n.iter()
+        .rposition(|&b| b == b'.')
+        .is_some_and(|dot| AUDIO_EXTS.iter().any(|e| e.as_bytes().eq_ignore_ascii_case(&n[dot + 1..])))
 }
 
 /// What a sidecar is.
@@ -333,6 +363,27 @@ mod tests {
         assert!(d.folder(OsStr::new("Artwork")) && d.folder(OsStr::new("scans")));
         assert!(!d.folder(OsStr::new("Art")) && !d.folder(OsStr::new(".Artwork")));
         assert_eq!(d.describe(), "jpg,jpeg,png,webp,m3u,m3u8,artwork/,scans/");
+    }
+
+    #[test]
+    fn all_passes_every_non_hidden_name() {
+        let a = Sidecars::parse("all").unwrap();
+        assert!(a.all() && !a.is_empty());
+        for n in ["x.flac", "notes", "a.b.txt", "x.JPG"] {
+            assert!(a.file(OsStr::new(n)), "{n}");
+        }
+        for n in [".hidden", "._x.flac"] {
+            assert!(!a.file(OsStr::new(n)), "{n}");
+        }
+        assert!(a.folder(OsStr::new("Anything")) && !a.folder(OsStr::new(".git")));
+        assert_eq!(a.describe(), "all");
+        assert_eq!(
+            Sidecars::parse(&Sidecars::parse("default,all").unwrap().describe()).unwrap(),
+            Sidecars::parse("default,all").unwrap()
+        );
+        assert!(!Sidecars::parse("all,-all").unwrap().all());
+        assert!(Sidecars::parse("default").unwrap().file(OsStr::new("x.flac")) == false);
+        assert!(is_audio_name(OsStr::new("a.FLAC")) && !is_audio_name(OsStr::new("a.jpg")));
     }
 
     #[test]

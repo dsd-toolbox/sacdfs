@@ -117,7 +117,8 @@ pub struct Options {
     /// Files passed through from SOURCE, byte for byte, next to the images' folders: a
     /// comma-separated list of extensions and folder names ending in / (whose whole content
     /// passes). `default` is jpg,jpeg,png,webp,m3u,m3u8,Artwork/,Scans/; `-item` removes an
-    /// item (default,-webp), `none` passes nothing.
+    /// item (default,-webp), `none` passes nothing, `all` passes every folder and every file
+    /// that is not an image (the whole library, read-only).
     #[arg(long, default_value = "default", value_name = "LIST", value_parser = Sidecars::parse)]
     pub sidecars: Sidecars,
     /// Also show each stereo area as DSD128 and/or DSD256 files (`Stereo [DSD128]`, `Stereo

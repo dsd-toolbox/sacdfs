@@ -411,6 +411,91 @@ fn sidecars_through_the_kernel() {
     stop(m);
 }
 
+/// `--sidecars all` (#507): the mount shows every folder of SOURCE, and every file that is
+/// not an image, byte for byte and read-only; images show only as their audio; the default
+/// mount is unchanged; a changing call is refused, never taken and dropped.
+#[test]
+fn the_whole_library_through_the_kernel() {
+    common::skip_without_fuse!();
+    use std::os::unix::fs::PermissionsExt;
+    let top = tempfile::tempdir().unwrap();
+    let src = top.path().canonicalize().unwrap();
+    let image = corpus().join("images/dsd-stereo-mch-2048.iso");
+    std::fs::create_dir_all(src.join("Sacd/Album")).unwrap();
+    std::os::unix::fs::symlink(&image, src.join("Sacd/Album/disc.iso")).unwrap();
+    std::fs::write(src.join("Sacd/Album/notes.txt"), b"notes").unwrap();
+    std::fs::create_dir_all(src.join("Flac/Album")).unwrap();
+    let flac: Vec<u8> = (0..1_500_001u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect();
+    std::fs::write(src.join("Flac/Album/01 One.flac"), &flac).unwrap();
+    std::fs::write(src.join("Flac/Album/.hidden.flac"), b"hidden").unwrap();
+    std::fs::create_dir_all(src.join("Empty")).unwrap();
+
+    let ls = |m: &Path, p: &str| -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(m.join(p))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    };
+
+    // The default mount: only what holds an image.
+    let m = Mount::foreground(&src, &[]);
+    assert_eq!(ls(&m.path(), ""), ["Sacd"]);
+    m.stop("TERM");
+
+    let m = Mount::foreground(&src, &["--sidecars", "all"]);
+    let mnt = m.path();
+    assert_eq!(ls(&mnt, ""), ["Empty", "Flac", "Sacd"]);
+    assert!(ls(&mnt, "Empty").is_empty());
+    // Hidden files are not shown; the bytes are the source's.
+    assert_eq!(ls(&mnt, "Flac/Album"), ["01 One.flac"]);
+    let shown = mnt.join("Flac/Album/01 One.flac");
+    assert_eq!(std::fs::read(&shown).unwrap(), flac);
+    let (a, b) =
+        (std::fs::metadata(&shown).unwrap(), std::fs::metadata(src.join("Flac/Album/01 One.flac")).unwrap());
+    assert_eq!((a.len(), a.modified().unwrap()), (b.len(), b.modified().unwrap()));
+    // An image shows as its audio only, never raw.
+    assert_eq!(ls(&mnt, "Sacd/Album"), ["disc", "notes.txt"]);
+    assert_eq!(std::fs::read(mnt.join("Sacd/Album/notes.txt")).unwrap(), b"notes");
+
+    // Every changing call is refused.
+    let refused = |what: &str, r: std::io::Result<()>| {
+        let e = r.expect_err(what);
+        assert!(matches!(e.raw_os_error(), Some(libc::EROFS | libc::EACCES | libc::EPERM)), "{what}: {e}");
+    };
+    refused("create", std::fs::File::create(mnt.join("Flac/Album/new.flac")).map(drop));
+    refused("create in a folder with no image", std::fs::File::create(mnt.join("Empty/new.txt")).map(drop));
+    refused("mkdir", std::fs::create_dir(mnt.join("Empty/sub")));
+    refused("write", std::fs::OpenOptions::new().write(true).open(&shown).map(drop));
+    refused("truncate", std::fs::OpenOptions::new().write(true).truncate(true).open(&shown).map(drop));
+    refused("append", std::fs::OpenOptions::new().append(true).open(&shown).map(drop));
+    refused("rename", std::fs::rename(&shown, mnt.join("Flac/Album/two.flac")));
+    refused("rename a folder", std::fs::rename(mnt.join("Empty"), mnt.join("Empty2")));
+    refused("unlink", std::fs::remove_file(&shown));
+    refused("rmdir", std::fs::remove_dir(mnt.join("Empty")));
+    refused("chmod", std::fs::set_permissions(&shown, std::fs::Permissions::from_mode(0o777)));
+    refused("symlink", std::os::unix::fs::symlink("x", mnt.join("Flac/Album/l")));
+    assert_eq!(std::fs::read(src.join("Flac/Album/01 One.flac")).unwrap(), flac);
+    assert!(!src.join("Empty/new.txt").exists() && !src.join("Empty/sub").exists());
+
+    // New files, and an image written into a folder that had none, show within seconds.
+    common::settle_mtime();
+    std::fs::write(src.join("Flac/Album/02 Two.flac"), b"two").unwrap();
+    std::os::unix::fs::symlink(&image, src.join("Flac/Album/new.iso")).unwrap();
+    std::fs::create_dir(src.join("Empty/Fresh")).unwrap();
+    let t0 = Instant::now();
+    let want = ["01 One.flac", "02 Two.flac", "new"];
+    while t0.elapsed() < Duration::from_secs(30) * common::time_scale() && ls(&mnt, "Flac/Album") != want {
+        let _ = std::fs::metadata(&mnt);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(ls(&mnt, "Flac/Album"), want);
+    assert_eq!(ls(&mnt, "Empty"), ["Fresh"]);
+    assert_eq!(std::fs::read(mnt.join("Flac/Album/02 Two.flac")).unwrap(), b"two");
+    m.stop("TERM");
+}
+
 #[test]
 fn background_mount_and_unmount() {
     common::skip_without_fuse!();
