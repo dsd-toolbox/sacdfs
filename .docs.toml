@@ -79,3 +79,5 @@ ignore = ["tests/**", "fuzz/**", "benches/**", "examples/**", ".github/**", "scr
 [readme]
 # Three badges on the front page: build status, version, licence.
 badges = ["ci", "version", "licence"]
+# The feature list "What you get" sits between the pitch and Platforms, by design (PR 523).
+allow_extra = ["What you get"]
