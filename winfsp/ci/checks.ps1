@@ -230,12 +230,19 @@ if ($Converter) {
             if ($convertOk) {
                 $sw = [Diagnostics.Stopwatch]::StartNew()
                 $got = (Get-FileHash -LiteralPath $viewFile -Algorithm SHA256).Hash
-                $first = [int]$sw.Elapsed.TotalSeconds
+                $firstMs = [int]$sw.Elapsed.TotalMilliseconds
+                $sw.Restart()
                 $again = (Get-FileHash -LiteralPath $viewFile -Algorithm SHA256).Hash
+                $againMs = [int]$sw.Elapsed.TotalMilliseconds
                 $want = (Get-FileHash -LiteralPath $oracle -Algorithm SHA256).Hash
                 $size = (Get-Item -LiteralPath $viewFile).Length
+                # The server's own peak (the figures of tests/upsample_memory.rs on Linux, #452).
+                $p.Refresh()
+                $peakMb = [int]($p.PeakWorkingSet64 / 1MB)
+                $peakPrivMb = [int]($p.PeakPagedMemorySize64 / 1MB)
                 Check "view file bytes" ($got -eq $want -and $again -eq $want -and $size -eq (Get-Item $oracle).Length) `
-                    "$($small.File.Name): $size bytes, first read $first s, SHA-256 $(if ($got -eq $want) { 'equals' } else { 'differs from' }) the converter's"
+                    "$($small.File.Name): $size bytes, first read $firstMs ms, second read $againMs ms, SHA-256 $(if ($got -eq $want) { 'equals' } else { 'differs from' }) the converter's"
+                Write-Host "MEASURE upsampled view: server peak working set $peakMb MB, peak private (commit) $peakPrivMb MB, $([int]$env:NUMBER_OF_PROCESSORS) logical CPUs, $([Environment]::OSVersion.Version)"
             }
         }
     } finally {

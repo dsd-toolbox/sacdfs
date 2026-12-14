@@ -408,6 +408,16 @@ the player then plays while the rest is made.
 many run at once (default 1). Play one album before you rely on it, and watch the log for
 waits.
 
+**Measured memory and speed.** On Windows 11 (an 8-thread virtual machine, `sacdfs-win.exe`
+with `--upsample dsd128`), reading the corpus's three largest DSD128 files whole (0.2 to 0.4 MiB
+each; the corpus's discs are short test signals) took 34 to 236 ms for the first read, which
+makes the file, and 3 to 4 ms for a second read from the cache. The server's working set was 23 MiB
+after the reads and its peak 33 MiB (peak commit 25 MiB). These files are far shorter than an
+album track, so they show the base cost, not the cost of a long render, which the Linux test
+keeps flat (the live heap does not grow from one conversion to the next). macOS has no figure yet:
+the automated Mac test checks the bytes but its time and memory lines have not been read.
+`winfsp\ci\upsample-measure.ps1` and `tests/macos-upsample.sh` print the figures on your own machine.
+
 **The level.** The upsampled files play 6 dB lower than the DSD64 ones: the converter leaves
 6 dB of headroom so that it does not limit a legal DSD signal
 ([dsd-upsample options](https://github.com/dsd-toolbox/dsd-upsample-rs/blob/main/docs/options.md)).
