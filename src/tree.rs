@@ -95,6 +95,36 @@ pub const STEREO: &str = "Stereo";
 /// Name of the directory of the multichannel area.
 pub const MULTICHANNEL: &str = "Multichannel";
 
+/// Which areas of a disc are listed (`--areas`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Areas {
+    /// Both, as the disc has them.
+    #[default]
+    Both,
+    /// The stereo area only.
+    Stereo,
+    /// The multichannel area only.
+    Multichannel,
+}
+
+impl Areas {
+    /// The areas of `disc` that are listed: the chosen kind, or, for a disc without it, the
+    /// kind it has (leaving an area out is about doubled albums, and such a disc has none).
+    /// The fallback is logged (`-v`).
+    fn shown(self, disc: &Disc) -> impl Fn(Slot) -> bool {
+        let wanted = match self {
+            Areas::Both => None,
+            Areas::Stereo => Some(Slot::TwoChannel),
+            Areas::Multichannel => Some(Slot::Multichannel),
+        };
+        let has = wanted.is_some_and(|w| disc.toc().areas.iter().any(|a| a.slot == w));
+        if let (Some(w), false) = (wanted, has) {
+            log::info!("{}: no {w} area: its other area is shown", disc.path.display());
+        }
+        move |slot| wanted.is_none() || !has || Some(slot) == wanted
+    }
+}
+
 /// How often a directory's source is looked at for changes, and so how long the kernel
 /// remembers the names of such a directory (#101).
 pub const REFRESH: Duration = Duration::from_secs(2);
@@ -964,6 +994,8 @@ pub struct Tree {
     tuning: Tuning,
     output: Output,
     flatten: bool,
+    /// Which areas of a disc are listed (`--areas`).
+    areas: Areas,
     /// The flavour of the WAV files (PCM options and rate), part of their numbers.
     wav_flavour: u64,
     /// Seconds added to the WAV files' mtime for the PCM options (issue #64).
@@ -1089,6 +1121,7 @@ impl Tree {
             tuning,
             output,
             flatten: false,
+            areas: Areas::Both,
             wav_flavour,
             wav_mtime_offset: 0,
             root_fd: OnceLock::new(),
@@ -1496,6 +1529,14 @@ impl Tree {
     #[must_use]
     pub fn with_flatten(mut self, flatten: bool) -> Tree {
         self.flatten = flatten;
+        self
+    }
+
+    /// The same tree, listing only the areas `areas` allows of each disc (`--areas`). A disc
+    /// that has only the left-out area still shows that one.
+    #[must_use]
+    pub fn with_areas(mut self, areas: Areas) -> Tree {
+        self.areas = areas;
         self
     }
 
@@ -2482,7 +2523,11 @@ impl Tree {
     /// [`Tree::load`] for an image's own directory: one directory per area of `disc`.
     fn load_image(&self, disc: &Arc<Disc>, at: At<'_>, dedup: &mut Deduper, out: &mut Vec<Entry>) {
         let At { dir, parent, .. } = at;
+        let shown = self.areas.shown(disc);
         for (i, area) in disc.toc().areas.iter().enumerate() {
+            if !shown(area.slot) {
+                continue;
+            }
             let name = match area.slot {
                 Slot::TwoChannel => STEREO,
                 Slot::Multichannel => MULTICHANNEL,
@@ -2500,7 +2545,8 @@ impl Tree {
         // The upsampled view (opt-in): a folder per rate beside the first stereo area. Nothing
         // is rendered or even sized by listing it.
         let Some(up) = &self.upsample else { return };
-        let Some((i, _)) = disc.toc().areas.iter().enumerate().find(|(_, a)| a.slot == Slot::TwoChannel)
+        let Some((i, _)) =
+            disc.toc().areas.iter().enumerate().find(|(_, a)| a.slot == Slot::TwoChannel && shown(a.slot))
         else {
             return;
         };
