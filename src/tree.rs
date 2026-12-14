@@ -4274,7 +4274,7 @@ mod tests {
         // folders above it, once a sweep finds the image.
         let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
         let dir = source(&["Flac/Album/01 One.flac", "Sacd/A/x.iso"]);
-        for p in ["Flac/Album/01 One.flac", "Flac/Album", "Flac", "Sacd/A/x.iso", "Sacd/A", "Sacd", ""] {
+        for p in ["Flac/Album/01 One.flac", "Flac/Album", "Flac", "Sacd/A", "Sacd", ""] {
             set_mtime(&dir.path().join(p), old);
         }
         let t = watching(dir.path(), "all", false);
