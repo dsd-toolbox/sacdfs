@@ -2416,14 +2416,24 @@ impl Tree {
                 Some(image) => self.ids.image(image),
                 None => self.ids.dir(&sub.path),
             };
-            if !self.exists(ino) {
+            // A sidecar folder that gained an image (#507) is a source directory now, under
+            // the same number: its old node is replaced.
+            let was_folder = self
+                .loaded(ino)
+                .is_some_and(|n| matches!(&*n, Node::Dir(d) if matches!(d.kind, DirKind::Folder(..))));
+            if was_folder || !self.exists(ino) {
                 let mtime = mtime_of(&sub.path).unwrap_or(dir.mtime);
                 let kind = match flat {
                     Some(image) => DirKind::Flat(image.to_owned(), sub.clone()),
                     None => DirKind::Source(sub.clone()),
                 };
                 let sub_dir = Dir::new(kind, mtime, parent).with_stamp(*sub.stamp);
-                if !self.add(ino, Node::Dir(Box::new(sub_dir))) {
+                if was_folder {
+                    self.nodes
+                        .write()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .insert(ino, Arc::new(Node::Dir(Box::new(sub_dir))));
+                } else if !self.add(ino, Node::Dir(Box::new(sub_dir))) {
                     continue;
                 }
             }
