@@ -61,7 +61,7 @@ With `--upsample dsd128` or `dsd256` (or both), each image's first stereo area a
 - `Stereo [DSD128]` and `Stereo [DSD256]`: `01 - Title.dsf`, and so on;
 - `Multichannel`: as before.
 
-It is there on Linux x86-64 and aarch64 and on macOS, and not on Windows ([user guide](user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
+It is there on Linux x86-64 and aarch64 on macOS and on Windows x86-64 ([user guide](user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
 
 The files have the same names, in the same order, as the DSF files of `Stereo`, and the same tag
 (the tag never says DSD128 or DSD256; a player reads the rate from the file's header). Only DSF, and

@@ -223,7 +223,7 @@ Stop it (Control-C), or, for the launch agent, `launchctl unload -w ~/Library/La
 
   `verify` takes the images, then the folders of extracted files; see [Before you delete extracts](../verify.md).
 - **Spotlight** doesn't index the mount, as for NFS mounts in general.
-- **Upsampled view (`--upsample`):** it is there on macOS, on Apple Silicon and Intel, with the options of [options](../options.md) (it is also on Linux x86-64 and aarch64, and not on Windows). The automated check on GitHub's Macs (Apple Silicon and Intel) lists the view, reads one file whole and compares its SHA-256 with the engine's own conversion; it has not been tried by hand or with a player. See the [user guide](../user-guide.md#listening-in-dsd128-and-dsd256---upsample).
+- **Upsampled view (`--upsample`):** it is there on macOS, on Apple Silicon and Intel, with the options of [options](../options.md) (it is also on Linux x86-64 and aarch64, and on Windows x86-64). The automated check on GitHub's Macs (Apple Silicon and Intel) lists the view, reads one file whole and compares its SHA-256 with the engine's own conversion; it has not been tried by hand or with a player. See the [user guide](../user-guide.md#listening-in-dsd128-and-dsd256---upsample).
 - **Upsample cache folder:** let sacdfs make it. A folder made by hand with `mkdir` (mode 0755)
   is refused; sacdfs creates its own with mode 0700, and the message says so.
 - <a id="signing"></a>**Signing:** `sacdfs-nfs` and `sacdfs` in the release
