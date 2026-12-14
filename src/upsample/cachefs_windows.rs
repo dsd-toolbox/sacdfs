@@ -506,7 +506,13 @@ impl CacheDir {
         let step =
             |what: &'static str| move |e: io::Error| io::Error::new(e.kind(), format!("{name}: {what}: {e}"));
         let writer = self
-            .nt_open(name, FILE_GENERIC_WRITE, FILE_CREATE, FILE_NON_DIRECTORY_FILE, true)
+            .nt_open(
+                name,
+                FILE_GENERIC_WRITE | READ_CONTROL | FILE_READ_ATTRIBUTES,
+                FILE_CREATE,
+                FILE_NON_DIRECTORY_FILE,
+                true,
+            )
             .map_err(step("create"))?;
         let reader = self.open_read(name).map_err(step("open for reading"))?;
         // The same file: nothing was swapped in between (the folder is ours alone, but the check is cheap).
@@ -532,7 +538,11 @@ impl CacheDir {
     /// Renames `from` to `to` inside the folder (replacing `to`).
     #[allow(unsafe_code)]
     pub fn rename(&self, from: &str, to: &str) -> io::Result<()> {
-        let target = cname(to)?;
+        // The Win32 call refuses a root-directory handle (error 87), so the target is the folder's full
+        // path and the name; the name has no separator (`cname`), so it stays inside this folder.
+        let mut target = final_path(self.root.as_raw_handle())?;
+        target.push(u16::from(b'\\'));
+        target.extend(cname(to)?);
         let (f, i) = self.probe(from, DELETE)?;
         if !i.regular() || !i.ours {
             return Err(not_ours(from, "not renamed"));
@@ -546,7 +556,7 @@ impl CacheDir {
         // first name unit; only fields are written, through raw pointers.
         unsafe {
             (&raw mut (*p).Anonymous).cast::<u32>().write(REPLACE_POSIX);
-            (&raw mut (*p).RootDirectory).write(self.root.as_raw_handle());
+            (&raw mut (*p).RootDirectory).write(std::ptr::null_mut());
             (&raw mut (*p).FileNameLength).write(name_bytes as u32);
             std::ptr::copy_nonoverlapping(
                 target.as_ptr(),

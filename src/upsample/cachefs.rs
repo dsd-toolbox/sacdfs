@@ -19,8 +19,8 @@
 //! - what is not ours (another owner, not a regular file, a symlink, another name) is listed as
 //!   foreign and left alone: it is logged by the caller and never removed.
 //!
-//! **Windows: OFF by default (feature `win-cachefs`).** `cachefs_windows.rs` is built, but the view is
-//! not enabled until a Windows run of its tests passes (#168); without the feature Windows refuses the view.
+//! **Windows: ON by default (feature `win-cachefs`, #450).** The tests of `cachefs_windows.rs` pass on
+//! Windows; with the feature off (`--no-default-features`) Windows refuses the view.
 //! What the code does: the same interface over a directory handle opened once
 //! (`CreateFileW` semantics with `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`; the
 //! owner compared with the process's token, and the folder's access list read: it must exist and
@@ -28,7 +28,7 @@
 //! handle with `NtCreateFile` (`RootDirectory` set) and `FILE_OPEN_REPARSE_POINT`, refusing any
 //! file whose attributes carry `FILE_ATTRIBUTE_REPARSE_POINT` (symlinks, junctions, mount points),
 //! the unfinished file created with `FILE_CREATE` and an explicit owner-only security descriptor;
-//! rename by `FileRenameInfoEx` with the same root handle; removal by
+//! rename by `FileRenameInfoEx` (by the folder's full path: the call refuses a root handle); removal by
 //! `FILE_DISPOSITION_FLAG_DELETE` on a handle opened with `FILE_OPEN_REPARSE_POINT` (never through a
 //! path); no folder flush (NTFS logs renames; the cache flushes the files); free space from
 //! `GetDiskFreeSpaceExW` on the root.
