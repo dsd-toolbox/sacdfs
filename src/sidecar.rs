@@ -382,7 +382,7 @@ mod tests {
             Sidecars::parse("default,all").unwrap()
         );
         assert!(!Sidecars::parse("all,-all").unwrap().all());
-        assert!(Sidecars::parse("default").unwrap().file(OsStr::new("x.flac")) == false);
+        assert!(!Sidecars::parse("default").unwrap().file(OsStr::new("x.flac")));
         assert!(is_audio_name(OsStr::new("a.FLAC")) && !is_audio_name(OsStr::new("a.jpg")));
     }
 

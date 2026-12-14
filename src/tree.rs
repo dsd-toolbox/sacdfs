@@ -3867,7 +3867,7 @@ mod tests {
         assert_eq!(sorted(&t, "Flac/Album"), ["01 One.flac", "CD2"]);
         assert_eq!(sorted(&t, "Flac/Album/CD2"), ["02 Two.flac"]);
         // The image shows as its audio only, and its folder's other files beside it.
-        assert_eq!(sorted(&t, "Sacd/Album"), ["x", "notes.txt"]);
+        assert_eq!(sorted(&t, "Sacd/Album"), ["notes.txt", "x"]);
         // The bytes are the source file's.
         assert_eq!(read_sidecar(&t, "Flac/Album/CD2/02 Two.flac"), b"Flac/Album/CD2/02 Two.flac");
         assert_eq!(read_sidecar(&t, "top.mp3"), b"top.mp3");

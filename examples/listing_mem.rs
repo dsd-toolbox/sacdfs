@@ -61,7 +61,10 @@ fn main() {
             "--dsf-only" => dsf_only = true,
             // `all` measures the whole-library mode (#507); the default passes nothing here.
             "--sidecars" => sel = Sidecars::parse(&args.next().expect("LIST")).expect("a sidecars list"),
-            other => panic!("unknown argument {other}"),
+            other => {
+                eprintln!("unknown argument {other}");
+                std::process::exit(2);
+            }
         }
     }
     let started = std::time::Instant::now();
