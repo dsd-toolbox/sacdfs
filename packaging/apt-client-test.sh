@@ -34,7 +34,9 @@ step "apt install sacdfs"
 apt-get update -q 2>&1 | tail -n 5
 apt-cache policy sacdfs
 apt-get install -y -q sacdfs >/dev/null
-/usr/bin/sacdfs --version | grep -qx "sacdfs ${ver%-*}" || fail "--version: $(/usr/bin/sacdfs --version)"
+# The package version writes a pre-release with "~" (0.11.0~rc.0-1), the program with "-" (0.11.0-rc.0).
+upstream=${ver%-*}; upstream=${upstream//\~/-}
+/usr/bin/sacdfs --version | grep -qxF "sacdfs $upstream" || fail "--version: $(/usr/bin/sacdfs --version), want sacdfs $upstream"
 [[ $(dpkg-query -W -f '${Version}' sacdfs) == "$ver" ]] || fail "installed version is not $ver"
 dpkg --verify sacdfs
 
