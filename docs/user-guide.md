@@ -387,9 +387,8 @@ DSD64 by the [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) conv
 the same bytes as its command line makes from the DSD64 DSF file that sacdfs shows.
 
 **Where it works.** Linux x86-64 (0.10.0 and later), Linux aarch64 (0.11.0 and later) and macOS (`sacdfs-nfs`, Apple Silicon and
-Intel, 0.10.2 and later; the release's automated check lists the view, reads one file whole and compares it with the engine's own conversion on both), with the same options. Not
-Windows: `sacdfs-win.exe` refuses `--upsample` at start. Stereo areas and DSF files
-only: no multichannel, no WAV.
+Intel, 0.10.2 and later; the release's automated check lists the view, reads one file whole and compares it with the engine's own conversion on both) and Windows x86-64 (`sacdfs-win.exe`, 0.11.0 and later; the cache folder is made with an access list for its owner only, and the same automated check runs on GitHub's Windows machine), with the same options. Stereo areas and DSF files
+only: no multichannel, no WAV. On Windows and macOS the view is checked on GitHub's machines; it has not been walked by hand.
 
 **When a file is made.** A listing, a `stat`, or a read of a file's header or tag makes
 nothing, so a library scan that only reads tags converts nothing. A file is made when a client
@@ -777,6 +776,7 @@ To replay a recorded trace against another mount, see
   reboot, with `log_file` and the journal.
 - **NFS export:** NFSv3 clients against a TOS 7.0 VM, with and without `--allow-other`.
 - **Beets migration from 0.4.0:** a simulated mount only, not a real one.
+- **Upsampled view on Windows:** checked by the automated test on GitHub's hosted Windows machine: the view lists, one file read whole has the same SHA-256 as the converter's own bytes. Not run by hand, and not run with a player.
 - **Upsampled view on macOS:** checked by the automated test on GitHub's hosted Macs (Apple silicon on macOS 26, and Intel on macOS 15): the view over the Mac's NFS client lists, one file read whole has the same SHA-256 as the engine's conversion of the plain DSF, and a stop signal unmounts. Not run by hand, and not run with a player.
 
 Per-client results are in [clients.md](clients.md).
