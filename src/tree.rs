@@ -4281,7 +4281,7 @@ mod tests {
         assert_eq!(names(&t, "Flac/Album"), ["01 One.flac"]);
         let later = old + Duration::from_secs(86_400);
         let album = dir.path().join("Flac/Album");
-        link_image(corpus_image(), &album.join("new.iso")).unwrap();
+        link_image(corpus_image(), album.join("new.iso")).unwrap();
         set_mtime(&album, later);
         t.sweep();
         let mut got = names(&t, "Flac/Album");
