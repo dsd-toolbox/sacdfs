@@ -96,7 +96,7 @@ jobs:
             -d Copying=COPYING -o "$out\sacdfs.msi"
           wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext `
             -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
-            -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\setup.exe"
+            -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\sacdfs-setup.exe"
       - name: Start state, ${{ matrix.state }}
         run: |
           $ErrorActionPreference = "Stop"
@@ -110,6 +110,6 @@ jobs:
         run: |
           $args2 = @()
           if ("${{ matrix.state }}" -eq "with-winfsp") { $args2 += "-WinFspPreinstalled" }
-          pwsh -File packaging\windows\ci\test-installer.ps1 -Setup "$env:RUNNER_TEMP\setup\setup.exe" `
+          pwsh -File packaging\windows\ci\test-installer.ps1 -Setup "$env:RUNNER_TEMP\setup\sacdfs-setup.exe" `
             -Source tests\corpus\images -Files 1 -Work $env:RUNNER_TEMP @args2
           if ($LASTEXITCODE -ne 0) { exit 1 }

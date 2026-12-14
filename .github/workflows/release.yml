@@ -1044,10 +1044,10 @@ jobs:
             -d Copying=COPYING -o "$out\sacdfs.msi"
           wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext `
             -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
-            -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\setup.exe"
+            -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\sacdfs-setup.exe"
       - name: Install, mount, uninstall (no WinFsp on the machine)
         run: |
-          pwsh -File packaging\windows\ci\test-installer.ps1 -Setup "$env:RUNNER_TEMP\setup\setup.exe" `
+          pwsh -File packaging\windows\ci\test-installer.ps1 -Setup "$env:RUNNER_TEMP\setup\sacdfs-setup.exe" `
             -Source tests\corpus\images -Files 1 -Work $env:RUNNER_TEMP
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Name and checksum
@@ -1055,7 +1055,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory dist | Out-Null
           $name = "sacdfs-$env:VERSION-x86_64-windows-setup.exe"
-          Copy-Item "$env:RUNNER_TEMP\setup\setup.exe" "dist\$name"
+          Copy-Item "$env:RUNNER_TEMP\setup\sacdfs-setup.exe" "dist\$name"
           $h = (Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLower()
           [IO.File]::WriteAllText("$PWD\dist\$name.sha256", "$h  $name`n")
       # Unsigned: the release takes this one only while WINDOWS_SIGNING is off.
@@ -1248,12 +1248,12 @@ jobs:
           $msi = Sign "$work\sacdfs.msi" "$work\msi"
           wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext `
             -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
-            -d SacdfsMsi=$msi -d Notice=packaging\windows\notice.rtf -o "$work\setup.exe"
-          wix burn detach "$work\setup.exe" -engine "$work\engine.exe"
+            -d SacdfsMsi=$msi -d Notice=packaging\windows\notice.rtf -o "$work\sacdfs-setup.exe"
+          wix burn detach "$work\sacdfs-setup.exe" -engine "$work\engine.exe"
           $engine = Sign "$work\engine.exe" "$work\eng"
           New-Item -ItemType Directory "$work\joined" | Out-Null
-          wix burn reattach "$work\setup.exe" -engine $engine -o "$work\joined\setup.exe"
-          $setup = Sign "$work\joined\setup.exe" "$work\out"
+          wix burn reattach "$work\sacdfs-setup.exe" -engine $engine -o "$work\joined\sacdfs-setup.exe"
+          $setup = Sign "$work\joined\sacdfs-setup.exe" "$work\out"
           "SETUP=$setup" >> $env:GITHUB_ENV
           "SETUP_MSI=$msi" >> $env:GITHUB_ENV
           "SETUP_ENGINE=$engine" >> $env:GITHUB_ENV
