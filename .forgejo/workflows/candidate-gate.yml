@@ -455,11 +455,12 @@ jobs:
 
   linux-reference:
     # The bytes the other operating systems must read: every file of a FUSE mount of the corpus, hashed once, in the two forms
+    # Opt-in: runs only when named in `only` (a full run must not queue behind a leg whose runner may be missing).
     # the macOS NFS script and the Windows script compare with (as .github/workflows/windows.yml and sacdfs-nfs.yml make them).
     needs: [pin]
     name: reference hashes of a Linux mount (for macOS and Windows)
     runs-on: lab-fuse
-    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' linux-reference ') || contains(format(' {0} ', inputs.only), ' macos ') || contains(format(' {0} ', inputs.only), ' windows ') }}
+    if: ${{ contains(format(' {0} ', inputs.only), ' linux-reference ') || contains(format(' {0} ', inputs.only), ' macos ') || contains(format(' {0} ', inputs.only), ' windows ') }}
     timeout-minutes: 30
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
@@ -487,7 +488,7 @@ jobs:
     needs: [pin, linux-reference]
     name: "macOS (VM): sacdfs-nfs mounted by the Mac's NFS client, corpus identical to Linux"
     runs-on: lab-macos
-    if: ${{ !cancelled() && needs.pin.result == 'success' && needs.linux-reference.result == 'success' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' macos ')) }}
+    if: ${{ !cancelled() && needs.pin.result == 'success' && needs.linux-reference.result == 'success' && contains(format(' {0} ', inputs.only), ' macos ') }}
     timeout-minutes: 60
     defaults: {run: {shell: "bash -eo pipefail {0}"}}
     steps:
@@ -528,7 +529,7 @@ jobs:
     needs: [pin, linux-reference]
     name: "Windows (VM): sacdfs-win on WinFsp, corpus identical to Linux"
     runs-on: lab-windows-vm
-    if: ${{ !cancelled() && needs.pin.result == 'success' && needs.linux-reference.result == 'success' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' windows ')) }}
+    if: ${{ !cancelled() && needs.pin.result == 'success' && needs.linux-reference.result == 'success' && contains(format(' {0} ', inputs.only), ' windows ') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
