@@ -108,7 +108,7 @@ Each client has a tier, which says what a failure means:
 | foobar2000 | 2 | SMB 3 | Windows VM | 0.4.1-rc.1 |
 | JRiver Media Center | 2 | SMB 3 | Windows VM, trial | 0.4.1-rc.1, partial |
 | Kodi, Gerbera (DLNA), Strawberry | 2 | Mount and shares | Containers or VMs | Kodi 21.3 on main (November 2026), Windows WinFsp and SMB; Gerbera and Strawberry **never** |
-| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder **never**; players scripted ([macOS players](#macos-players)), not yet run |
+| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder **never**; players scripted ([macOS players](#macos-players)), not yet run: tried in a macOS 27.2 VM (December 2026), where Music could not start because the VM has no desktop session |
 | macOS, native: `sacdfs-nfs` mounted by the Mac's own NFS client. Still to check by hand: the Finder, Quick Look, "Connect to Server" (`nfs://localhost:PORT/`), players (Audirvana, Roon Bridge, Swinsian), sleep and wake, a real login and logout with the launch agent, the Intel archive on a Mac, macOS older than 15, speed against Linux on real discs | 2 | Local NFSv3 on 127.0.0.1 | `tests/macos-nfs.sh` in the release run on GitHub's macOS 26 (Apple Silicon) and macOS 15 (Intel) runners; the rest needs a Mac with a screen (a VM with graphics or a test Mac) | 0.7.0-rc.1: 910 of 910 corpus files identical to Linux, NFC and NFD lookups, writes refused, a read across a restart ([macos.md](install/macos.md)); hand checks above **never** |
 | Sonos, using the music-library share | 3 | SMB | Needs a Sonos system; record its format and protocol limits | **Never** |
 | Phones and hardware streamers (WiiM, Bluesound, others) | 3 | SMB, NFS, UPnP | No hardware to automate | **Never** |
@@ -139,7 +139,8 @@ share.
 
 The VM is prepared once: automatic login to the desktop (Music needs a window server), the
 share's password in the login keychain, and Automation (Music, System Events) and Accessibility
-granted to `sshd-keygen-wrapper`. Run it on macOS 27.2 and on macOS 15, and write the result into
+granted to `sshd-keygen-wrapper`. Without a desktop session the check stops at once and says so
+(otherwise Music fails to start with osascript error -10810). Run it on macOS 27.2 and on macOS 15, and write the result into
 the macOS row of the release's [clients](#clients) table.
 
 On a Mac or macOS VM without a Linux server, `tests/macos-player-import-nfs.sh SACDFS-NFS OUT`

@@ -114,6 +114,13 @@ class Tags(unittest.TestCase):
         self.assertIn("titles differing: 1", out.getvalue())
         self.assertIn("missing: Disc/01.wav", out.getvalue())
 
+    def test_desktop_session(self):
+        with tempfile.NamedTemporaryFile() as f:
+            self.assertEqual(player_import.desktop_session(f.name), "")
+        self.assertIn("no console", player_import.desktop_session("/nonexistent/console"))
+        if os.getuid() != 0:
+            self.assertIn("nobody is logged in", player_import.desktop_session("/"))
+
 
 class Requests(unittest.TestCase):
     def test_count_from_offset(self):
