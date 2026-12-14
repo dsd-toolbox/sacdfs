@@ -4269,6 +4269,28 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_without_an_image_that_gains_one_shows_it_as_audio() {
+        // #507: a folder shown for its other files becomes an image directory, with the
+        // folders above it, once a sweep finds the image.
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let dir = source(&["Flac/Album/01 One.flac", "Sacd/A/x.iso"]);
+        for p in ["Flac/Album/01 One.flac", "Flac/Album", "Flac", "Sacd/A/x.iso", "Sacd/A", "Sacd", ""] {
+            set_mtime(&dir.path().join(p), old);
+        }
+        let t = watching(dir.path(), "all", false);
+        assert_eq!(names(&t, "Flac/Album"), ["01 One.flac"]);
+        let later = old + Duration::from_secs(86_400);
+        let album = dir.path().join("Flac/Album");
+        link_image(corpus_image(), &album.join("new.iso")).unwrap();
+        set_mtime(&album, later);
+        t.sweep();
+        let mut got = names(&t, "Flac/Album");
+        got.sort();
+        assert_eq!(got, ["01 One.flac", "new"]);
+        assert_eq!(names(&t, "Flac/Album/new").iter().filter(|n| n.as_str() == "Stereo").count(), 1);
+    }
+
+    #[test]
     fn a_folder_never_shows_a_new_mtime_with_an_old_listing() {
         // rc.2 on a NAS over SMB: the sweep moved a folder's mtime before the folder's
         // throttled re-read was due, so a client that caches a listing until the mtime moves
