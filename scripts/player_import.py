@@ -232,8 +232,26 @@ end run
 """
 
 
+def desktop_session(console: str = "/dev/console") -> str:
+    """Empty if this user owns the desktop session, else why Music cannot start here."""
+    try:
+        owner = os.stat(console).st_uid
+    except OSError as e:
+        return f"no console ({e})"
+    if owner == os.getuid():
+        return ""
+    who = "nobody is logged in" if owner == 0 else f"another user (uid {owner}) is logged in"
+    return (
+        f"no desktop session for uid {os.getuid()}: {who} at the console, so Music cannot start "
+        "(osascript error -10810); the VM needs automatic login to the desktop (docs/test-plan.md, macOS players)"
+    )
+
+
 def music(mount: str, ext: str) -> dict:
     mount = os.path.realpath(mount)
+    why = desktop_session()
+    if why:
+        raise SystemExit(f"player_import: {why}")
     osascript("AppleScript", DISMISS)
     osascript("JavaScript", DUMP, mount, "delete")
     t0 = time.monotonic()
