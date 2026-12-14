@@ -198,12 +198,11 @@ try {
 }
 $p = Start-Mount
 Stop-Mount $p 1 "Ctrl+Break"
-Remove-Item $ctrl -ErrorAction SilentlyContinue
 
 # The upsampled view: listed, and the first read converts to the converter's own bytes.
 if ($Converter) {
     $cache = Join-Path $Work "sacdfs-upsample-cache-$PID"
-    $oracle = Join-Path $Work "sacdfs-upsample-oracle-$PID"
+    $oracle = Join-Path $Work "sacdfs-upsample-oracle-$PID.dsf"  # the converter writes .dsf, .dff or .wav only
     $plain = Join-Path $Work "sacdfs-upsample-plain-$PID.dsf"
     # sacdfs makes the cache folder itself (owner-only access list); a folder made here is refused.
     Remove-Item $cache, $oracle, $plain -Recurse -Force -ErrorAction SilentlyContinue
@@ -244,6 +243,8 @@ if ($Converter) {
         Remove-Item $cache, $oracle, $plain -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+# Removed only here: the upsampled view above stops its mount with it too.
+Remove-Item $ctrl -ErrorAction SilentlyContinue
 if ($failed.Count) {
     "FAILED: $($failed -join ', ')"
     Get-Content $log -Tail 30 -ErrorAction SilentlyContinue
