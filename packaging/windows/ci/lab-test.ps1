@@ -49,10 +49,10 @@ New-Item -ItemType Directory $out | Out-Null
 wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=0.0.1 -d Exe=winfsp\target\release\sacdfs-win.exe -d Copying=COPYING -o "$out\sacdfs.msi"
 if ($LASTEXITCODE -ne 0) { throw "wix build sacdfs.msi" }
 wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext -ext WixToolset.Util.wixext `
-    -d Version=0.0.1 -d WinFspMsi=$msi -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\setup.exe"
-if ($LASTEXITCODE -ne 0) { throw "wix build setup.exe" }
+    -d Version=0.0.1 -d WinFspMsi=$msi -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\sacdfs-setup.exe"
+if ($LASTEXITCODE -ne 0) { throw "wix build sacdfs-setup.exe" }
 if ($BuildOnly) {
-    foreach ($f in "$out\sacdfs.msi", "$out\setup.exe") { Write-Host ("BUILT {0}: {1} bytes" -f (Split-Path $f -Leaf), (Get-Item $f).Length) }
+    foreach ($f in "$out\sacdfs.msi", "$out\sacdfs-setup.exe") { Write-Host ("BUILT {0}: {1} bytes" -f (Split-Path $f -Leaf), (Get-Item $f).Length) }
     exit 0
 }
 
@@ -62,5 +62,5 @@ if ($WinFspPreinstalled) {
     $p = Start-Process msiexec.exe -ArgumentList "/i", $msi, "/qn", "/norestart" -Wait -PassThru
     if ($p.ExitCode -notin 0, 3010) { throw "msiexec /i: $($p.ExitCode)" }
 }
-& powershell -File packaging\windows\ci\test-installer.ps1 -Setup "$out\setup.exe" -Source tests\corpus\images -Files 1 -Work $work @a
+& powershell -File packaging\windows\ci\test-installer.ps1 -Setup "$out\sacdfs-setup.exe" -Source tests\corpus\images -Files 1 -Work $work @a
 exit $LASTEXITCODE

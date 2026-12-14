@@ -6,7 +6,7 @@
      the uninstaller (other programs use it).
      Build: wix build bundle.wxs -arch x64 -ext WixToolset.Bal.wixext
        -ext WixToolset.Util.wixext -d Version=X.Y.Z -d WinFspMsi=PATH -d SacdfsMsi=PATH
-       -d Notice=notice.rtf -o setup.exe -->
+       -d Notice=notice.rtf -o sacdfs-setup.exe -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">

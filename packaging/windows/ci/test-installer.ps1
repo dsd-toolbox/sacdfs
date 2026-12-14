@@ -3,7 +3,7 @@
 # The Windows installer (#220), run by the windows-installer workflow and by hand on a Windows
 # test machine, as administrator:
 #
-#   pwsh -File packaging\windows\ci\test-installer.ps1 -Setup PATH\setup.exe -Source tests\corpus\images -Files 1 [-WinFspPreinstalled]
+#   pwsh -File packaging\windows\ci\test-installer.ps1 -Setup PATH\sacdfs-setup.exe -Source tests\corpus\images -Files 1 [-WinFspPreinstalled]
 #
 # Installs silently, checks the program, PATH, launcher entry and WinFsp, mounts SOURCE through
 # the launcher and counts the files (at least -Files), unmounts, uninstalls and checks that sacdfs is gone and
