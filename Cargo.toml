@@ -99,7 +99,9 @@ crossbeam-epoch = "=0.9.21"
 # may point the lookups at a loopback stand-in (scripts/mock-lookup.py), over plain HTTP.
 mock-endpoints = []
 
-# Windows cache folder (src/upsample/cachefs_windows.rs): not enabled until tested on Windows and reviewed (#168).
+# Windows cache folder (src/upsample/cachefs_windows.rs): its tests pass on Windows (#450), so it is on by
+# default. It only has an effect on Windows x86_64.
+default = ["win-cachefs"]
 win-cachefs = []
 
 # `sacdfs-nfs` and `sacdfs::nfs`, the NFS front end (#420): macOS's, and NFS clients' without FUSE.
