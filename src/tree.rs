@@ -1014,6 +1014,8 @@ pub struct Tree {
     /// Sidecar folders that gained an image (#507), by path: read again as source
     /// directories.
     regained: Mutex<HashSet<PathBuf>>,
+    /// The source directories whose listing is made again for that, once.
+    reload: Mutex<HashSet<PathBuf>>,
     /// Each opened image with its tags file key and what that file was like when last
     /// looked at (#81), for the sweep.
     tagged: Mutex<crate::tags::Watch>,
@@ -1131,6 +1133,7 @@ impl Tree {
             bumps: RwLock::new(HashMap::new()),
             sweep: Mutex::new(None),
             regained: Mutex::new(HashSet::new()),
+            reload: Mutex::new(HashSet::new()),
             tagged: Mutex::new(crate::tags::Watch::default()),
             budget: usize::MAX,
             budget_now: AtomicUsize::new(usize::MAX),
@@ -1915,7 +1918,13 @@ impl Tree {
         // watched path's: each image listed here is looked at (one `stat`, at most once per
         // refresh interval, as the folders are), and a listing that names a disc the file no
         // longer holds is made again (#588).
-        l.watch.iter().any(|(p, m)| mtime_of(p) != *m)
+        // A sidecar folder below it gained an image (#507): nothing it watches moved.
+        let regained = match &dir.kind {
+            DirKind::Source(s) => self.reload.lock().unwrap_or_else(|p| p.into_inner()).remove(&s.path),
+            _ => false,
+        };
+        regained
+            || l.watch.iter().any(|(p, m)| mtime_of(p) != *m)
             || l.entries.iter().any(|e| e.is_dir && !self.image_current(e.ino))
     }
 
@@ -2278,6 +2287,7 @@ impl Tree {
                                 up = parent;
                             }
                             Some((_, false)) => {
+                                self.reload.lock().unwrap_or_else(|p| p.into_inner()).insert(parent.clone());
                                 changed.push((parent, false));
                                 break;
                             }
