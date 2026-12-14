@@ -110,6 +110,12 @@ pub struct Options {
     /// Same as `--musicbrainz=durations`.
     #[arg(long, hide = true, requires = "musicbrainz")]
     pub lookup_durations: bool,
+    /// Which areas of a disc to show: `both` (the default), `stereo` or `multichannel`. Leaving
+    /// one out removes the second copy of a disc in players that scan both folders. A disc
+    /// that has only the other area still shows it (`-v` names such discs). Applies to the
+    /// files, the upsampled folders and `--flatten`, in every front end.
+    #[arg(long, default_value = "both", value_name = "AREAS", value_parser = parse_areas)]
+    pub areas: crate::tree::Areas,
     /// Collapse each chain of folders below the top level that holds a single image into
     /// its outermost folder, which then holds the image's Stereo/Multichannel folders.
     #[arg(long)]
@@ -578,6 +584,7 @@ pub fn build(options: &Options, parts: Parts<'_>) -> io::Result<(Arc<Tree>, Arc<
     engine.start_idle_release()?;
     let mut tree = Tree::with_options(parts.root, Tuning::default(), output)
         .with_flatten(options.flatten)
+        .with_areas(options.areas)
         .with_listing_budget(parts.sizing.budget)
         .with_pcm(&parts.pcm);
     if let Some(at) = parts.exclude {
@@ -865,5 +872,15 @@ mod option_tests {
         assert_eq!(parse_yes_no("yes"), Ok(true));
         assert_eq!(parse_yes_no("No"), Ok(false));
         assert!(parse_yes_no("maybe").is_err());
+    }
+}
+
+/// `--areas`: `both`, `stereo` or `multichannel`.
+fn parse_areas(s: &str) -> Result<crate::tree::Areas, String> {
+    match s {
+        "both" => Ok(crate::tree::Areas::Both),
+        "stereo" => Ok(crate::tree::Areas::Stereo),
+        "multichannel" => Ok(crate::tree::Areas::Multichannel),
+        _ => Err(format!("{s:?}: expected both, stereo or multichannel")),
     }
 }

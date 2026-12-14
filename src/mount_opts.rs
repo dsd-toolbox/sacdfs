@@ -66,6 +66,7 @@ const VALUES: &[&str] = &[
     "listing_mb",
     "format",
     "pauses",
+    "areas",
     "pcm_rate",
     "pcm_cutoff",
     "pcm_filter",

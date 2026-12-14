@@ -8,7 +8,7 @@ sacdfs \- Read\-only FUSE filesystem that shows SACD disc images as DSF files, d
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBsacdfs\fR [\fB\-f\fR|\fB\-\-foreground\fR] [\fB\-\-threads\fR] [\fB\-\-cache\-mb\fR] [\fB\-\-listing\-mb\fR] [\fB\-\-start\-burst\fR] [\fB\-\-start\-burst\-secs\fR] [\fB\-\-format\fR] [\fB\-\-pauses\fR] [\fB\-\-pcm\-rate\fR] [\fB\-\-pcm\-cutoff\fR] [\fB\-\-pcm\-filter\fR] [\fB\-\-pcm\-gain\fR] [\fB\-\-no\-multichannel\-album\-suffix\fR] [\fB\-\-tags\fR] [\fB\-\-musicbrainz\fR] [\fB\-\-acoustid\-budget\fR] [\fB\-\-flatten\fR] [\fB\-\-sidecars\fR] [\fB\-\-upsample\fR] [\fB\-\-upsample\-cache\fR] [\fB\-\-upsample\-cache\-gb\fR] [\fB\-\-upsample\-keep\-free\-gb\fR] [\fB\-\-upsample\-wait\fR] [\fB\-\-upsample\-renders\fR] [\fB\-\-allow\-other\fR] [\fB\-\-index\-cache\fR] [\fB\-\-max\-open\-images\fR] [\fB\-\-request\-timeout\fR] [\fB\-\-stop\-grace\fR] [\fB\-\-log\-file\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fISOURCE\fR> <\fIMOUNTPOINT\fR> 
+\fBsacdfs\fR [\fB\-f\fR|\fB\-\-foreground\fR] [\fB\-\-threads\fR] [\fB\-\-cache\-mb\fR] [\fB\-\-listing\-mb\fR] [\fB\-\-start\-burst\fR] [\fB\-\-start\-burst\-secs\fR] [\fB\-\-format\fR] [\fB\-\-pauses\fR] [\fB\-\-pcm\-rate\fR] [\fB\-\-pcm\-cutoff\fR] [\fB\-\-pcm\-filter\fR] [\fB\-\-pcm\-gain\fR] [\fB\-\-no\-multichannel\-album\-suffix\fR] [\fB\-\-tags\fR] [\fB\-\-musicbrainz\fR] [\fB\-\-acoustid\-budget\fR] [\fB\-\-areas\fR] [\fB\-\-flatten\fR] [\fB\-\-sidecars\fR] [\fB\-\-upsample\fR] [\fB\-\-upsample\-cache\fR] [\fB\-\-upsample\-cache\-gb\fR] [\fB\-\-upsample\-keep\-free\-gb\fR] [\fB\-\-upsample\-wait\fR] [\fB\-\-upsample\-renders\fR] [\fB\-\-allow\-other\fR] [\fB\-\-index\-cache\fR] [\fB\-\-max\-open\-images\fR] [\fB\-\-request\-timeout\fR] [\fB\-\-stop\-grace\fR] [\fB\-\-log\-file\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fISOURCE\fR> <\fIMOUNTPOINT\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -80,6 +80,9 @@ Takes `=LOOKUPS`, `name`, `durations` or both (`name,durations`), to try more wh
 .TP
 \fB\-\-acoustid\-budget\fR \fI<N>\fR
 Most discs a day that `\-\-musicbrainz=acoustid` fingerprints (default 20), counted in the tags directory\*(Aqs `.acoustid\-state`, as for `sacdfs tags fetch \-\-acoustid\-budget`
+.TP
+\fB\-\-areas\fR \fI<AREAS>\fR [default: both]
+Which areas of a disc to show: `both` (the default), `stereo` or `multichannel`. Leaving one out removes the second copy of a disc in players that scan both folders. A disc that has only the other area still shows it (`\-v` names such discs). Applies to the files, the upsampled folders and `\-\-flatten`, in every front end
 .TP
 \fB\-\-flatten\fR
 Collapse each chain of folders below the top level that holds a single image into its outermost folder, which then holds the image\*(Aqs Stereo/Multichannel folders

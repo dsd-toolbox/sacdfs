@@ -8,6 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
+- **`--areas stereo|multichannel|both`: show one area of each disc.** A stereo-only (or multichannel-only) mount shows each disc once in players and servers that scan both the `Stereo` and `Multichannel` folders. It applies to DSF and WAV files, the upsampled view, `--flatten` and the NFS, SMB and Windows front ends. A disc that has only the left-out area still shows that one; `-v` names such discs. The default, `both`, is unchanged.
 - **The upsampled view on Linux aarch64.** `--upsample` now works in the aarch64 packages and binaries too, with the same options; the converter runs at about 4 times real time for DSD128 on a small 6-core Arm board. (#302)
 - **A Windows setup that installs WinFsp too (#220).** `sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step with one administrator prompt, puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: it removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs; the zip and the hand steps in the Windows guide stay.
 
