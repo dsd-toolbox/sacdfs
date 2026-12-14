@@ -123,11 +123,15 @@ impl Sidecars {
         if n.first() == Some(&b'.') {
             return false;
         }
+        let ext = n.iter().rposition(|&b| b == b'.').map(|dot| &n[dot + 1..]);
+        // Images are shown as their audio, never passed through (not even by `all`).
+        if ext.is_some_and(|e| e.eq_ignore_ascii_case(b"iso")) {
+            return false;
+        }
         if self.all {
             return true;
         }
-        let Some(dot) = n.iter().rposition(|&b| b == b'.') else { return false };
-        let ext = &n[dot + 1..];
+        let Some(ext) = ext else { return false };
         self.exts.iter().any(|e| e.as_bytes().eq_ignore_ascii_case(ext))
     }
 
@@ -372,7 +376,7 @@ mod tests {
         for n in ["x.flac", "notes", "a.b.txt", "x.JPG"] {
             assert!(a.file(OsStr::new(n)), "{n}");
         }
-        for n in [".hidden", "._x.flac"] {
+        for n in [".hidden", "._x.flac", "x.iso", "X.ISO"] {
             assert!(!a.file(OsStr::new(n)), "{n}");
         }
         assert!(a.folder(OsStr::new("Anything")) && !a.folder(OsStr::new(".git")));
