@@ -38,6 +38,10 @@ MOUNTPOINT/
   only beside the audio. `--sidecars` sets which
   ([user guide](user-guide.md#sidecar-files-art-scans-playlists)). Hidden files are never
   passed, nor a link that points outside `SOURCE`.
+- **The whole library** (`--sidecars all`): the mount shows every folder of `SOURCE`, also those
+  with no image, and every file that is not an image, read-only and byte for byte, beside the
+  images' audio. Off by default
+  ([user guide](user-guide.md#the-whole-library---sidecars-all)).
 
 With `--flatten`, a folder whose only content is one image, directly or through a chain of
 folders that each hold nothing else, holds that image's `Stereo` and `Multichannel` folders

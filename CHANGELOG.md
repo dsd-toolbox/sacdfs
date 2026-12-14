@@ -14,6 +14,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - **The upsampled view on Windows (x86-64).** `sacdfs-win` takes `--upsample`, with the same options. The cache folder is made with an access list for its owner only, and the cache is on by default. The release's automated check lists the view, reads one file whole and compares it with the converter's own bytes; checked on GitHub's Windows machine, not walked by hand. (#453)
 
+- **The whole library in one mount: `--sidecars all`.** The mount shows every folder of `SOURCE`, also those with no image, and every file that is not an image, read-only and byte for byte, so one mount can serve SACD images and FLAC or MP3 albums together. Every change (create, write, rename, delete) is refused. Extracted audio next to an image shows twice; with `-v` the log names those folders. Off by default; the default mount is unchanged. (#507)
+
 ### Changed
 
 - Where the upsampled view is, said the same in the user guide, the layout page, the limits, the options, the Windows and macOS install guides and the packages page: Linux x86-64 and aarch64, macOS and Windows x86-64 have it (on macOS and Windows checked on GitHub's machines, not walked by hand). (#453)

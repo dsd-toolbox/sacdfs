@@ -519,6 +519,33 @@ again. Programs that cache listings see a change after the 2 seconds.
 sidecar files (one `stat` each, in parallel, as images are opened); nothing else reads them
 until they are opened. A folder without sidecar files costs nothing more.
 
+### The whole library: `--sidecars all`
+
+A library that mixes SACD images with FLAC, MP3 or extracted DSF needs two places in a player
+by default: the mount for the SACDs and the share itself for the rest. With `--sidecars all`
+(or `sidecars=all` in fstab) one mount can be the whole library:
+
+- Every folder of `SOURCE` is shown, also a folder with no image anywhere below it and an
+  empty one.
+- Every file that is not an image is shown where it is, read-only and byte for byte, with its
+  own size and times, as sidecar files are, and never parsed. An image still shows only as its
+  audio, never as the raw file; an `.iso` that is not an SACD image (a DVD-Video image) is
+  left out as always. Hidden files and folders (a name starting with `.`) are not shown.
+- It stays read-only on every front end (the kernel mount, NFS, SMB and Windows): creating,
+  writing, truncating, renaming, deleting and changing the mode of any of it is refused with
+  an error. Nothing is accepted and then dropped.
+- `all` can be combined (`default,all` is the same as `all`; `all,-all` is off again). The
+  other items of the list make no difference while `all` is on.
+- **Duplicates.** Extracted DSF or DFF files next to their image show twice: once as the
+  extract and once as sacdfs's audio. With `-v` the log names each folder that holds an image
+  and audio files. `--flatten` also collapses chains of folders in this mode; a folder of
+  other files beside the image's folder is then shown inside the collapsed folder.
+- New and removed files and folders appear within seconds, as with the other sidecars, also an
+  image written into a folder that had none.
+- **Cost.** Mounting still reads names only, but all of `SOURCE` is walked and kept in memory
+ , and a folder's first listing looks at each of its files once
+  (one `stat`). A mount without `all` does neither, and is unchanged.
+
 ## Sharing the mount over NFS
 
 The kernel NFS server can export a sacdfs mount, so that NFS clients see the files. (On a NAS,

@@ -207,6 +207,9 @@ struct Scan<'a> {
     /// Re-reading a directory of a live mount (#101): never go into `exclude`, which would
     /// read through sacdfs's own mount.
     skip_exclude: bool,
+    /// Sidecar folders that gained an image (#507): not kept as they were read, but read
+    /// again as source directories.
+    forget: Option<&'a HashSet<PathBuf>>,
 }
 
 impl SourceDir {
@@ -233,7 +236,7 @@ impl SourceDir {
                 stamp: Box::default(),
             });
         }
-        let scan = Scan { sidecars, exclude, skip_exclude: false };
+        let scan = Scan { sidecars, exclude, skip_exclude: false, forget: None };
         Ok(Self::scan_dir(source, 0, &scan, false, None)?.unwrap_or(SourceDir {
             path: source.to_owned(),
             dirs: Vec::new(),
@@ -314,8 +317,11 @@ impl SourceDir {
                         dirs.push((name, sub.clone()));
                         continue;
                     }
-                    if let Some(f) =
-                        k.sidecars.iter().find(|s| s.name == name && matches!(s.kind, SidecarKind::Folder(_)))
+                    if let Some(f) = k
+                        .sidecars
+                        .iter()
+                        .find(|s| s.name == name && matches!(s.kind, SidecarKind::Folder(_)))
+                        .filter(|_| !scan.forget.is_some_and(|f| f.contains(&path)))
                     {
                         stamp.other = stamp.other.max(f.newest());
                         sidecars.push(f.clone());
@@ -371,8 +377,21 @@ impl SourceDir {
         // Added after the known ones and the files: sorted by name again.
         sidecars.sort_by(|a, b| a.name.cmp(&b.name));
         dirs.sort_by(|a, b| a.0.cmp(&b.0));
-        if dirs.is_empty() && images.is_empty() && sidecars.is_empty() && rejected.is_empty() {
+        // With the whole library shown (#507) a folder with nothing in it is shown too.
+        if dirs.is_empty()
+            && images.is_empty()
+            && sidecars.is_empty()
+            && rejected.is_empty()
+            && !(note && scan.sidecars.all())
+        {
             return Ok(None);
+        }
+        if note
+            && scan.sidecars.all()
+            && !images.is_empty()
+            && sidecars.iter().any(|s| sidecar::is_audio_name(&s.name))
+        {
+            log::info!("{}: holds an image and audio files: the music shows twice", dir.display());
         }
         Ok(Some(SourceDir {
             path: dir.to_owned(),
@@ -386,8 +405,13 @@ impl SourceDir {
 
     /// This directory read again (#101): its images and sidecar files as they are now; the
     /// subdirectories already known are kept as they were read, new ones are scanned.
-    fn reread(&self, sidecars: &Sidecars, exclude: Option<&Path>) -> io::Result<SourceDir> {
-        let scan = Scan { sidecars, exclude, skip_exclude: true };
+    fn reread(
+        &self,
+        sidecars: &Sidecars,
+        exclude: Option<&Path>,
+        forget: &HashSet<PathBuf>,
+    ) -> io::Result<SourceDir> {
+        let scan = Scan { sidecars, exclude, skip_exclude: true, forget: Some(forget) };
         let depth = 1;
         let mut out = Self::scan_dir(&self.path, depth, &scan, false, Some(self))?.unwrap_or(SourceDir {
             path: self.path.clone(),
@@ -426,11 +450,16 @@ impl SourceDir {
     }
 
     /// [`SourceDir::reread`], also for each directory of a collapsed chain.
-    fn reread_chain(&self, sidecars: &Sidecars, exclude: Option<&Path>) -> io::Result<SourceDir> {
-        let mut out = self.reread(sidecars, exclude)?;
+    fn reread_chain(
+        &self,
+        sidecars: &Sidecars,
+        exclude: Option<&Path>,
+        forget: &HashSet<PathBuf>,
+    ) -> io::Result<SourceDir> {
+        let mut out = self.reread(sidecars, exclude, forget)?;
         if let ([_], []) = (out.dirs.as_slice(), out.images.as_slice()) {
             if let Some((name, sub)) = out.dirs.pop() {
-                let sub = sub.reread_chain(sidecars, exclude).unwrap_or(sub);
+                let sub = sub.reread_chain(sidecars, exclude, forget).unwrap_or(sub);
                 out.dirs.push((name, sub));
             }
         }
@@ -1014,6 +1043,11 @@ pub struct Tree {
     bumps: RwLock<HashMap<PathBuf, Stamp>>,
     /// Every source directory and sidecar folder, looked at for changes (#123).
     sweep: Mutex<Option<Sweep>>,
+    /// Sidecar folders that gained an image (#507), by path: read again as source
+    /// directories.
+    regained: Mutex<HashSet<PathBuf>>,
+    /// The source directories whose listing is made again for that, once.
+    reload: Mutex<HashSet<PathBuf>>,
     /// Each opened image with its tags file key and what that file was like when last
     /// looked at (#81), for the sweep.
     tagged: Mutex<crate::tags::Watch>,
@@ -1131,6 +1165,8 @@ impl Tree {
             refresh: REFRESH,
             bumps: RwLock::new(HashMap::new()),
             sweep: Mutex::new(None),
+            regained: Mutex::new(HashSet::new()),
+            reload: Mutex::new(HashSet::new()),
             tagged: Mutex::new(crate::tags::Watch::default()),
             budget: usize::MAX,
             budget_now: AtomicUsize::new(usize::MAX),
@@ -1923,7 +1959,13 @@ impl Tree {
         // watched path's: each image listed here is looked at (one `stat`, at most once per
         // refresh interval, as the folders are), and a listing that names a disc the file no
         // longer holds is made again (#588).
-        l.watch.iter().any(|(p, m)| mtime_of(p) != *m)
+        // A sidecar folder below it gained an image (#507): nothing it watches moved.
+        let regained = match &dir.kind {
+            DirKind::Source(s) => self.reload.lock().unwrap_or_else(|p| p.into_inner()).remove(&s.path),
+            _ => false,
+        };
+        regained
+            || l.watch.iter().any(|(p, m)| mtime_of(p) != *m)
             || l.entries.iter().any(|e| e.is_dir && !self.image_current(e.ino))
     }
 
@@ -2171,6 +2213,11 @@ impl Tree {
         w.save();
     }
 
+    /// The sidecar folders that gained an image ([`Tree::sweep`]).
+    fn regained(&self) -> HashSet<PathBuf> {
+        self.regained.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
     /// Looks, at most once per refresh interval, at the modification time of every source
     /// directory and sidecar folder (one `stat` each), so that a change deep in SOURCE
     /// moves the mtime of every directory above it (#123) without any of them being listed:
@@ -2218,7 +2265,9 @@ impl Tree {
             }
         }
         let mut reread: HashSet<PathBuf> = HashSet::new();
-        for (path, folder) in changed {
+        let mut changed = changed;
+        changed.reverse();
+        while let Some((path, folder)) = changed.pop() {
             let Some(now) = mtime_of(&path) else {
                 st.dirs.retain(|p, _| !p.starts_with(&path));
                 continue;
@@ -2260,8 +2309,33 @@ impl Tree {
                 }
             }
             let depth = path.strip_prefix(&src).map_or(0, |r| r.components().count());
-            let scan = Scan { sidecars: &self.sel, exclude: exclude.as_deref(), skip_exclude: true };
+            let scan =
+                Scan { sidecars: &self.sel, exclude: exclude.as_deref(), skip_exclude: true, forget: None };
             match SourceDir::scan_dir(&path, depth, &scan, folder, Some(&known)) {
+                // A folder shown for what is not an image (#507) that gained an image is a
+                // source directory now, and so are the folders above it up to one that is
+                // one: forgotten here, read again from there.
+                Ok(Some(d)) if folder && self.sel.all() && d.holds_images() => {
+                    st.dirs.remove(&path);
+                    let mut forget = self.regained.lock().unwrap_or_else(|p| p.into_inner());
+                    forget.insert(path.clone());
+                    let mut up = path.clone();
+                    while let Some(parent) = up.parent().map(Path::to_owned) {
+                        match st.dirs.get(&parent) {
+                            Some((_, true)) => {
+                                st.dirs.remove(&parent);
+                                forget.insert(parent.clone());
+                                up = parent;
+                            }
+                            Some((_, false)) => {
+                                self.reload.lock().unwrap_or_else(|p| p.into_inner()).insert(parent.clone());
+                                changed.push((parent, false));
+                                break;
+                            }
+                            None => break,
+                        }
+                    }
+                }
                 Ok(found) => {
                     let stamp = match &found {
                         Some(d) => {
@@ -2354,7 +2428,7 @@ impl Tree {
         };
         let fresh;
         let src = if reread {
-            match known.reread(&self.sel, exclude) {
+            match known.reread(&self.sel, exclude, &self.regained()) {
                 Ok(n) => {
                     self.bump(&n.path, *n.stamp);
                     fresh = n;
@@ -2383,14 +2457,24 @@ impl Tree {
                 Some(image) => self.ids.image(image),
                 None => self.ids.dir(&sub.path),
             };
-            if !self.exists(ino) {
+            // A sidecar folder that gained an image (#507) is a source directory now, under
+            // the same number: its old node is replaced.
+            let was_folder = self
+                .loaded(ino)
+                .is_some_and(|n| matches!(&*n, Node::Dir(d) if matches!(d.kind, DirKind::Folder(..))));
+            if was_folder || !self.exists(ino) {
                 let mtime = mtime_of(&sub.path).unwrap_or(dir.mtime);
                 let kind = match flat {
                     Some(image) => DirKind::Flat(image.to_owned(), sub.clone()),
                     None => DirKind::Source(sub.clone()),
                 };
                 let sub_dir = Dir::new(kind, mtime, parent).with_stamp(*sub.stamp);
-                if !self.add(ino, Node::Dir(Box::new(sub_dir))) {
+                if was_folder {
+                    self.nodes
+                        .write()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .insert(ino, Arc::new(Node::Dir(Box::new(sub_dir))));
+                } else if !self.add(ino, Node::Dir(Box::new(sub_dir))) {
                     continue;
                 }
             }
@@ -2476,7 +2560,7 @@ impl Tree {
         };
         let fresh;
         let list = if reread {
-            let scan = Scan { sidecars: &self.sel, exclude, skip_exclude: true };
+            let scan = Scan { sidecars: &self.sel, exclude, skip_exclude: true, forget: None };
             match SourceDir::scan_dir(path, 1, &scan, true, None) {
                 Ok(n) => {
                     let own = mtime_of(path);
@@ -2615,7 +2699,7 @@ impl Tree {
         };
         let fresh;
         let chain = if reread {
-            match known.reread_chain(&self.sel, exclude) {
+            match known.reread_chain(&self.sel, exclude, &self.regained()) {
                 // Only the sidecars follow: what the folder is (one image) was
                 // decided when its parent was listed.
                 Ok(n) if n.single_image() == Some(image) => {
@@ -2853,7 +2937,14 @@ impl Tree {
         match (nodes.get(&ino).map(|n| &**n), &node) {
             (None, _) => {}
             // A folder lists itself.
-            (Some(Node::Dir(_)), Node::Dir(_)) => return true,
+            // Unless a folder of other files gained an image, or lost its last (#507): then
+            // it is another kind of directory under the same number.
+            (Some(Node::Dir(old)), Node::Dir(new))
+                if matches!(old.kind, DirKind::Folder(..)) == matches!(new.kind, DirKind::Folder(..)) =>
+            {
+                return true;
+            }
+            (Some(Node::Dir(_)), Node::Dir(_)) => {}
             (Some(Node::Sidecar(a)), Node::Sidecar(b)) => {
                 if a.target == b.target && a.meta.size == b.meta.size && a.meta.mtime == b.meta.mtime {
                     return true;
@@ -3853,6 +3944,42 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_library_shows_every_folder_and_non_image_file() {
+        // #507: an image folder, a folder with no image, an empty folder, a hidden file.
+        let dir = source(&[
+            "Sacd/Album/x.iso",
+            "Sacd/Album/notes.txt",
+            "Sacd/Album/.hidden.txt",
+            "Flac/Album/01 One.flac",
+            "Flac/Album/CD2/02 Two.flac",
+            "Flac/Album/.hidden.flac",
+            "Empty/",
+            "top.mp3",
+        ]);
+        fs::create_dir_all(dir.path().join("Empty")).unwrap();
+        let sorted = |t: &Tree, p: &str| {
+            let mut v = names(t, p);
+            v.sort();
+            v
+        };
+        let sel = Sidecars::parse("all").unwrap();
+        let t = Tree::new(SourceDir::scan_with(dir.path(), &sel, None).unwrap());
+        assert_eq!(sorted(&t, ""), ["Empty", "Flac", "Sacd", "top.mp3"]);
+        assert!(sorted(&t, "Empty").is_empty());
+        assert_eq!(sorted(&t, "Flac/Album"), ["01 One.flac", "CD2"]);
+        assert_eq!(sorted(&t, "Flac/Album/CD2"), ["02 Two.flac"]);
+        // The image shows as its audio only, and its folder's other files beside it.
+        assert_eq!(sorted(&t, "Sacd/Album"), ["notes.txt", "x"]);
+        // The bytes are the source file's.
+        assert_eq!(read_sidecar(&t, "Flac/Album/CD2/02 Two.flac"), b"Flac/Album/CD2/02 Two.flac");
+        assert_eq!(read_sidecar(&t, "top.mp3"), b"top.mp3");
+        // The default tree is unchanged: no folder without an image, no audio file.
+        let plain = tree_sc(dir.path(), false);
+        assert_eq!(names(&plain, ""), ["Sacd"]);
+        assert_eq!(names(&plain, "Sacd/Album"), ["x"]);
+    }
+
+    #[test]
     fn folder_art_is_also_in_the_areas() {
         let dir = source(ALBUM);
         let t = tree_sc(dir.path(), false);
@@ -4185,6 +4312,28 @@ mod tests {
         let img = mtime_of(&second.join("d.iso")).unwrap();
         t.sweep();
         assert_eq!(dir_mtimes(&t)[0], img + ident::newest_offset(true, true, 0));
+    }
+
+    #[test]
+    fn a_folder_without_an_image_that_gains_one_shows_it_as_audio() {
+        // #507: a folder shown for its other files becomes an image directory, with the
+        // folders above it, once a sweep finds the image.
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let dir = source(&["Flac/Album/01 One.flac", "Sacd/A/x.iso"]);
+        for p in ["Flac/Album/01 One.flac", "Flac/Album", "Flac", "Sacd/A", "Sacd", ""] {
+            set_mtime(&dir.path().join(p), old);
+        }
+        let t = watching(dir.path(), "all", false);
+        assert_eq!(names(&t, "Flac/Album"), ["01 One.flac"]);
+        let later = old + Duration::from_secs(86_400);
+        let album = dir.path().join("Flac/Album");
+        link_image(corpus_image(), album.join("new.iso")).unwrap();
+        set_mtime(&album, later);
+        t.sweep();
+        let mut got = names(&t, "Flac/Album");
+        got.sort();
+        assert_eq!(got, ["01 One.flac", "new"]);
+        assert_eq!(names(&t, "Flac/Album/new").iter().filter(|n| n.as_str() == "Stereo").count(), 1);
     }
 
     #[test]

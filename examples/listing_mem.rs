@@ -4,7 +4,7 @@
 //! directory and makes every file's node, then reports the process's memory.
 //!
 //! ```text
-//! cargo run --release --example listing_mem -- SOURCE [--dsf-only]
+//! cargo run --release --example listing_mem -- SOURCE [--dsf-only] [--sidecars LIST]
 //! RUSTFLAGS='--cfg heap_dhat' cargo run --release --example listing_mem -- SOURCE
 //! ```
 //!
@@ -54,7 +54,20 @@ fn report(what: &str) {
 fn main() {
     let mut args = std::env::args().skip(1);
     let source = PathBuf::from(args.next().expect("SOURCE"));
-    let dsf_only = args.next().is_some_and(|a| a == "--dsf-only");
+    let mut dsf_only = false;
+    let mut sel = Sidecars::default();
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--dsf-only" => dsf_only = true,
+            // `all` measures the whole-library mode (#507); the default passes nothing here.
+            "--sidecars" => sel = Sidecars::parse(&args.next().expect("LIST")).expect("a sidecars list"),
+            other => {
+                eprintln!("unknown argument {other}");
+                std::process::exit(2);
+            }
+        }
+    }
+    let started = std::time::Instant::now();
     let output = if dsf_only { Output::dsf_only() } else { Output::default() };
     sacdfs::engine::limit_malloc_arenas();
 
@@ -62,7 +75,6 @@ fn main() {
     let profiler = dhat::Profiler::builder().trim_backtraces(Some(24)).build();
 
     report("start");
-    let sel = Sidecars::default();
     let root = SourceDir::scan_with(&source, &sel, None).unwrap();
     let images = root.image_count();
     report("walked");
@@ -70,7 +82,11 @@ fn main() {
     report("indexed");
     let files = tree.all_files().len();
     report("listed");
-    println!("images={images} files={files} nodes={}", tree.len());
+    println!(
+        "images={images} files={files} nodes={} seconds={:.2}",
+        tree.len(),
+        started.elapsed().as_secs_f64()
+    );
 
     #[cfg(heap_dhat)]
     drop(profiler);
