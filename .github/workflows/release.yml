@@ -2079,6 +2079,18 @@ jobs:
         with:
           name: installer
           path: dist
+      # As in job "release": GitHub turns "~" into "." in asset names (a pre-release's "0.11.0~rc.1"),
+      # so the dry run names the packages that way too and checks what a tag would publish.
+      - name: Name the packages as GitHub publishes them
+        run: |
+          cd dist
+          for f in *~*; do
+            [[ -e "$f" ]] || continue
+            n=${f//\~/.}
+            mv "$f" "$n"
+            [[ "$f" == *.sha256 ]] && sed -i 's/~/./g' "$n"
+          done
+          ! ls | grep -q '~'
       - name: Summary
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
