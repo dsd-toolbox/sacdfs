@@ -48,7 +48,9 @@ def one(binary: str, image: Path, areas: list[str], fmt: str) -> list[tuple[floa
     with tempfile.TemporaryDirectory() as mp:
         log = Path(mp + ".stderr")
         with open(log, "wb") as err:
-            subprocess.run([binary, "--index-cache", "off", "--format", fmt, str(image), mp], stderr=err, check=True)
+            r = subprocess.run([binary, "--index-cache", "off", "--format", fmt, str(image), mp], stderr=err, check=False)
+        if r.returncode:
+            sys.exit(f"mount failed, exit {r.returncode}: {log.read_text(errors='replace')[-2000:]!r}")
         try:
             files = [os.path.join(mp, image.stem, a, n) for a in areas for n in sorted(os.listdir(os.path.join(mp, image.stem, a)))]
             audio = sum(seconds_of_audio(p, fmt) for p in files)
