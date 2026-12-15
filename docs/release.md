@@ -120,6 +120,8 @@ macOS assets": delete the macOS assets it uploaded (`gh release delete-asset`), 
 
 ## Linux aarch64 files that follow the release
 
+> **Suspended (14 Dec 2026):** the lab's ARM test workflow (`arm64.yml`) starts by hand only and no aarch64 lab leg is part of a release check. Do not list aarch64 files in a release checklist until the suspension is lifted by reverting that change.
+
 The release does not wait for any Linux aarch64 job (jobs with the suffix `-arm` in
 `release.yml`), and a red one does not stop it: the other platforms' files are published, and the
 notes say that the aarch64 files follow. Releases on GitHub can have assets added after they are

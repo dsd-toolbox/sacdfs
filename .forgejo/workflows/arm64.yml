@@ -9,11 +9,9 @@
 # ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
 # They run nightly, on a candidate tag and by hand (also on a branch, to prove a change to this file).
 name: arm64
+# SUSPENDED (owner, 14 Dec 2026): manual start only. To lift: revert the change that removed the push (tag
+# v*-rc*) and schedule (cron '47 2 * * *') triggers below (see devsys docs/arm64-lab.md).
 on:
-  push:
-    tags: ['v*-rc*']
-  schedule:
-    - cron: '47 2 * * *'
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
