@@ -48,7 +48,9 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    (`deploy/unraid/sacdfs.xml`, `<Repository>`) and the TrueNAS catalog app
    (`deploy/truenas/sacdfs/ix_values.yaml`, `images.image.tag`, and `app_version` in
    `app.yaml`). The required check "docs version drift" (`scripts/check-version-drift.py`)
-   fails while any of them names another version. Merge it once its checks pass.
+   fails while any of them names another version. Leave the `@sha256:...` digest out of those
+   three files here: the previous release's digest is stale, and the check fails on a digest
+   for a version that is not published yet (step 7 adds the new one). Merge it once its checks pass.
 5. **Tag** the merge commit on `main`: `git tag -a vX.Y.Z -m "sacdfs X.Y.Z" && git push origin vX.Y.Z`.
    The workflow stops before building anything if the tag isn't `v` plus Cargo.toml's
    version, if CHANGELOG.md has no section for it, or if the tagged commit is on neither `main`
