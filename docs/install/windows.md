@@ -8,6 +8,10 @@ sacdfs on the NAS ([install guide](README.md)) and open its share from Windows.
 
 **Tested:** 0.10.2, on Windows 11 (build 26300, x64) with WinFsp 2.2, over SSH, as a standard user and as an administrator: steps 2 to 6 with every file read to the end and writes refused, the launcher (register, start, stop, and a standard user starting and stopping its own mount), `sacdfs-all` as SYSTEM, the Windows service, a source ending in a backslash and a drive root, and Remove. Not tested: installing WinFsp with winget, Ctrl+C (step 7), the drive in Explorer, a drive mounted from an administrator window, the logon task firing at a real logon, a NAS share as the source. The logon task, the NAS section and Windows 10 were last checked on 0.6.5. [Record](../notes/install-tests.md#windows).
 
+## The setup program
+
+`sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step, with one administrator prompt. It puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: that removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs. The steps below stay for anyone who prefers the zip.
+
 ## What you need
 
 - Windows 10 or 11, x64.

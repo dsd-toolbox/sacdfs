@@ -27,6 +27,12 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
   the disc's speaker layout for 5.0 and 5.1 ([what the mount shows](docs/layout.md)).
 - **DSD128 and DSD256 when you ask.** `--upsample` also shows each stereo disc at those rates
   ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
+- **One area of each disc.** `--areas stereo` (or `multichannel`) shows each disc once in
+  players that scan both folders ([`--areas`](docs/user-guide.md#one-area-of-each-disc---areas)).
+- **The whole library in one mount.** `--sidecars all` also shows the folders and files that
+  are not images, read-only ([the whole library](docs/user-guide.md#the-whole-library---sidecars-all)).
+- **A Windows setup program.** One installer for WinFsp and sacdfs
+  ([setup program](docs/install/windows.md#the-setup-program)).
 - **Art your music server finds.** Folder art, scans and playlists next to your images show in
   the mount, and the folder art also inside each `Stereo` and `Multichannel` folder, for servers
   that look only beside the audio.
