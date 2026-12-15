@@ -16,8 +16,8 @@ the release page yet.
 
 | System | Package |
 |---|---|
-| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.10.4-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.10.4-1.aarch64.rpm`<!-- /facts --> |
-| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.10.4-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.10.4-1_arm64.deb`<!-- /facts --> |
+| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.11.0-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.11.0-1.aarch64.rpm`<!-- /facts --> |
+| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.11.0-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.11.0-1_arm64.deb`<!-- /facts --> |
 
 The `.deb` files are for Debian 12 and 13 and Ubuntu 22.04 and 24.04; they need `fuse3` and glibc 2.17 or later, which all four
 have. The upsampled view (`--upsample`) is in the x86_64 and aarch64 packages. For `apt upgrade` to bring
@@ -159,7 +159,7 @@ sudo curl -fsSL -o /etc/yum.repos.d/aclater-sacdfs.repo https://copr.fedorainfra
 sudo dnf install sacdfs
 ```
 
-*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.10.4`<!-- /facts -->. On RHEL,
+*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.11.0`<!-- /facts -->. On RHEL,
 `sudo dnf copr enable aclater/sacdfs` alone looks for an EPEL build, which this project
 doesn't have; with `dnf-plugins-core` installed, `sudo dnf copr enable aclater/sacdfs
 rhel-9-x86_64` works too. Then go on with step 3 above (settings, then start).
