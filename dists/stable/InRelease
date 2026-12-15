@@ -4,35 +4,35 @@ Hash: SHA512
 Architectures: amd64 arm64
 Codename: stable
 Components: main
-Date: Wed, 09 Dec 2026 12:56:27 +0000
+Date: Tue, 15 Dec 2026 22:03:55 +0000
 Description: sacdfs packages
 Label: sacdfs
 Origin: sacdfs
 Suite: stable
 MD5Sum:
- 08002dff3046f425bc050740dba62b34             1672 main/binary-amd64/Packages
- dd1cd643d9b4d51f4ae33ec6caf0ad1d              776 main/binary-amd64/Packages.gz
+ 2698e24a7591b759fc95cb5b8b12f3b5             2508 main/binary-amd64/Packages
+ cc28a193320647a225c6b7f6a20ec7a6              969 main/binary-amd64/Packages.gz
  1054362f70aaf80a52cb5fb2c85adb2a             1672 main/binary-arm64/Packages
  50c0140d06df24a144bf5317b9b2fd3f              777 main/binary-arm64/Packages.gz
 SHA1:
- ab70f53075914973ae832cd32df4932aefa99c0d             1672 main/binary-amd64/Packages
- 54d79b0e88b72d8c50e2209bbae3a82bf724587f              776 main/binary-amd64/Packages.gz
+ b5fa4b334e7e00f27c47c61e49609ac3c5b99820             2508 main/binary-amd64/Packages
+ 2e2fff658943d5b13ba36b6b238e3184d8192ce2              969 main/binary-amd64/Packages.gz
  2438ffbec0bad0077292de0f42ea29a86ee362ad             1672 main/binary-arm64/Packages
  27a73792fcc928720543467a8b87ff45afdda4cb              777 main/binary-arm64/Packages.gz
 SHA256:
- 1140068682fc4f92359618f5d4f063f9154ea7ac67647c326f2322e4a96c9f6e             1672 main/binary-amd64/Packages
- bc99616eb2791d1dbd045e9aeb22a1d9664b494c1fce43fbd28e18fffce26583              776 main/binary-amd64/Packages.gz
+ 07c7e1c9bd01c069403b0662119d372fef2f67e3d7c69fdc3bd7051e7100cbf0             2508 main/binary-amd64/Packages
+ 2a3dfff30485dedbc8f4dd39f6960e2d90607be66316fa9caef1b69335a76d6e              969 main/binary-amd64/Packages.gz
  d7b09901a308cb498970808059352ce5f716b95252ad72fef23ee7c47cdbcb07             1672 main/binary-arm64/Packages
  6a6607c36110dae4332c1f5afc336eb1f1ce74b24968fb2c37a2a6dfa7a1054c              777 main/binary-arm64/Packages.gz
 SHA512:
- fafb71fa7f4ea825bbd379f3f2aff1746826c775202dd1397ef68559560e226f0f59b012600687c947b7ef3afa27d714f23daa34f6b080033de021271ba77fa5             1672 main/binary-amd64/Packages
- 4d4907c07b31f1f34d839a1db4aeb3ee38b7baa38fab110f885bda0511d880383115eef013eba62ce04c7d94b5c1289ed7278adbf7062f58f0404f1f1fe4516b              776 main/binary-amd64/Packages.gz
+ 57c93a11c2b30902459676af320c81112fd5125b8ec664e87e27eeffa8f01db48ee64aa858fc4c198dd12d9553d100470401e1fa03cfaef81f3083eb944268a3             2508 main/binary-amd64/Packages
+ 1e58016db440482eebb5dee8eba3b8102f89911ad6c3c5724851b498c81037621756a7be3ed1b8cdfbb57986e536563fa6ec3d4f82041232522abd61d8d3ee7a              969 main/binary-amd64/Packages.gz
  abd10b910ff3ae999c696e2fca7d1901628bee1955088a4a9af29417bd03481b23da20fa969d1e32bc0de348dfef06d562e3ef95167d9a9a340342a9fd31bcf6             1672 main/binary-arm64/Packages
  692c69fae32f47a8023630af1bdb6e848d31b48b2b7a5a2ef653e1496ed59c7ff4d751fd8e43970dbd01db2f384440b75a0b6fb965d5911b6a4fbc8ffa7294cf              777 main/binary-arm64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQQDCKl74YkwaRzxm0n8xWrMMUINNwUCaxlP+wAKCRD8xWrMMUIN
-NxBUAQCww7Lnl1tUjm3CJB8rC84VzcGxzV77OeHluywLAMdqcQEApKOe424BFQGh
-YRfVi3PKdPJn6Z27OZLHN4OGEJwHngI=
-=7dGK
+iHUEARYKAB0WIQQDCKl74YkwaRzxm0n8xWrMMUINNwUCayG5SwAKCRD8xWrMMUIN
+N6DuAP4x0yktykVhbXMXxdLxFroAvt4Xf+gWTl8cXnks811BFgEAmdpFkK/fp6ho
+pmm+Js/PL8TESWSnrSMEmzXJc8ZWUw8=
+=gvX5
 -----END PGP SIGNATURE-----
