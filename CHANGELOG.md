@@ -6,6 +6,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
 ### Added
 
 - **`--areas stereo|multichannel|both`: show one area of each disc.** A stereo-only (or multichannel-only) mount shows each disc once in players and servers that scan both the `Stereo` and `Multichannel` folders. It applies to DSF and WAV files, the upsampled view, `--flatten` and the NFS, SMB and Windows front ends. A disc that has only the left-out area still shows that one; `-v` names such discs. The default, `both`, is unchanged.
@@ -2381,7 +2383,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...v0.10.2
