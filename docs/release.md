@@ -156,6 +156,8 @@ and stamps the installer with them.
 
 ## Linux packages of an earlier release
 
+If a release's container image was not published, push the tested image of its release run (amd64; the run must be the tag's push and built the tag's commit): `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main -f image_tag=vX.Y.Z -f image_run=RUN_ID`. It builds nothing; it moves `:latest` only when the tag is the newest published release (otherwise `:latest` is left as it is), and attests as the normal job does. The run's `GitHub release` job must have succeeded.
+
 Every release run packs and tests the `.rpm` and `.deb` packages and the source RPM
 (`packaging/`). To add them to a release made before the packages existed: `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main -f packages_tag=vX.Y.Z`. The run
 checks the release's x86_64 and aarch64 archives against `SHA256SUMS` and their attestations
