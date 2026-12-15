@@ -695,7 +695,9 @@ fn start_up_messages_name_the_fix() {
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains(&format!("Create it with `mkdir -p {}`", missing.display())), "{err}");
-    assert_eq!(err.lines().count(), 1, "{err}");
+    // The open files limit warning (#282) depends on the environment (under valgrind the limit is
+    // lower), and is correct whenever it shows: only the other lines are counted.
+    assert_eq!(err.lines().filter(|l| !l.contains("open files limit")).count(), 1, "{err}");
     // Both ways at once is refused.
     let out = Command::new(env!("CARGO_BIN_EXE_sacdfs"))
         .args(["--allow-other", "--no-allow-other"])
