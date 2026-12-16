@@ -21,7 +21,7 @@ jobs:
     runs-on: lab-fuse
     timeout-minutes: 180
     container:
-      image: localhost/lab/ci-rust:2-miri
+      image: ${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-rust:2-miri' }}
     steps:
       - uses: actions/checkout@v4
         with: {ref: main, persist-credentials: false}
