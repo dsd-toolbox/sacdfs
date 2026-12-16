@@ -12,7 +12,8 @@ than the x86_64 build, and which changes are worth making. Measured on 16 Dec 20
   6-channel WAV read with the `fast` filter, 70 % with `precise`, and nearly all of a DSF read.
   It costs **1.9 times** the CPU of the x86_64 build on the same core.
 - **The conversion is the smaller part.** dsd2pcm's `fast` filter costs 1.45 times the x86_64
-  build, `precise` 1.68 times. Even a free conversion would leave 6-channel WAV below 2 times
+  build, `precise` 1.68 times, with the stand-in's AVX2 kernels; on the SSE2 kernels an Atom runs,
+  1.35 and 1.26 times. Even a free conversion would leave 6-channel WAV below 2 times
   real time on an AS-302T-class CPU if decoding stays as it is.
 - **Compiler flags give nothing.** `-C target-cpu=atom` (SSSE3, MOVBE, the in-order Atom's
   scheduling) decodes about 8 % slower and converts no faster. Turning overflow checks off
@@ -119,8 +120,8 @@ differently), the same CPU would read 6-channel WAV at about 1.8 times real time
 1. **DST decoding on 32-bit x86 (scarletbook): the 1.89 times penalty.** Up to 1.4 times
    faster 6-channel decoding on i686 is the change that meets the DSF and WAV targets. The
    requirement for scarletbook names the hardware, this measurement and the target; which of
-   its functions take the time needs a function-level profile, which the CI runners cannot take
-   yet (their image has neither `perf` nor valgrind).
+   its functions take the time is in [Function-level profile](#function-level-profile): the generic
+   `dst::run` path, with `leading_zeros` alone 10 % of the i686 build's decoding.
 2. **The conversion on 32-bit x86 (dsd2pcm): 1.45 times (`fast`), 1.68 times (`precise`).**
    Candidates in dsd2pcm's own code, to be measured there: the paired first-stage lookups
    convert each sum from a 64-bit integer to a double, which 32-bit x86 with SSE2 has no
@@ -151,6 +152,69 @@ All outputs are byte-identical (same hashes). One unit is no faster on a convert
 28 % slower on i686 and 16 to 20 % on x86_64, with noisy rounds) and gains 1.5 % on DST decoding, under the
 3 % bar. It is not adopted. Profile-guided optimisation was not measured: it needs a profile-instrumented
 i686 musl build, a training run and `llvm-profdata` on the runner, which the image does not have.
+
+## Function-level profile
+
+The CI runners have neither `perf` nor valgrind, so `examples/stage_32bit.rs` has its own sampling
+profiler: with `STAGE_PROFILE` set, a 1 ms CPU-time timer records where each stage is running, and
+[`scripts/prof_32bit.sh`](../../scripts/prof_32bit.sh) names the samples by function and crate from
+line tables (`addr2line`). Both builds are as released apart from line tables, on one pinned CPU of
+the stand-in, 6,500 to 25,000 samples per stage and build. The timed decoding came out 12 to 15 % below the
+stage split above on both builds (0.070 and 0.128 CPU s per audio s), the same ratio within 4 %.
+
+**The stand-in picks code paths an Atom does not have.** Both scarletbook and dsd2pcm choose a
+code path for the CPU at run time. On the stand-in's Zen 3:
+
+- scarletbook's x86_64 build decodes in its AVX2 path (`dispatch::avx2::run`, 84 % of the
+  stage), while its i686 build runs the generic `dst::run::<…, u32>`. So the 1.89 times above
+  compares AVX2 on x86_64 with no AVX2 on i686. An AS-302T-class Atom has no AVX2, so the 32-bit
+  penalty that matters there is smaller than measured, by an amount the stand-in cannot show
+  without a way to keep scarletbook off AVX2.
+- dsd2pcm's i686 build also uses its AVX2 and FMA kernels on the stand-in. Capped to SSE2, as on
+  an Atom (`DSD2PCM_SIMD=sse2` on both builds), the conversion's 32-bit penalty is **1.35 times**
+  (`fast`: 0.0230 against 0.0310) and **1.26 times** (`precise`: 0.0473 against 0.0597), not
+  1.45 and 1.68.
+
+### DST decoding on i686
+
+Share of the i686 build's decoding CPU (run 17890; names are scarletbook's own functions, as the
+line tables give them; the inlined `core` helpers are listed where they ran):
+
+| Where | i686 share | i686 CPU s per audio s | x86_64 CPU s per audio s |
+| --- | --- | --- | --- |
+| `dst::run::<2, 6, 4, u32>` and what it inlines | 61 % | 0.078 | (AVX2 path) |
+| `dst::run::<2, 6, 16, u32>` | 12 % | 0.015 | (AVX2 path) |
+| `dst::run::<1, 6, 16, u32>`, `<1, 6, 4, u32>` | 12 % | 0.016 | (AVX2 path) |
+| inlined in these: `leading_zeros` | 10.2 % | 0.0130 | 0.0002 |
+| inlined in these: `wrapping_mul` | 1.9 % | 0.0025 | 0.0001 |
+| inlined in these: `unchecked_shl` | 1.9 % | 0.0024 | 0.0005 |
+| zig's `memset` and `memcpy` (the C library of the static build) | 5.5 % | 0.0071 | (glibc, no line tables) |
+| `Lane::build_tables`, `Bits::rice`, `read_ptable` | 1.5 % | 0.0018 | 0.0018 |
+
+`leading_zeros` is the clearest 32-bit cost: 10 % of the i686 build's decoding against 0.2 % on
+x86_64. Neither the SSE2 baseline nor the Saltwell Atom has `LZCNT`, so `-C target-cpu=atom`
+does not remove it. The requirement for scarletbook carries these figures (see the summary
+comment of #518).
+
+### Conversion on i686
+
+With `DSD2PCM_SIMD=sse2` (run 17891), almost all of the conversion is in
+`dispatch::sse2::run_lanes` and what it inlines, on both builds:
+
+| Function (inlined into `run_lanes`) | `precise` i686 | `precise` x86_64 | `fast` i686 | `fast` x86_64 |
+| --- | --- | --- | --- | --- |
+| `mac` and `pairs::<Plain, 1, SV>` (the FIR sums) | 0.0256 | 0.0264 | 0.0131 | 0.0103 |
+| `run_lanes` itself (loads, stores, spills) | 0.0133 | 0.0040 | 0.0036 | 0.0021 |
+| first-stage lookups (`s1_n::<u32, …>` on i686, `s1_pairs_lane` on x86_64) | 0.0068 | 0.0056 | 0.0040 | 0.0034 |
+| `wrapping_add` | 0.0022 | 0.0003 | 0.0008 | 0.0002 |
+
+The FIR sums cost about the same on both builds (1.27 times for `fast`, 0.97 for `precise`). The 32-bit penalty sits in `run_lanes`' own code,
+3.3 times the x86_64 cost for `precise`, where i686 works on 2 vectors at a time (`SV` = 2)
+against 4 on x86_64: the 8 SSE registers of 32-bit x86. That is where #623 should look first.
+
+With dsd2pcm's AVX2 kernels on the i686 build (an i686 binary on a modern CPU, not an Atom), zig's
+`memset` takes 18.5 % of a `precise` conversion (0.0122 CPU s per audio s), and the i686 build
+converts slower with AVX2 than capped to SSE2 (0.066 against 0.060). It does not affect an Atom.
 
 ## Real hardware
 
