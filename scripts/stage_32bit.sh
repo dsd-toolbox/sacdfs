@@ -4,17 +4,21 @@
 # i686 musl static (as released: target-cpu=pentium4; with target-cpu=atom; without overflow checks), then
 # runs each on one pinned CPU. No FUSE: DST decoding plus DSF layout, the converter (fast, precise) and a
 # memory pass, in CPU seconds per audio second. Run on a lab runner:
-#   forge try REPO REF -- "bash scripts/stage_32bit.sh [PASSES] [ONLY]"
+#   forge try REPO REF -- "bash scripts/stage_32bit.sh [PASSES] [ONLY] [ROUNDS]"
+# All builds first, then ROUNDS rounds (default 1) that run each build in turn, so that a slow round
+# (a busy SMT sibling, the clock) shows as a spread across rounds, not as a difference between builds.
 set -euo pipefail
 passes=${1:-40}
 only=${2:-x64,i686,i686-atom,i686-noovf}
+rounds=${3:-1}
 i686="i686-unknown-linux-musl"
 image="tests/corpus/images/dst-features-2ch-6ch.iso"
 lscpu | grep -E 'Model name|MHz'
 rustup target add "$i686" >/dev/null 2>&1 || rustup target add "$i686"
 static="-C target-feature=+crt-static"
 want() { case ",$only," in *",$1,"*) return 0 ;; esac; return 1; }
-run() { # NAME TARGET RUSTFLAGS [extra env]
+bins=()
+build() { # NAME TARGET RUSTFLAGS [extra env]
     local name=$1 target=$2 flags=$3 bin
     shift 3
     want "$name" || return 0
@@ -26,10 +30,15 @@ run() { # NAME TARGET RUSTFLAGS [extra env]
             --target-dir "target/s-$name"
         bin="target/s-$name/$target/release/examples/stage_32bit"
     fi
-    echo "== $name ($flags $*)"
-    taskset -c 2 "$bin" "$image" "$passes"
+    bins+=("$name=$bin")
 }
-run x64 host ""
-run i686 "$i686" "-C target-cpu=pentium4 $static"
-run i686-atom "$i686" "-C target-cpu=atom $static"
-run i686-noovf "$i686" "-C target-cpu=pentium4 $static" CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=false
+build x64 host ""
+build i686 "$i686" "-C target-cpu=pentium4 $static"
+build i686-atom "$i686" "-C target-cpu=atom $static"
+build i686-noovf "$i686" "-C target-cpu=pentium4 $static" CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=false
+for r in $(seq 1 "$rounds"); do
+    for b in "${bins[@]}"; do
+        echo "== round $r: ${b%%=*}"
+        taskset -c 2 "${b#*=}" "$image" "$passes"
+    done
+done
