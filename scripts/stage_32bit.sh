@@ -53,12 +53,12 @@ if want i686-pgo; then
     rm -rf "$pgo_dir"
     cfg=""
     only_save=$only
-    only=i686-pgo-gen
+    only="i686-pgo-gen"
     build i686-pgo-gen "$i686" "-C target-cpu=pentium4 $static -C profile-generate=$pgo_dir"
     unset 'bins[-1]'   # the instrumented build is for training only, not timed
     "target/s-i686-pgo-gen/$i686/release/examples/stage_32bit" "$image" 4 >/dev/null
     "$prof" merge -o "$pgo_dir/merged.profdata" "$pgo_dir"
-    only=i686-pgo
+    only="i686-pgo"
     build i686-pgo "$i686" "-C target-cpu=pentium4 $static -C profile-use=$pgo_dir/merged.profdata"
     only=$only_save
 fi
