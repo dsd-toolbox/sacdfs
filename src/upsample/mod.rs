@@ -180,7 +180,7 @@ pub const VIEW_VERSION: u32 = 1;
 /// checksum in `Cargo.lock`. A bit-exact engine gives the same bytes within a release, so a move of
 /// the engine changes every key. `tests/upsample.rs` (`the_engine_pin_is_what_the_lock_builds`)
 /// fails when this and the lock disagree, so it cannot be forgotten.
-pub const ENGINE_PIN: &str = "dsd-upsample 0.1.0 fb0bd6ba";
+pub const ENGINE_PIN: &str = "dsd-upsample 0.2.0 79796825";
 
 /// What a mount with the view on shares: the rates offered and the cache.
 pub struct Setup {
