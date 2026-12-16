@@ -67,14 +67,93 @@ macro_rules! skip {
 /// ([`spawns_children!`], #335): its children are the ones that would inherit the descriptor.
 pub static FUSE_TESTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
+/// How long a test waits for [`FUSE_TESTS`] before it fails (times the time scale). Every test
+/// that holds it ends within minutes, so a longer wait means a holder is stuck (#602: 15 tests
+/// waited for over an hour, until the job's limit).
+const FUSE_LOCK_LIMIT: Duration = Duration::from_secs(600);
+
+/// The tests that hold [`FUSE_TESTS`] now, with how: named in the failure of one that waits too long.
+static FUSE_HOLDERS: std::sync::Mutex<Vec<(String, &'static str)>> = std::sync::Mutex::new(Vec::new());
+
+fn thread_name() -> String {
+    std::thread::current().name().unwrap_or("?").to_owned()
+}
+
+/// A hold of [`FUSE_TESTS`]: the lock guard, and the entry in [`FUSE_HOLDERS`] until it drops.
+pub struct FuseHold<G> {
+    _guard: G,
+    name: String,
+}
+
+impl<G> Drop for FuseHold<G> {
+    fn drop(&mut self) {
+        let mut h = FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = h.iter().position(|(n, _)| *n == self.name) {
+            h.remove(i);
+        }
+    }
+}
+
+/// Takes [`FUSE_TESTS`] with `try`, polling, and fails with the name of the lock, of this test and
+/// of the tests that hold it when [`FUSE_LOCK_LIMIT`] passes.
+fn fuse_take<G>(how: &'static str, mut attempt: impl FnMut() -> Option<G>) -> FuseHold<G> {
+    let name = thread_name();
+    let start = Instant::now();
+    let guard = loop {
+        if let Some(g) = attempt() {
+            break g;
+        }
+        if start.elapsed() > FUSE_LOCK_LIMIT * time_scale() {
+            let held = FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+            let held: Vec<String> = held.iter().map(|(n, h)| format!("{n} ({h})")).collect();
+            panic!(
+                "{name}: waited {} s for the FUSE_TESTS lock ({how}); held by: {}",
+                start.elapsed().as_secs(),
+                if held.is_empty() {
+                    "nobody listed (a writer is queued)".to_owned()
+                } else {
+                    held.join(", ")
+                }
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner()).push((name.clone(), how));
+    FuseHold { _guard: guard, name }
+}
+
+/// The tests waiting for the exclusive hold: new shared holds wait for them, as the blocking
+/// lock does, so that polling does not starve a writer while readers keep overlapping.
+static WRITERS_WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// The shared hold of [`FUSE_TESTS`], taken by [`skip_without_fuse!`] for the whole test.
-pub fn fuse_shared() -> std::sync::RwLockReadGuard<'static, ()> {
-    FUSE_TESTS.read().unwrap_or_else(|e| e.into_inner())
+pub fn fuse_shared() -> FuseHold<std::sync::RwLockReadGuard<'static, ()>> {
+    use std::sync::atomic::Ordering::SeqCst;
+    fuse_take("shared", || match FUSE_TESTS.try_read() {
+        _ if WRITERS_WAITING.load(SeqCst) > 0 => None,
+        Ok(g) => Some(g),
+        Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    })
 }
 
 /// The exclusive hold of [`FUSE_TESTS`], for a test that stops a daemon.
-pub fn fuse_exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
-    FUSE_TESTS.write().unwrap_or_else(|e| e.into_inner())
+pub fn fuse_exclusive() -> FuseHold<std::sync::RwLockWriteGuard<'static, ()>> {
+    use std::sync::atomic::Ordering::SeqCst;
+    /// Counts this test as waiting, until it has the lock or fails.
+    struct Waiting;
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            WRITERS_WAITING.fetch_sub(1, SeqCst);
+        }
+    }
+    WRITERS_WAITING.fetch_add(1, SeqCst);
+    let _waiting = Waiting;
+    fuse_take("exclusive", || match FUSE_TESTS.try_write() {
+        Ok(g) => Some(g),
+        Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    })
 }
 
 /// Holds [`FUSE_TESTS`] shared until the enclosing test ends, for a test that spawns processes
@@ -208,14 +287,55 @@ macro_rules! real_images_or_skip {
 #[allow(unused_imports)] // not every test file uses each of them
 pub(crate) use {real_images_or_skip, skip, skip_without_fuse, spawns_children, test_name};
 
+/// Runs `cmd` to its end, for up to 30 s (times the time scale): `None` after that, with the
+/// process killed. A bare `status()` has no limit, and a `fusermount3` or `kill` that does not
+/// return held a test, and the FUSE lock with it, until the job's limit (#602).
+pub fn status_within(cmd: &mut Command) -> Option<std::process::ExitStatus> {
+    let mut child = cmd.spawn().ok()?;
+    let start = Instant::now();
+    loop {
+        if let Some(st) = child.try_wait().ok().flatten() {
+            return Some(st);
+        }
+        if start.elapsed() > Duration::from_secs(30) * time_scale() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// [`status_within`] of `fusermount3` with `args`, for a test: fails naming the command if it hangs.
+pub fn fusermount(args: &[&str], mountpoint: &Path) -> std::process::ExitStatus {
+    status_within(Command::new("fusermount3").args(args).arg(mountpoint).stderr(Stdio::null()))
+        .unwrap_or_else(|| panic!("fusermount3 {args:?} {} did not return", mountpoint.display()))
+}
+
+/// Waits for `child` to exit, for up to 30 s (times the time scale), and returns its status;
+/// kills it and fails naming `what` after that.
+pub fn wait_within(child: &mut std::process::Child, what: &str) -> std::process::ExitStatus {
+    let start = Instant::now();
+    loop {
+        if let Some(st) = child.try_wait().unwrap() {
+            return st;
+        }
+        if start.elapsed() > Duration::from_secs(30) * time_scale() {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{what} did not exit");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Unmounts the FUSE mount at `mountpoint` with `fusermount3 -u`, retrying for up to
 /// 20 s. Right after files on the mount are closed, the kernel can hold it busy for a
 /// moment and `fusermount3` fails with EBUSY (#41); `tests/export.rs` retries the same way.
 pub fn unmount_retrying(mountpoint: &Path) {
     let start = Instant::now();
     loop {
-        let st =
-            Command::new("fusermount3").arg("-u").arg(mountpoint).stderr(Stdio::null()).status().unwrap();
+        let st = fusermount(&["-u"], mountpoint);
         if st.success() {
             return;
         }

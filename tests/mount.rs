@@ -95,7 +95,7 @@ impl Mount {
         let mut child = self.child.take().unwrap();
         let st = Command::new("kill").arg(format!("-{signal}")).arg(child.id().to_string()).status().unwrap();
         assert!(st.success());
-        let status = child.wait().unwrap();
+        let status = common::wait_within(&mut child, "sacdfs after the signal");
         assert!(status.success(), "sacdfs exited with {status}");
         assert!(!is_mounted(&self.path()), "still mounted after {signal}");
     }
@@ -105,7 +105,7 @@ impl Drop for Mount {
     fn drop(&mut self) {
         let p = self.path();
         if is_mounted(&p) {
-            let _ = Command::new("fusermount3").arg("-u").arg("-z").arg(&p).status();
+            let _ = common::status_within(Command::new("fusermount3").arg("-u").arg("-z").arg(&p));
         }
         if let Some(mut c) = self.child.take() {
             common::stop_gracefully(&mut c);
@@ -362,7 +362,7 @@ fn sidecars_through_the_kernel() {
     let stop = |(mut child, _cache): (Child, tempfile::TempDir)| {
         let st = Command::new("kill").arg("-TERM").arg(child.id().to_string()).status().unwrap();
         assert!(st.success());
-        assert!(child.wait().unwrap().success());
+        assert!(common::wait_within(&mut child, "sacdfs after SIGTERM").success());
         assert!(!is_mounted(&mnt));
     };
     let ls = |p: &str| -> Vec<String> {
@@ -947,7 +947,7 @@ fn an_unmount_from_outside_exits_cleanly() {
         let open = std::fs::File::open(&file).unwrap();
         let mut buf = vec![0; 4096];
         open.read_exact_at(&mut buf, 0).unwrap();
-        let st = Command::new("fusermount3").arg("-u").arg("-z").arg(&at).status().unwrap();
+        let st = common::fusermount(&["-u", "-z"], &at);
         assert!(st.success(), "round {round}: fusermount3 -u -z: {st}");
         drop(open);
         assert!(wait_exit(&mut child, "sacdfs"), "round {round}: sacdfs failed: {}", log());
@@ -1102,7 +1102,7 @@ fn refused(args: &[&Path], mountpoint: &Path) -> String {
             // beyond SIGKILL: abort the connection first.
             abort_connection(mountpoint);
             let _ = child.kill();
-            let _ = Command::new("fusermount3").arg("-u").arg("-z").arg(mountpoint).status();
+            let _ = common::status_within(Command::new("fusermount3").arg("-u").arg("-z").arg(mountpoint));
             panic!("sacdfs {args:?} did not refuse");
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -1164,7 +1164,7 @@ fn a_restart_after_sigkill_clears_the_dead_mount() {
     let whole = std::fs::read(&file).unwrap();
     let mut child = old.child.take().unwrap();
     child.kill().unwrap();
-    child.wait().unwrap();
+    common::wait_within(&mut child, "the killed sacdfs");
     let e = std::fs::read_dir(&at).unwrap_err();
     assert_eq!(e.raw_os_error(), Some(libc::ENOTCONN), "{e}");
     let start = Instant::now();
@@ -1313,7 +1313,7 @@ fn a_sigterm_right_after_start_leaves_no_mount() {
                 let mounts: Vec<_> = mounts.lines().filter(|l| l.contains(" - fuse")).collect();
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = Command::new("fusermount3").arg("-u").arg("-z").arg(&at).status();
+                let _ = common::status_within(Command::new("fusermount3").arg("-u").arg("-z").arg(&at));
                 let log = std::fs::read_to_string(log.path()).unwrap_or_default();
                 panic!(
                     "sacdfs did not stop after SIGTERM ({i}, {} s)\nthreads:\n{threads}\nfuse mounts:\n{}\nlog:\n{log}",
@@ -1324,7 +1324,7 @@ fn a_sigterm_right_after_start_leaves_no_mount() {
             std::thread::sleep(Duration::from_millis(5));
         }
         if fuse_mounts_on(&at) != 0 {
-            let _ = Command::new("fusermount3").arg("-u").arg("-z").arg(&at).status();
+            let _ = common::status_within(Command::new("fusermount3").arg("-u").arg("-z").arg(&at));
             panic!("a SIGTERM {} us after the start left a mount behind", i * 500);
         }
     }
