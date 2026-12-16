@@ -418,8 +418,12 @@ each; the corpus's discs are short test signals) took 34 to 236 ms for the first
 makes the file, and 3 to 4 ms for a second read from the cache. The server's working set was 23 MiB
 after the reads and its peak 33 MiB (peak commit 25 MiB). These files are far shorter than an
 album track, so they show the base cost, not the cost of a long render, which the Linux test
-keeps flat (the live heap does not grow from one conversion to the next). macOS has no figure yet:
-the automated Mac test checks the bytes but its time and memory lines have not been read.
+keeps flat (the live heap does not grow from one conversion to the next). On macOS (the lab's Apple
+silicon virtual machine, macOS 27.2, release build, the same corpus) the server's highest resident size
+while it read was about 11.5 MiB (11824 KiB, sampled) and the converter alone used about 7 MB; each of
+the first and second read took under one second (the script counts whole seconds, so no finer figure
+exists). The same limit holds: these are short files, not an hour of music. Intel Macs are checked
+only on GitHub's machines.
 `winfsp\ci\upsample-measure.ps1` and `tests/macos-upsample.sh` print the figures on your own machine.
 
 **The level.** The upsampled files play 6 dB lower than the DSD64 ones: the converter leaves
