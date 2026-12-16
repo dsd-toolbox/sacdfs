@@ -261,6 +261,8 @@ Windows-1252, the code page Windows reads it in, so accented Latin text shows co
 with characters outside it (Japanese, Chinese, Korean, Cyrillic, Greek ...) is left out of INFO
 and is only in the `id3 ` chunk. Both come after the audio.
 
+### One area of each disc: `--areas`
+
 **Doubled albums.** If you only want one of the two copies, mount with `--areas stereo` (or `--areas multichannel`): the other area is left out everywhere, so the player shows each disc once. A disc that has only the other area still shows that one; `-v` names these discs. Without the option both areas show, as below.
 
 **Multichannel copies have their own album name.** The album tag of the files in a disc's

@@ -20,14 +20,47 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
   | sudo sh -s -- --iso-dir /volume1/music
 ```
 
+## What you get
+
+- **DSF and WAV, side by side.** DSF tracks whose audio is byte-identical to the reference
+  extractors, and the same tracks as gapless 24-bit WAV for players that cannot play DSD, with
+  the disc's speaker layout for 5.0 and 5.1 ([what the mount shows](docs/layout.md)).
+- **DSD128 and DSD256 when you ask.** `--upsample` also shows each stereo disc at those rates
+  ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
+- **One area of each disc.** `--areas stereo` (or `multichannel`) shows each disc once in
+  players that scan both folders ([`--areas`](docs/user-guide.md#one-area-of-each-disc---areas)).
+- **The whole library in one mount.** `--sidecars all` also shows the folders and files that
+  are not images, read-only ([the whole library](docs/user-guide.md#the-whole-library---sidecars-all)).
+- **A Windows setup program.** One installer for WinFsp and sacdfs
+  ([setup program](docs/install/windows.md#the-setup-program)).
+- **Art your music server finds.** Folder art, scans and playlists next to your images show in
+  the mount, and the folder art also inside each `Stereo` and `Multichannel` folder, for servers
+  that look only beside the audio.
+- **Tags.** ID3v2.4 tags from the disc's own text, your own tag files, and lookup by
+  [MusicBrainz](docs/tags.md#looking-tags-up-sacdfs-tags-fetch) or by
+  [audio fingerprint](docs/tags.md#by-audio-fingerprint---acoustid).
+- **Your images stay as they are.** The mount is read-only. A damaged image still plays: a
+  missing frame is filled with DSD silence and logged. [`sacdfs verify`](docs/verify.md) checks
+  extracted copies against the images before you delete them.
+- **New discs show up by themselves.** Add an image and it appears the next time its folder is
+  listed, with no remount.
+- **Runs where your music is.** A NAS, a Linux computer, a Windows PC (with WinFsp) or a Mac
+  (no macFUSE needed), from packages, a container or the TrueNAS app ([Platforms](#platforms)).
+- **Tested hard.** CI runs the mount tests, sanitizers, Miri, fuzzing and a soak; each release
+  candidate also passes client, upgrade, performance and soak checks
+  ([development](docs/development.md)).
+
 ## Platforms
 
-| System | Delivered as | Status | Guide |
+| System | Delivered as | How it is tested | Guide |
 |---|---|---|---|
-| Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Supported | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [apt repository](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt) · [container](docs/install/docker-podman.md) |
-| 32-bit x86 NAS | Static `.tar.gz` (from 0.7.1) | Stereo discs; slow on multichannel DST | [32-bit x86](docs/install/binary.md#32-bit-x86) |
-| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.10.4-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Works; not code-signed | [windows.md](docs/install/windows.md) |
-| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.10.4-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Works; signed and notarised | [macos.md](docs/install/macos.md) |
+| Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Every change, in CI | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [apt repository](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt) · [container](docs/install/docker-podman.md) |
+| 32-bit x86 NAS | Static `.tar.gz` (from 0.7.1) | Every change, in CI. Stereo discs play; multichannel DST is slow | [32-bit x86](docs/install/binary.md#32-bit-x86) |
+| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.11.0-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
+| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.11.0-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
+
+A failure on Linux, a NAS or 32-bit x86 holds up a release; one on Windows or macOS is reported
+and fixed, but does not hold one up ([test plan](docs/test-plan.md)).
 
 Any other system can play the discs from a NAS or Linux computer that runs sacdfs, over its SMB or
 NFS share ([clients](docs/clients.md)). What was tested on which system is on each install page.

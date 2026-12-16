@@ -150,13 +150,14 @@ fn an_image_resynced_by_rsync_reads_on() {
     let (file, whole) = first_file(&tree);
     let open = Reader::new(file.clone());
     let before = sacdfs::platform::file_id_at(&path).unwrap().1;
-    let status = std::process::Command::new("rsync")
+    let out = std::process::Command::new("rsync")
         .args(["-a", "--ignore-times"])
         .arg(from.join("artist/album/disc.iso"))
         .arg(&path)
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success());
+    // The output is in the message: a failure on a runner must name its cause.
+    assert!(out.status.success(), "rsync {}: {}", out.status, String::from_utf8_lossy(&out.stderr));
     assert_ne!(sacdfs::platform::file_id_at(&path).unwrap().1, before, "rsync put another file in place");
     let (again, _) = open.read(&Engine::new(1, 1 << 20).unwrap(), 0, whole.len() as u64).unwrap();
     assert_eq!(again, whole);

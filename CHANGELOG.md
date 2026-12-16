@@ -6,19 +6,25 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
+This release adds the upsampled view on Windows (x86-64) and on Linux aarch64, a Windows setup program that installs WinFsp too, `--areas` to show one area of each disc, and `--sidecars all` to serve a whole library in one mount. It also retries AcoustID lookups when MusicBrainz is busy, speeds up album start on a slow NAS, and fixes stale folder listings on Linux 6.9 to 6.12.
+
 ### Added
 
-- **`--areas stereo|multichannel|both`: show one area of each disc.** A stereo-only (or multichannel-only) mount shows each disc once in players and servers that scan both the `Stereo` and `Multichannel` folders. It applies to DSF and WAV files, the upsampled view, `--flatten` and the NFS, SMB and Windows front ends. A disc that has only the left-out area still shows that one; `-v` names such discs. The default, `both`, is unchanged.
-- **The upsampled view on Linux aarch64.** `--upsample` now works in the aarch64 packages and binaries too, with the same options; the converter runs at about 4 times real time for DSD128 on a small 6-core Arm board. (#302)
-- **A Windows setup that installs WinFsp too (#220).** `sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step with one administrator prompt, puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: it removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs; the zip and the hand steps in the Windows guide stay.
+- **`--areas stereo|multichannel|both`: show one area of each disc.** A stereo-only (or multichannel-only) mount shows each disc once in players and servers that scan both the `Stereo` and `Multichannel` folders. It applies to DSF and WAV files, the upsampled view, `--flatten` and the NFS, SMB and Windows front ends. A disc that has only the left-out area still shows that one; `-v` names such discs. The default, `both`, is unchanged. See [one area of each disc](docs/user-guide.md#one-area-of-each-disc---areas).
+- **The upsampled view on Linux aarch64.** `--upsample` now works in the aarch64 packages and binaries too, with the same options; the converter runs at about 4 times real time for DSD128 on a small 6-core Arm board. (#302) See [the user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample).
+- **A Windows setup that installs WinFsp too (#220).** `sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step with one administrator prompt, puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: it removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs; the zip and the hand steps in the Windows guide stay. See [the setup program](docs/install/windows.md#the-setup-program).
 
-- **The upsampled view on Windows (x86-64).** `sacdfs-win` takes `--upsample`, with the same options. The cache folder is made with an access list for its owner only, and the cache is on by default. The release's automated check lists the view, reads one file whole and compares it with the converter's own bytes; checked on GitHub's Windows machine, not walked by hand. (#453)
+- **The upsampled view on Windows (x86-64).** `sacdfs-win` takes `--upsample`, with the same options. The cache folder is made with an access list for its owner only, and the cache is on by default. The release's automated check lists the view, reads one file whole and compares it with the converter's own bytes; checked on GitHub's Windows machine, not walked by hand. (#453) See [the user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample).
 
-- **The whole library in one mount: `--sidecars all`.** The mount shows every folder of `SOURCE`, also those with no image, and every file that is not an image, read-only and byte for byte, so one mount can serve SACD images and FLAC or MP3 albums together. Every change (create, write, rename, delete) is refused. Extracted audio next to an image shows twice; with `-v` the log names those folders. Off by default; the default mount is unchanged. (#507)
+- **The whole library in one mount: `--sidecars all`.** The mount shows every folder of `SOURCE`, also those with no image, and every file that is not an image, read-only and byte for byte, so one mount can serve SACD images and FLAC or MP3 albums together. Every change (create, write, rename, delete) is refused. Extracted audio next to an image shows twice; with `-v` the log names those folders. Off by default; the default mount is unchanged. (#507) See [the whole library](docs/user-guide.md#the-whole-library---sidecars-all).
 
 ### Changed
 
-- Where the upsampled view is, said the same in the user guide, the layout page, the limits, the options, the Windows and macOS install guides and the packages page: Linux x86-64 and aarch64, macOS and Windows x86-64 have it (on macOS and Windows checked on GitHub's machines, not walked by hand). (#453)
+- Where the upsampled view is, said the same in the user guide, the layout page, the limits, the options, the Windows and macOS install guides and the packages page: Linux x86-64 and aarch64, macOS and Windows x86-64 have it (on macOS and Windows checked on GitHub's machines, not walked by hand). (#453) See [the user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample).
+- Install guide: a table says, for each NAS, how a client that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) reaches sacdfs on port 445, and what was checked. See [install](docs/install/README.md#pick-a-guide). (#522)
+- Dependency updates: scarletbook 1.3.0, fuser 0.19, nix 0.32 and the other crates of the cargo groups; the build tools' updates (GitHub Actions, the base image digest, ruff 0.17.6). <!-- release-note: skip -- dependency and build-tool updates with no change a user sees -->
 
 ### Fixed
 
@@ -27,11 +33,6 @@ All notable changes to sacdfs are recorded here. The format follows
 - Slow NAS: an album is ready to play 2 s sooner after a player opens its folder. Players that also look into the folder beside it (Stereo next to Multichannel) and come back were taken for a client that keeps switching folders, so sacdfs waited longer before it prepared the tracks, and a track started within about 3 s stuttered. The `-vv` log now also says which files the machine is fast enough for (`fast enough for 2ch DSF files`), since it can be fast enough for stereo and too slow for multichannel. (#456)
 - On Linux 6.9 to 6.12 (seen on RHEL 10.3), new and removed files did not show in a folder that had been listed before, until a remount: these kernels keep an old listing when they are told to drop it. sacdfs now has them read a changed folder again. (#326)
 - The NAS files (TrueNAS, Unraid, the compose file) named 0.10.4 but were pinned to the 0.10.3 image. They now pin the 0.10.4 image.
-
-### Changed
-
-- Install guide: a table says, for each NAS, how a client that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) reaches sacdfs on port 445, and what was checked. See [install](docs/install/README.md#pick-a-guide). (#522)
-- Dependency updates: scarletbook 1.3.0, fuser 0.19, nix 0.32 and the other crates of the cargo groups; the build tools' updates (GitHub Actions, the base image digest, ruff 0.17.6).
 
 <!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
 ### Install guides
@@ -2381,7 +2382,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.1...v0.10.2

@@ -36,6 +36,8 @@ export SACDFS_FUSE_TESTS=1
 export SACDFS_TEST_TIME_SCALE=${SACDFS_TEST_TIME_SCALE:-10}
 
 memcheck() {
+    # Say a FAIL line and keep it for the recap at the end.
+    note() { echo "$1"; echo "$1" >>"$OUT/fail-recap.txt"; }
     # The test binaries (the test profile: optimised, with debug info for the stacks).
     rm -f "$OUT"/*.log "$OUT"/*.out
     cargo test --locked --no-run --message-format=json 2>/dev/null \
@@ -84,6 +86,7 @@ for l in sys.stdin:
         "--trace-children-skip=*fusermount3,*/kill,*/sh,*/bash,*/python3,*/fpcalc,*/smbd,/usr/bin/*,/bin/*"
         --suppressions=scripts/leak-check.supp --num-callers=30)
     local fail=0
+    : >"$OUT/fail-recap.txt"
     while read -r bin; do
         name=$(basename "$bin")
         echo "== $name"
@@ -96,7 +99,7 @@ for l in sys.stdin:
         # whole, in shard 0 only.
         if ! grep -B6 '^harness = false' Cargo.toml | grep -qx "name = \"$short\""; then
             local listing
-            if ! listing=$("$bin" --list 2>/dev/null); then echo "   FAIL: $name could not list its tests (a listing that fails is not a pass)"; fail=1; continue; fi
+            if ! listing=$("$bin" --list 2>/dev/null); then note "   FAIL: $name could not list its tests (a listing that fails is not a pass)"; fail=1; continue; fi
             tests=$(sed -n 's/: test$//p' <<<"$listing")
             if [ -z "$tests" ]; then echo "   (no test in this binary)"; continue; fi
         fi
@@ -113,11 +116,11 @@ for l in sys.stdin:
             rc=0
             timeout -k 60 "${BIN_TIMEOUT:-5400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" >>"$OUT/$name.out" 2>&1 || rc=$?
             if [ $rc = 124 ] || [ $rc = 137 ]; then
-                echo "   FAIL: $name did not finish in ${BIN_TIMEOUT:-5400} s under valgrind (hang or too slow)"
+                note "   FAIL: $name did not finish in ${BIN_TIMEOUT:-5400} s under valgrind (hang or too slow)"
                 tail -n 15 "$OUT/$name.out" | sed 's/^/   | /'
                 fail=1
             elif [ $rc != 0 ]; then
-                echo "   FAIL: $name failed under valgrind (exit $rc)"
+                note "   FAIL: $name failed under valgrind (exit $rc)"
                 tail -n 15 "$OUT/$name.out" | sed 's/^/   | /'
                 fail=1
             fi
@@ -131,11 +134,11 @@ for l in sys.stdin:
                 rc=0; SECONDS=0
                 timeout -k 30 "${TEST_TIMEOUT:-2400}" "${vg[@]}" "--log-file=$OUT/$name.%p.log" "$bin" --exact "$t" --test-threads=1 >>"$OUT/$name.out" 2>&1 || rc=$?
                 if [ $rc = 124 ] || [ $rc = 137 ]; then
-                    echo "   FAIL: test $t of $short did not finish in ${TEST_TIMEOUT:-2400} s under valgrind (hang or too slow)"
+                    note "   FAIL: test $t of $short did not finish in ${TEST_TIMEOUT:-2400} s under valgrind (hang or too slow)"
                     tail -n 8 "$OUT/$name.out" | sed 's/^/   | /'
                     fail=1
                 elif [ $rc != 0 ]; then
-                    echo "   FAIL: test $t of $short failed under valgrind after $SECONDS s (exit $rc)"
+                    note "   FAIL: test $t of $short failed under valgrind after $SECONDS s (exit $rc)"
                     grep -v '^$' "$OUT/$name.out" | tail -n 12 | cut -c1-300 | sed 's/^/   | /'
                     fail=1
                 else
@@ -145,12 +148,12 @@ for l in sys.stdin:
         fi
         if compgen -G "$OUT/$name.*.log" >/dev/null \
             && grep -l "the 'impossible' happened\|Valgrind: FATAL\|valgrind: Fatal" "$OUT/$name".*.log; then
-            echo "   FAIL: valgrind itself ended on an error in the logs above (no verdict for that process)"
+            note "   FAIL: valgrind itself ended on an error in the logs above (no verdict for that process)"
             fail=1
         fi
         if compgen -G "$OUT/$name.*.log" >/dev/null \
             && grep -l "definitely lost: [1-9]\|indirectly lost: [1-9]\|ERROR SUMMARY: [1-9]" "$OUT/$name".*.log; then
-            echo "   FAIL: leaks or memory errors in the logs above"
+            note "   FAIL: leaks or memory errors in the logs above"
             # the records themselves, so the job log names the cause
             grep -l "definitely lost: [1-9]\|indirectly lost: [1-9]\|ERROR SUMMARY: [1-9]" "$OUT/$name".*.log | head -3 | while read -r lf; do
                 grep -v "^==[0-9]*== *$" "$lf" | grep -A34 -m1 "Invalid \|uninitialised\|are definitely lost\|are indirectly lost\|Syscall param" | cut -c1-220 | sed 's/^/   | /'
@@ -158,7 +161,13 @@ for l in sys.stdin:
             fail=1
         fi
     done <"$OUT/tests.txt"
-    [ $fail = 0 ] && echo "memcheck: no leaks or memory errors"
+    if [ $fail = 0 ]; then
+        echo "memcheck: no leaks or memory errors"
+    else
+        # The job log is read from its end: name what failed again there, so the last lines say why the run is red.
+        echo "memcheck: FAILED. The FAIL lines above, again:"
+        cut -c1-300 "$OUT/fail-recap.txt"
+    fi
     return $fail
 }
 

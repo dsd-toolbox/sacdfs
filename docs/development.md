@@ -333,7 +333,8 @@ soak prints sacdfs's stderr and log. Four kinds of load then run at once:
   `--sacdfs` (`target/release/examples/stallfs`), or takes `--stallfs`.
   Each stall is counted: `stalls` (a read reached the stalled image and the watchdog failed
   it after the request timeout), `stall_fails` (a read reached it and was not failed that
-  way) or `stall_missed` (nothing reached the image).
+  way) or `stall_missed` (nothing reached the image, or none of the soak's own reads did: all
+  came back at once from the cache while a request of another reader was held).
 - **The remounter** acts every 5 min. It mounts the library a second time with the same
   caches, reads, and unmounts.
 

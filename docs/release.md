@@ -48,7 +48,9 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    (`deploy/unraid/sacdfs.xml`, `<Repository>`) and the TrueNAS catalog app
    (`deploy/truenas/sacdfs/ix_values.yaml`, `images.image.tag`, and `app_version` in
    `app.yaml`). The required check "docs version drift" (`scripts/check-version-drift.py`)
-   fails while any of them names another version. Merge it once its checks pass.
+   fails while any of them names another version. Leave the `@sha256:...` digest out of those
+   three files here: the previous release's digest is stale, and the check fails on a digest
+   for a version that is not published yet (step 7 adds the new one). Merge it once its checks pass.
 5. **Tag** the merge commit on `main`: `git tag -a vX.Y.Z -m "sacdfs X.Y.Z" && git push origin vX.Y.Z`.
    The workflow stops before building anything if the tag isn't `v` plus Cargo.toml's
    version, if CHANGELOG.md has no section for it, or if the tagged commit is on neither `main`
@@ -120,6 +122,8 @@ macOS assets": delete the macOS assets it uploaded (`gh release delete-asset`), 
 
 ## Linux aarch64 files that follow the release
 
+> **Suspended (14 Dec 2026):** the lab's ARM test workflow (`arm64.yml`) starts by hand only and no aarch64 lab leg is part of a release check. Do not list aarch64 files in a release checklist until the suspension is lifted by reverting that change.
+
 The release does not wait for any Linux aarch64 job (jobs with the suffix `-arm` in
 `release.yml`), and a red one does not stop it: the other platforms' files are published, and the
 notes say that the aarch64 files follow. Releases on GitHub can have assets added after they are
@@ -153,6 +157,8 @@ pass; a second dry run without `arm_fail` lists the aarch64 files that the tag's
 and stamps the installer with them.
 
 ## Linux packages of an earlier release
+
+If a release's container image was not published, push the tested image of its release run (amd64; the run must be the tag's push and built the tag's commit): `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main -f image_tag=vX.Y.Z -f image_run=RUN_ID`. It builds nothing; it moves `:latest` only when the tag is the newest published release (otherwise `:latest` is left as it is), and attests as the normal job does. The run's `GitHub release` job must have succeeded.
 
 Every release run packs and tests the `.rpm` and `.deb` packages and the source RPM
 (`packaging/`). To add them to a release made before the packages existed: `gh workflow run release.yml -R dsd-toolbox/sacdfs --ref main -f packages_tag=vX.Y.Z`. The run

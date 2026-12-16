@@ -874,6 +874,20 @@ mod option_tests {
         assert_eq!(parse_yes_no("No"), Ok(false));
         assert!(parse_yes_no("maybe").is_err());
     }
+
+    #[test]
+    fn areas_default_to_both_and_take_one_area() {
+        use crate::tree::Areas;
+        assert_eq!(parse(&[]).unwrap().options.areas, Areas::Both);
+        for (v, want) in
+            [("both", Areas::Both), ("stereo", Areas::Stereo), ("multichannel", Areas::Multichannel)]
+        {
+            assert_eq!(parse(&["--areas", v]).unwrap().options.areas, want, "{v}");
+        }
+        for bad in ["", "Stereo", "mc", "2ch"] {
+            assert!(parse(&["--areas", bad]).is_err(), "{bad:?}");
+        }
+    }
 }
 
 /// `--areas`: `both`, `stereo` or `multichannel`.
