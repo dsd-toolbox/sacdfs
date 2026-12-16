@@ -51,6 +51,19 @@ jobs:
           tar -C "$RUNNER_TEMP/grype" -xzf "$RUNNER_TEMP/$tarball" grype
           "$RUNNER_TEMP/grype/grype" version
 
+          # The arm64 image follows the amd64 one and may be missing from :latest for a while
+          # (release.yml, "image-publish-arm"): a platform that the index does not list is
+          # skipped with a notice. An index that cannot be read is not skipped: grype reports it.
+          os=${PLATFORM%/*}; arch=${PLATFORM#*/}
+          if raw=$(docker buildx imagetools inspect --raw "$IMAGE" 2>/dev/null) \
+            && ! jq -e --arg o "$os" --arg a "$arch" \
+              '[.manifests[]? | select(.platform.os == $o and .platform.architecture == $a)] | length > 0' \
+              <<<"$raw" >/dev/null; then
+            echo "::notice::$IMAGE has no $PLATFORM image yet: not scanned"
+            echo "### grype: $IMAGE ($PLATFORM): no image of this platform in the index, not scanned" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           # Exit 2: a fixable finding at High or above; exit 1: the scan itself failed.
           status=0
           "$RUNNER_TEMP/grype/grype" "registry:$IMAGE" --platform "$PLATFORM" \
