@@ -33,7 +33,7 @@ build() { # NAME TARGET RUSTFLAGS [extra env]
             --target-dir "target/p-$name"
         cp "target/p-$name/$target/release/sacdfs" "target/p-$name/sacdfs"
     fi
-    echo "built $name in $((SECONDS - t0)) s: $(file -b "target/p-$name/sacdfs" | cut -c1-60)"
+    echo "built $name in $((SECONDS - t0)) s"
     builds+=("$name=target/p-$name/sacdfs")
 }
 build x64 host ""
