@@ -21,7 +21,7 @@ jobs:
     runs-on: lab-fuse
     timeout-minutes: 180
     container:
-      image: saturn.home.arpa:30160/lab/ci-sacdfs@sha256:baf74f5777a848ef53bc68f0355fbc9baab778568eeb1a90f63ead91b2f4e2a7
+      image: ${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-rust:2-miri' }}
     steps:
       - uses: actions/checkout@v4
         with: {ref: main, persist-credentials: false}
