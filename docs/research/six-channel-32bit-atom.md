@@ -24,12 +24,12 @@ decoding getting about 1.4 times faster on 32-bit x86. That is work in scarletbo
 
 ## How it was measured
 
-There is no Atom in the lab. The stand-in is a Ryzen 9 5950X (Zen 3, out of order, far more
+There is no Atom among the test machines. The stand-in is a Ryzen 9 5950X (Zen 3, out of order, far more
 cache, about 3 times the clock of an Atom D2700), with every process pinned. This hides what an
 in-order core with a 512 KiB L2 does to the same code: the ratios below are between two builds on
 the same core, not Atom speeds.
 
-Two scripts on this branch run on a lab runner:
+Two scripts measure it on a CI runner:
 
 - [`scripts/stage_32bit.sh`](../../scripts/stage_32bit.sh) builds
   [`examples/stage_32bit.rs`](../../examples/stage_32bit.rs) for x86_64 (as released), for i686
@@ -119,7 +119,7 @@ differently), the same CPU would read 6-channel WAV at about 1.8 times real time
 1. **DST decoding on 32-bit x86 (scarletbook): the 1.89 times penalty.** Up to 1.4 times
    faster 6-channel decoding on i686 is the change that meets the DSF and WAV targets. The
    requirement for scarletbook names the hardware, this measurement and the target; which of
-   its functions take the time needs a function-level profile, which the lab runners cannot take
+   its functions take the time needs a function-level profile, which the CI runners cannot take
    yet (their image has neither `perf` nor valgrind).
 2. **The conversion on 32-bit x86 (dsd2pcm): 1.45 times (`fast`), 1.68 times (`precise`).**
    Candidates in dsd2pcm's own code, to be measured there: the paired first-stage lookups

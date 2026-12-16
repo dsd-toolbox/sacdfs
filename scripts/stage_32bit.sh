@@ -3,7 +3,7 @@
 # The 32-bit profile's stage split (#518): builds examples/stage_32bit.rs for x86_64 (as released) and for
 # i686 musl static (as released: target-cpu=pentium4; with target-cpu=atom; without overflow checks), then
 # runs each on one pinned CPU. No FUSE: DST decoding plus DSF layout, the converter (fast, precise) and a
-# memory pass, in CPU seconds per audio second. Run on a lab runner:
+# memory pass, in CPU seconds per audio second. Run on a CI runner:
 #   forge try REPO REF -- "bash scripts/stage_32bit.sh [PASSES] [ONLY] [ROUNDS]"
 # All builds first, then ROUNDS rounds (default 1) that run each build in turn, so that a slow round
 # (a busy SMT sibling, the clock) shows as a spread across rounds, not as a difference between builds.
