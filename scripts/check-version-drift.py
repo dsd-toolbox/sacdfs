@@ -9,7 +9,9 @@
 - The scarletbook pins quoted in docs/design.md and docs/pcm-quality.md against Cargo.toml.
 - Once Cargo.toml's version is a published release (online only): the same three deploy files
   pin the image by the digest of that tag's image index in ghcr.io (`:X.Y.Z@sha256:...`), so a
-  release whose pin commit is missing shows as a failing check.
+  release whose pin commit is missing shows as a failing check. Before that (the release pull
+  request, the tag) the files carry the tag only: a digest on an unpublished version is the
+  previous release's, and fails.
 - CHANGELOG.md's "## [X.Y.Z] - DATE" headings against the published GitHub releases (date
   in UTC), through the GitHub API; --offline skips it. A heading that ends in "[YANKED]" (a
   version that was tagged and has no release) must have none.
@@ -160,9 +162,23 @@ def check_digest_text(path, text, pattern, version, digest, problems):
             )
 
 
+def check_unpublished_text(path, text, pattern, version, problems):
+    """No image reference in `text` that names the unpublished `version` carries a digest."""
+    for m in re.finditer(pattern, text, re.MULTILINE):
+        if m.group(1) == version and m.group(2):
+            problems.append(
+                f"{path}:{line_of(text, m.start(1))}: {version} is not published yet but is pinned by "
+                f"{m.group(2)[1:]}; drop the digest until the pin commit after the release"
+            )
+
+
 def check_digests(version, published, problems):
     if version not in published:
-        return  # the release pull request's own version isn't published yet
+        # The release pull request's own version isn't published yet, so no digest can be right:
+        # the bump leaves it out (a digest left from the previous release is stale).
+        for path, pattern in DIGEST_FILES:
+            check_unpublished_text(path, read(path), pattern, version, problems)
+        return
     try:
         digest = image_digest(version)
     except (OSError, ValueError, KeyError) as e:  # network or registry trouble is a failed check, not a pass

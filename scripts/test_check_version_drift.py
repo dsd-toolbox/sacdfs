@@ -134,6 +134,19 @@ class DigestPins(unittest.TestCase):
         )
         self.assertEqual(out, [])
 
+    def test_a_digest_on_an_unpublished_version_is_reported_in_all_three_files(self):
+        for path, text in self.texts("@sha256:" + OTHER).items():
+            out = []
+            drift.check_unpublished_text(path, text, FILES[path], "0.9.0", out)
+            self.assertEqual(len(out), 1, path)
+            self.assertIn("not published yet", out[0])
+
+    def test_a_tag_without_digest_passes_while_unpublished(self):
+        for path, text in self.texts("").items():
+            out = []
+            drift.check_unpublished_text(path, text, FILES[path], "0.9.0", out)
+            self.assertEqual(out, [], path)
+
     def test_an_unpublished_version_is_not_checked(self):
         out = []
         drift.check_digests("0.9.1", {"0.9.0": "2026-11-25"}, out)
