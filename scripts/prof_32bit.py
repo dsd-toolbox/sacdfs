@@ -23,19 +23,27 @@ def clean(name):
     return name if len(name) <= 96 else name[:93] + "..."
 
 
-def crate(name):
-    m = re.match(r"[<&*\s]*(?:dyn |impl |mut |const )*([A-Za-z_][A-Za-z0-9_]*)::", name)
-    if not m:
-        return "?" if name.startswith("?") else "libc and other C"
-    c = m.group(1)
-    return "std" if c in ("core", "alloc", "std") else c
+def crate(name, loc):
+    """The crate a frame belongs to, from its source path (used for this only, never printed)."""
+    m = re.search(r"/([A-Za-z0-9_-]+?)-\d+\.\d+\.\d+[^/]*/", loc)
+    if m:
+        return m.group(1)
+    if "/rustc/" in loc or "/library/" in loc:
+        return "std"
+    if "/examples/" in loc:
+        return "stage_32bit"
+    if "/src/" in loc:
+        return "sacdfs"
+    if re.match(r"(compiler_rt|c\.|heap\.)", name):
+        return "zig libc (i686)"
+    return "no line tables (C library)"
 
 
 def frames(symbolizer, binary, addrs):
-    """address -> [function names, innermost first]"""
+    """address -> [[function name, source location], innermost first]"""
     out = subprocess.run([symbolizer, "-a", "-f", "-i", "-C", "-e", binary], input="\n".join(addrs) + "\n",
                          capture_output=True, text=True, check=True).stdout
-    res, cur, want_func = {}, None, True
+    res, cur, want_func = {}, None, True  # address -> [[name, location]]
     for line in out.splitlines():
         if not line.strip():
             continue
@@ -44,7 +52,9 @@ def frames(symbolizer, binary, addrs):
             res[cur], want_func = [], True
         elif cur is not None:
             if want_func:
-                res[cur].append(clean(line))
+                res[cur].append([clean(line), ""])
+            else:
+                res[cur][-1][1] = line
             want_func = not want_func
     return res
 
@@ -61,10 +71,11 @@ def load(spec, symbolizer):
     total = sum(counts.values())
     inner, outer, crates = collections.Counter(), collections.Counter(), collections.Counter()
     for a, c in counts.items():
-        fs = names.get(a) or ["??"]
-        inner[fs[0]] += c
-        outer[fs[-1]] += c
-        crates[crate(fs[-1])] += c
+        fs = names.get(a) or [["??", ""]]
+        owner = crate(*fs[-1])
+        inner[f"{crate(*fs[0])}: {fs[0][0]}"] += c
+        outer[f"{owner}: {fs[-1][0]}"] += c
+        crates[owner] += c
     return name, float(cpu), total, header, {"innermost function": inner, "symbol": outer, "crate": crates}
 
 

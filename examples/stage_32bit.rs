@@ -144,8 +144,8 @@ mod sampler {
         }
     }
 
-    fn timer(usec: libc::suseconds_t) {
-        let t = libc::timeval { tv_sec: 0, tv_usec: usec };
+    fn timer(usec: u16) {
+        let t = libc::timeval { tv_sec: 0, tv_usec: usec.into() };
         let it = libc::itimerval { it_interval: t, it_value: t };
         // SAFETY: setitimer reads the itimerval passed by reference; the old value is not asked for.
         let rc = unsafe { libc::setitimer(libc::ITIMER_PROF, &raw const it, std::ptr::null_mut()) };
