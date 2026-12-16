@@ -88,8 +88,12 @@ jobs:
           TRY_CMD: ${{ inputs.cmd }}
         run: |
           set -o pipefail
-          case $TRY_CMD in perf:*) TRY_CMD=${TRY_CMD#perf:} ;; soak:*) TRY_CMD=${TRY_CMD#soak:} ;; esac
-          $NOCAP bash -c "$TRY_CMD" 2>&1
+          # perf: and soak: run like the gate's perf and soak jobs, which have no $NOCAP (a FUSE mount failed with "Permission denied" under it, #528)
+          case $TRY_CMD in
+            perf:*) bash -c "${TRY_CMD#perf:}" 2>&1 ;;
+            soak:*) bash -c "${TRY_CMD#soak:}" 2>&1 ;;
+            *) $NOCAP bash -c "$TRY_CMD" 2>&1 ;;
+          esac
       - name: Run the command on Windows (PowerShell)
         if: ${{ inputs.os != 'macos' && startsWith(inputs.cmd, 'windows:') }}
         shell: powershell
