@@ -25,9 +25,11 @@ build() { # NAME TARGET RUSTFLAGS [extra env]
     shift 3
     want "$name" || return 0
     if [ "$target" = host ]; then
+        # shellcheck disable=SC2086 # $cfg is deliberately split into words
         env "$@" RUSTFLAGS="$flags" cargo build --release --locked -q $cfg --example stage_32bit --target-dir "target/s-$name"
         bin="target/s-$name/release/examples/stage_32bit"
     else
+        # shellcheck disable=SC2086
         env "$@" RUSTFLAGS="$flags" cargo-zigbuild build --release --locked -q $cfg --example stage_32bit --target "$target" \
             --target-dir "target/s-$name"
         bin="target/s-$name/$target/release/examples/stage_32bit"

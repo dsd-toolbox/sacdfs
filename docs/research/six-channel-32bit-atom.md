@@ -137,7 +137,7 @@ checks off in the release profile.
 ## dsd2pcm in one codegen unit (#622)
 
 `[profile.release.package.dsd2pcm] codegen-units = 1` was built next to the released settings
-(`scripts/stage_32bit.sh 40 x64,x64-cgu,i686,i686-cgu 4`, four rounds, one lab runner, one pinned CPU;
+(`scripts/stage_32bit.sh 40 x64,x64-cgu,i686,i686-cgu 4`, four rounds, one CI runner, one pinned CPU;
 lowest of the four rounds per stage, CPU s per audio s):
 
 | Build | dst+dsf | pcm-fast | pcm-precise |
