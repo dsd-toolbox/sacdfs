@@ -134,6 +134,24 @@ differently), the same CPU would read 6-channel WAV at about 1.8 times real time
 Measured and rejected: `-C target-cpu=atom` (a second SSSE3 archive), and turning overflow
 checks off in the release profile.
 
+## dsd2pcm in one codegen unit (#622)
+
+`[profile.release.package.dsd2pcm] codegen-units = 1` was built next to the released settings
+(`scripts/stage_32bit.sh 40 x64,x64-cgu,i686,i686-cgu 4`, four rounds, one lab runner, one pinned CPU;
+lowest of the four rounds per stage, CPU s per audio s):
+
+| Build | dst+dsf | pcm-fast | pcm-precise |
+|---|---|---|---|
+| x86_64 | 0.0876 | 0.0198 | 0.0352 |
+| x86_64, dsd2pcm one unit | 0.0897 | 0.0230 | 0.0424 |
+| i686 | 0.1448 | 0.0298 | 0.0596 |
+| i686, dsd2pcm one unit | 0.1426 | 0.0359 | 0.0762 |
+
+All outputs are byte-identical (same hashes). One unit is no faster on a converter stage (it is 15 to
+28 % slower on i686 and 16 to 20 % on x86_64, with noisy rounds) and gains 1.5 % on DST decoding, under the
+3 % bar. It is not adopted. Profile-guided optimisation was not measured: it needs a profile-instrumented
+i686 musl build, a training run and `llvm-profdata` on the runner, which the image does not have.
+
 ## Real hardware
 
 Every ratio above comes from an out-of-order core. The AS-302T's CPU is an Atom of the Saltwell
