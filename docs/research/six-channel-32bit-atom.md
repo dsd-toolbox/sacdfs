@@ -10,7 +10,9 @@ than the x86_64 build, and which changes are worth making. Measured on 16 Dec 20
 
 - **DST decoding is the stage that matters.** On the i686 build it takes 82 % of the CPU of a
   6-channel WAV read with the `fast` filter, 70 % with `precise`, and nearly all of a DSF read.
-  It costs **1.9 times** the CPU of the x86_64 build on the same core.
+  It costs **1.9 times** the CPU of the x86_64 build on the same core, but there the x86_64
+  build decodes in scarletbook's AVX2 path, which an Atom does not have, so the penalty on an
+  Atom is smaller (see [Function-level profile](#function-level-profile)).
 - **The conversion is the smaller part.** dsd2pcm's `fast` filter costs 1.45 times the x86_64
   build, `precise` 1.68 times, with the stand-in's AVX2 kernels; on the SSE2 kernels an Atom runs,
   1.35 and 1.26 times. Even a free conversion would leave 6-channel WAV below 2 times
@@ -117,12 +119,14 @@ differently), the same CPU would read 6-channel WAV at about 1.8 times real time
 
 ## Causes and changes, ranked by gain
 
-1. **DST decoding on 32-bit x86 (scarletbook): the 1.89 times penalty.** Up to 1.4 times
+1. **DST decoding on 32-bit x86 (scarletbook): the 1.89 times penalty, measured against the
+   x86_64 build's AVX2 path.** Up to 1.4 times
    faster 6-channel decoding on i686 is the change that meets the DSF and WAV targets. The
    requirement for scarletbook names the hardware, this measurement and the target; which of
    its functions take the time is in [Function-level profile](#function-level-profile): the generic
    `dst::run` path, with `leading_zeros` alone 10 % of the i686 build's decoding.
-2. **The conversion on 32-bit x86 (dsd2pcm): 1.45 times (`fast`), 1.68 times (`precise`).**
+2. **The conversion on 32-bit x86 (dsd2pcm): 1.35 times (`fast`), 1.26 times (`precise`) on
+   the SSE2 kernels an Atom runs (1.45 and 1.68 times with the stand-in's AVX2 kernels).**
    Candidates in dsd2pcm's own code, to be measured there: the paired first-stage lookups
    convert each sum from a 64-bit integer to a double, which 32-bit x86 with SSE2 has no
    instruction for, while the value always fits 32 bits; the SSE2 lane kernels' independent sums
