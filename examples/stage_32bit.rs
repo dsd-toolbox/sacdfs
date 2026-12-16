@@ -18,6 +18,12 @@
 //! - `copy`: one pass over the decoded DSF bytes (memory bandwidth, the floor of any stage).
 //!
 //! Prints a SHA-256 of each stage's output so that builds can be checked to be byte-identical.
+//!
+//! With `STAGE_PROFILE=STAGE` and `STAGE_PROFILE_OUT=FILE` set (Linux on x86 or x86_64 only), only
+//! that stage runs, and a sampling profiler records where its CPU time goes: a 1 ms CPU-time timer
+//! (`ITIMER_PROF`) stores the interrupted instruction address, and FILE gets one line per address
+//! (file address, samples) for `scripts/prof_32bit.py` to name by function. This stands in for
+//! `perf` and valgrind, which the CI runners do not have.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -105,6 +111,95 @@ fn convert(ch: usize, dsd: &[u8], filter: Filter, h: &mut Sha256) {
     }
 }
 
+/// The sampling profiler of `STAGE_PROFILE` (see the top of this file).
+#[cfg(all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64")))]
+#[allow(unsafe_code)]
+mod sampler {
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const CAP: usize = 1 << 18;
+    static PCS: [AtomicUsize; CAP] = [const { AtomicUsize::new(0) }; CAP];
+    static TAKEN: AtomicUsize = AtomicUsize::new(0);
+
+    /// The SIGPROF handler: stores the interrupted instruction address. Atomics only, so it is
+    /// async-signal-safe.
+    extern "C" fn on_prof(_: libc::c_int, _: *mut libc::siginfo_t, ctx: *mut libc::c_void) {
+        let uc = ctx.cast::<libc::ucontext_t>();
+        // SAFETY: the kernel hands an SA_SIGINFO handler a valid ucontext_t. Its mcontext begins with
+        // the general registers in the kernel's sigcontext order, in which the instruction pointer is
+        // register 14 on x86 (REG_EIP, 32-bit words) and 16 on x86_64 (REG_RIP, 64-bit words), the
+        // same for glibc and musl.
+        let pc = unsafe {
+            let regs = std::ptr::addr_of!((*uc).uc_mcontext);
+            #[cfg(target_arch = "x86")]
+            let pc = *regs.cast::<u32>().add(14) as usize;
+            #[cfg(target_arch = "x86_64")]
+            let pc = *regs.cast::<u64>().add(16) as usize;
+            pc
+        };
+        let i = TAKEN.fetch_add(1, Ordering::Relaxed);
+        if i < CAP {
+            PCS[i].store(pc, Ordering::Relaxed);
+        }
+    }
+
+    fn timer(usec: u16) {
+        let t = libc::timeval { tv_sec: 0, tv_usec: usec.into() };
+        let it = libc::itimerval { it_interval: t, it_value: t };
+        // SAFETY: setitimer reads the itimerval passed by reference; the old value is not asked for.
+        let rc = unsafe { libc::setitimer(libc::ITIMER_PROF, &raw const it, std::ptr::null_mut()) };
+        assert_eq!(rc, 0, "setitimer");
+    }
+
+    /// Install the handler and start the 1 ms CPU-time timer.
+    pub fn start() {
+        // SAFETY: an all-zero sigaction is a valid value (empty mask, no flags) that is filled in
+        // below; the handler only touches atomics.
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = on_prof as *const () as usize;
+            sa.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
+            assert_eq!(libc::sigaction(libc::SIGPROF, &raw const sa, std::ptr::null_mut()), 0, "sigaction");
+        }
+        timer(1000);
+    }
+
+    /// Stop the timer and write the samples to `out`: a header, then `ADDRESS COUNT` per line, with
+    /// the address as in the executable file (the load base taken off a position-independent one).
+    pub fn stop(out: &str) {
+        timer(0);
+        let n = TAKEN.load(Ordering::Relaxed).min(CAP);
+        let exe = std::fs::read("/proc/self/exe").unwrap();
+        let pie = u16::from_le_bytes([exe[16], exe[17]]) == 3; // ET_DYN
+        let path = std::fs::read_link("/proc/self/exe").unwrap();
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        let base = maps
+            .lines()
+            .filter(|_| pie)
+            .find(|l| l.ends_with(path.to_str().unwrap()) && l.split_whitespace().nth(2) == Some("00000000"))
+            .map_or(0, |l| usize::from_str_radix(l.split('-').next().unwrap(), 16).unwrap());
+        let mut counts = std::collections::HashMap::new();
+        for pc in PCS.iter().take(n) {
+            *counts.entry(pc.load(Ordering::Relaxed).wrapping_sub(base)).or_insert(0u64) += 1;
+        }
+        let mut text =
+            format!("# samples {n} (lost {}) pie {pie} base {base:#x}\n", TAKEN.load(Ordering::Relaxed) - n);
+        for (a, c) in counts {
+            writeln!(text, "{a:#x} {c}").unwrap();
+        }
+        std::fs::write(out, text).unwrap();
+    }
+}
+
+#[cfg(not(all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64"))))]
+mod sampler {
+    pub fn start() {
+        panic!("STAGE_PROFILE needs Linux on x86 or x86_64");
+    }
+    pub fn stop(_: &str) {}
+}
+
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
@@ -127,7 +222,14 @@ fn main() {
         dsf.len()
     );
 
+    let profile = std::env::var("STAGE_PROFILE").ok();
     let row = |name: &str, f: &mut dyn FnMut(&mut Sha256)| {
+        if profile.as_deref().is_some_and(|p| p != name) {
+            return;
+        }
+        if profile.is_some() {
+            sampler::start();
+        }
         let mut per = Vec::new();
         let mut h = Sha256::new();
         for _ in 0..5 {
@@ -136,6 +238,9 @@ fn main() {
                 f(&mut h);
             }
             per.push((cpu() - t) / (group as f64 * audio));
+        }
+        if profile.is_some() {
+            sampler::stop(&std::env::var("STAGE_PROFILE_OUT").unwrap());
         }
         let m = median(per);
         let hex: String = h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect();
