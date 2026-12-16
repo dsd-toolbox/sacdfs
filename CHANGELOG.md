@@ -6,6 +6,14 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **DSD512 in the upsampled view.** `--upsample` takes `dsd512` beside `dsd128` and `dsd256`, so each stereo area can also show as `Stereo [DSD512]` (as a mount option `upsample=dsd512`, in a container `SACDFS_UPSAMPLE=dsd512`). Off unless asked for, stereo only, as for the other rates. DSD1024 is not offered: sacdfs converts while the player reads and the converter's noise shaping caps it at about 2.4 times real time per channel; DSD1024 stays a feature of dsd-upsample, for converting files ahead of time. See [the user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
+
+### Changed
+
+- The converter is dsd-upsample 0.2.0 (output at DSD128 and DSD256 is unchanged).
+
 ## [0.11.0] - 2026-12-15
 
 This release adds the upsampled view on Windows (x86-64) and on Linux aarch64, a Windows setup program that installs WinFsp too, `--areas` to show one area of each disc, and `--sidecars all` to serve a whole library in one mount. It also retries AcoustID lookups when MusicBrainz is busy, speeds up album start on a slow NAS, and fixes stale folder listings on Linux 6.9 to 6.12.

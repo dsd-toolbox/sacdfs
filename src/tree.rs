@@ -665,7 +665,7 @@ pub enum DirKind {
     /// The directory of one area: one file per track.
     Area(Arc<Disc>, usize),
     /// A folder of the upsampled view: the DSF files of area `usize` (a stereo one) at the rate
-    /// `u32` (128 or 256).
+    /// `u32` (128, 256 or 512).
     Up(Arc<Disc>, usize, u32),
 }
 

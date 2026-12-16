@@ -194,7 +194,7 @@ mod tests {
         );
     }
 
-    /// `-o upsample=dsd128+dsd256,upsample_cache_gb=20`: the list value takes `+`, as `format` does.
+    /// `-o upsample=dsd128+dsd256+dsd512,upsample_cache_gb=20`: the list value takes `+`, as `format` does.
     #[test]
     fn the_upsampled_view_as_mount_options() {
         let got = run(&[
@@ -202,7 +202,7 @@ mod tests {
             "/s",
             "/m",
             "-o",
-            "upsample=dsd128+dsd256,upsample_cache_gb=20,upsample_wait=60",
+            "upsample=dsd128+dsd256+dsd512,upsample_cache_gb=20,upsample_wait=60",
         ])
         .unwrap();
         assert_eq!(
@@ -212,7 +212,7 @@ mod tests {
                 "/s",
                 "/m",
                 "--upsample",
-                "dsd128,dsd256",
+                "dsd128,dsd256,dsd512",
                 "--upsample-cache-gb",
                 "20",
                 "--upsample-wait",

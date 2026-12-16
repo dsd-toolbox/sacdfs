@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Converts a DSD64 DSF file to a DSD128 or DSD256 DSF file as the upsampled view of a mount
+//! Converts a DSD64 DSF file to a DSD128, DSD256 or DSD512 DSF file as the upsampled view of a mount
 //! (`--upsample`) does, for the quality suite (`suites/sacdfs-upsample.toml`).
 //!
 //! ```sh
-//! cargo run --release --example dsf_upsample -- --rate 128|256 IN.dsf OUT.dsf
+//! cargo run --release --example dsf_upsample -- --rate 128|256|512 IN.dsf OUT.dsf
 //! ```
 //!
 //! The conversion is the engine's own file conversion with the view's options
@@ -29,14 +29,15 @@ fn main() {
                 mult = match args.next().unwrap().as_str() {
                     "128" => Some(128),
                     "256" => Some(256),
-                    r => panic!("rate {r}: use 128 or 256"),
+                    "512" => Some(512),
+                    r => panic!("rate {r}: use 128, 256 or 512"),
                 };
             }
             _ if a.starts_with("--") => panic!("unknown option {a}"),
             _ => files.push(std::path::PathBuf::from(a)),
         }
     }
-    let usage = "usage: dsf_upsample --rate 128|256 IN.dsf OUT.dsf";
+    let usage = "usage: dsf_upsample --rate 128|256|512 IN.dsf OUT.dsf";
     assert!(files.len() == 2, "{usage}");
     let opts = sacdfs::upsample::options(mult.expect(usage));
     let report = dsd_upsample::convert_file(&files[0], &files[1], &opts).expect("the conversion failed");

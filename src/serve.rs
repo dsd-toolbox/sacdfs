@@ -127,8 +127,10 @@ pub struct Options {
     /// that is not an image (the whole library, read-only).
     #[arg(long, default_value = "default", value_name = "LIST", value_parser = Sidecars::parse)]
     pub sidecars: Sidecars,
-    /// Also show each stereo area as DSD128 and/or DSD256 files (`Stereo [DSD128]`, `Stereo
-    /// [DSD256]` beside `Stereo`): `dsd128`, `dsd256` or both, comma-separated. Off by default; a
+    /// Also show each stereo area as DSD128, DSD256 and/or DSD512 files (`Stereo [DSD128]`,
+    /// `Stereo [DSD256]`, `Stereo [DSD512]` beside `Stereo`): `dsd128`, `dsd256`, `dsd512` or
+    /// several, comma-separated. DSD1024 is not offered (the converter would not keep up with a
+    /// player; the dsd-upsample tool makes such files ahead of time). Off by default; a
     /// scan or a listing never makes one: a file is made, into the cache folder, when its audio is
     /// first read. The files are 6 dB quieter than the disc, as the converter makes them.
     #[arg(long, value_name = "LIST", value_delimiter = ',', value_parser = parse_upsample_rate)]
@@ -158,12 +160,13 @@ pub struct Options {
     pub upsample_renders: usize,
 }
 
-/// One rate of `--upsample`: `dsd128` or `dsd256`, in any case.
+/// One rate of `--upsample`: `dsd128`, `dsd256` or `dsd512`, in any case.
 pub fn parse_upsample_rate(s: &str) -> Result<u32, String> {
     match s.to_ascii_lowercase().as_str() {
         "dsd128" => Ok(128),
         "dsd256" => Ok(256),
-        _ => Err("use dsd128, dsd256 or both separated by a comma".to_owned()),
+        "dsd512" => Ok(512),
+        _ => Err("use dsd128, dsd256, dsd512 or several separated by a comma".to_owned()),
     }
 }
 
@@ -787,6 +790,8 @@ mod option_tests {
         assert!(o(&[]).upsample.is_empty());
         assert_eq!(o(&["--upsample", "dsd128"]).upsample, [128]);
         assert_eq!(o(&["--upsample=DSD256,dsd128"]).upsample, [256, 128]);
+        assert_eq!(o(&["--upsample", "dsd512"]).upsample, [512]);
+        assert!(parse(&["--upsample", "dsd1024"]).is_err(), "DSD1024 is not offered");
         let d = o(&["--upsample", "dsd128"]);
         assert_eq!(
             (d.upsample_cache_gb, d.upsample_keep_free_gb, d.upsample_wait, d.upsample_renders),

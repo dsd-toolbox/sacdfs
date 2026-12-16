@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The upsampled view (DSD128 and DSD256 DSF files made from a track's DSD64): the part that
+//! The upsampled view (DSD128, DSD256 and DSD512 DSF files made from a track's DSD64): the part that
 //! needs the engine, `dsd-upsample` (see docs/design.md for the scope of this version).
 //!
 //! The source of a render is the plain DSD64 DSF that sacdfs serves for the track: the
@@ -39,12 +39,12 @@ const BLOCK: u64 = 4096;
 const DSD64: u32 = 2_822_400;
 
 /// The rates the view offers: the engine's multipliers of 44.1 kHz.
-pub const MULTS: [u32; 2] = [128, 256];
+pub const MULTS: [u32; 3] = [128, 256, 512];
 
 /// The view of one track at one rate: everything known without rendering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// 128 or 256.
+    /// 128, 256 or 512.
     pub mult: u32,
     /// Channels of the track (the first version offers 2).
     pub channels: u16,
@@ -274,7 +274,7 @@ pub fn key(plain: &TrackFile, plan: &Plan) -> String {
 /// What the options ask of the view, checked: see [`Config::check`].
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// The rates (128 and/or 256), each once, in the order given.
+    /// The rates (128, 256 and/or 512), each once, in the order given.
     pub mults: Vec<u32>,
     /// The cache folder, absolute and checked.
     pub cache_dir: std::path::PathBuf,

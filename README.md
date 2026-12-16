@@ -25,8 +25,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 - **DSF and WAV, side by side.** DSF tracks whose audio is byte-identical to the reference
   extractors, and the same tracks as gapless 24-bit WAV for players that cannot play DSD, with
   the disc's speaker layout for 5.0 and 5.1 ([what the mount shows](docs/layout.md)).
-- **DSD128 and DSD256 when you ask.** `--upsample` also shows each stereo disc at those rates
-  ([user guide](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
+- **DSD128, DSD256 and DSD512 when you ask.** `--upsample` also shows each stereo disc at those rates
+  ([user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
 - **One area of each disc.** `--areas stereo` (or `multichannel`) shows each disc once in
   players that scan both folders ([`--areas`](docs/user-guide.md#one-area-of-each-disc---areas)).
 - **The whole library in one mount.** `--sidecars all` also shows the folders and files that
@@ -117,7 +117,7 @@ All documents are listed in [docs/README.md](docs/README.md). The main ones:
 - [Tags](docs/tags.md): your own tags, [MusicBrainz lookup](docs/tags.md#looking-tags-up-sacdfs-tags-fetch)
   and [lookup by audio fingerprint](docs/tags.md#by-audio-fingerprint---acoustid)
 - [Before you delete extracts](docs/verify.md): `sacdfs verify` checks them against the images
-- [Listening in DSD128 and DSD256](docs/user-guide.md#listening-in-dsd128-and-dsd256---upsample):
+- [Listening in DSD128, DSD256 and DSD512](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample):
   `--upsample` also shows each stereo disc at those rates; off unless you ask for it
 - [Clients](docs/clients.md): players and music servers, with the settings for each
 - [Options](docs/options.md) · [what the mount shows](docs/layout.md) · [limits](docs/limits.md)

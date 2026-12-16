@@ -259,14 +259,14 @@ mod tests {
             "s",
             "X:",
             "--upsample",
-            "dsd128,DSD256",
+            "dsd128,DSD256,dsd512",
             "--upsample-cache",
             "C:\\cache\\up",
             "--upsample-renders",
             "3",
         ])
         .unwrap();
-        assert_eq!(a.options.upsample, [128, 256]);
+        assert_eq!(a.options.upsample, [128, 256, 512]);
         assert_eq!(a.options.upsample_cache, Some(PathBuf::from("C:\\cache\\up")));
         assert_eq!(a.options.upsample_renders, 3);
         assert!(parse(&["s", "X:", "--upsample", "dsd64"]).is_err());

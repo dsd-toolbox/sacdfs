@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The upsampled view's render against the engine's own file conversion (what its command line
-//! runs), on every track of every accepted corpus image: for DSD128 and DSD256 the bytes sacdfs
+//! runs), on every track of every accepted corpus image: for DSD128, DSD256 and DSD512 the bytes sacdfs
 //! renders must equal `dsd_upsample::convert_file` of the plain DSD64 DSF that sacdfs serves,
 //! the size, header and tag known up front must equal what the engine wrote, and no modulator
 //! may have reset.
@@ -217,7 +217,7 @@ fn names(tree: &Tree, parent: u64) -> Vec<String> {
 }
 
 /// The view in the tree: off by default (nothing new, no number changes), and on it shows
-/// `Stereo [DSD128]` and `Stereo [DSD256]` beside the plain folders with the plain DSF names,
+/// `Stereo [DSD128]`, `Stereo [DSD256]` and `Stereo [DSD512]` beside the plain folders with the plain DSF names,
 /// exact sizes from listing alone, and the engine's bytes.
 #[test]
 fn the_tree_shows_the_view_only_when_asked_and_serves_the_engines_bytes() {
@@ -238,14 +238,17 @@ fn the_tree_shows_the_view_only_when_asked_and_serves_the_engines_bytes() {
         Arc::new(EngineRenderer { engine: engine.clone() }),
     )
     .unwrap();
-    let setup = Arc::new(Setup { mults: vec![128, 256], cache });
+    let setup = Arc::new(Setup { mults: vec![128, 256, 512], cache });
     let with = Tree::new(SourceDir::scan(&img).unwrap()).with_upsample(Some(setup));
 
     let top = |t: &Tree| t.children(ROOT).unwrap().iter().map(|e| e.ino).next().unwrap();
     let (pi, wi) = (top(&plain), top(&with));
     assert_eq!(pi, wi, "the image's number");
     assert_eq!(names(&plain, pi), ["Stereo", "Multichannel"]);
-    assert_eq!(names(&with, wi), ["Stereo", "Multichannel", "Stereo [DSD128]", "Stereo [DSD256]"]);
+    assert_eq!(
+        names(&with, wi),
+        ["Stereo", "Multichannel", "Stereo [DSD128]", "Stereo [DSD256]", "Stereo [DSD512]"]
+    );
     // Every plain number is the same with the view on.
     for name in ["Stereo", "Multichannel"] {
         let (a, b) = (child(&plain, pi, name), child(&with, wi, name));
@@ -259,7 +262,7 @@ fn the_tree_shows_the_view_only_when_asked_and_serves_the_engines_bytes() {
     let dsf_names: Vec<String> =
         names(&with, child(&with, wi, "Stereo").ino).into_iter().filter(|n| n.ends_with(".dsf")).collect();
     assert!(!dsf_names.is_empty());
-    for mult in [128u32, 256] {
+    for mult in [128u32, 256, 512] {
         let folder = child(&with, wi, &format!("Stereo [DSD{mult}]"));
         assert!(folder.is_dir);
         assert_eq!(names(&with, folder.ino), dsf_names, "DSD{mult}: the plain DSF names, in order");
