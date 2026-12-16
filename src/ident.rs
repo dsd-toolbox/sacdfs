@@ -440,11 +440,12 @@ pub fn area_of(ino: u64) -> Option<u64> {
     }
 }
 
-/// The rate code of the view numbers: 1 for DSD128, 2 for DSD256; 0 for any other.
+/// The rate code of the view numbers: 1 for DSD128, 2 for DSD256, 3 for DSD512; 0 for any other.
 fn up_code(mult: u32) -> u64 {
     match mult {
         128 => 1,
         256 => 2,
+        512 => 3,
         _ => 0,
     }
 }
@@ -604,7 +605,7 @@ mod tests {
             }
         }
         let mut up = HashSet::new();
-        for mult in [128, 256] {
+        for mult in [128, 256, 512] {
             let a = up_area(img, mult);
             assert!(up.insert(a) && !plain.contains(&a) && is_up(a) && key_of(a) == img);
             assert_eq!(area_of(a), Some(a));

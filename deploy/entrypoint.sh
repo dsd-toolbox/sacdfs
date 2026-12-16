@@ -43,7 +43,7 @@ on "${SACDFS_FLATTEN:-0}" && args+=(--flatten)
 on "${SACDFS_MC_ALBUM_SUFFIX:-1}" || args+=(--no-multichannel-album-suffix)
 [ -n "${SACDFS_SIDECARS:-}" ] && args+=(--sidecars "$SACDFS_SIDECARS")
 [ -n "${SACDFS_TAGS:-}" ] && args+=(--tags "$SACDFS_TAGS")
-# The upsampled view (DSD128 and DSD256 files made when their audio is first read): off unless asked.
+# The upsampled view (DSD128, DSD256 and DSD512 files made when their audio is first read): off unless asked.
 # sacdfs checks every value (and the cache folder) and refuses to start, with the reason, if one is bad.
 if [ -n "${SACDFS_UPSAMPLE:-}" ]; then
     args+=(--upsample "$SACDFS_UPSAMPLE")

@@ -378,14 +378,14 @@ Items keep their ids, added dates and other fields, and nothing on the mount cha
 restores the albums but not fields set by hand. This migration was tested on a simulated mount
 only, not a real one.
 
-## Listening in DSD128 and DSD256 (`--upsample`)
+## Listening in DSD128, DSD256 and DSD512 (`--upsample`)
 
-For a DAC or a listener who prefers DSD128 or DSD256 to DSD64, sacdfs can also show each
-disc's stereo area as DSD128 and DSD256 files. It is off unless you ask for it: give
-`--upsample dsd128,dsd256` (as a mount option, `-o upsample=dsd128+dsd256`), or in a container
-set `SACDFS_UPSAMPLE=dsd128,dsd256`.
+For a DAC or a listener who prefers DSD128, DSD256 or DSD512 to DSD64, sacdfs can also show each
+disc's stereo area as DSD128, DSD256 and DSD512 files. It is off unless you ask for it: give
+`--upsample dsd128,dsd256,dsd512` (as a mount option, `-o upsample=dsd128+dsd256+dsd512`), or in a
+container set `SACDFS_UPSAMPLE=dsd128,dsd256,dsd512`. Name only the rates you play.
 
-Each disc then has `Stereo [DSD128]` and `Stereo [DSD256]` beside `Stereo`, with the same file
+Each disc then has `Stereo [DSD128]`, `Stereo [DSD256]` and `Stereo [DSD512]` beside `Stereo`, with the same file
 names ([layout](layout.md#the-upsampled-view---upsample)). The files are made from the disc's
 DSD64 by the [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) converter, and hold
 the same bytes as its command line makes from the DSD64 DSF file that sacdfs shows.
@@ -410,7 +410,19 @@ the player then plays while the rest is made.
 
 **Speed depends on your CPU.** A conversion keeps a core busy; `--upsample-renders` sets how
 many run at once (default 1). Play one album before you rely on it, and watch the log for
-waits.
+waits. DSD512 needs the most: the converter's own measurements (a Ryzen 9 5950X) are about 5.3
+times real time for stereo DSD512 with all threads and 2.1 times on one thread, so a CPU much
+slower than that one may not keep up with a player, and the same start-burst and slow-CPU rules
+as for the other rates apply ([performance](performance.md#the-upsampled-view)). A DSD512 file is
+eight times the size of its DSD64 file, so the cache (`--upsample-cache-gb`, 10 GiB by default)
+holds fewer of them.
+
+**DSD1024 is not offered.** sacdfs converts while the player reads, and the converter's noise
+shaping has to run sample by sample within each channel, which caps it at about 2.4 times real
+time per channel on that CPU. DSD1024 stereo measured 2.7 times real time with all threads, too
+little margin for a NAS CPU. DSD1024 stays a feature of
+[dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs), whose command line converts files
+ahead of time.
 
 **Measured memory and speed.** On Windows 11 (an 8-thread virtual machine, `sacdfs-win.exe`
 with `--upsample dsd128`), reading the corpus's three largest DSD128 files whole (0.2 to 0.4 MiB

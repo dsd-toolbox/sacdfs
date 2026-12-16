@@ -37,6 +37,12 @@ These are the targets sacdfs is measured against ([#6](https://github.com/dsd-to
 | Memory | bounded by `--cache-mb` | met |
 | Four players and a tagger walking the library | no read over 50 ms | met locally (worst 36 ms); over NFS from hard disks met while playing, not while starting |
 
+## The upsampled view
+
+`--upsample` converts while a player reads, so the CPU has to keep ahead of playback. The converter's noise shaping runs sample by sample within each channel, and on a Ryzen 9 5950X that holds one channel to about 2.4 times real time. Measured by the converter (dsd-upsample, 13 Dec 2026), stereo: DSD512 about 5.3 times real time with all threads and 2.1 times on one thread; DSD1024 2.7 times with all threads. That is why sacdfs offers DSD128, DSD256 and DSD512 and not DSD1024, which the dsd-upsample command line makes ahead of time.
+
+On a CPU slower than that one, DSD512 is the rate that fails first: a track then stutters or a read waits (`--upsample-wait`) until the log reports it. The slow-CPU rules of [Starting playback on a slow CPU](deployment.md#starting-playback-on-a-slow-cpu) apply, and a CPU that cannot hold DSD256 will not hold DSD512. Figures of sacdfs's own mount at DSD512, on a fast CPU and on a core held to a fraction of it, are not in the record yet.
+
 ## Settings that matter
 
 - **`--cache-mb`** (default 32, 16 under a memory limit below 256 MiB). 32 MiB is the smallest size within 5 % of 256 MiB on every workload; below it WAV straight reads slow down several times. A larger cache (64 or 128) helps a slow CPU decode ahead a full 8 s of a 6-channel track.

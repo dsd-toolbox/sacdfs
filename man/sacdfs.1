@@ -91,7 +91,7 @@ Collapse each chain of folders below the top level that holds a single image int
 Files passed through from SOURCE, byte for byte, next to the images\*(Aq folders: a comma\-separated list of extensions and folder names ending in / (whose whole content passes). `default` is jpg,jpeg,png,webp,m3u,m3u8,Artwork/,Scans/; `\-item` removes an item (default,\-webp), `none` passes nothing, `all` passes every folder and every file that is not an image (the whole library, read\-only)
 .TP
 \fB\-\-upsample\fR \fI<LIST>\fR
-Also show each stereo area as DSD128 and/or DSD256 files (`Stereo [DSD128]`, `Stereo [DSD256]` beside `Stereo`): `dsd128`, `dsd256` or both, comma\-separated. Off by default; a scan or a listing never makes one: a file is made, into the cache folder, when its audio is first read. The files are 6 dB quieter than the disc, as the converter makes them
+Also show each stereo area as DSD128, DSD256 and/or DSD512 files (`Stereo [DSD128]`, `Stereo [DSD256]`, `Stereo [DSD512]` beside `Stereo`): `dsd128`, `dsd256`, `dsd512` or several, comma\-separated. DSD1024 is not offered (the converter would not keep up with a player; the dsd\-upsample tool makes such files ahead of time). Off by default; a scan or a listing never makes one: a file is made, into the cache folder, when its audio is first read. The files are 6 dB quieter than the disc, as the converter makes them
 .TP
 \fB\-\-upsample\-cache\fR \fI<DIR>\fR
 Folder of the upsampled files (made, with mode 0700, if missing; owned by the user sacdfs runs as; not inside the mount point, and not inside SOURCE or above it) (default: `upsample` in the seek index cache\*(Aqs folder)

@@ -230,7 +230,7 @@ on a share. The drive works again once the NAS is back.
 
 sacdfs-win takes the options of the Linux mount that mean the same on Windows, with the same
 defaults: `--format`, `--pauses`, `--pcm-rate`, `--flatten`, `--sidecars`, `--tags`,
-`--musicbrainz`, `--index-cache` and the others in [options](../options.md), including `--upsample`: the upsampled view (DSD128 and DSD256 folders) is there on Windows x86-64, with the cache folder made with an access list for its owner only (`--upsample-cache`). The release's automated check on GitHub's Windows machine lists the view, reads one file whole and compares it with the converter's own bytes; it has not been walked by hand. It is also on Linux x86-64 and aarch64 and on macOS ([user guide](../user-guide.md#listening-in-dsd128-and-dsd256---upsample)).
+`--musicbrainz`, `--index-cache` and the others in [options](../options.md), including `--upsample`: the upsampled view (DSD128, DSD256 and DSD512 folders) is there on Windows x86-64, with the cache folder made with an access list for its owner only (`--upsample-cache`). The release's automated check on GitHub's Windows machine lists the view, reads one file whole and compares it with the converter's own bytes; it has not been walked by hand. It is also on Linux x86-64 and aarch64 and on macOS ([user guide](../user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
 `sacdfs-win --help` lists these. The tuning options (`--threads`, `--cache-mb`, `--pcm-cutoff`,
 `--pcm-filter`, `--pcm-gain` and the rest under [Tuning](../options.md#tuning)) work too, but
 `--help` leaves them out. Windows only:
