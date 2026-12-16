@@ -1,4 +1,4 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › Research
+[sacdfs](../../README.md) › [Documentation](../README.md) › 6-channel DST on 32-bit Atom NAS CPUs
 
 # 6-channel DST on 32-bit Atom NAS CPUs
 
@@ -167,3 +167,5 @@ toolchain, and `examples/stage_32bit.rs` built for i686 runs on the NAS itself.
 - [Performance](../performance.md)
 - [32-bit x86 install notes](../install/binary.md#32-bit-x86)
 - [Starting playback on a slow CPU](../notes/slow-cpu-playback.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
