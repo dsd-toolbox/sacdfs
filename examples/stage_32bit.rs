@@ -14,6 +14,7 @@
 //!   multichannel area: DST decoding plus sacdfs's DSF layout;
 //! - `pcm-fast`, `pcm-precise`: the same DSD, frame by frame as the filesystem calls it, through
 //!   the converter at the default rate (176.4 kHz), 40 kHz cutoff;
+//! - `scan`: the fresh tree and engine of a `dst+dsf` pass without the reads (subtract it);
 //! - `copy`: one pass over the decoded DSF bytes (memory bandwidth, the floor of any stage).
 //!
 //! Prints a SHA-256 of each stage's output so that builds can be checked to be byte-identical.
@@ -143,6 +144,13 @@ fn main() {
             1.0 / m
         );
     };
+    // The fresh tree and engine of each `dst+dsf` pass alone (scan, listing, no read): subtract it.
+    row("scan", &mut |h| {
+        let tree = Tree::with_options(SourceDir::scan(image).unwrap(), Tuning::default(), Output::dsf_only());
+        let n = tree.all_files().len();
+        drop(Engine::new(1, 0).unwrap());
+        h.update(n.to_le_bytes());
+    });
     row("dst+dsf", &mut |h| {
         for f in read_area(image) {
             h.update(&f);
