@@ -141,7 +141,7 @@ checks off in the release profile.
 (`scripts/stage_32bit.sh 40 x64,x64-cgu,i686,i686-cgu 4`, four rounds, one CI runner, one pinned CPU;
 lowest of the four rounds per stage, CPU s per audio s):
 
-| Build | dst+dsf | pcm-fast | pcm-precise |
+| Build | DST+DSF | pcm-fast | pcm-precise |
 |---|---|---|---|
 | x86_64 | 0.0876 | 0.0198 | 0.0352 |
 | x86_64, dsd2pcm one unit | 0.0897 | 0.0230 | 0.0424 |
