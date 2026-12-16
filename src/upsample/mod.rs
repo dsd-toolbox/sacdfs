@@ -562,7 +562,7 @@ mod tests {
             x[at..at + 4].copy_from_slice(&v.to_le_bytes());
             assert!(Plan::from_header(&x, vec![], 128).is_err(), "{at} = {v}");
         }
-        assert!(Plan::from_header(&h, vec![], 64).is_err() && Plan::from_header(&h, vec![], 512).is_err());
+        assert!(Plan::from_header(&h, vec![], 64).is_err() && Plan::from_header(&h, vec![], 1024).is_err());
     }
 
     #[test]

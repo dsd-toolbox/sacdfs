@@ -799,7 +799,7 @@ mod option_tests {
         );
         for bad in [
             &["--upsample", "dsd64"][..],
-            &["--upsample", "dsd512"],
+            &["--upsample", "dsd1024"],
             &["--upsample", ""],
             &["--upsample", "dsd128,"],
             &["--upsample", "128"],
