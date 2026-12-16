@@ -9,7 +9,7 @@
 # (a busy SMT sibling, the clock) shows as a spread across rounds, not as a difference between builds.
 set -euo pipefail
 passes=${1:-40}
-only=${2:-x64,i686,i686-atom,i686-noovf}
+only=${2:-x64,i686,i686-atom,i686-noovf}   # also x64-cgu, i686-cgu: dsd2pcm in one codegen unit (#622)
 rounds=${3:-1}
 i686="i686-unknown-linux-musl"
 image="tests/corpus/images/dst-features-2ch-6ch.iso"
@@ -18,15 +18,19 @@ rustup target add "$i686" >/dev/null 2>&1 || rustup target add "$i686"
 static="-C target-feature=+crt-static"
 want() { case ",$only," in *",$1,"*) return 0 ;; esac; return 1; }
 bins=()
+cfg=""   # extra cargo arguments for the next build() calls (#622: --config for one package)
+cgu1="--config profile.release.package.dsd2pcm.codegen-units=1"
 build() { # NAME TARGET RUSTFLAGS [extra env]
     local name=$1 target=$2 flags=$3 bin
     shift 3
     want "$name" || return 0
     if [ "$target" = host ]; then
-        env "$@" RUSTFLAGS="$flags" cargo build --release --locked -q --example stage_32bit --target-dir "target/s-$name"
+        # shellcheck disable=SC2086 # $cfg is deliberately split into words
+        env "$@" RUSTFLAGS="$flags" cargo build --release --locked -q $cfg --example stage_32bit --target-dir "target/s-$name"
         bin="target/s-$name/release/examples/stage_32bit"
     else
-        env "$@" RUSTFLAGS="$flags" cargo-zigbuild build --release --locked -q --example stage_32bit --target "$target" \
+        # shellcheck disable=SC2086
+        env "$@" RUSTFLAGS="$flags" cargo-zigbuild build --release --locked -q $cfg --example stage_32bit --target "$target" \
             --target-dir "target/s-$name"
         bin="target/s-$name/$target/release/examples/stage_32bit"
     fi
@@ -36,6 +40,9 @@ build x64 host ""
 build i686 "$i686" "-C target-cpu=pentium4 $static"
 build i686-atom "$i686" "-C target-cpu=atom $static"
 build i686-noovf "$i686" "-C target-cpu=pentium4 $static" CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=false
+cfg="$cgu1"
+build x64-cgu host ""
+build i686-cgu "$i686" "-C target-cpu=pentium4 $static"
 for r in $(seq 1 "$rounds"); do
     for b in "${bins[@]}"; do
         echo "== round $r: ${b%%=*}"
