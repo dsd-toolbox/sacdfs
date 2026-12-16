@@ -9,7 +9,7 @@
 # (a busy SMT sibling, the clock) shows as a spread across rounds, not as a difference between builds.
 set -euo pipefail
 passes=${1:-40}
-only=${2:-x64,i686,i686-atom,i686-noovf}   # also x64-cgu, i686-cgu: dsd2pcm in one codegen unit (#622)
+only=${2:-x64,i686,i686-atom,i686-noovf}   # also x64-cgu, i686-cgu: dsd2pcm in one codegen unit; i686-pgo: profile-guided (#622)
 rounds=${3:-1}
 i686="i686-unknown-linux-musl"
 image="tests/corpus/images/dst-features-2ch-6ch.iso"
@@ -43,6 +43,25 @@ build i686-noovf "$i686" "-C target-cpu=pentium4 $static" CARGO_PROFILE_RELEASE_
 cfg="$cgu1"
 build x64-cgu host ""
 build i686-cgu "$i686" "-C target-cpu=pentium4 $static"
+if want i686-pgo; then
+    # PGO (#622): instrumented i686 build, trained on the 6-channel image (DST decode, DSF layout, fast and
+    # precise converter), merged with llvm-profdata from the toolchain's llvm-tools, then rebuilt with the profile.
+    rustup component add llvm-tools >/dev/null 2>&1 || rustup component add llvm-tools-preview
+    prof=$(find "$(rustc --print sysroot)" -name llvm-profdata -type f | head -n1)
+    [ -n "$prof" ] || { echo "no llvm-profdata in the toolchain"; exit 1; }
+    pgo_dir="$PWD/target/pgo-data"
+    rm -rf "$pgo_dir"
+    cfg=""
+    only_save=$only
+    only="i686-pgo-gen"
+    build i686-pgo-gen "$i686" "-C target-cpu=pentium4 $static -C profile-generate=$pgo_dir"
+    unset 'bins[-1]'   # the instrumented build is for training only, not timed
+    "target/s-i686-pgo-gen/$i686/release/examples/stage_32bit" "$image" 4 >/dev/null
+    "$prof" merge -o "$pgo_dir/merged.profdata" "$pgo_dir"
+    only="i686-pgo"
+    build i686-pgo "$i686" "-C target-cpu=pentium4 $static -C profile-use=$pgo_dir/merged.profdata"
+    only=$only_save
+fi
 for r in $(seq 1 "$rounds"); do
     for b in "${bins[@]}"; do
         echo "== round $r: ${b%%=*}"
