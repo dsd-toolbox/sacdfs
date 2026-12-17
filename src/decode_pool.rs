@@ -200,17 +200,25 @@ impl<'scope> Scope<'scope, '_> {
     {
         self.pending.add();
         let pending = self.pending.clone();
-        let job: Box<dyn FnOnce() + Send + 'scope> = Box::new(move || {
-            // `f` and what it borrows are gone before the scope is told it ran.
+        // SAFETY: only the lifetime changes. `DecodePool::scope` does not return, nor unwind,
+        // before `Pending::wait` has seen this job finish, and the job has consumed `f` (with
+        // everything it borrows for `'scope`) by then. The pool outlives the scope (it is borrowed
+        // by it), so a queued job is never dropped unrun: threads leave only once the queue is
+        // empty and closed.
+        // `f` is boxed on its own, so that the job closure that runs on the pool holds nothing
+        // borrowed: were `f` a field of it, the references in `f` would stay protected for the
+        // whole call of the job (Miri: Stacked Borrows), up to after `finish` has let the scope
+        // return and its borrowed data go (#655). The box is consumed, and with it what `f`
+        // borrows, before `finish`.
+        let f: Box<dyn FnOnce() + Send + 'static> = unsafe {
+            std::mem::transmute::<Box<dyn FnOnce() + Send + 'scope>, Box<dyn FnOnce() + Send + 'static>>(
+                Box::new(f),
+            )
+        };
+        let job: Job = Box::new(move || {
             let panic = catch_unwind(AssertUnwindSafe(f)).err();
             pending.finish(panic);
         });
-        // SAFETY: only the lifetime changes. `DecodePool::scope` does not return, nor unwind,
-        // before `Pending::wait` has seen this job finish, and the job has consumed `f` (with
-        // everything it borrows for `'scope`) by then; what it still holds, `pending`, is
-        // `'static`. The pool outlives the scope (it is borrowed by it), so a queued job is
-        // never dropped unrun: threads leave only once the queue is empty and closed.
-        let job: Job = unsafe { std::mem::transmute::<Box<dyn FnOnce() + Send + 'scope>, Job>(job) };
         lock(&self.shared.queue).jobs.push_back(job);
         self.shared.ready.notify_one();
     }
