@@ -403,7 +403,7 @@ jobs:
     name: performance against the previous release (quiet host only)
     runs-on: lab-perf-fuse
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' perf ') }}
-    timeout-minutes: 300
+    timeout-minutes: 270
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     steps:
       - uses: actions/checkout@v4
@@ -422,15 +422,28 @@ jobs:
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
           { echo "previous $prev $(git rev-parse "$prev^{commit}")"; echo "candidate $(git rev-parse HEAD)"; sha256sum "$HOME/prev/target/release/sacdfs" target/release/sacdfs; uname -r; grep -m1 'model name' /proc/cpuinfo; } | tee ../gate-out/builds.txt
-      - name: Wait until the host has drained its other runners (up to 4 h)
+      - name: Wait until the host has drained its other runners (bounded, 90 min)
         shell: bash
         working-directory: ${{ github.workspace }}
+        env:
+          DRAIN_STATE: /perf-drain/state
+          DRAIN_BOUND: "5400"
+          DRAIN_POLL: "30"
         run: |
-          if [ -f /perf-drain/perf-drain.sh ]; then
-            PERF_DRAIN_STATE=/perf-drain/state bash /perf-drain/perf-drain.sh wait || echo "::warning::host not fully drained, the measurement decides"
-          else
-            echo "no drain on this host"
-          fi
+          # Read-only poll of the drain state file; no script from the workspace or the mount is run.
+          if [ ! -r "$DRAIN_STATE" ]; then echo "no drain state on this host ($DRAIN_STATE)"; exit 0; fi
+          t0=$SECONDS
+          while :; do
+            st=$(grep -m1 -E '^state=' "$DRAIN_STATE" 2>/dev/null || true)
+            echo "$(( SECONDS - t0 ))s: ${st:-state=(unreadable)}"
+            case "$st" in
+              state=drained|state=cap-reached) echo "drain wait ended: $st"; exit 0 ;;
+            esac
+            if [ $(( SECONDS - t0 )) -ge "$DRAIN_BOUND" ]; then
+              echo "::warning::drain wait bound of ${DRAIN_BOUND}s reached at ${st:-state=(unreadable)}; the measurement decides"; exit 0
+            fi
+            sleep "$DRAIN_POLL"
+          done
       - name: Reads, 11 alternating rounds, medians, host load recorded; waits for a quiet host and measures again when it turned busy; INVALID when no attempt was quiet
         run: python3 -I ../gate/.forgejo/gate/perf.py "$HOME/prev/target/release/sacdfs" target/release/sacdfs ../gate-out/perf.json 2>&1 | tee ../gate-out/perf.log
       - uses: actions/upload-artifact@v3
