@@ -174,7 +174,13 @@ echo "reference: $(wc -l <"$work/ref.sha") files"
 # to WAV differently (0.9.0's dsd2pcm 0.2 changed it on purpose; #635). Its reference, next to
 # the other as ref-image.sha, is read with the release of the image's version.
 img_version=$(sed -n 's|^ *image: ghcr.io/[^/]*/sacdfs:\([0-9][^@ ]*\).*|\1|p' "$here/nas-compose.yaml")
-if [ -n "$img_version" ] && [ "$img_version" != "$version" ]; then
+# A version bump names the new image before its release is published (the release follows the
+# merge): then there is no release to take a reference from, and the step is skipped, loudly.
+refurl=https://github.com/dsd-toolbox/sacdfs/releases/download/v$img_version
+if [ -n "$img_version" ] && [ "$img_version" != "$version" ] &&
+    ! curl -fsSLI -o /dev/null "$refurl/sacdfs-$img_version-$arch-linux.tar.gz" 2>/dev/null; then
+    echo "reference of the image ($img_version): release not published yet, skipped"
+elif [ -n "$img_version" ] && [ "$img_version" != "$version" ]; then
     refpkg=sacdfs-$img_version-$arch-linux
     mkdir -p "$work/refpub"
     curl -fsSL -o "$work/refpub/$refpkg.tar.gz" "https://github.com/dsd-toolbox/sacdfs/releases/download/v$img_version/$refpkg.tar.gz"
