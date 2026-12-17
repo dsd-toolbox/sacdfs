@@ -14,7 +14,17 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Changed
 
-- The converter is dsd-upsample 0.2.0 (output at DSD128 and DSD256 is unchanged).
+- The converter is dsd-upsample 0.2.0 (output at DSD128 and DSD256 is unchanged). <!-- release-note: skip -- an internal version of the converter; the user-visible change is the DSD512 entry above -->
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
 
 ## [0.11.0] - 2026-12-15
 
