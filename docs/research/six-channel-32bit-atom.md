@@ -131,8 +131,9 @@ differently), the same CPU would read 6-channel WAV at about 1.8 times real time
    convert each sum from a 64-bit integer to a double, which 32-bit x86 with SSE2 has no
    instruction for, while the value always fits 32 bits; the SSE2 lane kernels' independent sums
    against the 8 vector registers of 32-bit x86. At most 18 to 30 % of a WAV read's CPU.
-3. **Build settings of the i686 archive (sacdfs).** Not measured yet: dsd2pcm in one codegen
-   unit (as scarletbook already is, #270) and profile-guided optimisation of the i686 build. Fat
+3. **Build settings of the i686 archive (sacdfs).** Measured, neither adopted (#622):
+   dsd2pcm in one codegen unit (as scarletbook already is, #270) and profile-guided optimisation of
+   the i686 build, which the toolchain cannot build for that target. Fat
    LTO was measured before and is slower (#270). Each is kept only with a measured gain and
    byte-identical output.
 
@@ -154,8 +155,17 @@ lowest of the four rounds per stage, CPU s per audio s):
 
 All outputs are byte-identical (same hashes). One unit is no faster on a converter stage (it is 15 to
 28 % slower on i686 and 16 to 20 % on x86_64, with noisy rounds) and gains 1.5 % on DST decoding, under the
-3 % bar. It is not adopted. Profile-guided optimisation was not measured: it needs a profile-instrumented
-i686 musl build, a training run and `llvm-profdata` on the runner, which the image does not have.
+3 % bar. It is not adopted.
+
+## Profile-guided optimisation (#622)
+
+`scripts/stage_32bit.sh 40 x64,i686,i686-pgo 4` builds an instrumented i686 musl binary
+(`-C profile-generate`), trains it on the 6-channel image, merges the profile with `llvm-profdata` and
+rebuilds with `-C profile-use`. On a CI runner the first step fails: `can't find crate for
+profiler_builtins`, because the toolchain's standard library for `i686-unknown-linux-musl` ships no
+profiler runtime. No PGO gain could be measured, and a release build that depends on a profile
+cannot be made reproducible from the pinned toolchain. PGO is left out of the i686 archive. It can be
+tried again if a toolchain ships the profiler runtime for that target.
 
 ## Function-level profile
 
