@@ -178,7 +178,11 @@ img_version=$(sed -n 's|^ *image: ghcr.io/[^/]*/sacdfs:\([0-9][^@ ]*\).*|\1|p' "
 # merge): then there is no release to take a reference from, and the step is skipped, loudly.
 refurl=https://github.com/dsd-toolbox/sacdfs/releases/download/v$img_version
 if [ -n "$img_version" ] && [ "$img_version" != "$version" ] &&
-    ! curl -fsSLI -o /dev/null "$refurl/sacdfs-$img_version-$arch-linux.tar.gz" 2>/dev/null; then
+    ! ( # Assets are uploaded one by one: the release counts as published when all three are there.
+        for ext in tar.gz tar.gz.sha256 tar.gz.intoto.jsonl; do
+            curl -fsSLI -o /dev/null "$refurl/sacdfs-$img_version-$arch-linux.$ext" 2>/dev/null || exit 1
+        done
+    ); then
     echo "reference of the image ($img_version): release not published yet, skipped"
 elif [ -n "$img_version" ] && [ "$img_version" != "$version" ]; then
     refpkg=sacdfs-$img_version-$arch-linux
