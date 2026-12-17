@@ -6,6 +6,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-17
+
 ### Added
 
 - **DSD512 in the upsampled view.** `--upsample` takes `dsd512` beside `dsd128` and `dsd256`, so each stereo area can also show as `Stereo [DSD512]` (as a mount option `upsample=dsd512`, in a container `SACDFS_UPSAMPLE=dsd512`). Off unless asked for, stereo only, as for the other rates. DSD1024 is not offered: sacdfs converts while the player reads and the converter's noise shaping caps it at about 2.4 times real time per channel; DSD1024 stays a feature of dsd-upsample, for converting files ahead of time. See [the user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
@@ -2390,7 +2392,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.2...v0.10.3
