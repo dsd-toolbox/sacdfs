@@ -161,7 +161,7 @@ All outputs are byte-identical (same hashes). One unit is no faster on a convert
 
 `scripts/stage_32bit.sh 40 x64,i686,i686-pgo 4` builds an instrumented i686 musl binary
 (`-C profile-generate`), trains it on the 6-channel image, merges the profile with `llvm-profdata` and
-rebuilds with `-C profile-use`. On the lab runner the first step fails: `can't find crate for
+rebuilds with `-C profile-use`. On a CI runner the first step fails: `can't find crate for
 profiler_builtins`, because the toolchain's standard library for `i686-unknown-linux-musl` ships no
 profiler runtime. No PGO gain could be measured, and a release build that depends on a profile
 cannot be made reproducible from the pinned toolchain. PGO is left out of the i686 archive. It can be
