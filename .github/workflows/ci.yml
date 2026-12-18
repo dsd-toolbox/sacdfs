@@ -245,7 +245,7 @@ jobs:
 
   private-names:
     # Commit identities and tracked files must carry no private details (home.arpa names,
-    # private addresses in identities, and the PRIVATE_NAMES repository variable, a regex kept
+    # private addresses in identities, and the PRIVATE_NAMES repository secret (a variable is printed in the job log), a regex kept
     # outside the repository). See scripts/check-private-names.sh.
     name: no private names
     runs-on: ubuntu-latest
@@ -262,7 +262,7 @@ jobs:
       - name: Scan files and commit identities
         shell: bash
         env:
-          PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
