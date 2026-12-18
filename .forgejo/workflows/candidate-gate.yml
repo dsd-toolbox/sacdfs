@@ -247,7 +247,8 @@ jobs:
     # while the mount serves reads; FAIL on a failed run, peak RSS over 64 MiB, or seek reads slowed while fingerprinting.
     # Not the real service, a real key or real discs. Not in the verdict yet, as `players`: add it to the verdict's needs once
     # it ran green twice. The binary is built with `mock-endpoints`, a feature no release has, so it is its own build.
-    needs: [pin]
+    # It runs after the other FUSE jobs (whatever their result), as `players`, so its slot never delays them.
+    needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity]
     name: AcoustID soak, 1 hour, mock service, whole corpus
     runs-on: lab-fuse
     if: ${{ !cancelled() && needs.pin.result == 'success' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' acoustid-soak ')) }}
