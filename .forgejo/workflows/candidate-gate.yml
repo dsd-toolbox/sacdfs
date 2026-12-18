@@ -246,8 +246,8 @@ jobs:
   # and 7 GiB. Measured on 18 Dec (arm64.yml run 19745): tests 38.5 min, image 13.5 min. Only the aarch64
   # labels are used here. No valgrind, fuzzing or Miri on ARM (x86 covers them), no emulation. Skipped, not
   # queued, while the repository variable LAB_ARM64 is not "1". The verdict does not read these legs (owner rule of 11 Dec:
-  nothing waits for ARM): a queued leg cannot hold it, and a red leg does not make it a failure. They report in
-  their own jobs of this run; a red one goes to the ARM issue path (docs/release.md).
+  # nothing waits for ARM): a queued leg cannot hold it, and a red leg does not make it a failure. They report in
+  # their own jobs of this run; a red one goes to the ARM issue path (docs/release.md).
   arm64-tests:
     needs: [pin]
     name: tests (arm64, full suite, FUSE)
