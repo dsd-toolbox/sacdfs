@@ -12,6 +12,8 @@
 # AMD CPU, one slot, so it waits for the candidate gate's perf job), with the same container and FUSE handling. Example:
 #   forge try REPO REF -- "perf: bash scripts/cpu_ab.sh v0.10.1 5"
 # Check `forge runs REPO candidate-gate.yml` first: the gate's perf job needs this same single-slot runner and waits behind a soak (#473).
+# Container engine (#507): a command that starts with `container:` runs on a `lab-container` runner (podman, for the player traces of
+# .forgejo/gate/player-trace.sh), with the same checkout; up to 60 minutes.
 # Long soak (#189): a command that starts with `soak:` runs on the same quiet performance runner with up to 8 hours, for a soak longer
 # than the candidate gate's 2 hours. It holds that runner for the whole run, so only by hand and when the runner is free. Example:
 #   forge try REPO REF -- "soak: bash scripts/soak_long.sh 6"
@@ -37,8 +39,8 @@ env:
 jobs:
   try:
     name: try
-    runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows-vm' || ((startsWith(inputs.cmd, 'perf:') || startsWith(inputs.cmd, 'soak:')) && 'lab-perf-fuse' || 'lab-fuse')) }}
-    timeout-minutes: ${{ inputs.os == 'macos' && 40 || (startsWith(inputs.cmd, 'windows:') && 40 || (startsWith(inputs.cmd, 'perf:') && 60 || (startsWith(inputs.cmd, 'soak:') && 480 || 20))) }}
+    runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows-vm' || ((startsWith(inputs.cmd, 'perf:') || startsWith(inputs.cmd, 'soak:')) && 'lab-perf-fuse' || (startsWith(inputs.cmd, 'container:') && 'lab-container' || 'lab-fuse'))) }}
+    timeout-minutes: ${{ inputs.os == 'macos' && 40 || (startsWith(inputs.cmd, 'windows:') && 40 || (startsWith(inputs.cmd, 'perf:') && 60 || (startsWith(inputs.cmd, 'soak:') && 480 || (startsWith(inputs.cmd, 'container:') && 60 || 20)))) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,6 +94,7 @@ jobs:
           case $TRY_CMD in
             perf:*) bash -c "${TRY_CMD#perf:}" 2>&1 ;;
             soak:*) bash -c "${TRY_CMD#soak:}" 2>&1 ;;
+            container:*) bash -c "${TRY_CMD#container:}" 2>&1 ;;
             *) $NOCAP bash -c "$TRY_CMD" 2>&1 ;;
           esac
       - name: Run the command on Windows (PowerShell)
