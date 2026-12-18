@@ -10,6 +10,7 @@ mod common;
 
 use std::fs::OpenOptions;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use common::ask;
 use sacdfs::disc::Tuning;
@@ -57,6 +58,10 @@ fn files(v: &Volume, dir: u64, out: &mut Vec<(u64, String, Attr)>) {
 fn a_failed_read_logs_its_image_inode_offset_and_cause_once() {
     log::set_logger(&CAPTURE).unwrap();
     log::set_max_level(log::LevelFilter::Warn);
+    // The cut is meant to show as a failed read (`EIO`), not as a replaced image (`ESTALE`): a
+    // revalidation of the open image between the cut and the read (likelier the slower the run,
+    // as under valgrind) would find its length changed and answer `ESTALE`. Not within the test.
+    sacdfs::handles::global().set_revalidate_every(Duration::from_secs(3600));
 
     let dir = tempfile::tempdir().unwrap();
     let image = dir.path().join("cut-short.iso");
