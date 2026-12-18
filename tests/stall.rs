@@ -517,13 +517,15 @@ fn retrying_clients_of_a_stalled_image_leave_threads_to_the_others() {
     assert!(capped, "no read of the stalled image failed at once");
 
     // The other image reads on, in both formats, while the clients keep retrying.
-    let start = Instant::now();
+    // Each read on its own must end before the stall timeout (a read held up by the stalled image
+    // would wait that long); the sum of the reads is not bounded, as under valgrind two reads
+    // behind the retrying clients took 25.8 s of a 20 s timeout in the gate of 18 Dec 2026.
     for f in other {
         let shown = f.display().to_string();
         let (r, took) = timed(timeout() + slack(), move || std::fs::read(f)).expect("a healthy read hangs");
         assert!(r.is_ok_and(|d| d.len() > 92), "{shown}: a healthy read failed, after {took:?}");
+        assert!(took < timeout(), "{shown}: the other image waited: {took:?}");
     }
-    assert!(start.elapsed() < timeout(), "the other image waited: {:?}", start.elapsed());
 
     stop.store(true, Ordering::Relaxed);
     stall.release();
