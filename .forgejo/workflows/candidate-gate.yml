@@ -241,6 +241,36 @@ jobs:
         if: always()
         with: {name: soak, path: gate-out, if-no-files-found: warn}
 
+  acoustid-soak:
+    # #296 / public issue 296: the AcoustID fingerprinting soak against the loopback mock (scripts/mock-lookup.py), the step 1
+    # soak for the pipeline: `tags fetch --acoustid` over every corpus image, again and again,
+    # while the mount serves reads; FAIL on a failed run, peak RSS over 64 MiB, or seek reads slowed while fingerprinting.
+    # Not the real service, a real key or real discs. Not in the verdict yet, as `players`: add it to the verdict's needs once
+    # it ran green twice. The binary is built with `mock-endpoints`, a feature no release has, so it is its own build.
+    needs: [pin]
+    name: AcoustID soak, 1 hour, mock service, whole corpus
+    runs-on: lab-fuse
+    if: ${{ !cancelled() && needs.pin.result == 'success' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' acoustid-soak ')) }}
+    timeout-minutes: 150
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: gate, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - run: cargo build --locked --release --features mock-endpoints --bins --example stallfs
+      - name: Soak with fingerprinting every 5 s (scripts/soak.py --acoustid-every, docs/development.md)
+        run: |
+          mkdir -p ../gate-out
+          python3 -I scripts/soak.py --sacdfs target/release/sacdfs --images tests/corpus/images --work "$HOME/aid-soak-work" \
+            --sample-paths --hours 1 --interval 30 --warmup 600 --acoustid-every 5 --out ../gate-out/acoustid-soak.tsv 2>&1 | tee ../gate-out/acoustid-soak.log
+      - name: Soak logs
+        if: always()
+        run: mkdir -p ../gate-out/soak-logs; cp "$HOME"/aid-soak-work/*.stderr "$HOME"/aid-soak-work/*.log ../gate-out/soak-logs/ 2>/dev/null || true; nproc; cat /proc/loadavg
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: acoustid-soak, path: gate-out, if-no-files-found: warn}
+
   fuzz:
     needs: [pin]
     name: fuzz, every target 20 minutes, four at a time

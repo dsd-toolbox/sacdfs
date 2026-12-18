@@ -424,6 +424,8 @@ if a fingerprinting run fails, if its peak resident size passes `--acoustid-max-
 over `--acoustid-slowdown` (default 2) times the idle one plus 1 ms. What this does **not**
 cover: the real service, a real application key, and real discs; the corpus's synthetic
 images stand in for them.
+The candidate gate runs this soak as its `acoustid-soak` job: one hour over the whole
+corpus, fingerprinting every 5 s, with the mock (not yet part of the gate's verdict).
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
