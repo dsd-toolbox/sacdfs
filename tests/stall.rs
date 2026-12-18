@@ -517,13 +517,15 @@ fn retrying_clients_of_a_stalled_image_leave_threads_to_the_others() {
     assert!(capped, "no read of the stalled image failed at once");
 
     // The other image reads on, in both formats, while the clients keep retrying.
-    let start = Instant::now();
+    // Each read is held to the timeout on its own: a read that waited for the stalled image
+    // would take at least that long. The sum of the four is not: under valgrind on a loaded
+    // host it measures the host's speed, not the behaviour (#689).
     for f in other {
         let shown = f.display().to_string();
         let (r, took) = timed(timeout() + slack(), move || std::fs::read(f)).expect("a healthy read hangs");
         assert!(r.is_ok_and(|d| d.len() > 92), "{shown}: a healthy read failed, after {took:?}");
+        assert!(took < timeout(), "{shown}: the other image waited: {took:?}");
     }
-    assert!(start.elapsed() < timeout(), "the other image waited: {:?}", start.elapsed());
 
     stop.store(true, Ordering::Relaxed);
     stall.release();
