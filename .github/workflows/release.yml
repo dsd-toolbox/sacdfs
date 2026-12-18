@@ -3358,7 +3358,7 @@ jobs:
           rm -rf "$GNUPGHOME"
       - name: No private names in what is published
         env:
-          PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: |
           packaging/scan-private-names.sh site
       - name: Push gh-pages
@@ -3441,7 +3441,7 @@ jobs:
           rm -rf "$GNUPGHOME"
       - name: No private names in what is published
         env:
-          PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: |
           packaging/scan-private-names.sh site
       - name: Push gh-pages
