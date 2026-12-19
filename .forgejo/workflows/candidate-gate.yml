@@ -194,7 +194,17 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
+              gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
+                        "stop checks", "audio and tree identity", "performance against", "WAV quality")
+              red = []
+              if rid:
+                  jobs = get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs")
+                  for j in (jobs.get("jobs") or jobs.get("workflow_jobs") or []) if isinstance(jobs, dict) else jobs:
+                      if (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out") and str(j.get("name", "")).startswith(gating):
+                          red.append(j["name"])
+              print(f"stop-early check: run index {os.environ['RUN_INDEX']} matched run id {rid}; red gating jobs: {red or 'none'}", file=sys.stderr)
           except Exception as e:
               print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
               red = []
@@ -284,7 +294,17 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
+              gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
+                        "stop checks", "audio and tree identity", "performance against", "WAV quality")
+              red = []
+              if rid:
+                  jobs = get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs")
+                  for j in (jobs.get("jobs") or jobs.get("workflow_jobs") or []) if isinstance(jobs, dict) else jobs:
+                      if (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out") and str(j.get("name", "")).startswith(gating):
+                          red.append(j["name"])
+              print(f"stop-early check: run index {os.environ['RUN_INDEX']} matched run id {rid}; red gating jobs: {red or 'none'}", file=sys.stderr)
           except Exception as e:
               print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
               red = []
@@ -349,7 +369,17 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
+              gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
+                        "stop checks", "audio and tree identity", "performance against", "WAV quality")
+              red = []
+              if rid:
+                  jobs = get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs")
+                  for j in (jobs.get("jobs") or jobs.get("workflow_jobs") or []) if isinstance(jobs, dict) else jobs:
+                      if (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out") and str(j.get("name", "")).startswith(gating):
+                          red.append(j["name"])
+              print(f"stop-early check: run index {os.environ['RUN_INDEX']} matched run id {rid}; red gating jobs: {red or 'none'}", file=sys.stderr)
           except Exception as e:
               print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
               red = []
@@ -543,7 +573,17 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              red = [j["name"] for j in get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs") if j.get("status") == "failure" and j["name"] != "verdict"] if rid else []
+              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
+              gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
+                        "stop checks", "audio and tree identity", "performance against", "WAV quality")
+              red = []
+              if rid:
+                  jobs = get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs")
+                  for j in (jobs.get("jobs") or jobs.get("workflow_jobs") or []) if isinstance(jobs, dict) else jobs:
+                      if (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out") and str(j.get("name", "")).startswith(gating):
+                          red.append(j["name"])
+              print(f"stop-early check: run index {os.environ['RUN_INDEX']} matched run id {rid}; red gating jobs: {red or 'none'}", file=sys.stderr)
           except Exception as e:
               print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
               red = []
