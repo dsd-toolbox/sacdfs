@@ -170,6 +170,8 @@ impl Mapping {
     #[cfg(unix)]
     #[allow(unsafe_code)]
     fn new(len: usize) -> Option<Mapping> {
+        #[cfg(test)]
+        note_mmap();
         // SAFETY: an anonymous private mapping at an address of the kernel's choice; it is
         // only used through this Mapping, and unmapped once in drop.
         let p = unsafe {
@@ -198,12 +200,109 @@ impl Drop for Mapping {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
         #[cfg(unix)]
-        // SAFETY: the mapping made in new, unmapped once; no slot of it is in use (a slab is
-        // dropped only when empty, or with its pool, which every slot keeps alive).
-        unsafe {
-            libc::munmap(self.ptr.as_ptr().cast(), self.len);
+        {
+            #[cfg(test)]
+            note_munmap();
+            // SAFETY: the mapping made in new, unmapped once; no slot of it is in use (a slab is
+            // dropped only when empty, or with its pool, which every slot keeps alive).
+            unsafe {
+                libc::munmap(self.ptr.as_ptr().cast(), self.len);
+            }
         }
     }
+}
+
+/// Slabs taken out of the table, still mapped until the caller drops them outside the pool lock.
+#[derive(Default)]
+struct Detached {
+    slabs: Vec<Slab>,
+    bytes: usize,
+    head_bytes: usize,
+}
+
+/// Held while the pool mutex is held. The depth is cleared in drop before the mutex is released,
+/// so a test can see that `mmap` and `munmap` run after it.
+struct PoolGuard<'a> {
+    inner: std::sync::MutexGuard<'a, PoolInner>,
+}
+
+impl Drop for PoolGuard<'_> {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        pool_lock_adjust(-1);
+    }
+}
+
+impl std::ops::Deref for PoolGuard<'_> {
+    type Target = PoolInner;
+
+    fn deref(&self) -> &PoolInner {
+        &self.inner
+    }
+}
+
+impl std::ops::DerefMut for PoolGuard<'_> {
+    fn deref_mut(&mut self) -> &mut PoolInner {
+        &mut self.inner
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static POOL_LOCK_HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+// Unix only. The Windows cross check compiles this library in the test profile, and these
+// counters are touched only by the Unix mapping path and its test.
+#[cfg(all(test, unix))]
+thread_local! {
+    static MMAP_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static MMAP_UNDER_LOCK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static MUNMAP_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static MUNMAP_UNDER_LOCK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn pool_lock_adjust(delta: i32) {
+    POOL_LOCK_HELD.with(|c| {
+        let n = i64::from(c.get()) + i64::from(delta);
+        c.set(u32::try_from(n).unwrap_or(0));
+    });
+}
+
+#[cfg(all(test, unix))]
+fn note_mmap() {
+    let held = POOL_LOCK_HELD.with(|c| c.get()) > 0;
+    MMAP_CALLS.with(|c| c.set(c.get().saturating_add(1)));
+    if held {
+        MMAP_UNDER_LOCK.with(|c| c.set(c.get().saturating_add(1)));
+    }
+}
+
+#[cfg(all(test, unix))]
+fn note_munmap() {
+    let held = POOL_LOCK_HELD.with(|c| c.get()) > 0;
+    MUNMAP_CALLS.with(|c| c.set(c.get().saturating_add(1)));
+    if held {
+        MUNMAP_UNDER_LOCK.with(|c| c.set(c.get().saturating_add(1)));
+    }
+}
+
+/// `mmap` and `munmap` calls on this thread, and how many ran while the pool lock was held.
+#[cfg(all(test, unix))]
+fn pool_syscall_counts() -> (u32, u32, u32, u32) {
+    (
+        MMAP_CALLS.with(|c| c.get()),
+        MMAP_UNDER_LOCK.with(|c| c.get()),
+        MUNMAP_CALLS.with(|c| c.get()),
+        MUNMAP_UNDER_LOCK.with(|c| c.get()),
+    )
+}
+
+#[cfg(all(test, unix))]
+fn pool_syscall_delta(before: (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
+    let now = pool_syscall_counts();
+    (now.0 - before.0, now.1 - before.1, now.2 - before.2, now.3 - before.3)
 }
 
 struct Slab {
@@ -247,8 +346,11 @@ struct Pool {
 }
 
 impl Pool {
-    fn lock(&self) -> std::sync::MutexGuard<'_, PoolInner> {
-        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    fn lock(&self) -> PoolGuard<'_> {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        #[cfg(test)]
+        pool_lock_adjust(1);
+        PoolGuard { inner }
     }
 
     /// Bytes mapped for a slab of slots of `len` bytes, and its slot count.
@@ -259,19 +361,27 @@ impl Pool {
         (bytes, u32::try_from(bytes / len).unwrap_or(u32::MAX))
     }
 
-    /// Adds slots of `len` bytes to `out` until it holds `n` buffers, under one lock: free
-    /// ones, or ones of new slabs while they fit within the cap (after unmapping empty slabs
-    /// of other lengths). Their content is unspecified.
+    /// Adds slots of `len` bytes to `out` until it holds `n` buffers: free slots of a slab
+    /// already mapped, under one lock, or a new slab where one fits. `mmap` and `munmap` run
+    /// after that lock is released. Their content is unspecified.
     fn alloc_into(self: &Arc<Self>, len: usize, n: usize, out: &mut Vec<FrameBuf>) {
         if len == 0 || out.len() >= n {
             return;
         }
-        let mut g = self.lock();
-        while out.len() < n {
-            match self.alloc_locked(&mut g, len, None) {
-                Some(b) => out.push(b),
-                None => break,
+        loop {
+            let mut g = self.lock();
+            while out.len() < n {
+                match self.take_open(&mut g, len, false) {
+                    Some(b) => out.push(b),
+                    None => break,
+                }
             }
+            if out.len() >= n {
+                return;
+            }
+            drop(g);
+            let Some(b) = self.map_new(len, None) else { return };
+            out.push(b);
         }
     }
 
@@ -285,64 +395,16 @@ impl Pool {
         if len == 0 {
             return None;
         }
-        self.alloc_locked(&mut self.lock(), len, Some(limit))
+        if let Some(b) = self.take_open(&mut self.lock(), len, true) {
+            return Some(b);
+        }
+        self.map_new(len, Some(limit))
     }
 
-    fn alloc_locked(
-        self: &Arc<Self>,
-        g: &mut PoolInner,
-        len: usize,
-        head: Option<usize>,
-    ) -> Option<FrameBuf> {
-        let class = (len, head.is_some());
-        let id = match g.open.get(&class).and_then(|v| v.last().copied()) {
-            Some(id) => id,
-            None => {
-                let (bytes, slots) = Self::slab_shape(len);
-                if head.is_some_and(|limit| g.head_mapped + bytes > limit) {
-                    // Heads make room only among heads.
-                    Self::unmap_empty_locked(g, Some(true));
-                    if head.is_some_and(|limit| g.head_mapped + bytes > limit) {
-                        return None;
-                    }
-                }
-                if g.mapped + bytes > self.cap {
-                    for i in 0..g.slabs.len() {
-                        if g.mapped + bytes <= self.cap || g.empty == 0 {
-                            break;
-                        }
-                        if g.slabs[i].as_ref().is_some_and(|s| s.used == 0) {
-                            if let Some(s) = g.slabs[i].take() {
-                                g.forget(i, &s);
-                            }
-                        }
-                    }
-                    if g.mapped + bytes > self.cap {
-                        return None;
-                    }
-                }
-                let map = Mapping::new(bytes)?;
-                g.mapped += bytes;
-                if head.is_some() {
-                    g.head_mapped += bytes;
-                }
-                let slab = Slab { map, len, head: head.is_some(), free: (0..slots).collect(), used: 0 };
-                g.empty += 1;
-                let id = match g.slabs.iter().position(Option::is_none) {
-                    Some(i) => {
-                        g.slabs[i] = Some(slab);
-                        i
-                    }
-                    None => {
-                        g.slabs.push(Some(slab));
-                        g.slabs.len() - 1
-                    }
-                };
-                let id = id as u32;
-                g.open.entry(class).or_default().push(id);
-                id
-            }
-        };
+    /// One free slot of an open slab of `len` bytes (`head`: a slab of kept heads).
+    fn take_open(self: &Arc<Self>, g: &mut PoolInner, len: usize, head: bool) -> Option<FrameBuf> {
+        let class = (len, head);
+        let id = g.open.get(&class).and_then(|v| v.last().copied())?;
         let s = g.slabs.get_mut(id as usize)?.as_mut()?;
         let slot = s.free.pop_front()?;
         if s.used == 0 {
@@ -357,11 +419,117 @@ impl Pool {
                 v.retain(|&x| x != id);
             }
         }
-        Some(FrameBuf {
-            ptr,
-            len,
-            home: Home::Slab { pool: Arc::clone(self), slab: id, slot, head: head.is_some() },
-        })
+        Some(FrameBuf { ptr, len, home: Home::Slab { pool: Arc::clone(self), slab: id, slot, head } })
+    }
+
+    /// Detaches empty slabs so a new slab of `bytes` can fit: every empty head slab when a head
+    /// would pass `head`, then empty slabs of any kind until the cap allows it. Stops before
+    /// touching other slabs when the head limit still cannot be met. Does not change `mapped`:
+    /// the bytes stay reserved until the caller has unmapped the slabs.
+    fn detach_to_fit(&self, g: &mut PoolInner, bytes: usize, head: Option<usize>) -> Detached {
+        let mut detached = Detached::default();
+        if let Some(limit) = head {
+            if g.head_mapped + bytes > limit {
+                g.take_matching(Some(true), &mut detached);
+                if g.head_mapped - detached.head_bytes + bytes > limit {
+                    return detached;
+                }
+            }
+        }
+        if g.mapped - detached.bytes + bytes > self.cap {
+            for i in 0..g.slabs.len() {
+                if g.mapped - detached.bytes + bytes <= self.cap || g.empty == 0 {
+                    break;
+                }
+                if g.slabs[i].as_ref().is_some_and(|s| s.used == 0) {
+                    if let Some(s) = g.take_empty(i) {
+                        detached.bytes += s.map.len;
+                        if s.head {
+                            detached.head_bytes += s.map.len;
+                        }
+                        detached.slabs.push(s);
+                    }
+                }
+            }
+        }
+        detached
+    }
+
+    /// A new slab of `len` bytes. Empty slabs in the way are unmapped, and the new slab is
+    /// mapped, only while the pool lock is not held. *Why:* `munmap` can shoot down TLBs on
+    /// every CPU, and both it and `mmap` take the process map lock; holding the pool mutex
+    /// across either made every other reader wait on that. The cap counts a detached slab
+    /// until the unmap has finished, so another reader does not map into that room while the
+    /// old pages are still resident. One attempt: if the room is gone on install, the new
+    /// mapping is unmapped outside the lock and this returns none (or a slot another thread
+    /// just opened), rather than evicting again.
+    fn map_new(self: &Arc<Self>, len: usize, head: Option<usize>) -> Option<FrameBuf> {
+        let (bytes, slots) = Self::slab_shape(len);
+        let mut g = self.lock();
+        if let Some(b) = self.take_open(&mut g, len, head.is_some()) {
+            return Some(b);
+        }
+        let detached = self.detach_to_fit(&mut g, bytes, head);
+        let (freed, head_freed) = (detached.bytes, detached.head_bytes);
+        let fits = g.mapped - freed + bytes <= self.cap
+            && head.is_none_or(|limit| g.head_mapped - head_freed + bytes <= limit);
+        drop(g);
+        drop(detached);
+        let mut g = self.lock();
+        g.credit_unmapped(freed, head_freed);
+        if !fits {
+            return None;
+        }
+        if let Some(b) = self.take_open(&mut g, len, head.is_some()) {
+            return Some(b);
+        }
+        if g.mapped + bytes > self.cap || head.is_some_and(|limit| g.head_mapped + bytes > limit) {
+            return None;
+        }
+        drop(g);
+        let map = Mapping::new(bytes)?;
+        let mut g = self.lock();
+        if let Some(b) = self.take_open(&mut g, len, head.is_some()) {
+            drop(g);
+            drop(map);
+            return Some(b);
+        }
+        if g.mapped + bytes > self.cap || head.is_some_and(|limit| g.head_mapped + bytes > limit) {
+            drop(g);
+            drop(map);
+            return None;
+        }
+        self.install(&mut g, map, len, slots, head.is_some())
+    }
+
+    /// Records `map` as a slab and takes its first slot. The caller has checked the cap.
+    fn install(
+        self: &Arc<Self>,
+        g: &mut PoolInner,
+        map: Mapping,
+        len: usize,
+        slots: u32,
+        head: bool,
+    ) -> Option<FrameBuf> {
+        let bytes = map.len;
+        g.mapped += bytes;
+        if head {
+            g.head_mapped += bytes;
+        }
+        let slab = Slab { map, len, head, free: (0..slots).collect(), used: 0 };
+        g.empty += 1;
+        let id = match g.slabs.iter().position(Option::is_none) {
+            Some(i) => {
+                g.slabs[i] = Some(slab);
+                i
+            }
+            None => {
+                g.slabs.push(Some(slab));
+                g.slabs.len() - 1
+            }
+        };
+        g.open.entry((len, head)).or_default().push(id as u32);
+        self.take_open(g, len, head)
     }
 
     fn release(&self, slab: u32, slot: u32) {
@@ -383,42 +551,57 @@ impl Pool {
         self.lock().mapped
     }
 
-    /// Unmaps every slab with no slot in use.
+    /// Unmaps every slab with no slot in use. The cap counts those bytes until the unmap has
+    /// finished, same as [`Pool::map_new`].
     fn unmap_empty(&self) {
-        let freed = Self::unmap_empty_locked(&mut self.lock(), None);
-        drop(freed);
-    }
-
-    /// Takes out the slabs with no slot in use (of heads only if `head` says so), and returns
-    /// them to be unmapped.
-    fn unmap_empty_locked(g: &mut PoolInner, head: Option<bool>) -> Vec<Slab> {
-        let mut freed = Vec::new();
-        for i in 0..g.slabs.len() {
-            if g.empty == 0 {
-                break;
-            }
-            if g.slabs[i].as_ref().is_some_and(|s| s.used == 0 && head.is_none_or(|h| s.head == h)) {
-                if let Some(s) = g.slabs[i].take() {
-                    g.forget(i, &s);
-                    freed.push(s);
-                }
-            }
+        let mut g = self.lock();
+        let mut detached = Detached::default();
+        g.take_matching(None, &mut detached);
+        let (bytes, head_bytes) = (detached.bytes, detached.head_bytes);
+        drop(g);
+        drop(detached);
+        if bytes != 0 || head_bytes != 0 {
+            self.lock().credit_unmapped(bytes, head_bytes);
         }
-        freed
     }
 }
 
 impl PoolInner {
-    /// Accounts for empty slab `i`, `s`, taken out of `slabs`.
-    fn forget(&mut self, i: usize, s: &Slab) {
-        self.mapped -= s.map.len;
-        if s.head {
-            self.head_mapped -= s.map.len;
-        }
+    /// Removes empty slab `i` from the table. Its bytes stay in `mapped` until
+    /// [`PoolInner::credit_unmapped`], after the caller has unmapped it.
+    fn take_empty(&mut self, i: usize) -> Option<Slab> {
+        let s = self.slabs.get_mut(i)?.take()?;
         self.empty -= 1;
         if let Some(v) = self.open.get_mut(&(s.len, s.head)) {
             v.retain(|&x| x as usize != i);
         }
+        Some(s)
+    }
+
+    /// Takes out every empty slab and adds it to `into`. `Some(true)` keeps only head slabs,
+    /// `Some(false)` only the others, and `None` both.
+    fn take_matching(&mut self, head: Option<bool>, into: &mut Detached) {
+        for i in 0..self.slabs.len() {
+            if self.empty == 0 {
+                break;
+            }
+            let matches =
+                self.slabs[i].as_ref().is_some_and(|s| s.used == 0 && head.is_none_or(|h| s.head == h));
+            if !matches {
+                continue;
+            }
+            let Some(s) = self.take_empty(i) else { continue };
+            into.bytes += s.map.len;
+            if s.head {
+                into.head_bytes += s.map.len;
+            }
+            into.slabs.push(s);
+        }
+    }
+
+    fn credit_unmapped(&mut self, bytes: usize, head_bytes: usize) {
+        self.mapped -= bytes;
+        self.head_mapped -= head_bytes;
     }
 }
 
@@ -2302,5 +2485,92 @@ mod tests {
         assert!(c.mapped() <= cap);
         drop(held);
         drop(c);
+    }
+
+    /// `mmap` and `munmap` of slabs run after the pool lock is released: a reused slot does
+    /// neither, and switching to another length unmaps the empty slab and maps the new one
+    /// outside the lock. A head that cannot fit does not unmap slabs it does not own.
+    #[cfg(unix)]
+    #[test]
+    fn slab_map_and_unmap_run_outside_the_pool_lock() {
+        let pool =
+            std::sync::Arc::new(Pool { inner: std::sync::Mutex::new(PoolInner::default()), cap: 512 << 10 });
+        let before = pool_syscall_counts();
+        let mut same = Vec::new();
+        pool.alloc_into(4096, 1, &mut same);
+        assert_eq!(same.len(), 1);
+        same[0][0] = 1;
+        let (mmap, mmap_held, munmap, munmap_held) = pool_syscall_delta(before);
+        assert!(mmap >= 1 && mmap_held == 0, "mmap {mmap} under the lock {mmap_held}");
+        assert_eq!((munmap, munmap_held), (0, 0), "the first slab unmapped something");
+        drop(same);
+        assert_eq!(pool.mapped(), Pool::slab_shape(4096).0, "releasing a slot unmapped the slab");
+        let again = pool_syscall_counts();
+        let mut reused = Vec::new();
+        pool.alloc_into(4096, 1, &mut reused);
+        assert_eq!(reused.len(), 1);
+        reused[0][0] = 2;
+        assert_eq!(pool_syscall_delta(again), (0, 0, 0, 0), "a free slot mapped or unmapped");
+        drop(reused);
+
+        let switch = pool_syscall_counts();
+        let mut other = Vec::new();
+        pool.alloc_into(8192, 1, &mut other);
+        assert_eq!(other.len(), 1);
+        other[0][0] = 3;
+        let (mmap, mmap_held, munmap, munmap_held) = pool_syscall_delta(switch);
+        assert!(munmap >= 1 && munmap_held == 0, "munmap {munmap} under the lock {munmap_held}");
+        assert!(mmap >= 1 && mmap_held == 0, "mmap {mmap} under the lock {mmap_held}");
+        assert!(pool.mapped() <= pool.cap);
+
+        // A full head slab leaves no room under a one-slab head limit, and the plain slab stays.
+        let wide =
+            std::sync::Arc::new(Pool { inner: std::sync::Mutex::new(PoolInner::default()), cap: 2 << 20 });
+        let limit = 512 << 10;
+        let mut plain = Vec::new();
+        wide.alloc_into(4096, 1, &mut plain);
+        let head = wide.alloc_head(4096, limit).expect("a head slab fits");
+        let held_bytes = wide.mapped();
+        let quiet = pool_syscall_counts();
+        assert!(wide.alloc_head(8192, limit).is_none(), "a second head slab fit under the limit");
+        assert_eq!(pool_syscall_delta(quiet), (0, 0, 0, 0));
+        assert_eq!(wide.mapped(), held_bytes);
+        drop(head);
+        drop(plain);
+
+        // The empty head slab is unmapped outside the lock, then the other length is mapped there.
+        let heads = pool_syscall_counts();
+        let mut moved = wide.alloc_head(8192, limit).expect("the empty head slab makes room");
+        moved[0] = 4;
+        let (mmap, mmap_held, munmap, munmap_held) = pool_syscall_delta(heads);
+        assert!(munmap >= 1 && munmap_held == 0, "munmap {munmap} under the lock {munmap_held}");
+        assert!(mmap >= 1 && mmap_held == 0, "mmap {mmap} under the lock {mmap_held}");
+        assert!(wide.mapped() <= wide.cap);
+    }
+
+    /// Allocators on several threads, of two frame lengths, stay inside the cap.
+    #[cfg(unix)]
+    #[test]
+    fn concurrent_allocators_stay_within_the_cap() {
+        let cap = 2 << 20;
+        let pool = std::sync::Arc::new(Pool { inner: std::sync::Mutex::new(PoolInner::default()), cap });
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let pool = std::sync::Arc::clone(&pool);
+                s.spawn(move || {
+                    let len = if t == 0 { 8192 } else { 4096 };
+                    for _ in 0..40 {
+                        assert!(pool.mapped() <= cap, "{}", pool.mapped());
+                        let mut bufs = Vec::new();
+                        pool.alloc_into(len, 8, &mut bufs);
+                        for b in &mut bufs {
+                            b[0] = 1;
+                        }
+                        assert!(pool.mapped() <= cap, "{}", pool.mapped());
+                    }
+                });
+            }
+        });
+        assert!(pool.mapped() <= cap, "{}", pool.mapped());
     }
 }

@@ -54,7 +54,12 @@ cargo build --release --offline --locked --bin sacdfs
 bash %{SOURCE2} rpm deploy/sacdfs-ctl deploy/systemd/sacdfs.service deploy/sacdfs.conf.example pkgfiles
 
 %check
+# The release binary names its version. The library tests run here too: this package is
+# built with the distribution's Rust, which the project's CI does not run, from the vendored
+# crates (cargo vendor of Cargo.lock, dev-dependencies included). A FUSE test in the library
+# skips itself without /dev/fuse.
 target/release/sacdfs --version | grep -qx "sacdfs %{upstream_version}"
+cargo test --offline --locked --lib
 
 %install
 install -Dpm 0755 target/release/sacdfs %{buildroot}%{_bindir}/sacdfs

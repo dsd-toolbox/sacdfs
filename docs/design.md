@@ -123,7 +123,11 @@ reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspea
   Each frame takes a slot of a slab of slots of its length (512 KiB, mapped with `mmap`), DST
   frames are decoded straight into it, and its slot is given back when the frame is dropped.
   The slabs together never pass the cap; a slab is unmapped only when it is empty and a
-  frame of another length needs the room. When the slabs are full, a new frame evicts the
+  frame of another length needs the room. The unmap, and the map of the slab that replaces
+  it, run after the pool lock is released (`mmap` and `munmap` take the kernel's map lock,
+  and an unmap can stop every CPU). The cap still counts a slab until that unmap has
+  finished, so another reader does not map into the room while the old pages are resident.
+  When the slabs are full, a new frame evicts the
   least recently used frames until a slot is free. *Why:* frames on the heap left holes when
   they were evicted, because frames of 2, 5 and 6 channels and PCM frames differ in size and
   readers drop frames late; the allocator could neither give these back nor fill them with
@@ -2349,7 +2353,7 @@ lost reply could make endless:
 | A request job queued for a request thread (`mpsc` receive) | a free thread | the pool was fixed: threads blocked on the source starved every later request. Now it grows, and the watchdog bounds the wait |
 | A read waiting for its file's demultiplexer (`Reader::stream`), held by an earlier read or the file's read-ahead | that holder's decode, or its source I/O | bounded unless the holder blocks on the source; the waiter is now failed by the watchdog |
 | A read waiting for the DST pool (`DecodePool::scope`) | the decode jobs, which always complete (a panic is carried back to the caller) | no lost wakeup: each job counts itself done under the scope's lock after it ran, and the scope waits on a condition variable for that count to reach zero. The PCM path demultiplexes on the request thread, so these jobs never wait for the source |
-| The frame cache, its slab pool, the open-image cache (`handles`) | short critical sections | none of them is held across source I/O or another wait (the image `stat` and `open` run outside the lock) |
+| The frame cache, its slab pool, the open-image cache (`handles`) | short critical sections | none of them is held across source I/O, a frame slab's `mmap` or `munmap`, or another wait (the image `stat` and `open` run outside the lock) |
 | Read-ahead | nothing waits for it, except through `Reader::stream` above | |
 | The kernel's own read of a page that a failed or abandoned read-ahead held | the request for it, which the watchdog bounds | |
 
@@ -2512,7 +2516,7 @@ An opt-in view that shows each image's first stereo area as DSD128 and DSD256 DS
   the old inode bad and fail every reader holding it with EIO. Every other node's kernel generation is
   its real one. A held view file then gives the old bytes or an error, and a new open the new file
   (`tests/upsample_mount.rs`, on a real mount).
-- **Two copies of `dsd2pcm` are in the binary on purpose** (0.2.0 converts the WAV files; the engine's
+- **Two copies of `dsd2pcm` are in the binary on purpose** (0.2.1 converts the WAV files; the engine's
   0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
@@ -3171,6 +3175,9 @@ hand or from cron. The mount's worker runs the same code with `--musicbrainz=aco
     so stopping loses nothing;
   - a line per disc (tracks, seconds of audio, CPU seconds) and the counters at the end (queued,
     fingerprinted, skipped, left for another day, tracks, requests, CPU seconds).
+- **Hostile input:** the AcoustID JSON response parser and error handler (`acoustid_response`),
+  the `.acoustid-state` reader (`acoustid_state`), and the `fpcalc -json` output reader
+  (`fpcalc_output`) are fuzzed with synthetic seeds ([fuzz/README.md](../fuzz/README.md)).
 - **Not tested:** a run against the real service with an application key, and a soak of 300 or
   more discs while serving reads. Both need the key: a user key was tried, and AcoustID refuses it
   for lookups (error code 4). The request's form follows AcoustID's documentation

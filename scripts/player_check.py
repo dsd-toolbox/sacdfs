@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import player_import
 
 USER, PASSWORD = "gate", "gate-pass-0"
+USERS_API = "Users"  # Jellyfin API path segment
 MUSIC = "/music/"  # where the containers see the share
 ART_NAMES = ("cover", "folder", "front", "albumart")
 PLAYERS = ["Jellyfin", "Navidrome", "Lyrion (LMS)", "MPD", "MinimServer", "Windows Explorer", "Plex", "Roon"]
@@ -133,7 +134,7 @@ def jellyfin(base):
     )
     attempt(f"{base}/Startup/User", {"Name": USER, "Password": PASSWORD}, h)
     attempt(f"{base}/Startup/Complete", {}, h, method="POST")
-    tok = http(f"{base}/Users/AuthenticateByName", {"Username": USER, "Pw": PASSWORD}, h)
+    tok = http(f"{base}/{USERS_API}/AuthenticateByName", {"Username": USER, "Pw": PASSWORD}, h)
     h = {"X-Emby-Authorization": f'{auth}, Token="{tok["AccessToken"]}"'}
     uid = tok["User"]["Id"]
     attempt(

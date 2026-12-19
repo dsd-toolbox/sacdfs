@@ -74,7 +74,7 @@ windows-sys = { version = "0.101", features = ["Wdk_Foundation", "Wdk_Storage_Fi
 
 # The upsampled view (docs: docs/design.md): the engine, from crates.io, pinned exactly. It
 # brings dsd2pcm 0.1.2, so two dsd2pcm versions are in the binary on purpose: this one, used only
-# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.2.0` above, used for the WAV
+# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.2.1` above, used for the WAV
 # files; deny.toml allows exactly that pair. That copy has its default `flac` feature (the claxon FLAC
 # reader) on, because the engine asks for it: sacdfs never gives the engine a file from SOURCE; the
 # only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`
