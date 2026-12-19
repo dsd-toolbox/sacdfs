@@ -52,7 +52,7 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 
 ## Project
 
-- [Releasing](release.md) · [Maintaining](notes/maintaining.md)
+- [Releasing](release.md) · [Maintaining](notes/maintaining.md) · [Packit and Testing Farm](packit.md)
 - [Changelog](../CHANGELOG.md) · [contributing](../CONTRIBUTING.md) · [security](../SECURITY.md)
 - [README](../README.md) · [Releases](https://github.com/dsd-toolbox/sacdfs/releases)
 

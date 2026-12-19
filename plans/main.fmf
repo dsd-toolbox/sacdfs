@@ -1,0 +1,31 @@
+summary: Installed RPM smoke check and non-FUSE unit tests
+prepare:
+  - name: Install build and check tools
+    how: install
+    package:
+      - systemd
+      - cargo
+      - rust
+      - gcc
+      - python3
+discover:
+  how: shell
+  tests:
+    - name: rpm-smoke
+      duration: 2m
+      test: |
+        set -euo pipefail
+        rpm -q sacdfs
+        rpm -V sacdfs
+        expected=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+        sacdfs --version | grep -qx "sacdfs ${expected}"
+        test -f /usr/lib/systemd/system/sacdfs.service
+        systemd-analyze verify /usr/lib/systemd/system/sacdfs.service
+    - name: cargo-test-non-fuse
+      duration: 30m
+      test: |
+        set -euo pipefail
+        unset SACDFS_FUSE_TESTS
+        cargo test --locked --lib --bins
+execute:
+  how: tmt
