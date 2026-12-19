@@ -21,7 +21,8 @@ jobs:
   changes:
     # Docs-only pull requests skip the heavy jobs (tests, i686, Windows, macOS, msrv): they build and test code that such a
     # change cannot touch. Only a pull request whose every file is under docs/ (not docs/quality/ or docs/options.md,
-    # which tests and gate scripts read) counts. Push to main, anything unreadable and every other change run all jobs.
+    # which tests and gate scripts read) counts. A rename counts under both names. A failed changes job runs
+    # every job (always()). Push to main, anything unreadable and every other change run all jobs.
     runs-on: pipeline-small
     timeout-minutes: 5
     outputs:
@@ -47,9 +48,13 @@ jobs:
                           f"{os.environ['API']}/repos/{os.environ['REPO']}/pulls/{os.environ['PR']}/files?limit=50&page={page}",
                           headers={"Authorization": "token " + os.environ["TOKEN"]})
                       batch = json.load(urllib.request.urlopen(req, timeout=30))
-                      names += [f["filename"] for f in batch]
-                      if len(batch) < 50:
+                      if not batch or page > 200:
                           break
+                      for f in batch:
+                          # a rename reports the new name; test the old one too
+                          names += [f["filename"]]
+                          if f.get("previous_filename"):
+                              names.append(f["previous_filename"])
                       page += 1
                   if names and all(docs.search(n) for n in names):
                       code = "false"
@@ -105,7 +110,7 @@ jobs:
 
   tests:
     needs: [changes]
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ always() && needs.changes.outputs.code != 'false' }}
     name: tests
     runs-on: lab-fuse
     timeout-minutes: 90
@@ -138,7 +143,7 @@ jobs:
 
   check-i686:
     needs: [changes]
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ always() && needs.changes.outputs.code != 'false' }}
     name: check (i686)
     runs-on: lab-fuse
     timeout-minutes: 30
@@ -155,7 +160,7 @@ jobs:
 
   cross-windows:
     needs: [changes]
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ always() && needs.changes.outputs.code != 'false' }}
     name: Windows compile + clippy (cross, no run)
     runs-on: lab-fuse
     timeout-minutes: 45
@@ -166,7 +171,7 @@ jobs:
 
   cross-macos:
     needs: [changes]
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ always() && needs.changes.outputs.code != 'false' }}
     name: macOS compile + clippy (cross, no run)
     runs-on: lab-fuse
     timeout-minutes: 45
@@ -177,7 +182,7 @@ jobs:
 
   msrv:
     needs: [changes]
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ always() && needs.changes.outputs.code != 'false' }}
     name: msrv (1.85)
     runs-on: lab-fuse
     timeout-minutes: 45
