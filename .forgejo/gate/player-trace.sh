@@ -6,27 +6,44 @@
 # Players: lms (Lyrion 9.1.1 with squeezelite, two containers on one network) and kodi (under Xvfb, software GL, audio to the null sink).
 # usage: player-trace.sh BINARY IMAGES_DIR OUTDIR PLAYER [SECONDS]      SECONDS = how long the track plays (default 20)
 set -u
-# Own time bound (the job's 60-minute limit is the outer one; the waits below add up to 25-30 minutes at worst): a stall ends here, with the cleanup.
-[ -n "${PTRACE_BOUNDED:-}" ] || exec env PTRACE_BOUNDED=1 timeout --signal=TERM --kill-after=30 45m "$0" "$@"
+# Own time bound: the 45-minute limit below is the only real bound (the rpc calls have 60 s (LMS) and 120 s (Kodi) timeouts each and the
+# rescan loops run up to 240 and 120 rounds, so the waits can add up to more); the job's 60-minute limit is the outer one. A stall ends
+# here, with the cleanup; TERM first, KILL 120 s later so that the cleanup (containers, network, unmount) can finish.
+[ -n "${PTRACE_BOUNDED:-}" ] || exec env PTRACE_BOUNDED=1 timeout --signal=TERM --kill-after=120 45m "$0" "$@"
 bin=$(readlink -f "$1") imgs=$(readlink -f "$2") out=$3 player=$4 secs=${5:-20}
 mkdir -p "$out"; out=$(readlink -f "$out")
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d); mnt=$work/mnt; mkdir -p "$mnt"
 names=(); net=""
+# ms=mounted | free | unknown, from /proc/self/mountinfo (field 5 is the mount point, spaces written as \040); needs no tool that may be missing
+mount_state() {
+    local mp f
+    mp=$(readlink -f "$mnt") || { ms=unknown; return; }
+    [ -r /proc/self/mountinfo ] || { ms=unknown; return; }
+    ms=free
+    while read -r -a f; do
+        if [ "${f[4]//\\040/ }" = "$mp" ]; then ms=mounted; return; fi
+    done < /proc/self/mountinfo
+}
 # shellcheck disable=SC2329
 cleanup() {
     for n in "${names[@]}"; do podman rm -f "$n" >/dev/null 2>&1; done
     [ -z "$net" ] || podman network rm -f "$net" >/dev/null 2>&1
-    # the mount point is inside $work: remove the folder only when the unmount worked (or nothing is mounted), never through a live mount
-    mountpoint -q "$mnt" 2>/dev/null && { fusermount3 -u "$mnt" 2>/dev/null || fusermount3 -uz "$mnt" 2>/dev/null; sleep 1; }
-    if mountpoint -q "$mnt" 2>/dev/null; then
-        echo "WARNING: $mnt is still mounted; $work left in place"
-    else
+    # the mount point is inside $work: remove the folder only when the state is known to be "not mounted", never through a live mount
+    # (fail closed: when the state cannot be read, $work stays in place)
+    mount_state
+    if [ "$ms" = mounted ]; then
+        fusermount3 -u "$mnt" 2>/dev/null || fusermount3 -uz "$mnt" 2>/dev/null; sleep 1
+        mount_state
+    fi
+    if [ "$ms" = free ]; then
         rm -rf "$work"
+    else
+        echo "WARNING: $mnt is $ms; $work left in place"
     fi
 }
 trap cleanup EXIT
-trap 'exit 143' INT TERM
+trap 'echo "STOPPED: signal received (the 45-minute bound or a cancel); cleaning up"; exit 143' INT TERM
 command -v podman >/dev/null 2>&1 || { echo "NOT RUN $player: no container engine on the runner"; exit 3; }
 # Images are pinned by digest as in players.sh; the Debian one gets its player from the mirror at run time.
 LMS_IMG=docker.io/lmscommunity/lyrionmusicserver:9.1.1@sha256:f7bb1d01d54c7eae0f382414491a5b98290014f0e9877b2cbb7484e0538ce1a4
