@@ -309,7 +309,9 @@ def counted_candidates(rc_tags, tip_tags, verdicts, lost):
         elif t in tip_tags or verdicts.get(t) in ("failure", "error"):
             counted.append(t)
         else:
-            skipped.append((t, "gate ended %s (tip moved or cancelled)" % (verdicts.get(t) or "without a verdict")))
+            v = verdicts.get(t)
+            why = ("gate ended %s (superseded by a later tip)" % v) if v else "gate never ended (tip moved or cancelled)"
+            skipped.append((t, why))
     return counted, skipped
 
 
@@ -549,6 +551,31 @@ def gate_verdict(statuses, gate, account):
     return verdict
 
 
+def candidate_commit(api, repo, branch, tags, tip, last):
+    """The commit of the newest release candidate whose release has no final tag yet, when that commit is not the tip but is an ancestor of the base
+    branch (devsys#2101: merges after the candidate must not make its green gate useless). None when there is none or anything is unclear (fails closed:
+    a force-moved branch, a compare that does not answer, an rc tag older than the last stable tag)."""
+    best = None
+    for name, sha in tags.items():
+        m = re.match(r"^v(\d+\.\d+\.\d+)-rc\.?(\d+)$", name)
+        if not m or not sha or ("v" + m.group(1)) in tags:
+            continue
+        ver = tuple(int(x) for x in m.group(1).split("."))
+        if last and ver <= last:
+            continue
+        if best is None or (ver, int(m.group(2))) > best[0]:
+            best = ((ver, int(m.group(2))), sha)
+    if best is None or best[1] == tip:     # the newest candidate is the tip: the normal tip path judges it, never an older green one
+        return None
+    try:
+        cmp_ = api.get("/repos/%s/compare/%s...%s" % (repo, branch, best[1]))     # base = the branch: nothing ahead of it means the candidate is in its history
+    except Exception:
+        return None
+    if not isinstance(cmp_, dict) or cmp_.get("total_commits", len(cmp_.get("commits") or [1])) != 0 or cmp_.get("commits"):
+        return None
+    return best[1]
+
+
 def cmd_tag(env, major=False):
     api, repo = Api(env["API"], env["TOKEN"]), env["REPO"]
     branch = api.get("/repos/%s" % repo)["default_branch"]
@@ -563,17 +590,7 @@ def cmd_tag(env, major=False):
     except (KeyError, ValueError, TypeError, AttributeError):
         pass    # unknown age: no quiet time (a candidate is tagged as before)
     tags = {t["name"]: (t.get("commit") or {}).get("sha") for t in api.pages("/repos/%s/tags" % repo)}
-    tip_tags = [n for n, s in tags.items() if s == tip]
     last = last_stable(tags)
-    commits = []
-    if last:
-        cmp_ = api.get("/repos/%s/compare/v%s...%s" % (repo, dotted(last), tip))
-        commits = release_commits(cmp_.get("commits", []))
-    texts = {p: api.file(repo, p, tip) for p in ("Cargo.toml", "pyproject.toml")}
-    changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), tip)
-    st = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tip))
-    verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-    gh = github_from_status(st, cfg.get("mirror_account", cfg.get("checks_account", MIRROR_ACCOUNT_DEFAULT))) if cfg.get("public") else None
     quiet = 0 if major else int(cfg.get("rc_quiet_minutes", 0))
     freeze = None
     allowed = RC_BUDGET
@@ -581,24 +598,50 @@ def cmd_tag(env, major=False):
     if cfg.get("release_owner"):    # opt-in per product (.forgejo/pipeline.json): candidates at the freeze only
         issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
         freeze = any(i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])) for i in issues)
-    # The budget holds for every product, so a closed budget issue must count for every product too, not only with a release owner.
-    want = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, RC_BUDGET)
     used, evidence = None, []
-    if want[0] in ("issue-budget", "rc"):
-        if issues is None:
-            issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
-        ver = want[1]
-        rc_tags = sorted((t for t in tags if re.match(r"^v%s-rc\.?\d+$" % re.escape(ver), t)), key=lambda t: int(re.search(r"(\d+)$", t).group(1)))
-        verdicts = {}
-        for t in rc_tags:
-            if tags[t] != tip:
-                verdicts[t] = gate_verdict(api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tags[t])), gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-        counted, skipped = counted_candidates(rc_tags, tip_tags, verdicts, lost_names(issues))
-        used = len(counted)
-        evidence = ["%s: counted" % t for t in counted] + ["%s: not counted, %s" % x for x in skipped]
-        allowed = rc_allowance(issues, ver)
-    action, detail = decide(commits, list(tags), tip_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age, used)
-    print(action, detail, "(tip %s)" % tip[:8])
+
+    def evaluate(sha, with_age):
+        nonlocal issues, allowed, used, evidence
+        sha_tags = [n for n, s in tags.items() if s == sha]
+        commits = []
+        if last:
+            cmp_ = api.get("/repos/%s/compare/v%s...%s" % (repo, dotted(last), sha))
+            commits = release_commits(cmp_.get("commits", []))
+        texts = {p: api.file(repo, p, sha) for p in ("Cargo.toml", "pyproject.toml")}
+        changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), sha)
+        st = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, sha))
+        verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+        gh = github_from_status(st, cfg.get("mirror_account", cfg.get("checks_account", MIRROR_ACCOUNT_DEFAULT))) if cfg.get("public") else None
+        # The budget holds for every product, so a closed budget issue must count for every product too, not only with a release owner.
+        want = decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, RC_BUDGET)
+        used, evidence = None, []
+        if want[0] in ("issue-budget", "rc"):
+            if issues is None:
+                issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
+            ver = want[1]
+            rc_tags = sorted((t for t in tags if re.match(r"^v%s-rc\.?\d+$" % re.escape(ver), t)), key=lambda t: int(re.search(r"(\d+)$", t).group(1)))
+            verdicts = {}
+            for t in rc_tags:
+                if tags[t] != sha:
+                    verdicts[t] = gate_verdict(api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tags[t])), gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+            counted, skipped = counted_candidates(rc_tags, sha_tags, verdicts, lost_names(issues))
+            used = len(counted)
+            evidence = ["%s: counted" % t for t in counted] + ["%s: not counted, %s" % x for x in skipped]
+            allowed = rc_allowance(issues, ver)
+        return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used), gh
+
+    # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
+    target = tip
+    cand = candidate_commit(api, repo, branch, tags, tip, last)
+    if cand:
+        (c_action, c_detail), c_gh = evaluate(cand, False)
+        if c_action in ("tag", "issue-failed", "issue-ghred"):
+            action, detail, gh, target = c_action, c_detail, c_gh, cand
+            print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
+    if target == tip:
+        (action, detail), gh = evaluate(tip, True)
+    tip = target    # the messages and the tag below name the commit that was judged
+    print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
         return
     if action == "freeze-none":      # not silent: tell the release freeze item once per tip
