@@ -12,7 +12,7 @@
 # What each guide checked, and where, is in docs/install/. Every setting: docs/deployment.md.
 services:
   sacdfs:
-    image: ghcr.io/dsd-toolbox/sacdfs:0.11.1
+    image: ghcr.io/dsd-toolbox/sacdfs:0.11.1@sha256:766f438d6738c4d7753db22e87b0fe05a266bded4b06827928027b15ce6730eb
     container_name: sacdfs
     # hostname: sacdfs   # keeps the SMB server identity across a recreate (docs/deployment.md#smb-and-restarts)
     restart: unless-stopped

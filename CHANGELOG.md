@@ -10,7 +10,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - The decoding library is scarletbook 1.3.4 (was 1.3.2). Both releases fix `AreaIndex::absorb` for an index the caller holds; sacdfs uses only the disc's own index, so its behaviour is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 
-## [0.11.1] - 2026-12-17
+## [0.11.1] - 2026-12-19
 
 ### Added
 
