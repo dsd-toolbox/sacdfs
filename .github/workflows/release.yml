@@ -331,7 +331,7 @@ jobs:
           pkg="sacdfs-$VERSION-$NAME-linux"
           mkdir -p "dist/$pkg"
           install -m 0755 "target/$TARGET/release/sacdfs" "dist/$pkg/sacdfs"
-          install -m 0644 COPYING README.md CHANGELOG.md "dist/$pkg/"
+          install -m 0644 COPYING THIRD-PARTY-LICENSES README.md CHANGELOG.md "dist/$pkg/"
           # The files for starting and stopping sacdfs on a NAS (#289): the script for systems
           # without systemd, the systemd unit and the settings file both read.
           install -m 0755 deploy/sacdfs-ctl "dist/$pkg/"
@@ -497,7 +497,7 @@ jobs:
           pkg="sacdfs-$VERSION-$NAME-linux"
           mkdir -p "dist/$pkg"
           install -m 0755 "target/$TARGET/release/sacdfs" "dist/$pkg/sacdfs"
-          install -m 0644 COPYING README.md CHANGELOG.md "dist/$pkg/"
+          install -m 0644 COPYING THIRD-PARTY-LICENSES README.md CHANGELOG.md "dist/$pkg/"
           # The files for starting and stopping sacdfs on a NAS (#289): the script for systems
           # without systemd, the systemd unit and the settings file both read.
           install -m 0755 deploy/sacdfs-ctl "dist/$pkg/"
@@ -639,7 +639,7 @@ jobs:
           pkg="sacdfs-$VERSION-i686-linux"
           mkdir -p "dist/$pkg"
           install -m 0755 "target/$TARGET/release/sacdfs" "dist/$pkg/sacdfs"
-          install -m 0644 COPYING README.md CHANGELOG.md "dist/$pkg/"
+          install -m 0644 COPYING THIRD-PARTY-LICENSES README.md CHANGELOG.md "dist/$pkg/"
           install -m 0755 deploy/sacdfs-ctl "dist/$pkg/"
           # The manual pages (#581), committed and checked current by CI.
           mkdir -p "dist/$pkg/man"
@@ -727,11 +727,9 @@ jobs:
           pkg="sacdfs-$VERSION-$NAME-macos-unsigned"
           mkdir -p "dist/$pkg"
           install -m 0755 target/release/sacdfs-nfs target/release/sacdfs "dist/$pkg/"
-          install -m 0644 COPYING README.md CHANGELOG.md "dist/$pkg/"
+          install -m 0644 COPYING THIRD-PARTY-LICENSES README.md CHANGELOG.md "dist/$pkg/"
           mkdir -p "dist/$pkg/man"
           install -m 0644 man/sacdfs.1 man/sacdfs-nfs.1 "dist/$pkg/man/"
-          # The vendored NFS layer's licence asks for its notice with binaries.
-          install -m 0644 src/nfs/proto/LICENSE "dist/$pkg/NFSSERVE-LICENSE"
           lipo -archs "dist/$pkg/sacdfs-nfs"
           otool -L "dist/$pkg/sacdfs-nfs"
           .github/scripts/pack-macos.sh dist "$pkg"
@@ -960,7 +958,7 @@ jobs:
       - name: Package
         run: |
           $pkg = "sacdfs-$env:VERSION-x86_64-windows"
-          python -I .github/scripts/pack-windows.py $pkg winfsp/target/release/sacdfs-win.exe COPYING CHANGELOG.md docs/install/windows.md=README.md
+          python -I .github/scripts/pack-windows.py $pkg winfsp/target/release/sacdfs-win.exe COPYING THIRD-PARTY-LICENSES CHANGELOG.md docs/install/windows.md=README.md
           "PKG=$pkg" >> $env:GITHUB_ENV
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -1055,7 +1053,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP "setup"
           New-Item -ItemType Directory $out | Out-Null
           wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=$v -d Exe="$env:RUNNER_TEMP\pkg\sacdfs-win.exe" `
-            -d Copying=COPYING -o "$out\sacdfs.msi"
+            -d Copying=COPYING -d Licenses=THIRD-PARTY-LICENSES -o "$out\sacdfs.msi"
           wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext `
             -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
             -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\sacdfs-setup.exe"
@@ -1181,7 +1179,7 @@ jobs:
           if (-not $v.Contains("sacdfs-win $env:VERSION")) { throw "--version: $v" }
       - name: Package (signed)
         run: |
-          python -I .github/scripts/pack-windows.py $env:PKG "$env:RUNNER_TEMP\signed\sacdfs-win.exe" COPYING CHANGELOG.md docs/install/windows.md=README.md
+          python -I .github/scripts/pack-windows.py $env:PKG "$env:RUNNER_TEMP\signed\sacdfs-win.exe" COPYING THIRD-PARTY-LICENSES CHANGELOG.md docs/install/windows.md=README.md
       - name: WinFsp (MSI, checked against its SHA-256)
         run: |
           $msi = Join-Path $env:RUNNER_TEMP "winfsp.msi"
@@ -1258,7 +1256,7 @@ jobs:
           # The MSI version is the dotted number: a pre-release's "-rc.1" is left off.
           $v = $env:VERSION.Split("-")[0]
           wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=$v -d Exe="$env:RUNNER_TEMP\signed\sacdfs-win.exe" `
-            -d Copying=COPYING -o "$work\sacdfs.msi"
+            -d Copying=COPYING -d Licenses=THIRD-PARTY-LICENSES -o "$work\sacdfs.msi"
           $msi = Sign "$work\sacdfs.msi" "$work\msi"
           wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext `
             -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
