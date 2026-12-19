@@ -203,10 +203,10 @@ def failed_jobs(jobs):
             and (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out")]
 
 
-def open_issues(api, repo, token):
+def open_issues(api, repo, token, state="open"):
     out, page = [], 1
     while True:
-        part = call(api, token, "GET", f"/repos/{repo}/issues?state=open&type=issues&limit=50&page={page}") or []
+        part = call(api, token, "GET", f"/repos/{repo}/issues?state={state}&type=issues&limit=50&page={page}") or []
         out += part
         if len(part) < 50 or page >= 40:
             return out
@@ -413,6 +413,7 @@ def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "288
 
 ARM_ADVISORY_SINCE = "2026-12-19T00:00:00+00:00"   # merge date of the change that made ARM advisory: older candidates were gated without `candidate-gate / arm`
 ARM_STATUS = "candidate-gate / arm"
+ARM_ADVISORY_PRODUCTS = ("dsd-upsample-rs",)   # devsys issue 2076: only these candidate-gate.yml files post `candidate-gate / arm`; the arm-watch job is installed for them alone (dsd2pcm-work!246 review)
 ARM_RESULT_AFTER = 48 * 3600
 ARM_ANOMALY = "Lab anomaly: no ARM result for %s after 48 h"
 
@@ -441,11 +442,24 @@ def all_tags(api, repo, token):
         page += 1
 
 
+def gate_posts_arm(text):
+    """True when the product's candidate-gate.yml names the ARM status: a gate that never posts it cannot be judged for it. Pure."""
+    return ARM_STATUS in (text or "")
+
+
+def read_gate_file(api, repo, token):
+    req = urllib.request.Request(api.rstrip("/") + f"/repos/{repo}/raw/.forgejo/workflows/candidate-gate.yml", headers={"Authorization": "token " + token})
+    with urllib.request.urlopen(req, timeout=30) as f:
+        return f.read().decode("utf-8", "replace")
+
+
 def run_armwatch(api, repo, token, now=time.time):
     try:
+        if not gate_posts_arm(read_gate_file(api, repo, token)):
+            print("arm watch: candidate-gate.yml does not post", ARM_STATUS, "- nothing to judge"); return 0
         tags = all_tags(api, repo, token)
         over = arm_overdue(tags, lambda sha: call(api, token, "GET", f"/repos/{repo}/commits/{sha}/statuses?limit=50&page=1"), now())
-        titles = {i.get("title", "").strip() for i in open_issues(api, repo, token)}
+        titles = {i.get("title", "").strip() for i in open_issues(api, repo, token, "all")} if over else set()   # closed ones count: no new issue every night
         for name, sha in over:
             if ARM_ANOMALY % name in titles:
                 continue
