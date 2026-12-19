@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Licence notices of the bundled crates.** Every archive, the .rpm and .deb packages, the Windows installer and the container image now carry `THIRD-PARTY-LICENSES`, the copyright and permission notices of the Rust crates inside the binaries. The .deb also has a `/usr/share/doc/sacdfs/copyright` file, and the source RPM's `License:` names the licences of the bundled crates as well as GPL-3.0-or-later.
+
 ### Changed
 
 - The decoding library is scarletbook 1.3.4 (was 1.3.2). Both releases fix `AreaIndex::absorb` for an index the caller holds; sacdfs uses only the disc's own index, so its behaviour is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->

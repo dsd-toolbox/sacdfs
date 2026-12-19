@@ -1,0 +1,20 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: sacdfs
+Source: https://github.com/dsd-toolbox/sacdfs
+
+Files: *
+Copyright: the sacdfs authors
+License: GPL-3.0-or-later
+ The full text is in /usr/share/doc/sacdfs/COPYING.
+
+Files: src/nfs/proto/*
+Copyright: the nfsserve authors
+License: BSD-3-Clause
+ The notice is in /usr/share/doc/sacdfs/THIRD-PARTY-LICENSES.
+
+Files: vendor/*
+Copyright: the authors of the Rust crates linked into /usr/bin/sacdfs
+License: Apache-2.0 and BSD-2-Clause and BSD-3-Clause and CDLA-Permissive-2.0 and ISC and MIT and Unicode-3.0 and Zlib
+ Each crate is under the licence named for it, with its copyright and permission
+ notice, in /usr/share/doc/sacdfs/THIRD-PARTY-LICENSES. The crates are linked
+ statically; the binary as a whole is GPL-3.0-or-later.
