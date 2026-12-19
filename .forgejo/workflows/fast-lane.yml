@@ -41,7 +41,7 @@ jobs:
           py=python3
           if ! python3 -I -c 'import yaml' 2>/dev/null; then
             python3 -m venv "$d/v"
-            "$d/v/bin/pip" install -q pyyaml
+            env -u TOKEN "$d/v/bin/pip" install -q "pyyaml==6.0.2"
             py="$d/v/bin/python3"
           fi
           "$py" -I -B "$d/lint_fast_lane.py" "$d"/wf/*.yml
