@@ -92,8 +92,12 @@ jobs:
           python3 -I scripts/test_pipeline.py
           python3 -I .forgejo/gate/perf.py --selftest
           python3 -I scripts/check_skips.py --job tests-nfs "$HOME/test-output.txt"
+      # Built in the test profile, so it reuses the dependencies the test step just compiled. `cargo bench --bench pcm -- --test`
+      # built the release-like bench profile from scratch (2 min 52 s in a measured run, 697 runs in 14 days). Criterion, without
+      # `--bench`, runs each case once: the same smoke test, now with debug assertions on. GitHub's ci.yml still builds it
+      # in the bench profile.
       - name: Converter benchmark (smoke test, each case once)
-        run: cargo bench --locked --bench pcm -- --test
+        run: cargo test --locked --bench pcm
 
   check-i686:
     name: check (i686)
