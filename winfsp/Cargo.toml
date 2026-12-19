@@ -37,7 +37,7 @@ upsample = ["sacdfs/win-cachefs"]
 winfsp = { version = "=0.13.2", default-features = false, features = ["delayload", "notify"] }
 # The bindings winfsp is built on, for the open's response (DisableCache), at winfsp's version.
 winfsp-sys = { version = "=0.12.1", default-features = false }
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
