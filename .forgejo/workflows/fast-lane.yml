@@ -1,0 +1,40 @@
+name: fast-lane
+# Fails a pull request that puts a long job (or a job without a 10 minute limit) on the `lab-fast` runner label; devsys fast lane, 19 Dec 2026.
+# The program is read from the BASE branch, so a change cannot loosen its own check; the workflow files are the ones of the pull request's head.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+concurrency:
+  group: fast-lane-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  fast-lane:
+    runs-on: pipeline-small
+    timeout-minutes: 5
+    steps:
+      - name: fast-lane
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          d=$(mktemp -d)
+          # The program comes from the base branch. When the base does not carry it yet (the pull request that brings this check in), there is nothing to enforce.
+          code=$(curl -sS -H "Authorization: token $TOKEN" -o "$d/lint_fast_lane.py" -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/lint_fast_lane.py?ref=$BASE")
+          if [ "$code" = 404 ]; then echo "fast-lane: the base branch has no check program yet; nothing to enforce"; exit 0; fi
+          [ "$code" = 200 ] || { echo "fast-lane: program fetch failed (HTTP $code)"; exit 1; }
+          curl -fsS -H "Authorization: token $TOKEN" "$API/repos/$REPO/contents/.forgejo/workflows?ref=$HEAD" -o "$d/list.json"
+          python3 -I -B - "$d" "$API" "$REPO" "$HEAD" <<'PY' > "$d/names"
+          import json, sys
+          for e in json.load(open(sys.argv[1] + "/list.json")):
+              if e["type"] == "file" and e["name"].endswith((".yml", ".yaml")):
+                  print(e["name"])
+          PY
+          mkdir "$d/wf"
+          while read -r n; do
+            curl -fsS -H "Authorization: token $TOKEN" -o "$d/wf/$n" "$API/repos/$REPO/raw/.forgejo/workflows/$n?ref=$HEAD"
+          done < "$d/names"
+          python3 -I -B "$d/lint_fast_lane.py" "$d"/wf/*.yml
