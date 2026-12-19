@@ -40,6 +40,7 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 - [Design](design.md): architecture and decisions, with the reasons
 - [PCM quality](pcm-quality.md): how good the WAV conversion is
 - [Development](development.md): leak hunting, memory profiling, skipped and real-disc tests
+- [CI layout](ci.md): which checks run pre-merge vs on GitHub Actions, sharding, and rules for new jobs
 - [Release quality comparison](quality/README.md): the WAV view measured against the previous release
 - [Performance](performance.md): what speed to expect, the targets and the settings that matter
   (the measurements are in the notes)

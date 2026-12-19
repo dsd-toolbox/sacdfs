@@ -1,6 +1,7 @@
-# Per-change checks on the lab's own runners: what .github/workflows/ci.yml, msrv, deny, coverage and
-# docs-check do for Linux x86-64 (lean: Miri, coverage, the 32-bit suite and advisories run nightly on main, nightly.yml), on every push and pull request. Windows and macOS are compiled and linted here by cross-check.sh (cross-windows, cross-macos: no link, no run); what runs on them (tests, mounts, signing), arm64, container,
-# NFS-export-in-VM and release legs stay on GitHub (docs/lab-ci.md has the table).
+# Per-change checks on the lab's own runners: fast pre-merge checks (lint, FUSE tests,
+# cargo-deny, private names, readme options, docs) plus short path-filtered Miri and fuzz
+# smoke jobs. Cross-target compile checks (i686, Windows, macOS) and MSRV run post-merge on
+# GitHub Actions (docs/ci.md has the full split and the reason for each job).
 # Label lab-fuse: image .forgejo/gate/Containerfile (the lab-gate image plus FUSE 3, the pinned
 # toolchains, zig and cargo-zigbuild, cargo-deny, cargo-llvm-cov, ShellCheck), /dev/fuse and CAP_SYS_ADMIN.
 # The test steps run under `setpriv` without the ambient capability podman gives a non-root user: with it
@@ -12,21 +13,23 @@ on:
     branches: [main]
   pull_request:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: never
   NOCAP: "setpriv --inh-caps=-all --ambient-caps=-all"
 jobs:
   changes:
-    # Docs-only pull requests skip the heavy jobs (tests, i686, Windows, macOS, msrv): they build and test code that such a
+    # Docs-only pull requests skip code jobs (lint, tests, short Miri, short fuzz): they build and test code that such a
     # change cannot touch. Only a pull request whose every file is under docs/ (not docs/quality/ or docs/options.md,
-    # which tests and gate scripts read) counts. A rename counts under both names. A failed changes job runs
+    # which tests and gate scripts read) counts. `miri_fuzz` is 'true' only when Rust source, Cargo manifests, fuzzing
+    # targets, or Miri helper scripts change. A rename counts under both names. A failed changes job runs
     # every job (always()). Push to main, anything unreadable and every other change run all jobs.
     runs-on: pipeline-small
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      miri_fuzz: ${{ steps.diff.outputs.miri_fuzz }}
     steps:
       - id: diff
         env:
@@ -39,9 +42,11 @@ jobs:
           python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, re, sys, urllib.request
           code = "true"
+          miri_fuzz = "true"
           try:
               if os.environ["EVENT"] == "pull_request":
                   docs = re.compile(r"^docs/(?!quality/|options\.md$)")
+                  mf = re.compile(r"^(src/|Cargo\.(toml|lock)$|fuzz/|scripts/miri|\.forgejo/gate/miri\.sh$)")
                   names, page = [], 1
                   while True:
                       req = urllib.request.Request(
@@ -58,9 +63,12 @@ jobs:
                       page += 1
                   if names and all(docs.search(n) for n in names):
                       code = "false"
+                  if names and not any(mf.search(n) for n in names):
+                      miri_fuzz = "false"
           except Exception as e:  # unreadable: run everything
               print(f"::warning::changes: {e}; running all jobs", file=sys.stderr)
           print("code=" + code)
+          print("miri_fuzz=" + miri_fuzz)
           PY
   private-names:
     name: no private names
@@ -83,9 +91,11 @@ jobs:
         run: bash scripts/test-check-private-names.sh
 
   lint:
+    needs: [changes]
+    if: ${{ always() && needs.changes.outputs.code != 'false' }}
     name: fmt + clippy
     runs-on: lab-fuse
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -113,7 +123,7 @@ jobs:
     if: ${{ always() && needs.changes.outputs.code != 'false' }}
     name: tests
     runs-on: lab-fuse
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -145,56 +155,40 @@ jobs:
       - name: Converter benchmark (smoke test, each case once)
         run: cargo test --locked --bench pcm
 
-  check-i686:
+  miri-short:
+    # Non-required, path-filtered short Miri smoke check on the hand-written unsafe slab pool
+    # tests (engine::). Full sharded Miri runs post-merge and nightly on GitHub (miri.yml) and
+    # nightly in the lab (nightly.yml).
     needs: [changes]
-    if: ${{ always() && needs.changes.outputs.code != 'false' }}
-    name: check (i686)
+    if: ${{ always() && needs.changes.outputs.miri_fuzz != 'false' && github.event_name == 'pull_request' }}
+    name: miri (short, engine)
     runs-on: lab-fuse
-    timeout-minutes: 30
-    env:
-      TARGET: i686-unknown-linux-musl
+    timeout-minutes: 10
+    container:
+      image: ${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-rust:2-miri' }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: rustup target add --toolchain 1.99.1 "$TARGET"
-      - name: Compile check only; the full 32-bit suite runs nightly (nightly.yml)
+      - name: "Short Miri subset (engine:: pool tests)"
         env:
-          RUSTFLAGS: -C target-cpu=pentium4 -C target-feature=+crt-static
-        run: cargo-zigbuild check --all-targets --locked --target "$TARGET"
+          MIRI_TIMEOUT: "120"
+          MIRI_MAX_TIMEOUTS: "2"
+        run: bash scripts/miri.sh --filter '^engine::' "$HOME/miri-short-out" 4
 
-  cross-windows:
+  fuzz-short:
+    # Non-required, path-filtered short fuzz smoke check (10 s each on headers and names).
+    # Full fuzzing runs on GitHub (clusterfuzzlite.yml and fuzz.yml) and in candidate-gate.yml.
     needs: [changes]
-    if: ${{ always() && needs.changes.outputs.code != 'false' }}
-    name: Windows compile + clippy (cross, no run)
+    if: ${{ always() && needs.changes.outputs.miri_fuzz != 'false' && github.event_name == 'pull_request' }}
+    name: fuzz (short, headers + names)
     runs-on: lab-fuse
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: bash .forgejo/gate/cross-check.sh windows
-
-  cross-macos:
-    needs: [changes]
-    if: ${{ always() && needs.changes.outputs.code != 'false' }}
-    name: macOS compile + clippy (cross, no run)
-    runs-on: lab-fuse
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - run: bash .forgejo/gate/cross-check.sh macos
-
-  msrv:
-    needs: [changes]
-    if: ${{ always() && needs.changes.outputs.code != 'false' }}
-    name: msrv (1.85)
-    runs-on: lab-fuse
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - run: cargo +1.85.0 check --all-targets --locked
-      - run: cargo +1.85.0 check --all-targets --locked --features nfs,mock-endpoints
+      - run: rustup default nightly-2026-11-01
+      - name: Short fuzz smoke (headers, names; 10 s each)
+        run: bash fuzz/run.sh 10 2 headers names
 
   deny:
     # The name is a required check of the main branch ("ci / cargo-deny (pull_request)"): renaming it makes the server

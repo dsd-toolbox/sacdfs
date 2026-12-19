@@ -1,0 +1,5 @@
+language: rust
+homepage: "https://github.com/dsd-toolbox/sacdfs"
+main_repo: "https://github.com/dsd-toolbox/sacdfs.git"
+sanitizers:
+  - address
