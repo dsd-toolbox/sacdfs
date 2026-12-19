@@ -95,15 +95,17 @@ def verdict_outcome(jobs):
 
 
 def gate_result(run, jobs):
-    """Result of a nightly gate run: the verdict job when it can be read; the run's own outcome only when the job list is unreadable or has no verdict job
-    and the run is finished. An arm64 job that fails or never starts does not change it. Pure."""
+    """Result of a nightly gate run: the verdict job when it can be read. With no readable job list (None) there is no result (retry); an empty list is an answer (the run's own outcome). The run outcome
+    outcome includes an advisory arm64 leg. Without a verdict job in a readable list the run's outcome counts only when no job is an ARM leg. Pure."""
     v = verdict_outcome(jobs)
     if v:
         return v
     if isinstance(jobs, dict):
         jobs = jobs.get("jobs") or jobs.get("workflow_jobs") or []
-    has_verdict = any(isinstance(j, dict) and str(j.get("name", "")).strip().split("/")[-1].strip() == VERDICT_JOB for j in jobs or [])
-    return None if has_verdict else outcome(run)
+    names = [str(j.get("name", "")).strip() for j in jobs or [] if isinstance(j, dict)]
+    if jobs is None or any(n.split("/")[-1].strip() == VERDICT_JOB for n in names) or any("arm" in n.lower() for n in names):
+        return None
+    return outcome(run)
 
 
 def decide(res, started):
@@ -415,6 +417,7 @@ ARM_ADVISORY_SINCE = "2026-12-19T00:00:00+00:00"   # merge date of the change th
 ARM_STATUS = "candidate-gate / arm"
 ARM_ADVISORY_PRODUCTS = ("dsd-upsample-rs",)   # devsys issue 2076: only these candidate-gate.yml files post `candidate-gate / arm`; the arm-watch job is installed for them alone (dsd2pcm-work!246 review)
 ARM_RESULT_AFTER = 48 * 3600
+ARM_STATUS_REPOS = ("aclater/dsd-upsample-rs",)   # products whose candidate gate posts `candidate-gate / arm` (dsd2pcm-work does not yet: add it when it does); the watch judges no other (devsys issue 2068)
 ARM_ANOMALY = "Lab anomaly: no ARM result for %s after 48 h"
 
 
@@ -454,6 +457,8 @@ def read_gate_file(api, repo, token):
 
 
 def run_armwatch(api, repo, token, now=time.time):
+    if repo not in ARM_STATUS_REPOS:
+        print("arm watch skipped: the candidate gate of", repo, "has no arm job"); return 0
     try:
         if not gate_posts_arm(read_gate_file(api, repo, token)):
             print("arm watch: candidate-gate.yml does not post", ARM_STATUS, "- nothing to judge"); return 0
