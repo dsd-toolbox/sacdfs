@@ -2,6 +2,7 @@
 """Standing candidate gate on a product's default branch (issue 364, point 4). Stdlib only, no model.
 
   nightly_gate.py run <api> <repo> <branch>   dispatch candidate-gate.yml with ref=<branch>, wait for its run, file "Nightly candidate gate red" when it ends red
+  nightly_gate.py armwatch <api> <repo>       candidates tagged since ARM_ADVISORY_SINCE with no `candidate-gate / arm` status after 48 h -> one "Lab anomaly" issue each
   nightly_gate.py arm <api> <repo>            judge the last scheduled ARM run (the product's ARM workflow, on the arm64 runner): red or missing -> issue "Nightly ARM run red"; green -> close it (issue 1198)
 Needs TOKEN (the repository's BOT_TOKEN secret). Exit 0: gate green or issue filed/already open; 1: the gate could not be started or followed.
 Not a gate itself: it posts no status on a pull request head. One open issue per product (title below), label `agent: go`.
@@ -78,6 +79,31 @@ def before_id(d):
     if not isinstance(d, dict) or not isinstance(d.get("workflow_runs"), list):
         return None
     return max([r["id"] for r in d["workflow_runs"] if isinstance(r, dict) and isinstance(r.get("id"), int)] or [0])
+
+
+VERDICT_JOB = "verdict"   # ARM is advisory (owner decision 19 Dec 2026): the nightly judges the gate's verdict job, not the run, which also holds the slow arm64 job
+
+
+def verdict_outcome(jobs):
+    """'pass', 'fail' or None (verdict job not finished or not in the list) from a job list (list or {jobs|workflow_jobs: [...]}). Pure."""
+    if isinstance(jobs, dict):
+        jobs = jobs.get("jobs") or jobs.get("workflow_jobs") or []
+    for j in jobs or []:
+        if isinstance(j, dict) and str(j.get("name", "")).strip().split("/")[-1].strip() == VERDICT_JOB:
+            return outcome(j)
+    return None
+
+
+def gate_result(run, jobs):
+    """Result of a nightly gate run: the verdict job when it can be read; the run's own outcome only when the job list is unreadable or has no verdict job
+    and the run is finished. An arm64 job that fails or never starts does not change it. Pure."""
+    v = verdict_outcome(jobs)
+    if v:
+        return v
+    if isinstance(jobs, dict):
+        jobs = jobs.get("jobs") or jobs.get("workflow_jobs") or []
+    has_verdict = any(isinstance(j, dict) and str(j.get("name", "")).strip().split("/")[-1].strip() == VERDICT_JOB for j in jobs or [])
+    return None if has_verdict else outcome(run)
 
 
 def decide(res, started):
@@ -371,9 +397,10 @@ def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "288
             run = pick_run(runs, before, branch=branch)
         if run is not None:
             run = next((r for r in runs if r.get("id") == run["id"]), run)
-            if outcome(run):
+            res = gate_result(run, soft(api, token, "GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs"))
+            if res:
                 break
-    res = outcome(run)
+    res = gate_result(run, soft(api, token, "GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs")) if run else None
     kind = decide(res, started)
     print("nightly gate", res, (run or {}).get("html_url", (run or {}).get("id")), kind)
     if kind != "none":
@@ -384,12 +411,65 @@ def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "288
     return 1 if kind == "unfollowed" else 0
 
 
+ARM_ADVISORY_SINCE = "2026-12-19T00:00:00+00:00"   # merge date of the change that made ARM advisory: older candidates were gated without `candidate-gate / arm`
+ARM_STATUS = "candidate-gate / arm"
+ARM_RESULT_AFTER = 48 * 3600
+ARM_ANOMALY = "Lab anomaly: no ARM result for %s after 48 h"
+
+
+def arm_overdue(tags, statuses_of, now, since=ARM_ADVISORY_SINCE, after=ARM_RESULT_AFTER):
+    """Release candidates (name has -rc) created on or after `since`, older than `after` seconds, with no ARM status. `statuses_of(sha)` -> status list. -> [(name, sha)]. Pure."""
+    t0 = _epoch(since)
+    out = []
+    for t in tags or []:
+        c = t.get("commit") or {}
+        made = _epoch(c.get("created"))
+        if "-rc" not in t.get("name", "") or made is None or made < t0 or now - made < after:
+            continue
+        if not any(s.get("context") == ARM_STATUS for s in statuses_of(c.get("sha")) or []):
+            out.append((t["name"], c.get("sha")))
+    return out
+
+
+def all_tags(api, repo, token):
+    out, page = [], 1
+    while True:
+        part = call(api, token, "GET", f"/repos/{repo}/tags?limit=50&page={page}") or []
+        out += part
+        if len(part) < 50 or page >= 40:
+            return out
+        page += 1
+
+
+def run_armwatch(api, repo, token, now=time.time):
+    try:
+        tags = all_tags(api, repo, token)
+        over = arm_overdue(tags, lambda sha: call(api, token, "GET", f"/repos/{repo}/commits/{sha}/statuses?limit=50&page=1"), now())
+        titles = {i.get("title", "").strip() for i in open_issues(api, repo, token)}
+        for name, sha in over:
+            if ARM_ANOMALY % name in titles:
+                continue
+            body = (f"The candidate {name} ({sha}) has no `{ARM_STATUS}` status 48 h after the tag. ARM is advisory but must get done (owner decision 19 Dec 2026). "
+                    "Check the lab-arm64 runner and the arm64 job of the candidate-gate run.")
+            made = call(api, token, "POST", f"/repos/{repo}/issues", {"title": ARM_ANOMALY % name, "body": body})
+            add_label(api, repo, token, made["number"])
+            print("issue", made["number"])
+    except Exception as e:  # noqa: BLE001
+        print("arm watch failed:", type(e).__name__, e); return 1
+    return 0
+
+
 def main(argv):
     if len(argv) == 4 and argv[0] == "run":
         tok = os.environ.get("TOKEN")
         if not tok:
             print("TOKEN missing"); return 1
         return run_gate(argv[1], argv[2], argv[3], tok)
+    if len(argv) == 3 and argv[0] == "armwatch":
+        tok = os.environ.get("TOKEN")
+        if not tok:
+            print("TOKEN missing"); return 1
+        return run_armwatch(argv[1], argv[2], tok)
     if len(argv) == 3 and argv[0] == "arm":
         tok = os.environ.get("TOKEN")
         if not tok:
