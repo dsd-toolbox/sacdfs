@@ -1,0 +1,74 @@
+# Packit configuration for post-merge CI builds and Testing Farm tests on public `main`.
+# See docs/packit.md for one-time setup steps outside this repository.
+#
+# Pull requests are intentionally not configured here because PRs are not pushed to GitHub.
+# Packit Service has no native nightly/cron trigger (only pull_request, commit, release);
+# see docs/packit.md.
+
+specfile_path: packaging/sacdfs.spec
+upstream_package_name: sacdfs
+downstream_package_name: sacdfs
+upstream_tag_template: v{version}
+
+srpm_build_deps:
+  - cargo
+  - rust
+  - git-core
+  - tar
+  - gzip
+  - xz
+
+actions:
+  get-current-version:
+    - bash -euo pipefail -c 'sed -n "s/^version = \"\(.*\)\"$/\1/p" Cargo.toml | head -n 1'
+
+  # Fill the placeholders in packaging/sacdfs.spec (same substitutions as packaging/make-srpm.sh)
+  # and generate the vendored crates tarball (Source1) in packaging/ without modifying tracked
+  # source files before git archive runs. Source2 (package-files.sh) is already in packaging/.
+  post-upstream-clone:
+    - >-
+      bash -euo pipefail -c '
+      version=$(sed -n "s/^version = \"\(.*\)\"$/\1/p" Cargo.toml | head -n 1);
+      rpmversion=${version/-/\~};
+      mtime=$(git log -1 --format=%ct HEAD);
+      date=$(LC_ALL=C date -u -d "@$mtime" "+%a %b %d %Y");
+      sed -i -e "s/@UPSTREAM@/$version/g" -e "s/@RPMVERSION@/$rpmversion/g" -e "s/@DATE@/$date/" packaging/sacdfs.spec;
+      if grep -n "@[A-Z]*@" packaging/sacdfs.spec; then exit 1; fi;
+      work=$(mktemp -d);
+      trap "rm -rf $work" EXIT;
+      cargo vendor --locked --versioned-dirs "$work/vendor" > /dev/null;
+      tar -C "$work" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" -cf - vendor | xz -T1 -6 > "packaging/sacdfs-$version-vendor.tar.xz"
+      '
+
+  # Create Source0 in packaging/ matching sacdfs.spec's %autosetup -n %{name}-%{upstream_version}.
+  create-archive:
+    - >-
+      bash -euo pipefail -c '
+      src="sacdfs-${PACKIT_PROJECT_VERSION}";
+      git archive --format=tar --prefix="${src}/" HEAD | gzip -n -9 > "packaging/${src}.tar.gz";
+      echo "packaging/${src}.tar.gz"
+      '
+
+jobs:
+  # Leave owner/project unset so Packit builds in its own namespace (packit/dsd-toolbox-sacdfs-main)
+  # without touching the release COPR project maintained by .copr/Makefile on tag pushes.
+  - job: copr_build
+    trigger: commit
+    branch: main$
+    targets:
+      - fedora-all
+      - fedora-all-aarch64
+      - epel-10
+      - epel-10-aarch64
+
+  # Runs on Testing Farm after copr_build installs the built sacdfs RPM.
+  # Executes the installed RPM smoke check and non-FUSE unit tests (plans/main.fmf).
+  - job: tests
+    trigger: commit
+    branch: main$
+    targets:
+      - fedora-all
+      - fedora-all-aarch64
+      - epel-10
+      - epel-10-aarch64
+    tmt_plan: /plans/main
