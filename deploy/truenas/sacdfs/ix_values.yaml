@@ -1,7 +1,7 @@
 images:
   image:
     repository: ghcr.io/dsd-toolbox/sacdfs
-    tag: "0.11.1@sha256:766f438d6738c4d7753db22e87b0fe05a266bded4b06827928027b15ce6730eb"
+    tag: "0.11.2"
   container_utils_image:
     repository: ghcr.io/truenas/containers/container-utils
     tag: "1.1.2@sha256:6ddfdc314af9d18cfacb836ad266ef0ed91fecaa3686b20be72e464972860c08"
