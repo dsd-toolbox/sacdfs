@@ -1,7 +1,7 @@
 # `make check` is the one command a change must pass before it is pushed; the lint job in
 # .github/workflows/ci.yml runs the same target, so the two cannot drift. Quiet when green
 # (one line per step), the full output of the step that fails, non-zero exit on any failure.
-# Heavy checks (the FUSE tests, sanitizers, Miri, fuzzing, valgrind, soak, benchmarks, cargo-deny,
+# Heavy checks (the FUSE tests, Miri, the fuzz targets with AddressSanitizer, valgrind, soak, benchmarks, cargo-deny,
 # the other platforms) stay CI jobs.
 
 RUFF ?= ruff
