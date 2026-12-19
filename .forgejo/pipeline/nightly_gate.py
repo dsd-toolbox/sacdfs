@@ -9,6 +9,7 @@ Not a gate itself: it posts no status on a pull request head. One open issue per
 """
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -81,7 +82,7 @@ def before_id(d):
     return max([r["id"] for r in d["workflow_runs"] if isinstance(r, dict) and isinstance(r.get("id"), int)] or [0])
 
 
-VERDICT_JOB = "verdict"   # ARM is advisory (owner decision 19 Dec 2026): the nightly judges the gate's verdict job, not the run, which also holds the slow arm64 job
+VERDICT_JOB = "verdict"   # the nightly judges the gate's verdict job, not the whole run; ARM is advisory only where that product's candidate-gate.yml leaves the arm jobs out of the verdict (owner decision 19 Dec 2026)
 
 
 def verdict_outcome(jobs):
@@ -94,8 +95,9 @@ def verdict_outcome(jobs):
     return None
 
 
-def gate_result(run, jobs):
-    """Result of a nightly gate run: the verdict job when it can be read. With no readable job list (None) there is no result (retry); an empty list is an answer (the run's own outcome). The run outcome
+def gate_result(run, jobs, final=True):
+    """Result of a nightly gate run: the verdict job when it can be read. With no readable job list (None) there is no result while the gate is followed (final=False: retry); at the end (final=True,
+    the default) the run's own outcome stands in, as the products' selftest expects (devsys issue 2098). An empty list is an answer (the run's own outcome). The run outcome
     outcome includes an advisory arm64 leg. Without a verdict job in a readable list the run's outcome counts only when no job is an ARM leg. Pure."""
     v = verdict_outcome(jobs)
     if v:
@@ -103,7 +105,7 @@ def gate_result(run, jobs):
     if isinstance(jobs, dict):
         jobs = jobs.get("jobs") or jobs.get("workflow_jobs") or []
     names = [str(j.get("name", "")).strip() for j in jobs or [] if isinstance(j, dict)]
-    if jobs is None or any(n.split("/")[-1].strip() == VERDICT_JOB for n in names) or any("arm" in n.lower() for n in names):
+    if (jobs is None and not final) or any(n.split("/")[-1].strip() == VERDICT_JOB for n in names) or any(re.search(r"(?<![a-z])arm(?![a-z])", n.lower()) for n in names):
         return None
     return outcome(run)
 
@@ -399,7 +401,7 @@ def run_gate(api, repo, branch, token, wait=int(os.environ.get("GATE_WAIT", "288
             run = pick_run(runs, before, branch=branch)
         if run is not None:
             run = next((r for r in runs if r.get("id") == run["id"]), run)
-            res = gate_result(run, soft(api, token, "GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs"))
+            res = gate_result(run, soft(api, token, "GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs"), final=False)
             if res:
                 break
     res = gate_result(run, soft(api, token, "GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs")) if run else None
