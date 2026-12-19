@@ -4,7 +4,7 @@
      store listing: docs/install/store-apps.md. -->
 <Container version="2">
   <Name>sacdfs</Name>
-  <Repository>ghcr.io/dsd-toolbox/sacdfs:0.11.1</Repository>
+  <Repository>ghcr.io/dsd-toolbox/sacdfs:0.11.1@sha256:766f438d6738c4d7753db22e87b0fe05a266bded4b06827928027b15ce6730eb</Repository>
   <Registry>https://github.com/dsd-toolbox/sacdfs/pkgs/container/sacdfs</Registry>
   <Network>bridge</Network>
   <MyIP/>
