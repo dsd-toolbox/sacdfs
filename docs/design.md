@@ -123,7 +123,11 @@ reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspea
   Each frame takes a slot of a slab of slots of its length (512 KiB, mapped with `mmap`), DST
   frames are decoded straight into it, and its slot is given back when the frame is dropped.
   The slabs together never pass the cap; a slab is unmapped only when it is empty and a
-  frame of another length needs the room. When the slabs are full, a new frame evicts the
+  frame of another length needs the room. The unmap, and the map of the slab that replaces
+  it, run after the pool lock is released (`mmap` and `munmap` take the kernel's map lock,
+  and an unmap can stop every CPU). The cap still counts a slab until that unmap has
+  finished, so another reader does not map into the room while the old pages are resident.
+  When the slabs are full, a new frame evicts the
   least recently used frames until a slot is free. *Why:* frames on the heap left holes when
   they were evicted, because frames of 2, 5 and 6 channels and PCM frames differ in size and
   readers drop frames late; the allocator could neither give these back nor fill them with
@@ -2349,7 +2353,7 @@ lost reply could make endless:
 | A request job queued for a request thread (`mpsc` receive) | a free thread | the pool was fixed: threads blocked on the source starved every later request. Now it grows, and the watchdog bounds the wait |
 | A read waiting for its file's demultiplexer (`Reader::stream`), held by an earlier read or the file's read-ahead | that holder's decode, or its source I/O | bounded unless the holder blocks on the source; the waiter is now failed by the watchdog |
 | A read waiting for the DST pool (`DecodePool::scope`) | the decode jobs, which always complete (a panic is carried back to the caller) | no lost wakeup: each job counts itself done under the scope's lock after it ran, and the scope waits on a condition variable for that count to reach zero. The PCM path demultiplexes on the request thread, so these jobs never wait for the source |
-| The frame cache, its slab pool, the open-image cache (`handles`) | short critical sections | none of them is held across source I/O or another wait (the image `stat` and `open` run outside the lock) |
+| The frame cache, its slab pool, the open-image cache (`handles`) | short critical sections | none of them is held across source I/O, a frame slab's `mmap` or `munmap`, or another wait (the image `stat` and `open` run outside the lock) |
 | Read-ahead | nothing waits for it, except through `Reader::stream` above | |
 | The kernel's own read of a page that a failed or abandoned read-ahead held | the request for it, which the watchdog bounds | |
 
