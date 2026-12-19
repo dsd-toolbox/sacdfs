@@ -92,7 +92,7 @@ Two things the catalog's maintainers weighed before listing it:
 
 ## The icon
 
-The mark is an original drawing of a disc rising out of a folder, with a waveform on the folder
+The mark is an original drawing of a disc rising out of a folder, one of the dsd-toolbox icon family
 (no third-party logo or trademark). Sources and sizes:
 
 - [deploy/icon.svg](../../deploy/icon.svg): the master drawing.

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>dsdbox</title>
+  <desc>A ring around a one-bit pulse wave</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b4596"/>
+      <stop offset="1" stop-color="#0e1a42"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8dbaff"/>
+      <stop offset="1" stop-color="#3a78f5"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <path fill="url(#ring)" fill-rule="evenodd" d="M256 70a186 186 0 1 0 0 372a186 186 0 1 0 0-372zM256 116a140 140 0 1 1 0 280a140 140 0 1 1 0-280z"/>
+  <path fill="none" stroke="#ffffff" stroke-width="28" stroke-linejoin="miter" d="M146 296H182V216H238V296H274V216H310V296H366"/>
+</svg>
