@@ -176,6 +176,22 @@ mod imp {
         CString::new(name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a file name"))
     }
 
+    /// The calling thread's `errno`.
+    fn errno_location() -> *mut libc::c_int {
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "emscripten"))]
+        // SAFETY: returns the address of this thread's errno; no preconditions.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::__errno_location()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "emscripten")))]
+        // SAFETY: as above (the BSDs and macOS name it `__error`).
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::__error()
+        }
+    }
+
     #[allow(unsafe_code)]
     fn euid() -> u32 {
         // SAFETY: geteuid has no preconditions and cannot fail.
@@ -246,11 +262,21 @@ mod imp {
             // SAFETY: a valid DIR*; the copy shares its position with our descriptor, so start over.
             unsafe { libc::rewinddir(dir) };
             let mut names = Vec::new();
+            let mut failed = None;
             loop {
+                // readdir returns null at the end AND on an error; only errno tells them apart,
+                // so clear it first (a short listing must never pass for a whole folder).
+                // SAFETY: errno is this thread's own.
+                unsafe { *errno_location() = 0 };
                 // SAFETY: a valid DIR*; readdir returns null at the end or on an error.
                 let ent = unsafe { libc::readdir(dir) };
                 // SAFETY: a null result is None; otherwise the entry stays valid until the next readdir.
                 let Some(ent) = (unsafe { ent.as_ref() }) else {
+                    // SAFETY: as above.
+                    let e = unsafe { *errno_location() };
+                    if e != 0 {
+                        failed = Some(io::Error::from_raw_os_error(e));
+                    }
                     break;
                 };
                 // SAFETY: d_name is a NUL-terminated name inside the entry just returned.
@@ -261,6 +287,9 @@ mod imp {
             }
             // SAFETY: closing the stream (and with it the duplicated descriptor).
             unsafe { libc::closedir(dir) };
+            if let Some(e) = failed {
+                return Err(e);
+            }
             let (mut found, mut foreign) = (Vec::new(), Vec::new());
             for raw in names {
                 let shown = String::from_utf8_lossy(&raw).into_owned();
