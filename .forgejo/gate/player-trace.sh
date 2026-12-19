@@ -6,6 +6,8 @@
 # Players: lms (Lyrion 9.1.1 with squeezelite, two containers on one network) and kodi (under Xvfb, software GL, audio to the null sink).
 # usage: player-trace.sh BINARY IMAGES_DIR OUTDIR PLAYER [SECONDS]      SECONDS = how long the track plays (default 20)
 set -u
+# Own time bound (the job's 60-minute limit is the outer one; the waits below add up to 25-30 minutes at worst): a stall ends here, with the cleanup.
+[ -n "${PTRACE_BOUNDED:-}" ] || exec env PTRACE_BOUNDED=1 timeout --signal=TERM --kill-after=30 45m "$0" "$@"
 bin=$(readlink -f "$1") imgs=$(readlink -f "$2") out=$3 player=$4 secs=${5:-20}
 mkdir -p "$out"; out=$(readlink -f "$out")
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -15,7 +17,13 @@ names=(); net=""
 cleanup() {
     for n in "${names[@]}"; do podman rm -f "$n" >/dev/null 2>&1; done
     [ -z "$net" ] || podman network rm -f "$net" >/dev/null 2>&1
-    fusermount3 -u "$mnt" 2>/dev/null; rm -rf "$work"
+    # the mount point is inside $work: remove the folder only when the unmount worked (or nothing is mounted), never through a live mount
+    mountpoint -q "$mnt" 2>/dev/null && { fusermount3 -u "$mnt" 2>/dev/null || fusermount3 -uz "$mnt" 2>/dev/null; sleep 1; }
+    if mountpoint -q "$mnt" 2>/dev/null; then
+        echo "WARNING: $mnt is still mounted; $work left in place"
+    else
+        rm -rf "$work"
+    fi
 }
 trap cleanup EXIT
 trap 'exit 143' INT TERM
