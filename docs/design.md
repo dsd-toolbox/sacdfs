@@ -2516,7 +2516,7 @@ An opt-in view that shows each image's first stereo area as DSD128 and DSD256 DS
   the old inode bad and fail every reader holding it with EIO. Every other node's kernel generation is
   its real one. A held view file then gives the old bytes or an error, and a new open the new file
   (`tests/upsample_mount.rs`, on a real mount).
-- **Two copies of `dsd2pcm` are in the binary on purpose** (0.2.0 converts the WAV files; the engine's
+- **Two copies of `dsd2pcm` are in the binary on purpose** (0.2.1 converts the WAV files; the engine's
   0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
