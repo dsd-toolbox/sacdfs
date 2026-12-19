@@ -46,7 +46,7 @@ Pop-Location
 
 $out = Join-Path $work "setup"
 New-Item -ItemType Directory $out | Out-Null
-wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=0.0.1 -d Exe=winfsp\target\release\sacdfs-win.exe -d Copying=COPYING -o "$out\sacdfs.msi"
+wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=0.0.1 -d Exe=winfsp\target\release\sacdfs-win.exe -d Copying=COPYING -d Licenses=THIRD-PARTY-LICENSES -o "$out\sacdfs.msi"
 if ($LASTEXITCODE -ne 0) { throw "wix build sacdfs.msi" }
 wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext -ext WixToolset.Util.wixext `
     -d Version=0.0.1 -d WinFspMsi=$msi -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\sacdfs-setup.exe"

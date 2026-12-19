@@ -467,9 +467,9 @@ struct Armed {
 // and may make other calls than the one named. Errors come back through `errno()`.
 
 #[allow(unsafe_code)]
-fn sys_read(fd: libc::c_int, buf: *mut u8, n: usize) -> isize {
-    // SAFETY: `buf` is valid for `n` bytes (every caller passes a buffer of its own).
-    unsafe { libc::syscall(libc::SYS_read, libc::c_long::from(fd), buf, n) as isize }
+fn sys_read(fd: libc::c_int, buf: &mut [u8]) -> isize {
+    // SAFETY: `buf` is a valid, writable slice of `buf.len()` bytes.
+    unsafe { libc::syscall(libc::SYS_read, libc::c_long::from(fd), buf.as_mut_ptr(), buf.len()) as isize }
 }
 
 #[allow(unsafe_code)]
@@ -499,9 +499,9 @@ fn sys_openat(path: &CString) -> libc::c_int {
 }
 
 #[allow(unsafe_code)]
-fn sys_umount2(path: *const u8, flags: libc::c_int) -> libc::c_int {
-    // SAFETY: a NUL-terminated path in a buffer that outlives the call; the flags are one of the two pinned ones.
-    unsafe { libc::syscall(libc::SYS_umount2, path, libc::c_long::from(flags)) as libc::c_int }
+fn sys_umount2(path: &std::ffi::CStr, flags: libc::c_int) -> libc::c_int {
+    // SAFETY: a NUL-terminated path that outlives the call; the flags are one of the two pinned ones.
+    unsafe { libc::syscall(libc::SYS_umount2, path.as_ptr(), libc::c_long::from(flags)) as libc::c_int }
 }
 
 #[allow(unsafe_code)]
@@ -610,7 +610,7 @@ fn child(sock: OwnedFd, target: &Target, filter: &[libc::sock_filter]) -> ! {
         loop {
             let mut cmd = [0u8; 1];
             let n = loop {
-                let n = sys_read(SOCK_FD, cmd.as_mut_ptr(), 1);
+                let n = sys_read(SOCK_FD, &mut cmd);
                 if n >= 0 || *libc::__errno_location() != libc::EINTR {
                     break n;
                 }
@@ -712,7 +712,7 @@ fn mountinfo(dev: u64, t: &Target, want: Option<u64>) -> Option<(u64, bool, bool
             return None;
         }
         loop {
-            let n = sys_read(MOUNTINFO_FD, buf[have..].as_mut_ptr(), buf.len() - have);
+            let n = sys_read(MOUNTINFO_FD, &mut buf[have..]);
             if n < 0 {
                 return None;
             }
@@ -867,11 +867,13 @@ fn unmount(t: &Target, a: &Armed) -> Result<(), Fail> {
             at += 1;
         }
         p[at] = b'/';
-        // SAFETY: a NUL-terminated path in a buffer that outlives the call.
+        // The buffer is zero-filled behind the slash, so it holds a NUL (no allocation).
+        let Ok(path) = std::ffi::CStr::from_bytes_until_nul(&p) else {
+            return Err(Fail::Errno(libc::EINVAL as _));
+        };
         // With UMOUNT_NOFOLLOW; on EINVAL once more without it (older kernels, see UMOUNT_FLAGS_OLD_KERNEL).
-        if sys_umount2(p.as_ptr(), UMOUNT_FLAGS) == 0
-            || (u32::from(errno()) == libc::EINVAL as u32
-                && sys_umount2(p.as_ptr(), UMOUNT_FLAGS_OLD_KERNEL) == 0)
+        if sys_umount2(path, UMOUNT_FLAGS) == 0
+            || (u32::from(errno()) == libc::EINVAL as u32 && sys_umount2(path, UMOUNT_FLAGS_OLD_KERNEL) == 0)
         {
             Ok(())
         } else {

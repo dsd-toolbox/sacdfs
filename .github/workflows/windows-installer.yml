@@ -93,7 +93,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP "setup"
           New-Item -ItemType Directory $out | Out-Null
           wix build packaging\windows\sacdfs.wxs -arch x64 -d Version=$v -d Exe=winfsp\target\release\sacdfs-win.exe `
-            -d Copying=COPYING -o "$out\sacdfs.msi"
+            -d Copying=COPYING -d Licenses=THIRD-PARTY-LICENSES -o "$out\sacdfs.msi"
           wix build packaging\windows\bundle.wxs -arch x64 -ext WixToolset.Bal.wixext `
             -ext WixToolset.Util.wixext -d Version=$v -d WinFspMsi="$env:RUNNER_TEMP\winfsp.msi" `
             -d SacdfsMsi="$out\sacdfs.msi" -d Notice=packaging\windows\notice.rtf -o "$out\sacdfs-setup.exe"

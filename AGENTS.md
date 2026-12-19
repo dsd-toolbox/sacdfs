@@ -3,7 +3,7 @@
 Project facts for coding agents. Build and test commands are in CONTRIBUTING.md and the Makefile; read them first.
 
 ## Build and test
-Before every push run `make check`: format, ShellCheck, ruff, the copies check, clippy, the fast Rust unit tests and the Python tests in `scripts/`. It prints one line per step when green. CI's lint job runs the same target. CI also runs, and `make check` does not: the FUSE tests, arm64, cargo-deny, the docs checks, sanitizers, Miri, fuzzing, valgrind, the soak, benchmarks and the other platforms.
+Before every push run `make check`: format, ShellCheck, ruff, the copies check, clippy, the fast Rust unit tests and the Python tests in `scripts/`. It prints one line per step when green. CI's lint job runs the same target. CI also runs, and `make check` does not: the FUSE tests, arm64, cargo-deny, the docs checks, Miri (nightly on main), the AddressSanitizer in the fuzz targets, fuzzing, valgrind, the soak, benchmarks and the other platforms. No ThreadSanitizer job exists yet.
 
 The mount tests (they need `/dev/fuse` and `fusermount3`) and the dependency check, by hand:
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->

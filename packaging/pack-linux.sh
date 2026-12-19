@@ -34,6 +34,11 @@ done
 w=$stage/work
 mkdir -p "$w/scripts"
 install -p -m 0755 "$src/sacdfs" "$w/sacdfs"
+# The crates' notices (#748): the archive's, or, for an archive of a release before them, this tree's.
+licenses=$src/THIRD-PARTY-LICENSES
+[[ -f $licenses ]] || licenses=$here/../THIRD-PARTY-LICENSES
+install -p -m 0644 "$licenses" "$w/THIRD-PARTY-LICENSES"
+install -p -m 0644 "$here/copyright" "$w/copyright"
 install -p -m 0644 "$src/COPYING" "$src/README.md" "$src/CHANGELOG.md" "$w/"
 install -m 0755 "$here/scripts/"*.sh "$w/scripts/"
 # The manual pages (#581): the archive's, or, for an archive of a release before them, this tree's.

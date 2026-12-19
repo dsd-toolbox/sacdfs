@@ -1,0 +1,36 @@
+name: gate-dry-run
+# A pull request that touches the candidate gate needs a green dry gate run on its own head (devsys issue 2103).
+# The program is read from the BASE branch, so a change cannot loosen its own check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+concurrency:
+  group: gate-dry-run-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  gate-dry-run:
+    runs-on: pipeline-small
+    steps:
+      - name: gate-dry-run
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          code=$(curl -sS -H "Authorization: token $TOKEN" -o /tmp/gate_dry_run.py -w '%{http_code}' "$API/repos/$REPO/raw/.forgejo/pipeline/gate_dry_run.py?ref=$BASE")
+          if [ "$code" = 404 ]; then echo "gate-dry-run: the base branch has no check program yet; nothing to enforce"; exit 0; fi
+          [ "$code" = 200 ] || { echo "gate-dry-run: program fetch failed (HTTP $code)"; exit 1; }
+          : > /tmp/files.txt
+          page=1
+          while :; do
+            curl -fsS -H "Authorization: token $TOKEN" -o /tmp/page.json "$API/repos/$REPO/pulls/$PR/files?limit=50&page=$page"
+            n=$(python3 -I -c 'import json; d=json.load(open("/tmp/page.json")); open("/tmp/files.txt","a").write("".join(f["filename"]+"\n" for f in d)); print(len(d))')
+            [ "$n" -ge 50 ] || break
+            page=$((page+1))
+          done
+          curl -fsS -H "Authorization: token $TOKEN" -o /tmp/runs.json "$API/repos/$REPO/actions/runs?head_sha=$HEAD&limit=50"
+          python3 -I -B /tmp/gate_dry_run.py /tmp/files.txt /tmp/runs.json "$HEAD"

@@ -70,8 +70,22 @@ contents:
     type: license
     file_info: {mode: 0644}
     packager: rpm
+  - src: ./THIRD-PARTY-LICENSES
+    dst: /usr/share/licenses/sacdfs/THIRD-PARTY-LICENSES
+    type: license
+    file_info: {mode: 0644}
+    packager: rpm
   - src: ./COPYING
     dst: /usr/share/doc/sacdfs/COPYING
+    file_info: {mode: 0644}
+    packager: deb
+  - src: ./THIRD-PARTY-LICENSES
+    dst: /usr/share/doc/sacdfs/THIRD-PARTY-LICENSES
+    file_info: {mode: 0644}
+    packager: deb
+  # Debian policy: /usr/share/doc/sacdfs/copyright names the licences (lintian no-copyright-file).
+  - src: ./copyright
+    dst: /usr/share/doc/sacdfs/copyright
     file_info: {mode: 0644}
     packager: deb
   - src: ./README.md

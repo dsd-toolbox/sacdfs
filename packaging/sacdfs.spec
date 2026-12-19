@@ -12,8 +12,9 @@ Name:           sacdfs
 Version:        @RPMVERSION@
 Release:        1%{?dist}
 Summary:        Read-only FUSE filesystem that shows SACD disc images as DSF files
-# sacdfs itself; the vendored crates are under their own licences (vendor/*/).
-License:        GPL-3.0-or-later
+# sacdfs itself plus the vendored crates' licences, as the choices made in THIRD-PARTY-LICENSES
+# (scripts/third-party-licenses.py --check keeps this line covering every crate in it).
+License:        GPL-3.0-or-later AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND CDLA-Permissive-2.0 AND ISC AND MIT AND Unicode-3.0 AND Zlib
 URL:            https://github.com/dsd-toolbox/sacdfs
 # git archive --prefix=sacdfs-VERSION/ vVERSION
 Source0:        %{url}/archive/v%{upstream_version}/%{name}-%{upstream_version}.tar.gz
@@ -83,7 +84,7 @@ install -Dpm 0644 pkgfiles/sacdfs.conf %{buildroot}%{_sysconfdir}/sysconfig/sacd
 :
 
 %files
-%license COPYING
+%license COPYING THIRD-PARTY-LICENSES
 %doc README.md CHANGELOG.md
 %{_bindir}/sacdfs
 %{_bindir}/sacdfs-ctl
