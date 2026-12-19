@@ -102,3 +102,18 @@ fn losses_read_back_from_a_report_are_written_the_same() {
     assert_eq!(shown, "other=UFID:Ta|UFID:_a");
     assert_eq!(Losses::parse(&shown).render(), shown);
 }
+
+/// An AcoustID error message with a control character inside the echoed API key: replacing the key
+/// before stripping control characters let the key reassemble in the returned error.
+#[test]
+fn acoustid_service_error_hides_key_split_by_control_chars() {
+    use sacdfs::lookup::acoustid::{self, Error};
+    let body = br#"{"status":"error","error":{"code":3,"message":"bad Test\u0000Key123"}}"#;
+    match acoustid::parse_response(400, body, "TestKey123") {
+        Err(Error::Failed(msg)) => {
+            assert!(!msg.contains("TestKey123"), "key leaked: {msg:?}");
+            assert!(msg.contains("<key>"), "expected redaction: {msg:?}");
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+}

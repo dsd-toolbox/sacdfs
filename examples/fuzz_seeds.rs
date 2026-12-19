@@ -336,6 +336,108 @@ fn nfs_rpc_seeds(out: &mut Out) {
     out.seed("nfs_rpc", &[&[2u8][..], &[0xffu8; 64]].concat());
 }
 
+/// Synthetic seeds for `acoustid_response`, `acoustid_state` and `fpcalc_output` (#711).
+fn acoustid_seeds(out: &mut Out, images: &Path) {
+    const REL1: &str = "0000001d-0000-4000-8000-00000000001d";
+    const REL2: &str = "0000001f-0000-4000-8000-00000000001f";
+    const GRP: &str = "0000001e-0000-4000-8000-00000000001e";
+    const REC1: &str = "00000000-0000-4000-8000-000000000001";
+    const REC2: &str = "00000000-0000-4000-8000-000000000002";
+    const REC3: &str = "00000000-0000-4000-8000-000000000003";
+
+    // Build a synthetic MusicBrainz release matching the corpus disc used by `valid_toc()`.
+    let disc = Disc::open(fs::File::open(images.join("dsd-stereo-mch-2048.iso")).unwrap()).unwrap();
+    let media_json: Vec<String> = disc
+        .toc()
+        .areas
+        .iter()
+        .map(|area| {
+            let format = if area.slot == scarletbook::Slot::Multichannel {
+                "Hybrid SACD (SACD layer, multichannel)"
+            } else {
+                "Hybrid SACD (SACD layer, 2 channels)"
+            };
+            let tracks: Vec<String> = area
+                .tracks
+                .iter()
+                .map(|t| {
+                    let ms = u64::from(t.duration_frames) * 1000 / 75;
+                    let rec = format!("00000000-0000-4000-8000-{:012x}", t.number);
+                    format!(
+                        r#"{{"title":"Track {}","length":{ms},"recording":{{"id":"{rec}","title":"Track {}","length":{ms},"isrcs":[]}}}}"#,
+                        t.number, t.number
+                    )
+                })
+                .collect();
+            format!(r#"{{"format":"{format}","tracks":[{}]}}"#, tracks.join(","))
+        })
+        .collect();
+    let mb_release = format!(
+        r#"{{"id":"{REL1}","title":"Album","date":"2001","artist-credit":[{{"name":"Artist","joinphrase":"","artist":{{"id":"00000002-0000-4000-8000-000000000002","name":"Artist"}}}}],"release-group":{{"id":"{GRP}","title":"Album"}},"media":[{}]}}"#,
+        media_json.join(",")
+    );
+
+    let aid_for = |rec: &str, rels: &[&str]| -> String {
+        let rels: Vec<String> = rels.iter().map(|r| format!(r#"{{"id":"{r}"}}"#)).collect();
+        format!(
+            r#"{{"status":"ok","results":[{{"id":"11111111-0000-4000-8000-000000000000","score":0.93,"recordings":[{{"id":"{rec}","releases":[{}]}}]}}]}}"#,
+            rels.join(",")
+        )
+    };
+    let mut three_tracks = Vec::new();
+    for (i, body) in
+        [aid_for(REC1, &[REL1, REL2]), aid_for(REC2, &[REL1]), aid_for(REC3, &[REL1])].iter().enumerate()
+    {
+        if i > 0 {
+            three_tracks.push(0xFF);
+        }
+        three_tracks.extend_from_slice(body.as_bytes());
+    }
+    out.seed("acoustid_response", &joined(&[&three_tracks, mb_release.as_bytes()]));
+    let mixed = format!(
+        r#"{{"status":"ok","results":[{{"score":0.9,"recordings":[{{"id":"{REC1}","releases":[{{"id":"{REL1}"}},{{"id":"bad"}}]}},{{"id":"not-a-uuid"}}]}},{{"score":0.2,"recordings":[{{"id":"{REC2}","releases":[{{"id":"{REL2}"}}]}}]}}]}}"#
+    );
+    out.seed("acoustid_response", &joined(&[mixed.as_bytes(), mb_release.as_bytes()]));
+    out.seed(
+        "acoustid_response",
+        br#"{"status":"error","error":{"code":4,"message":"invalid API key TestKey123"}}"#,
+    );
+    out.seed(
+        "acoustid_response",
+        br#"{"status":"error","error":{"code":3,"message":"invalid fingerprint\u0007\nTest\u0000Key123"}}"#,
+    );
+    out.seed("acoustid_response", &joined(&[br#"{"status":"ok","results":[]}"#, mb_release.as_bytes()]));
+
+    let states = [
+        format!(
+            "sacdfs acoustid 1\nday\t20000\t3\n0123456789abcdef0123456789abcdef\t1024\t1700000000\tmatched\t1700000001\nfedcba9876543210fedcba9876543210\t2048\t1700000002\trefused\t1700000003\nprints\t00112233445566778899aabbccddeeff\t4096\t1700000004\t1700000005\t{REC1},{REC2}|{REC3}\t{REL1},{REL2}\n"
+        ),
+        "sacdfs acoustid 1\nday\t0\t0\nprints\t0123456789abcdef0123456789abcdef\t0\t0\t0\t\t\n".to_owned(),
+        format!(
+            "sacdfs acoustid 1\r\nday\t1\t2\r\nbad\tline\r\n0123\t1\t2\tunknown\t3\r\nprints\t0123\t1\t2\t3\t{REC1}|bad!id\t{REL1}\r\n"
+        ),
+        "wrong header\nday\t1\t2\n".to_owned(),
+    ];
+    for s in &states {
+        out.seed("acoustid_state", s.as_bytes());
+    }
+    out.seed(
+        "acoustid_state",
+        &joined(&[format!("{REC1},{REC2}|{REC3}").as_bytes(), format!("{REL1},{REL2}").as_bytes()]),
+    );
+
+    for fp in [
+        br#"{"duration": 120.0, "fingerprint": "AQAAT0mUaEkSRZEGAA"}"#.as_slice(),
+        br#"{"duration": 12.5, "fingerprint": "AQAA-_+/09azAZ=="}"#,
+        br#"{"duration": 1.0, "fingerprint": ""}"#,
+        br#"{"duration": 10.0, "fingerprint": "a&b=c"}"#,
+        br#"{"duration": 10.0, "fingerprint": 42}"#,
+        br#"{}"#,
+    ] {
+        out.seed("fpcalc_output", fp);
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [dir] = &args[..] else { panic!("usage: fuzz_seeds OUTDIR") };
@@ -456,6 +558,7 @@ fn main() {
     out.seed("verify_container", &dff_file(2, 100, b"DST ", b""));
 
     nfs_rpc_seeds(&mut out);
+    acoustid_seeds(&mut out, &images);
 
     println!("{} seeds in {}", out.count, out.dir.display());
 }
