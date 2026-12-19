@@ -250,6 +250,12 @@ impl std::ops::DerefMut for PoolGuard<'_> {
 #[cfg(test)]
 thread_local! {
     static POOL_LOCK_HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+// Unix only. The Windows cross check compiles this library in the test profile, and these
+// counters are touched only by the Unix mapping path and its test.
+#[cfg(all(test, unix))]
+thread_local! {
     static MMAP_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static MMAP_UNDER_LOCK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static MUNMAP_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -264,7 +270,7 @@ fn pool_lock_adjust(delta: i32) {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn note_mmap() {
     let held = POOL_LOCK_HELD.with(|c| c.get()) > 0;
     MMAP_CALLS.with(|c| c.set(c.get().saturating_add(1)));
@@ -273,7 +279,7 @@ fn note_mmap() {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn note_munmap() {
     let held = POOL_LOCK_HELD.with(|c| c.get()) > 0;
     MUNMAP_CALLS.with(|c| c.set(c.get().saturating_add(1)));
@@ -283,7 +289,7 @@ fn note_munmap() {
 }
 
 /// `mmap` and `munmap` calls on this thread, and how many ran while the pool lock was held.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn pool_syscall_counts() -> (u32, u32, u32, u32) {
     (
         MMAP_CALLS.with(|c| c.get()),
@@ -293,7 +299,7 @@ fn pool_syscall_counts() -> (u32, u32, u32, u32) {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn pool_syscall_delta(before: (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
     let now = pool_syscall_counts();
     (now.0 - before.0, now.1 - before.1, now.2 - before.2, now.3 - before.3)
