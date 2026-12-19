@@ -69,8 +69,9 @@ pub static FUSE_TESTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 /// How long a test waits for [`FUSE_TESTS`] before it fails (times the time scale). Every test
 /// that holds it ends within minutes, so a longer wait means a holder is stuck (#602: 15 tests
-/// waited for over an hour, until the job's limit).
-const FUSE_LOCK_LIMIT: Duration = Duration::from_secs(600);
+/// waited for over an hour, until the job's limit). 30 min: on a loaded runner the shared tests of
+/// tests/mount.rs ran for 10 min together, and the 10 min limit failed the two exclusive ones.
+const FUSE_LOCK_LIMIT: Duration = Duration::from_secs(1800);
 
 /// The tests that hold [`FUSE_TESTS`] now, with how: named in the failure of one that waits too long.
 static FUSE_HOLDERS: std::sync::Mutex<Vec<(String, &'static str)>> = std::sync::Mutex::new(Vec::new());

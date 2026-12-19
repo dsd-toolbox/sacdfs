@@ -5,18 +5,22 @@
 What is built for aarch64 Linux, what is tested on it, on what, and what is not tested at all. The
 [release test plan](test-plan.md) covers the rest of the product; this page is only about arm64.
 
-**Status, plainly.** Until now the aarch64 binary, packages and image were built and tested on
-GitHub's native arm64 runners only. The project has an aarch64 board of its own (a Jetson Orin Nano
-class machine: 6 cores, 7 GiB of memory, NVMe, kernel 5.14, KVM and FUSE present) that already runs
-twenty container userlands and fifteen virtual machines for operating-system tests. Its CI job runner
-is **not set up yet**, so no leg below has run on it. The legs are written, and are skipped
-with a notice (not failed, not queued) until it is. Every
-"Last result" cell is empty for that reason; a row with no result is untested.
+**Status, plainly.** The aarch64 binary, packages and image are built and tested on GitHub's native
+arm64 runners, and the release check also runs on the project's own aarch64 board (a Jetson Orin Nano
+class machine: 6 cores, 7 GiB of memory, NVMe, kernel 5.14, FUSE present), natively, never under
+emulation (owner order of 18 Dec 2026, which lifts the suspension of 14 Dec). The legs are a part of the
+[candidate gate](release.md); a leg is skipped, not failed, while the repository variable `LAB_ARM64` is not `1`.
+
+**First measured run** (`arm64.yml` on main, 18 Dec 2026, two jobs ran together for the first 13 minutes, so
+the times are a little long): `tests (arm64)` green in 38.5 minutes (build of all test targets 17 min,
+suite about 19.5 min; the longest single test over 8 min); `container image (arm64)` green in 13.5 minutes.
+Leg limits follow: 90 minutes for the tests, 40 for the image, 75 for the soak (30 minutes of soak plus setup
+and build; its own time is to be recorded here after the first candidate run). Table cells below that say
+"Not yet" are to be filled from the first candidate gate on the board.
 
 ## The one slot
 
-The board runs one job at a time (6 cores, 7 GiB). So all legs run
-nightly, on release candidates and by hand, none on a pull request. ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
+The board runs one job at a time (6 cores, 7 GiB). So the legs of the release check run one after the other (`needs:`), on release candidates and by hand, none on a pull request and none nightly (the nightly ARM watch is off). ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
 The ARM files of a release may come out later than the others, but every release gets them.
 
 ## What is published for aarch64
@@ -33,12 +37,12 @@ The ARM files of a release may come out later than the others, but every release
 
 | Leg (workflow `arm64.yml`) | Runs | Release-blocking | Needs | What it proves |
 |---|---|---|---|---|
-| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Nightly, `-rc` tags, by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
+| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Candidate gate (`arm64-tests`), by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
 | `file handles (arm64)`: export tests as root | Skipped in the lab until `LAB_ARM64_ROOT` is `1`; GitHub's `nfs.yml` runs them | Yes (the GitHub job) | The board, `/dev/fuse`, and a runner with real root: the lab's is rootless, where `CAP_DAC_READ_SEARCH` does not reach the kernel's initial user namespace | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
-| `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | Nightly, `-rc` tags, by hand | No: it blocks the ARM files only | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
-| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Nightly and `-rc` tags | No (the GitHub share test blocks) | The board, rootless podman for the test account (not working yet: the image build fails in the Containerfile dnf step, "Rpm transaction failed"; this job has not run green and is recorded as not run until a nightly or manual run is green) | The image builds natively on the board |
+| `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only | No | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
+| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Candidate gate (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account (green on 18 Dec 2026, 13.5 minutes) | The image builds natively on the board |
 
-The `-rc` tag run is read by hand into the candidate's results until the candidate gate reads it.
+The candidate gate's verdict includes `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
 
 ## Planned, not yet written
 
@@ -60,7 +64,7 @@ each), which this repository does not have; each is its own follow-up.
 - **32-bit ARM** (armv7): not supported; the installer refuses it, and there is no test.
 - **A real arm64 NAS**, and real players or discs on arm64: no. Roon, Plex, Samba and NFS clients
   run against the x86-64 build only.
-- **The soak, the sanitizers, Miri, fuzzing and the performance record on arm64:** x86-64 only.
+- **The 2-hour soak, valgrind, the sanitizers, Miri, fuzzing and the performance record on arm64:** x86-64 only (arm64 runs a 30-minute soak).
   Performance on aarch64 is unmeasured; the converter takes its portable path there.
 - **The released binary itself** is not run on the board: the legs test a build from the same source.
 - **Raspberry Pi and other boards** with other cores or kernels: only the one board's CPU.

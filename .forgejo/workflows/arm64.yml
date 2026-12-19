@@ -6,11 +6,13 @@
 # waits until its timeout. The switch is the repository variable LAB_ARM64. Unset or anything but "1": the
 # legs are skipped and the `notice` job says so in its log. Set it to "1" when the runner is registered.
 # To undo: unset the variable.
-# ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
-# They run nightly, on a candidate tag and by hand (also on a branch, to prove a change to this file).
+# ARM is back on real ARM hardware only (owner, 18 Dec 2026; lifts the suspension of 14 Dec). The release check
+# of the product (tests, then the short soak, then the image smoke test, one after the other on the one slot)
+# is a leg of .forgejo/workflows/candidate-gate.yml, so a candidate tag does not start this file as well (the
+# same legs would run twice on one runner). This file is for starting the legs by hand, also on a branch to
+# prove a change to it. There is no nightly schedule: the nightly ARM watch stays off. The userland legs are a
+# manual extra, not part of the release check.
 name: arm64
-# SUSPENDED (owner, 14 Dec 2026): manual start only. To lift: revert the change that removed the push (tag
-# v*-rc*) and schedule (cron '47 2 * * *') triggers below (see devsys docs/arm64-lab.md).
 on:
   workflow_dispatch:
 concurrency:
@@ -29,7 +31,7 @@ jobs:
           echo "::notice::The arm64 legs did not run: no lab runner with the labels lab-arm64 and lab-arm64-fuse is registered (repository variable LAB_ARM64 is not 1)."
           echo "arm64 test legs SKIPPED, not failed: see docs/arm64-test-plan.md"
 
-  # Nightly, by hand and on the candidate tag: the same tests as .github/workflows/ci.yml's tests (arm64),
+  # By hand, and in the candidate gate (leg arm64-tests): the same tests as .github/workflows/ci.yml's tests (arm64),
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
@@ -38,7 +40,7 @@ jobs:
     timeout-minutes: 90
     container:
       # The image of the GitHub job of the same name (UBI 10), pinned by digest.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     defaults:
       run:
@@ -84,7 +86,7 @@ jobs:
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
-      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
       options: --device /dev/fuse --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH --security-opt apparmor=unconfined
     steps:
       - run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
@@ -109,11 +111,11 @@ jobs:
         shell: bash
         run: grep -h -A3 'panicked at' "$HOME/test-output.txt" | tail -n 25 || true
 
-  # Nightly and on a candidate tag: the suite on other userlands (other glibc, other FUSE and libc
+  # By hand only (not part of the release check): the suite on other userlands (other glibc, other FUSE and libc
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -158,17 +160,17 @@ jobs:
         run: |
           grep -h -A3 'panicked at' "$(getent passwd ci | cut -d: -f6)/test-output.txt" | tail -n 25 || true
 
-  # Nightly: the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
+  # By hand, and in the candidate gate (leg arm64-image): the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
     if: ${{ vars.LAB_ARM64 == '1' }}
     runs-on: lab-arm64
-    timeout-minutes: 90
+    timeout-minutes: 40
     container:
       # The runner does not hand its podman socket to jobs: podman runs inside the job (vfs storage, chroot
       # isolation), which needs /dev/fuse-free storage but a privileged-enough container.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
       options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
     steps:
       - name: Packages
