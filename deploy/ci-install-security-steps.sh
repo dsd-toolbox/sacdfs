@@ -149,11 +149,11 @@ rm -rf /volume2 /nx
 # downloaded. One of them altered, next to the install.sh published on its own: none is used
 # (the altered one leaves a mark if it runs), the release is downloaded and installed. A copy
 # of install.sh with no checksums of release files built in uses none of them either.
-mkdir -p /home/u1000
-tar -C /home/u1000 -xzf "$t/archive.tar.gz"
-lpkg=$(cd /home/u1000 && echo sacdfs-*-linux)
-lv=/home/u1000/$lpkg
-chown -R 1000 /home/u1000
+mkdir -p /home/test
+tar -C /home/test -xzf "$t/archive.tar.gz"
+lpkg=$(cd /home/test && echo sacdfs-*-linux)
+lv=/home/test/$lpkg
+chown -R 1000 /home/test
 before=$(fuse_mounts)
 SACDFS_RELEASES_URL=$url sh "$lv/install.sh" --iso-dir "$music" --platform linux --method ctl --prefix /opt/lv --mount /srv/lv >"$log" 2>&1
 rc=$?
@@ -195,21 +195,21 @@ if [ ! -e /tmp/altered-ran ] && grep -q 'has no checksums of them built in' "$lo
 else
     res "no-built-in-checksums-not-used" "FAIL (status $rc)"
 fi
-rm -rf /home/u1000 /opt/lv /srv/lv /tmp/ctl.orig /tmp/altered-ran
+rm -rf /home/test /opt/lv /srv/lv /tmp/ctl.orig /tmp/altered-ran
 
 # The install.sh published on its own takes only the release files of the archive it would
 # download for this machine: next to it, another architecture's (all matching their
 # checksums) are not used, and this machine's archive is downloaded. And a local binary that
 # doesn't start is replaced by the download for this machine (here with uname reporting the
 # other architecture, so that the other archive's files are this machine's): no stop.
-mkdir -p /home/u1000
-tar -C /home/u1000 -xzf "$t/other.tar.gz"
-opkg=$(cd /home/u1000 && echo sacdfs-*-linux)
+mkdir -p /home/test
+tar -C /home/test -xzf "$t/other.tar.gz"
+opkg=$(cd /home/test && echo sacdfs-*-linux)
 other=${opkg%-linux}
 other=${other##*-}
-lv=/home/u1000/$opkg
+lv=/home/test/$opkg
 cp "$t/install.sh" "$lv/install.sh"
-chown -R 1000 /home/u1000
+chown -R 1000 /home/test
 rm -f /tmp/other-ran
 SACDFS_RELEASES_URL=$url sh "$lv/install.sh" --iso-dir "$music" --platform linux --method ctl --prefix /opt/lv --dry-run >"$log" 2>&1
 rc=$?
@@ -237,7 +237,7 @@ if [ "$rc" = 0 ] && grep -q "match the checksums built in ($opkg): using them" "
 else
     res "local-binary-not-starting-downloads" "FAIL (status $rc)"
 fi
-rm -rf /home/u1000 /opt/lv /tmp/fakeuname /tmp/other-ran
+rm -rf /home/test /opt/lv /tmp/fakeuname /tmp/other-ran
 
 # --- 2. Folder names with &, spaces and brackets: a full install, the files, a second run
 # that changes nothing, uninstall. In the images folder, the prefix and the mount folder.

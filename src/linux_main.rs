@@ -1197,7 +1197,7 @@ fn redirect_stdio(keep_stderr: bool) {
 mod tests {
     use super::*;
 
-    const USER: &str = "123 45 0:61 / /home/u/mnt\\040x rw,nosuid,nodev,relatime shared:1 - fuse.sacdfs \
+    const USER: &str = "123 45 0:61 / /home/user/mnt\\040x rw,nosuid,nodev,relatime shared:1 - fuse.sacdfs \
                         sacdfs ro,user_id=1000,group_id=1000,max_read=1048576";
     const ROOT: &str = "123 45 0:62 / /mnt rw,nosuid,nodev,noexec - fuse sacdfs ro,user_id=0,group_id=0";
     const OTHER: &str = "9 8 0:63 / /mnt rw - fuse.sshfs host:/x rw,user_id=1000,group_id=1000";
@@ -1206,7 +1206,7 @@ mod tests {
     #[test]
     fn mount_entries() {
         let (mp, m) = MountEntry::parse(USER).unwrap();
-        assert_eq!(mp, b"/home/u/mnt x");
+        assert_eq!(mp, b"/home/user/mnt x");
         assert_eq!(m.dev, "0:61");
         assert_eq!(m.owner, Some(1000));
         assert!(m.is_fuse() && m.is_sacdfs());

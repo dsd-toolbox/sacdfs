@@ -77,12 +77,12 @@ mod tests {
     #[test]
     fn the_plist_holds_the_command() {
         let args =
-            ["/usr/local/bin/sacdfs-nfs", "/Volumes/Music/SACD", "/Users/a/SACD & more"].map(String::from);
-        let p = plist(&args, Path::new("/Users/a"), Path::new("/Users/a/Library/Logs/sacdfs-nfs.log"));
+            ["/usr/local/bin/sacdfs-nfs", "/Volumes/Music/SACD", "/Users/user/SACD & more"].map(String::from);
+        let p = plist(&args, Path::new("/Users/user"), Path::new("/Users/user/Library/Logs/sacdfs-nfs.log"));
         assert!(p.contains("<string>io.github.aclater.sacdfs-nfs</string>"));
         assert!(p.contains("<string>/Volumes/Music/SACD</string>"));
-        assert!(p.contains("<string>/Users/a/SACD &amp; more</string>"));
-        assert!(p.contains("<key>WorkingDirectory</key>\n  <string>/Users/a</string>"));
+        assert!(p.contains("<string>/Users/user/SACD &amp; more</string>"));
+        assert!(p.contains("<key>WorkingDirectory</key>\n  <string>/Users/user</string>"));
         assert!(p.ends_with("</plist>\n"));
     }
 }
