@@ -593,15 +593,14 @@ def cmd_tag(env, major=False):
     last = last_stable(tags)
     quiet = 0 if major else int(cfg.get("rc_quiet_minutes", 0))
     freeze = None
-    allowed = RC_BUDGET
     issues = None
     if cfg.get("release_owner"):    # opt-in per product (.forgejo/pipeline.json): candidates at the freeze only
         issues = api.pages("/repos/%s/issues?state=all&type=issues" % repo)
         freeze = any(i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])) for i in issues)
-    used, evidence = None, []
 
     def evaluate(sha, with_age):
-        nonlocal issues, allowed, used, evidence
+        nonlocal issues
+        allowed = RC_BUDGET     # per evaluation: a candidate that is discarded leaves no budget state behind (devsys#2115); `issues` is only a fetched cache
         sha_tags = [n for n, s in tags.items() if s == sha]
         commits = []
         if last:
@@ -628,18 +627,18 @@ def cmd_tag(env, major=False):
             used = len(counted)
             evidence = ["%s: counted" % t for t in counted] + ["%s: not counted, %s" % x for x in skipped]
             allowed = rc_allowance(issues, ver)
-        return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used), gh
+        return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used), gh, allowed, used, evidence
 
     # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
     target = tip
     cand = candidate_commit(api, repo, branch, tags, tip, last)
     if cand:
-        (c_action, c_detail), c_gh = evaluate(cand, False)
+        (c_action, c_detail), c_gh, c_allowed, c_used, c_evidence = evaluate(cand, False)
         if c_action in ("tag", "issue-failed", "issue-ghred"):
-            action, detail, gh, target = c_action, c_detail, c_gh, cand
+            action, detail, gh, allowed, used, evidence, target = c_action, c_detail, c_gh, c_allowed, c_used, c_evidence, cand
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
-        (action, detail), gh = evaluate(tip, True)
+        (action, detail), gh, allowed, used, evidence = evaluate(tip, True)
     tip = target    # the messages and the tag below name the commit that was judged
     print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
