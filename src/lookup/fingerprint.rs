@@ -47,7 +47,8 @@ pub const FPCALC_TIMEOUT: Duration = Duration::from_secs(120);
 /// Largest output of `fpcalc` read.
 const MAX_FPCALC_OUTPUT: u64 = 1 << 20;
 /// Longest fingerprint taken, in characters: two minutes are about 2,500.
-const MAX_FINGERPRINT: usize = 64 << 10;
+#[doc(hidden)]
+pub const MAX_FINGERPRINT: usize = 64 << 10;
 
 /// A low-pass FIR filter and decimator by 8, on mono samples.
 #[derive(Debug)]

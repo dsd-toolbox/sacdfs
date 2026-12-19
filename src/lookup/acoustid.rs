@@ -60,14 +60,17 @@ const BACKOFF: Duration = Duration::from_secs(2);
 /// Wait between looks at the load average while it is too high.
 const LOAD_POLL: Duration = Duration::from_secs(15);
 /// Most recordings kept of one track's answer, and most releases of one recording.
-const MAX_RECORDINGS: usize = 32;
-const MAX_RELEASES_PER_RECORDING: usize = 256;
+#[doc(hidden)]
+pub const MAX_RECORDINGS: usize = 32;
+#[doc(hidden)]
+pub const MAX_RELEASES_PER_RECORDING: usize = 256;
 /// The first line of the state file.
 /// How long a disc's fingerprints are kept after a failed MusicBrainz read, so that the retry
 /// reads only MusicBrainz and spends neither AcoustID requests nor budget.
 pub const KEEP_PRINTS: Duration = Duration::from_secs(24 * 3600);
 /// Most tracks and ids of kept fingerprints read back from the state file.
-const MAX_KEPT_TRACKS: usize = 512;
+#[doc(hidden)]
+pub const MAX_KEPT_TRACKS: usize = 512;
 
 const STATE_HEADER: &str = "sacdfs acoustid 1";
 /// The state file, in the tags directory (hidden, so never taken for a tags file).
@@ -195,12 +198,44 @@ pub struct Counters {
 }
 
 /// One disc's fingerprints, as AcoustID answered them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prints {
     /// Per track of the stereo area, in order: the recordings AcoustID gave.
     pub recordings: Vec<BTreeSet<String>>,
     /// The releases holding the most of those tracks, most first.
     pub releases: Vec<Hit>,
+}
+
+/// Builds a disc's [`Prints`] from the per-track AcoustID answers (empty for skipped tracks),
+/// returning the prints and how many tracks AcoustID knew.
+#[doc(hidden)]
+pub fn prints_from_tracks(tracks: Vec<Vec<(String, Vec<String>)>>) -> (Prints, usize) {
+    let mut recordings = Vec::with_capacity(tracks.len());
+    let mut by_release: BTreeMap<String, usize> = BTreeMap::new();
+    let mut answered = 0usize;
+    for found in tracks {
+        let mut recs = BTreeSet::new();
+        let mut rels = BTreeSet::new();
+        for (rec, releases) in found {
+            recs.insert(rec);
+            rels.extend(releases);
+        }
+        answered += usize::from(!recs.is_empty());
+        for r in rels {
+            *by_release.entry(r).or_default() += 1;
+        }
+        recordings.push(recs);
+    }
+    let mut releases: Vec<(String, usize)> = by_release.into_iter().collect();
+    releases.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let need = required_hits(answered);
+    let releases: Vec<Hit> = releases
+        .into_iter()
+        .filter(|(_, n)| *n >= need)
+        .take(MAX_RELEASES)
+        .map(|(id, _)| Hit { id, track_counts: Vec::new() })
+        .collect();
+    (Prints { recordings, releases }, answered)
 }
 
 /// What became of a disc fingerprinted, as kept.
@@ -221,7 +256,7 @@ struct Entry {
 }
 
 /// Fingerprints kept for a disc whose MusicBrainz read failed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Kept {
     len: u64,
     mtime: u64,
@@ -234,14 +269,17 @@ fn id_ok(s: &str) -> bool {
 }
 
 /// `Prints` as one text field pair: tracks split by `|`, recordings by `,`.
-fn prints_text(p: &Prints) -> (String, String) {
+#[doc(hidden)]
+pub fn prints_text(p: &Prints) -> (String, String) {
     let recs: Vec<String> =
         p.recordings.iter().map(|t| t.iter().map(String::as_str).collect::<Vec<_>>().join(",")).collect();
     let rels: Vec<&str> = p.releases.iter().map(|h| h.id.as_str()).collect();
     (recs.join("|"), rels.join(","))
 }
 
-fn prints_from(recs: &str, rels: &str) -> Option<Prints> {
+/// Parses `Prints` from its two state-file fields (for tests and fuzzing).
+#[doc(hidden)]
+pub fn prints_from(recs: &str, rels: &str) -> Option<Prints> {
     let mut recordings = Vec::new();
     for t in recs.split('|') {
         let set: BTreeSet<String> = t.split(',').filter(|r| !r.is_empty()).map(str::to_owned).collect();
@@ -265,8 +303,9 @@ fn prints_from(recs: &str, rels: &str) -> Option<Prints> {
 }
 
 /// The discs fingerprinted, by a hash of their path, and today's count.
-#[derive(Debug, Default)]
-struct State {
+#[doc(hidden)]
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct State {
     file: Option<PathBuf>,
     day: u64,
     count: usize,
@@ -275,16 +314,22 @@ struct State {
 }
 
 impl State {
-    fn load(file: Option<PathBuf>) -> State {
-        let mut s = State { file, ..State::default() };
-        // As every read in the tags directory: no link followed, a regular file only, and bounded.
-        let Some((text, _)) = s
-            .file
-            .as_deref()
-            .and_then(|f| crate::safe_file::read_text(f, crate::safe_file::MAX_STATE_TEXT).ok())
-        else {
-            return s;
-        };
+    /// Parses a state file from raw bytes, enforcing the same UTF-8 and size bounds as [`State::load`].
+    #[doc(hidden)]
+    pub fn parse_bytes(bytes: &[u8]) -> State {
+        if bytes.len() as u64 > crate::safe_file::MAX_STATE_TEXT {
+            return State::default();
+        }
+        match std::str::from_utf8(bytes) {
+            Ok(text) => State::parse(text),
+            Err(_) => State::default(),
+        }
+    }
+
+    /// Parses a state file from its UTF-8 text.
+    #[doc(hidden)]
+    pub fn parse(text: &str) -> State {
+        let mut s = State::default();
         let mut lines = text.lines();
         if lines.next() != Some(STATE_HEADER) {
             return s;
@@ -317,6 +362,38 @@ impl State {
                 _ => {}
             }
         }
+        s
+    }
+
+    /// Renders this state to its file text form.
+    #[doc(hidden)]
+    pub fn to_text(&self) -> String {
+        let mut text = format!("{STATE_HEADER}\nday\t{}\t{}\n", self.day, self.count);
+        let mut rows: Vec<_> = self.entries.iter().collect();
+        rows.sort_by(|a, b| a.0.cmp(b.0));
+        for (h, e) in rows {
+            let how = if e.how == Settled::Matched { "matched" } else { "refused" };
+            text.push_str(&format!("{h}\t{}\t{}\t{how}\t{}\n", e.len, e.mtime, e.at));
+        }
+        let mut kept: Vec<_> = self.kept.iter().collect();
+        kept.sort_by(|a, b| a.0.cmp(b.0));
+        for (h, k) in kept {
+            let (recs, rels) = prints_text(&k.prints);
+            text.push_str(&format!("prints\t{h}\t{}\t{}\t{}\t{recs}\t{rels}\n", k.len, k.mtime, k.at));
+        }
+        text
+    }
+
+    fn load(file: Option<PathBuf>) -> State {
+        // As every read in the tags directory: no link followed, a regular file only, and bounded.
+        let Some((text, _)) = file
+            .as_deref()
+            .and_then(|f| crate::safe_file::read_text(f, crate::safe_file::MAX_STATE_TEXT).ok())
+        else {
+            return State { file, ..State::default() };
+        };
+        let mut s = State::parse(&text);
+        s.file = file;
         s
     }
 
@@ -380,19 +457,7 @@ impl State {
 
     fn save(&self) -> Result<(), String> {
         let Some(file) = self.file.as_deref() else { return Ok(()) };
-        let mut text = format!("{STATE_HEADER}\nday\t{}\t{}\n", self.day, self.count);
-        let mut rows: Vec<_> = self.entries.iter().collect();
-        rows.sort_by(|a, b| a.0.cmp(b.0));
-        for (h, e) in rows {
-            let how = if e.how == Settled::Matched { "matched" } else { "refused" };
-            text.push_str(&format!("{h}\t{}\t{}\t{how}\t{}\n", e.len, e.mtime, e.at));
-        }
-        let mut kept: Vec<_> = self.kept.iter().collect();
-        kept.sort_by(|a, b| a.0.cmp(b.0));
-        for (h, k) in kept {
-            let (recs, rels) = prints_text(&k.prints);
-            text.push_str(&format!("prints\t{h}\t{}\t{}\t{}\t{recs}\t{rels}\n", k.len, k.mtime, k.at));
-        }
+        let text = self.to_text();
         file.parent()
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|()| crate::tags_cli::write_atomic(file, text.as_bytes()))
@@ -642,14 +707,13 @@ impl Session {
             .map(|a| a.tracks.iter().map(|t| (t.start_frame, t.duration_frames)).collect())
             .unwrap_or_default();
         let total = tracks.len();
-        let mut recordings = Vec::with_capacity(tracks.len());
-        let mut by_release: BTreeMap<String, usize> = BTreeMap::new();
-        let (mut audio, mut answered) = (0u64, 0usize);
+        let mut per_track: Vec<Vec<(String, Vec<String>)>> = Vec::with_capacity(tracks.len());
+        let mut audio = 0u64;
         let mut short = 0;
         for (start, duration) in tracks {
             if duration < self.config.min_seconds.saturating_mul(75) {
                 short += 1;
-                recordings.push(BTreeSet::new());
+                per_track.push(Vec::new());
                 continue;
             }
             if self.wait_for_load(say) {
@@ -668,32 +732,14 @@ impl Session {
             self.counters.tracks += 1;
             audio += u64::from(fed.frames);
             let seconds = (u64::from(duration) + 37) / 75;
-            say(format!("track {} of {} fingerprinted", recordings.len() + 1, total));
+            say(format!("track {} of {} fingerprinted", per_track.len() + 1, total));
             let found = self.lookup(&fp, seconds.max(1)).map_err(|e| match e {
                 Error::Failed(e) => Skip::Network(format!("AcoustID: {e}")),
                 Error::Stop(e) => Skip::Stop(format!("AcoustID: {e}")),
             })?;
-            let mut recs = BTreeSet::new();
-            let mut rels = BTreeSet::new();
-            for (rec, releases) in found {
-                recs.insert(rec);
-                rels.extend(releases);
-            }
-            answered += usize::from(!recs.is_empty());
-            for r in rels {
-                *by_release.entry(r).or_default() += 1;
-            }
-            recordings.push(recs);
+            per_track.push(found);
         }
-        let mut releases: Vec<(String, usize)> = by_release.into_iter().collect();
-        releases.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        let need = required_hits(answered);
-        let releases: Vec<Hit> = releases
-            .into_iter()
-            .filter(|(_, n)| *n >= need)
-            .take(MAX_RELEASES)
-            .map(|(id, _)| Hit { id, track_counts: Vec::new() })
-            .collect();
+        let (prints, answered) = prints_from_tracks(per_track);
         let skipped = if short > 0 {
             format!(", {short} under {} s left out", self.config.min_seconds)
         } else {
@@ -701,11 +747,11 @@ impl Session {
         };
         say(format!(
             "fingerprinted {} tracks ({} s of audio{skipped}): {answered} known to AcoustID, {} releases to read",
-            recordings.len() - short,
+            prints.recordings.len() - short,
             audio / 75,
-            releases.len()
+            prints.releases.len()
         ));
-        Ok(Prints { recordings, releases })
+        Ok(prints)
     }
 
     fn pace(&mut self) {
@@ -736,12 +782,7 @@ impl Session {
             let mut wait = self.config.backoff.saturating_mul(1 << attempt);
             match answer {
                 Ok(r) if r.status == 200 => {
-                    let v: Value = serde_json::from_slice(&r.body)
-                        .map_err(|e| Error::Failed(format!("the response is not JSON: {e}")))?;
-                    if v["status"].as_str() != Some("ok") {
-                        return Err(service_error(&v, r.status, &self.config.key));
-                    }
-                    let found = parse_lookup(&v);
+                    let found = parse_response(r.status, &r.body, &self.config.key)?;
                     self.cache.insert(cache_key, found.clone());
                     return Ok(found);
                 }
@@ -752,8 +793,10 @@ impl Session {
                     )?;
                 }
                 Ok(r) => {
-                    let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
-                    return Err(service_error(&v, r.status, &self.config.key));
+                    return Err(match parse_response(r.status, &r.body, &self.config.key) {
+                        Err(e) => e,
+                        Ok(_) => Error::Failed(format!("HTTP {}", r.status)),
+                    });
                 }
                 Err(e) => problem = hide(e, &self.config.key),
             }
@@ -765,15 +808,34 @@ impl Session {
     }
 }
 
+/// Parses an HTTP response from AcoustID (for [`Session::lookup`] and fuzzing).
+#[doc(hidden)]
+pub fn parse_response(status: u16, body: &[u8], key: &str) -> Result<Vec<(String, Vec<String>)>, Error> {
+    if status == 200 {
+        let v: Value = serde_json::from_slice(body)
+            .map_err(|e| Error::Failed(format!("the response is not JSON: {e}")))?;
+        if v["status"].as_str() != Some("ok") {
+            return Err(service_error(&v, status, key));
+        }
+        Ok(parse_lookup(&v))
+    } else {
+        let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+        Err(service_error(&v, status, key))
+    }
+}
+
 /// An error answer: a refused key or client stops the run; anything else fails this disc.
 fn service_error(v: &Value, status: u16, key: &str) -> Error {
     let code = v["error"]["code"].as_i64();
-    let mut message = v["error"]["message"].as_str().unwrap_or("").to_owned();
+    // Strip control characters before hiding the key so a control character split inside an echoed
+    // key cannot reassemble it afterwards.
+    let mut message: String =
+        v["error"]["message"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
     // In case a server or proxy ever echoes the request: the key never shows.
     if !key.is_empty() {
         message = message.replace(key, "<key>");
     }
-    let message: String = message.chars().filter(|c| !c.is_control()).take(200).collect();
+    let message: String = message.chars().take(200).collect();
     match code {
         // 4: invalid API key; 5: (in old versions) invalid user key; 6: client not allowed.
         Some(4..=6) => Error::Stop(format!(

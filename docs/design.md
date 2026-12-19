@@ -3171,6 +3171,9 @@ hand or from cron. The mount's worker runs the same code with `--musicbrainz=aco
     so stopping loses nothing;
   - a line per disc (tracks, seconds of audio, CPU seconds) and the counters at the end (queued,
     fingerprinted, skipped, left for another day, tracks, requests, CPU seconds).
+- **Hostile input:** the AcoustID JSON response parser and error handler (`acoustid_response`),
+  the `.acoustid-state` reader (`acoustid_state`), and the `fpcalc -json` output reader
+  (`fpcalc_output`) are fuzzed with synthetic seeds ([fuzz/README.md](../fuzz/README.md)).
 - **Not tested:** a run against the real service with an application key, and a soak of 300 or
   more discs while serving reads. Both need the key: a user key was tried, and AcoustID refuses it
   for lookups (error code 4). The request's form follows AcoustID's documentation
