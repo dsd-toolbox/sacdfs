@@ -1,7 +1,7 @@
 # Nightly on main: the slow or load-dependent checks that are not in the per-change CI (ci.yml) and not
 # in the release-candidate verdict. A finding becomes an issue (open it by hand or by the Developer
 # queue); a red job here never holds a pull request. Miri is red only on undefined behaviour: a listed
-# test that passes is a note in the log (see .forgejo/gate/miri.sh).
+# test that passes is a note in the log (see scripts/miri.sh).
 # Not yet here (own follow-up issues): ASan and TSan over the suite, fuzz, heap gate, the performance
 # trend against the last 7 nights.
 name: nightly
@@ -33,7 +33,7 @@ jobs:
           MIRI_MAX_TIMEOUTS: "0"
         run: |
           set -o pipefail
-          bash .forgejo/gate/miri.sh "$HOME/miri-out" 6 2>&1 | tee "$HOME/miri.log"
+          bash scripts/miri.sh "$HOME/miri-out" 6 2>&1 | tee "$HOME/miri.log"
 
   coverage:
     name: coverage

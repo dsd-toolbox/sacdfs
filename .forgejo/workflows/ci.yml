@@ -46,7 +46,7 @@ jobs:
           try:
               if os.environ["EVENT"] == "pull_request":
                   docs = re.compile(r"^docs/(?!quality/|options\.md$)")
-                  mf = re.compile(r"^(src/|Cargo\.(toml|lock)$|fuzz/|scripts/miri|\.forgejo/gate/miri\.sh$)")
+                  mf = re.compile(r"^(src/|Cargo\.(toml|lock)$|fuzz/|scripts/miri)")
                   names, page = [], 1
                   while True:
                       req = urllib.request.Request(
