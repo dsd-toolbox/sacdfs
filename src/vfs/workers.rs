@@ -198,6 +198,71 @@ impl Workers {
     }
 }
 
+/// Most threads at a time that TOC loads (the images a listing opens, the sidecars it looks
+/// at) use together, over all listings. *Why 64:* as [`MAX_POOL_THREADS`].
+pub const MAX_TOC_THREADS: usize = 64;
+
+/// Most threads one [`par_map`] call uses besides its caller, as when TOC loads had a pool of 8.
+const TOC_PER_CALL: usize = 8;
+
+/// TOC threads alive now, over all calls.
+static TOC_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// TOC threads alive now.
+pub fn toc_threads() -> usize {
+    TOC_THREADS.load(Ordering::SeqCst)
+}
+
+/// `f` of each of `items`, in order, on up to [`TOC_PER_CALL`] threads named `sacdfs-toc-<i>`
+/// and the caller's.
+///
+/// *Why not rayon's global pool, as until now (#797):* it was fixed at 8 threads, so 8 images
+/// stalled on a hung source left every later listing that opens images queued until the
+/// watchdog failed it. Here each call takes threads of its own, so a stalled image costs one
+/// thread and later listings still get theirs, as the request pools grow ([`Workers`]); the
+/// bound [`MAX_TOC_THREADS`] keeps a hung source from making threads without end. A call
+/// that finds the bound reached runs its items on its caller, which waits for them anyway.
+pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            TOC_THREADS.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let next = AtomicUsize::new(0);
+    let out: Mutex<Vec<Option<R>>> = Mutex::new(items.iter().map(|_| None).collect());
+    let work = || {
+        loop {
+            let i = next.fetch_add(1, Ordering::SeqCst);
+            let Some(item) = items.get(i) else { return };
+            let r = f(item);
+            out.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[i] = Some(r);
+        }
+    };
+    std::thread::scope(|scope| {
+        for k in 0..items.len().saturating_sub(1).min(TOC_PER_CALL) {
+            if !update(&TOC_THREADS, |t| (t < MAX_TOC_THREADS).then_some(t + 1)) {
+                break;
+            }
+            let spawned =
+                std::thread::Builder::new().name(format!("sacdfs-toc-{k}")).spawn_scoped(scope, || {
+                    let _slot = Slot;
+                    work();
+                });
+            if spawned.is_err() {
+                TOC_THREADS.fetch_sub(1, Ordering::SeqCst);
+                break;
+            }
+        }
+        work();
+    });
+    out.into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .into_iter()
+        .map(|r| r.expect("every item was mapped"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,5 +331,51 @@ mod tests {
             std::thread::sleep(Duration::from_secs(1));
         }
         assert_eq!(pool.threads(), 1, "spare threads kept under a trickle of jobs");
+    }
+
+    /// #797: 8 listings whose images stall do not keep a ninth from finishing, and the threads
+    /// stay bounded.
+    #[test]
+    #[cfg_attr(miri, ignore = "real-time threads; no stable result under the interpreter")]
+    fn stalled_toc_loads_do_not_queue_a_later_listing() {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let stalled: Vec<_> = (0..8)
+            .map(|_| {
+                let r = release_rx.clone();
+                let s = started_tx.clone();
+                std::thread::spawn(move || {
+                    // A listing of one image, which stalls.
+                    par_map(&[0u8; 2], |_| {
+                        let _ = s.send(());
+                        let _ = r.lock().unwrap().recv();
+                    })
+                })
+            })
+            .collect();
+        for _ in 0..8 {
+            started_rx.recv_timeout(Duration::from_secs(60)).expect("a stalled image started");
+        }
+        // A ninth listing still finishes while the others are stalled.
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::spawn(move || done_tx.send(par_map(&[1u32, 2, 3, 4], |n| n * 2)).unwrap());
+        let got = done_rx.recv_timeout(Duration::from_secs(60)).expect("the ninth listing finished");
+        assert_eq!(got, vec![2, 4, 6, 8]);
+        assert!(toc_threads() <= MAX_TOC_THREADS, "{} TOC threads", toc_threads());
+        drop(release_tx);
+        for t in stalled {
+            t.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn par_map_keeps_the_order_and_the_bound() {
+        let items: Vec<usize> = (0..200).collect();
+        let got = par_map(&items, |&n| {
+            assert!(toc_threads() <= MAX_TOC_THREADS);
+            n + 1
+        });
+        assert_eq!(got, (1..=200).collect::<Vec<_>>());
     }
 }

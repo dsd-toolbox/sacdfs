@@ -2340,10 +2340,12 @@ everything:
 
 **Not done, and why.** *A timeout on the source I/O itself:* a thread blocked in the kernel
 cannot be stopped from user space; only the request can be answered. *Moving the TOC loads
-off rayon's global pool:* a listing opens its images in parallel there (`sacdfs-toc`, at most
-8 threads), so 8 images stalled at once leave later listings that open images queued, and
-the watchdog fails them; listings of directories made already, and reads, are not affected.
-A follow-up can give TOC loads a growing pool like the request pools.
+off rayon's global pool:* done (#797). A listing used to open its images there (`sacdfs-toc`, at most
+8 threads), so 8 images stalled at once left later listings that open images queued, and the
+watchdog failed them. Now each listing starts up to 8 threads of its own (`vfs::par_map`, named
+`sacdfs-toc`) and works on its caller's too, so a stalled image costs one thread; all listings
+together are bounded by `MAX_TOC_THREADS` (64, as the request pools), and a call that finds the
+bound reached runs its items on its caller. Threads end with their listing; none is parked.
 
 **Audit of every wait on the read path.** Looking for a wait that a missed wakeup or a
 lost reply could make endless:

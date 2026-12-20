@@ -36,7 +36,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use rayon::prelude::*;
 use scarletbook::{MASTER_TOC_LSN, SectorFormat, Slot};
 
 use crate::disc::{Disc, Tuning};
@@ -1011,8 +1010,8 @@ static NEXT_DISC: AtomicU32 = AtomicU32::new(1);
 /// A directory's flag `gone` is set without its lock and `closed` with it; whoever takes the
 /// lock looks at both first.
 ///
-/// `Tree::load` opens images and looks at sidecars on rayon's global pool with the directory
-/// locked. That is safe because nothing that runs on that pool lists a directory: a pool thread
+/// `Tree::load` opens images and looks at sidecars on the TOC threads ([`crate::vfs::par_map`]) with the directory
+/// locked. That is safe because nothing that runs on them lists a directory: a pool thread
 /// that waited there could be given such a job and wait for the lock it holds itself.
 #[derive(Debug)]
 pub struct Tree {
@@ -2501,23 +2500,23 @@ impl Tree {
         let files = crate::handles::global().max_open();
         let batch = if self.bounded() { OPEN_BATCH } else { new.len().max(1) }.min(files);
         for images in new.chunks(batch) {
-            let opened: Vec<Result<(&PathBuf, Disc), ()>> = images
-                .par_iter()
-                .filter_map(|&p| {
-                    let id = self.disc_id();
-                    match Disc::open(p, id, self.tuning) {
-                        Ok(d) => {
-                            self.opened_ok(p);
-                            Some(Ok((p, d)))
-                        }
-                        Err(e) if self.passing(p, &e) => Some(Err(())),
-                        Err(e) => {
-                            log::info!("{}: not shown: {e}", p.display());
-                            None
-                        }
+            let opened: Vec<Result<(&PathBuf, Disc), ()>> = crate::vfs::par_map(images, |&p| {
+                let id = self.disc_id();
+                match Disc::open(p, id, self.tuning) {
+                    Ok(d) => {
+                        self.opened_ok(p);
+                        Some(Ok((p, d)))
                     }
-                })
-                .collect();
+                    Err(e) if self.passing(p, &e) => Some(Err(())),
+                    Err(e) => {
+                        log::info!("{}: not shown: {e}", p.display());
+                        None
+                    }
+                }
+            })
+            .into_iter()
+            .flatten()
+            .collect();
             cx.retry |= opened.iter().any(Result::is_err);
             for (path, disc) in opened.into_iter().flatten() {
                 let ino = self.ids.image(path);
@@ -2861,46 +2860,42 @@ impl Tree {
         }
         let Some(root) = self.root_fd() else { return };
         let src = self.source();
-        let found: Vec<Option<Node>> = list
-            .par_iter()
-            .map(|sc| {
-                let rel = sc.path.strip_prefix(src).ok()?;
-                let node = match &sc.kind {
-                    SidecarKind::Folder(inner) => sidecar::stat_dir(root, rel).map(|m| {
-                        // `own` is the folder's mtime when its content was read, to tell
-                        // whether its first listing must read it again.
-                        let stamp =
-                            Stamp { own: sc.mtime, other: sc.newest().max(Some(m.mtime)), image: None };
-                        Node::Dir(Box::new(
-                            Dir::new(DirKind::Folder(sc.path.clone(), inner.clone()), m.mtime, parent)
-                                .with_stamp(stamp),
-                        ))
-                    }),
-                    SidecarKind::File | SidecarKind::Link => {
-                        let link = matches!(sc.kind, SidecarKind::Link);
-                        sidecar::target(root, src, rel, link, self.exclude.as_deref()).and_then(|target| {
-                            let meta = sidecar::stat_file(root, &target)?;
-                            let generation = ident::sidecar_generation(meta.size, meta.mtime);
-                            Ok(Node::Sidecar(Arc::new(SidecarFile { target, meta, generation })))
-                        })
-                    }
-                };
-                match node {
-                    Ok(n) => Some(n),
-                    Err(e) if crate::platform::is_cross_device(&e) => {
-                        log::warn!(
-                            "{}: link not followed: it points outside SOURCE or into the mount",
-                            sc.path.display()
-                        );
-                        None
-                    }
-                    Err(e) => {
-                        log::info!("{}: not passed through: {e}", sc.path.display());
-                        None
-                    }
+        let found: Vec<Option<Node>> = crate::vfs::par_map(list, |sc| {
+            let rel = sc.path.strip_prefix(src).ok()?;
+            let node = match &sc.kind {
+                SidecarKind::Folder(inner) => sidecar::stat_dir(root, rel).map(|m| {
+                    // `own` is the folder's mtime when its content was read, to tell
+                    // whether its first listing must read it again.
+                    let stamp = Stamp { own: sc.mtime, other: sc.newest().max(Some(m.mtime)), image: None };
+                    Node::Dir(Box::new(
+                        Dir::new(DirKind::Folder(sc.path.clone(), inner.clone()), m.mtime, parent)
+                            .with_stamp(stamp),
+                    ))
+                }),
+                SidecarKind::File | SidecarKind::Link => {
+                    let link = matches!(sc.kind, SidecarKind::Link);
+                    sidecar::target(root, src, rel, link, self.exclude.as_deref()).and_then(|target| {
+                        let meta = sidecar::stat_file(root, &target)?;
+                        let generation = ident::sidecar_generation(meta.size, meta.mtime);
+                        Ok(Node::Sidecar(Arc::new(SidecarFile { target, meta, generation })))
+                    })
                 }
-            })
-            .collect();
+            };
+            match node {
+                Ok(n) => Some(n),
+                Err(e) if crate::platform::is_cross_device(&e) => {
+                    log::warn!(
+                        "{}: link not followed: it points outside SOURCE or into the mount",
+                        sc.path.display()
+                    );
+                    None
+                }
+                Err(e) => {
+                    log::info!("{}: not passed through: {e}", sc.path.display());
+                    None
+                }
+            }
+        });
         for (sc, node) in list.iter().zip(found) {
             let Some(node) = node else { continue };
             let is_dir = matches!(node, Node::Dir(_));
