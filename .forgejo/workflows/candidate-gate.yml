@@ -485,6 +485,35 @@ jobs:
           chroot "$root" /usr/local/bin/sacdfs --version
           pod rmi sacdfs-arm64-smoke
 
+  # Install, upgrade and remove the arm64 .rpm and .deb in userland containers (docs/arm64-test-plan.md). Non-blocking
+  # like the other ARM legs: the verdict does not read it. Runs last on the one slot.
+  arm64-packages:
+    needs: [pin, arm64-image]
+    name: packages (arm64, install and remove in userlands)
+    if: ${{ !cancelled() && vars.LAB_ARM64 == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-packages ')) }}
+    runs-on: lab-arm64
+    timeout-minutes: 90
+    container:
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      options: --privileged --device /dev/fuse --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
+    steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs podman curl tar && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", fetch-depth: 0, persist-credentials: false}
+      - name: Rust
+        run: |
+          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+      - name: Install, upgrade and remove the packages in each userland (one result line per image)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export BUILDAH_ISOLATION=chroot
+          cargo build --locked --release --bin sacdfs
+          prev=$(sh .forgejo/gate/prev-release.sh)
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          scripts/arm64-package-install.sh --bin target/release/sacdfs --prev-tag "$prev" --work "$work"
+
   fuzz:
     needs: [pin]
     name: fuzz, every target 20 minutes, four at a time
