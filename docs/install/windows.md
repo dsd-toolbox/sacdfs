@@ -12,6 +12,20 @@ sacdfs on the NAS ([install guide](README.md)) and open its share from Windows.
 
 `sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step, with one administrator prompt. It puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: that removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs. The steps below stay for anyone who prefers the zip.
 
+To use it, download it and its checksum, check the download, and open it:
+
+<!-- docs-run: skip="Windows PowerShell commands; the docs-run container is Linux" -->
+```powershell
+cd $HOME\Downloads
+# facts:release repo=dsd-toolbox/sacdfs fmt='curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows-setup.exe\ncurl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows-setup.exe.sha256\n(Get-FileHash sacdfs-{version}-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-{version}-x86_64-windows-setup.exe.sha256).Split(" ")[0]'
+curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs-0.11.2-x86_64-windows-setup.exe
+curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs-0.11.2-x86_64-windows-setup.exe.sha256
+(Get-FileHash sacdfs-0.11.2-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-0.11.2-x86_64-windows-setup.exe.sha256).Split(" ")[0]
+# /facts
+```
+
+*You should see* `True`; if you see `False`, delete both files and download them again. Then open the `.exe`, accept the administrator prompt and follow the pages. Windows may warn that the publisher is unknown: the setup is not signed yet, which is why the checksum matters.
+
 ## What you need
 
 - Windows 10 or 11, x64.
