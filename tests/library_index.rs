@@ -287,3 +287,73 @@ fn real_discs() {
         assert!(n > 0, "image {i} of {}: nothing compared (does it open, and hold an area?)", paths.len());
     }
 }
+
+/// Reads `starts` short ranges of every area of `path` from cold cursors, drops them, and has
+/// the disc settle its provisional readings (#799). Returns the disc's reading counts
+/// (provisional, exact) and verdict counts, with the seconds the verifying pass took.
+/// Reading counts (provisional, exact), verdict counts, and the verifying pass's seconds.
+type SettleCounts = ((u64, u64), (u64, u64, u64), f64);
+
+fn settle_counts(path: &Path, tuning: Tuning, starts: u32) -> Option<SettleCounts> {
+    let disc = Disc::open_with(path, 1, tuning, None).ok()?;
+    for (a, area) in disc.toc().areas.iter().enumerate() {
+        let p = area.playtime_frames();
+        if p < 2 {
+            continue;
+        }
+        for k in 0..starts {
+            let first = ((u64::from(p) * u64::from(k)) / u64::from(starts)) as u32;
+            let mut c = disc.locate(a, first).ok()?;
+            for t in first..(first + 4).min(p) {
+                c.content(&disc, t).ok()?;
+            }
+        }
+    }
+    let t0 = std::time::Instant::now();
+    disc.settle_speculation().ok()?;
+    Some((disc.readings(), disc.verdicts(), t0.elapsed().as_secs_f64()))
+}
+
+/// The verdict counter: every provisional reading that a finished cursor registered gets one
+/// verdict, and none is refuted on a corpus image whose readings sacdfs makes exact when in
+/// doubt. `area-audio-past-end` is where the library's own readings were refuted before.
+#[test]
+fn settle_speculation_counts_the_verdicts() {
+    let (mut provisional, mut verdicts) = (0, 0);
+    for case in cases() {
+        let Some((readings, v, _)) = settle_counts(&image(&case), Tuning::exhaustive(), 8) else { continue };
+        provisional += readings.0;
+        verdicts += v.0 + v.1 + v.2;
+        assert!(v.0 + v.1 + v.2 <= readings.0, "{}: more verdicts than readings", case["id"]);
+        assert_eq!(v.1, 0, "{}: a reading sacdfs served was refuted", case["id"]);
+    }
+    assert!(provisional > 0, "no provisional reading was made");
+    assert!(verdicts > 0, "no verdict was taken");
+    eprintln!("provisional {provisional}, verdicts {verdicts}");
+}
+
+/// The measurement behind `docs/notes/speculation-verify.md`: on the images of
+/// `SACDFS_REAL_IMAGES`, the readings of a session of 64 cold seeks per area, their verdicts,
+/// and the time of the verifying pass. Prints one line per image.
+#[test]
+fn settle_speculation_on_real_discs() {
+    let Some((_, images)) = real_images() else {
+        eprintln!("{NO_REAL_IMAGES}");
+        return;
+    };
+    for path in images {
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        match settle_counts(&path, Tuning::default(), 64) {
+            Some((r, v, secs)) => eprintln!(
+                "{}: {size} bytes, provisional {} exact {}, confirmed {} refuted {} unverified {}, pass {secs:.2} s",
+                path.file_name().unwrap().to_string_lossy(),
+                r.0,
+                r.1,
+                v.0,
+                v.1,
+                v.2
+            ),
+            None => eprintln!("{}: not measured", path.display()),
+        }
+    }
+}
