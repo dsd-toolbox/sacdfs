@@ -44,6 +44,7 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 - [Release quality comparison](quality/README.md): the WAV view measured against the previous release
 - [Performance](performance.md): what speed to expect, the targets and the settings that matter
   (the measurements are in the notes)
+- [Planned work](planned.md): every follow-up named in the design notes, with its issue number
 - [Release test plan](test-plan.md): what is tested, on what, and when a result blocks a release
 - [ARM (aarch64 Linux) test plan](arm64-test-plan.md): what is built and tested on arm64, and what is not
   (the results are in the notes)
