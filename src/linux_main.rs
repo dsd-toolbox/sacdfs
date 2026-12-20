@@ -1215,7 +1215,9 @@ mod tests {
                 continue;
             }
             assert!(help.contains(&format!("--{long}")), "--help lacks --{long}");
-            let o = opts.iter().find(|o| o["long"] == long).unwrap_or_else(|| panic!("--{long} not in JSON"));
+            let o = opts.iter().find(|o| o["long"] == long);
+            assert!(o.is_some(), "--{long} not in JSON");
+            let o = o.unwrap();
             assert!(!o["description"].is_null(), "--{long} has no description");
         }
         assert_eq!(doc["schema"], 1);
