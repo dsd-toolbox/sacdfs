@@ -160,7 +160,7 @@ jobs:
         run: |
           grep -h -A3 'panicked at' "$(getent passwd ci | cut -d: -f6)/test-output.txt" | tail -n 25 || true
 
-  # By hand, and in the candidate gate (leg arm64-image): the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
+  # By hand, and in the candidate gate (leg arm64-image): the container image builds on arm64, starts, and serves the corpus over SMB (the NFS share test stays on GitHub's arm64 runner).
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
@@ -174,10 +174,10 @@ jobs:
       options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman cifs-utils python3 kmod && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: Build the image, then ask the binary for its version
+      - name: Build the image, ask the binary for its version, run the SMB share test
         run: |
           set -o pipefail
           export BUILDAH_ISOLATION=chroot
@@ -206,4 +206,7 @@ jobs:
           pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
           pod rm sacdfs-arm64-smoke-ctr >/dev/null
           chroot "$root" /usr/local/bin/sacdfs --version
+          # The share test (SMB; NFS stays with GitHub's job): the image's entry point in that chroot, the
+          # share mounted over the loopback with the kernel client, every track's hashes checked.
+          deploy/ci-chroot-share-test.sh "$root"
           pod rmi sacdfs-arm64-smoke

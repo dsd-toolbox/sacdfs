@@ -29,7 +29,7 @@ The ARM files of a release may come out later than the others, but every release
 |---|---|---|---|
 | `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | Not yet: leg `tests-arm64` |
 | `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: install and remove in a container userland (see below) |
-| Container image, linux/arm64 | release workflow, native arm64 runner | Built, and the share test runs on that very image | Not yet: leg `image-arm64` builds it and starts the binary; no share test |
+| Container image, linux/arm64 | release workflow, native arm64 runner | Built, and the share test runs on that very image | Leg `image-arm64` builds it, starts the binary and runs the SMB share test in a chroot of the image (first run on the board to come; NFS stays with GitHub) |
 | Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Not yet |
 | macOS aarch64 | not Linux; out of scope here | | |
 
@@ -40,7 +40,7 @@ The ARM files of a release may come out later than the others, but every release
 | `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Candidate gate (`arm64-tests`), by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
 | `file handles (arm64)`: export tests as root | Skipped in the lab until `LAB_ARM64_ROOT` is `1`; GitHub's `nfs.yml` runs them | Yes (the GitHub job) | The board, `/dev/fuse`, and a runner with real root: the lab's is rootless, where `CAP_DAC_READ_SEARCH` does not reach the kernel's initial user namespace | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
 | `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only | No | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
-| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Candidate gate (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account (green on 18 Dec 2026, 13.5 minutes) | The image builds natively on the board |
+| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version`, SMB share test in a chroot of the image | Candidate gate (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account, the cifs kernel module (build and version green on 18 Dec 2026, 13.5 minutes; the share step not yet run) | The image builds natively on the board and serves the corpus over SMB |
 
 The candidate gate's verdict includes `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
 
