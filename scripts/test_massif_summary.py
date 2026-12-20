@@ -37,7 +37,7 @@ class MassifSummary(unittest.TestCase):
         p = Path(self.dir.name) / "massif.out"
         p.write_text(content)
         return subprocess.run([sys.executable, "-I", str(SCRIPT), str(p), "--warmup-fraction", "0"],
-                              capture_output=True, text=True)
+                              check=False, capture_output=True, text=True)
 
     def test_normal_profile(self):
         r = self.run_script(MASSIF)

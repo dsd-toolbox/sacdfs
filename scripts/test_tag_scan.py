@@ -51,13 +51,13 @@ class TagScan(unittest.TestCase):
         a = self.file("a.dsf", dsf(b"ID3\x04"))
         b = self.file("b.wav", wav(None))
         lst = self.file("list", f"{a}\n\n{b}\n".encode())
-        r = subprocess.run([sys.executable, "-I", str(SCRIPT), lst], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), lst], check=False, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("scan files=2 untagged=1 ", r.stdout)
 
     def test_empty_list(self):
         r = subprocess.run([sys.executable, "-I", str(SCRIPT), self.file("list", b"")],
-                           capture_output=True, text=True)
+                           check=False, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0)
         self.assertIn("scan files=0 untagged=0 asked=0", r.stdout)
 
@@ -70,10 +70,10 @@ class TagScan(unittest.TestCase):
         self.assertFalse(tag_scan.scan(self.file("g.dsf", bytes(bad)))[1])
 
     def test_usage_and_missing_list(self):
-        r = subprocess.run([sys.executable, "-I", str(SCRIPT)], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT)], check=False, capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         r = subprocess.run([sys.executable, "-I", str(SCRIPT), self.dir.name + "/none"],
-                           capture_output=True, text=True)
+                           check=False, capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
 
 

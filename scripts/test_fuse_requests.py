@@ -32,7 +32,7 @@ class FuseRequests(unittest.TestCase):
         return str(p)
 
     def cli(self, *args):
-        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], check=False, capture_output=True, text=True)
 
     def test_count_normal(self):
         k = fuse_requests.count(self.log(LOG))

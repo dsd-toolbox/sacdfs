@@ -36,7 +36,7 @@ class CheckRf64(unittest.TestCase):
             p.write_bytes(content)
             return subprocess.run(
                 [sys.executable, "-I", str(SCRIPT), str(p), str(channels), str(rate), str(samples)],
-                capture_output=True, text=True)
+                check=False, capture_output=True, text=True)
 
     def test_valid_file_passes(self):
         r = self.run_check(rf64())
