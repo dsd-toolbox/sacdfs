@@ -38,7 +38,8 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    changes, so this run is the check of them before the tag. A red job blocks the tag. Put the
    link to the run in the release notes.
 4. **Release pull request:** bump `version` in `Cargo.toml` (and `Cargo.lock`, with
-   `cargo update -p sacdfs --offline`), and rename `## [Unreleased]` in CHANGELOG.md to
+   `cargo update -p sacdfs --offline`; the same in `winfsp/` and `fuzz/`, which have their own
+   lock files), and rename `## [Unreleased]` in CHANGELOG.md to
    `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. That section
    becomes the release notes. At the end of the file, point `[Unreleased]` at
    `compare/vX.Y.Z...HEAD` and add `[X.Y.Z]: .../compare/v<previous>...vX.Y.Z`, so every
