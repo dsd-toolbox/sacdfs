@@ -21,6 +21,7 @@ pub mod fallback;
 #[cfg(target_os = "linux")]
 pub mod fuse;
 pub mod handles;
+pub mod help_json;
 pub mod ident;
 pub mod index_cache;
 pub mod lookup;

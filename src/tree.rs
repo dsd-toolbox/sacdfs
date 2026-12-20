@@ -331,6 +331,12 @@ impl SourceDir {
                 let folder = note && !sidecar::hidden(&name) && (everything || scan.sidecars.folder(&name));
                 todo.push((name, path, folder));
             } else if is_iso(&path) && (ft.is_file() || (ft.is_symlink() && path.is_file())) {
+                // A link is resolved here only to see whether it leads into the mount point,
+                // where reading it would be a request to sacdfs itself.
+                if ft.is_symlink() && leads_into(&path, scan.exclude) {
+                    log::warn!("{}: a link into the mount point: not listed", path.display());
+                    continue;
+                }
                 // An image that is not an SACD (a DVD-Video or Blu-ray image, say) is not
                 // a candidate: a folder with none is hidden (#175).
                 if !may_be_sacd(&path) {
@@ -608,6 +614,13 @@ fn may_be_sacd(path: &Path) -> bool {
         m.insert(path.to_owned(), (len, mtime, answer));
     });
     answer
+}
+
+/// Whether the symbolic link `path` resolves to something inside `mount`.
+fn leads_into(path: &Path, mount: Option<&Path>) -> bool {
+    let Some(mount) = mount else { return false };
+    let Ok(target) = fs::canonicalize(path) else { return false };
+    target.starts_with(fs::canonicalize(mount).as_deref().unwrap_or(mount))
 }
 
 fn is_iso(path: &Path) -> bool {
@@ -3931,6 +3944,24 @@ mod tests {
         let s = SourceDir::scan_with(&root, &Sidecars::standard(), Some(&root.join("mnt"))).unwrap();
         let mnt = &s.dirs.iter().find(|(n, _)| n == "mnt").unwrap().1;
         assert!(mnt.sidecars.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_image_linked_into_the_mount_point_is_skipped() {
+        use std::os::unix::fs::symlink;
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().canonicalize().unwrap().join("src");
+        fs::create_dir_all(root.join("Album")).unwrap();
+        fs::create_dir_all(root.join("mnt")).unwrap();
+        fs::copy(corpus_image(), root.join("mnt/real.iso")).unwrap();
+        symlink(root.join("mnt/real.iso"), root.join("Album/in.iso")).unwrap();
+        symlink("../mnt/real.iso", root.join("Album/rel.iso")).unwrap();
+        symlink(corpus_image(), root.join("Album/ok.iso")).unwrap();
+        let s = SourceDir::scan_with(&root, &Sidecars::none(), Some(&root.join("mnt"))).unwrap();
+        let album = &s.dirs.iter().find(|(n, _)| n == "Album").unwrap().1;
+        let names: Vec<_> = album.images.iter().map(|p| p.file_name().unwrap().to_owned()).collect();
+        assert_eq!(names, ["ok.iso"]);
     }
 
     fn ino_of(t: &Tree, path: &str) -> u64 {

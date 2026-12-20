@@ -30,7 +30,7 @@ The ARM files of a release may come out later than the others, but every release
 | `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | Not yet: leg `tests-arm64` |
 | `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: leg `packages-arm64` (install, upgrade and remove in container userlands) |
 | Container image, linux/arm64 | release workflow, native arm64 runner | Built, and the share test runs on that very image | Not yet: leg `image-arm64` builds it and starts the binary; no share test |
-| Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Not yet |
+| Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Written, not yet run: leg `installer (arm64)`, in the four userland containers, after the tag |
 | macOS aarch64 | not Linux; out of scope here | | |
 
 ## Legs
@@ -40,6 +40,7 @@ The ARM files of a release may come out later than the others, but every release
 | `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Candidate gate (`arm64-tests`), by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
 | `file handles (arm64)`: export tests as root | Skipped in the lab until `LAB_ARM64_ROOT` is `1`; GitHub's `nfs.yml` runs them | Yes (the GitHub job) | The board, `/dev/fuse`, and a runner with real root: the lab's is rootless, where `CAP_DAC_READ_SEARCH` does not reach the kernel's initial user namespace | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
 | `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only | No | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
+| `installer (arm64)`: `deploy/ci-install-test.sh userland` in Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only, after the tag | No | The board, `/dev/fuse`, and the published aarch64 release of the installer's default version | The installer picks and installs the aarch64 files, a second run changes nothing, the mounted files match the published binary's, uninstall restores the start |
 | `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Candidate gate (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account (green on 18 Dec 2026, 13.5 minutes) | The image builds natively on the board |
 | `packages (arm64)`: install the candidate's `.rpm` and `.deb` (`scripts/arm64-package-install.sh`), `sacdfs --version`, upgrade from the previous release's package, remove; in Fedora 44, UBI 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04 | Candidate gate (`arm64-packages`), by hand | No | The board, `/dev/fuse`, podman inside the job | The arm64 packages install, upgrade and remove on each userland; one result line per image |
 
@@ -57,6 +58,7 @@ each), which this repository does not have; each is its own follow-up.
 | NFS export mounted by a guest client (the front end, end to end) | Candidate | No | The NFS front end on arm64; the loopback NFS test is x86-64 only today |
 | Page size: the suite on a 64K-page kernel | When a guest offers one | No | 4K against 64K pages (the board and most guests are 4K; a 64K guest has not been seen) |
 | Installer script on aarch64, run in a userland container | After the tag | Nothing | The installer picks the aarch64 files |
+| Install `.rpm` and `.deb`, upgrade and remove, in userland containers (Fedora, UBI 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04) | Candidate and after the tag | After the tag: nothing | The arm64 packages install |
 
 ## Not covered
 

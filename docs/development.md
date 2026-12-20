@@ -303,6 +303,19 @@ at each step. The second writes `dhat-heap.json` while the tree is still alive, 
 of each allocation site are what the listing holds. The breakdown in
 [design](design.md#memory-a-budget-for-listings) came from these.
 
+## The syscall census
+
+`scripts/syscall-census.sh` records which system calls the tests and the soak make, and checks them against the seccomp deny-list in `src/deny_list.rs`. It is the first step towards an allow-list (see [design](design.md)); it does not change the filter. Run it in the test container, where the mount tests work, with `strace` installed and allowed to trace (`--cap-add SYS_PTRACE`).
+
+<!-- docs-run: skip="needs strace, a source checkout and a container with /dev/fuse" -->
+```sh
+scripts/syscall-census.sh run env SACDFS_FUSE_TESTS=1 cargo test --locked
+scripts/syscall-census.sh run python3 scripts/soak.py --sacdfs target/release/sacdfs --images DIR --hours 1 --out soak.tsv
+scripts/syscall-census.sh report
+```
+
+Each `run` keeps the `strace -f -c` summary of one command as `target/syscall-census/run-N.txt` (`-o DIR` chooses another directory). `report` adds up all the runs and writes `census.tsv` (calls, then name, the most frequent first) and `deny-list.txt` (the names taken from the source). It prints every call that is in both and exits 1 if there is any: a call that the read path makes and the filter refuses. Without `run` or `report`, the script does both for the one command given. The report of a short test (one mount) should list some calls and no overlap.
+
 ## The soak
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
