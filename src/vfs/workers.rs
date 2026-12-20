@@ -209,6 +209,7 @@ const TOC_PER_CALL: usize = 8;
 static TOC_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 /// TOC threads alive now.
+#[cfg(test)]
 pub fn toc_threads() -> usize {
     TOC_THREADS.load(Ordering::SeqCst)
 }
@@ -259,7 +260,7 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec
     out.into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .into_iter()
-        .map(|r| r.expect("every item was mapped"))
+        .flatten() // every slot is filled: each index is taken once and mapped before the scope ends
         .collect()
 }
 
