@@ -1,0 +1,107 @@
+# AddressSanitizer (+ LeakSanitizer) and ThreadSanitizer over the library unit tests
+# and the non-FUSE integration tests, sharded across parallel jobs.
+# Nightly and by hand. Not on a push of main, and not on a release tag (docs/ci.md, GitHub budget).
+# FUSE mount tests stay in the lab. Tests that replace the global allocator (acoustid_memory,
+# upsample_memory) or manipulate kernel caps/signals (drop_caps, stop_signals) are excluded
+# because those clash with sanitizer runtime interception.
+name: sanitizers
+
+on:
+  schedule:
+    - cron: "53 2 * * *"  # nightly
+  workflow_dispatch:
+
+concurrency:
+  # Push to main: one group per workflow and ref; the newest run cancels the older one.
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_NIGHTLY: nightly-2026-11-01
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  sanitize:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: asan (lib)
+            sanitizer: address
+            args: --lib --features nfs
+            extra: ""
+          - name: asan (integration 1/2)
+            sanitizer: address
+            args: >-
+              --test acoustid --test areas --test art_replace --test corpus
+              --test descriptors --test descriptors_batch --test dsf_header
+              --test eio_log --test fallback --test frame_batches
+              --test fuzz_regressions --test image_complete
+              --test import_generated_title --test index_cache
+              --test library_index --test listing_bounds --test mc_album
+              --test pauses
+            extra: ""
+          - name: asan (integration 2/2)
+            sanitizer: address
+            args: >-
+              --test concurrent --test musicbrainz_worker --test pcm
+              --test removed_images --test removed_images_index
+              --test replaced_images --test sequential_reads --test skips
+              --test tag_limit --test tags_fetch --test tags_fetch_served
+              --test toc_fingerprint --test upsample --test verify
+              --test vfs --test wav
+            extra: "--features nfs --test nfs"
+          - name: tsan (lib)
+            sanitizer: thread
+            args: --lib --features nfs
+            extra: ""
+          - name: tsan (integration)
+            sanitizer: thread
+            args: >-
+              --test concurrent --test musicbrainz_worker --test upsample
+              --test pauses --test frame_batches --test descriptors_batch
+              --test tags_fetch_served
+            extra: "--features nfs --test nfs"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned nightly with rust-src
+        env:
+          TC: ${{ env.RUST_NIGHTLY }}
+        run: |
+          rustup toolchain install "$TC" --profile minimal --component rust-src
+          rustup default "$TC"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          prefix-key: v0-sanitizer-${{ matrix.sanitizer }}
+      - name: Lower ASLR entropy for ThreadSanitizer
+        if: matrix.sanitizer == 'thread'
+        run: sudo sysctl -w vm.mmap_rnd_bits=28 || true
+      - name: Run sanitized tests
+        env:
+          TC: ${{ env.RUST_NIGHTLY }}
+          SAN: ${{ matrix.sanitizer }}
+          TEST_ARGS: ${{ matrix.args }}
+          EXTRA_ARGS: ${{ matrix.extra }}
+          RUSTFLAGS: -Zsanitizer=${{ matrix.sanitizer }}
+          ASAN_OPTIONS: detect_leaks=1:symbolize=1:print_stacktrace=1
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/lsan.supp
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: |
+          # shellcheck disable=SC2086 # intentional word splitting of test selector args
+          cargo +"$TC" test --locked -Zbuild-std --target "$TARGET" $TEST_ARGS
+          if [ -n "$EXTRA_ARGS" ]; then
+            # shellcheck disable=SC2086 # intentional word splitting of extra feature/test args
+            cargo +"$TC" test --locked -Zbuild-std --target "$TARGET" $EXTRA_ARGS
+          fi

@@ -1,14 +1,22 @@
-# The minimum supported Rust version (rust-version in Cargo.toml) still builds sacdfs.
+# The minimum supported Rust version (rust-version in Cargo.toml) and the feature matrix
+# across MSRV and stable. A push of main runs msrv (1.85) only. The feature matrix runs on
+# pull requests, nightly and by hand (docs/ci.md, GitHub budget).
 name: msrv
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "11 3 * * *"  # nightly
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  # Push to main: one group per workflow and ref; the newest run cancels the older one.
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
 
 permissions:
   contents: read
@@ -16,11 +24,13 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_MSRV: 1.85.0
+  RUST_STABLE: 1.99.1
 
 jobs:
   msrv:
     name: msrv (1.85)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest. See .github/scripts/ci-container-setup.sh.
       image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
@@ -46,3 +56,50 @@ jobs:
         run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
       - run: cargo +"$RUST_MSRV" check --all-targets --locked
       - run: cargo +"$RUST_MSRV" check --all-targets --locked --features nfs
+
+  features:
+    name: features (${{ matrix.rust }}, ${{ matrix.feature.label }})
+    # Twelve jobs. A push of main runs only msrv (1.85). Pull requests, the nightly run and a hand run still run these.
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.85.0", "1.99.1"]
+        feature:
+          - {label: no-default, flags: "--no-default-features"}
+          - {label: default, flags: ""}
+          - {label: nfs, flags: "--features nfs"}
+          - {label: man, flags: "--features man"}
+          - {label: nfs+man, flags: "--features nfs,man"}
+          - {label: nfs+mock-endpoints, flags: "--features nfs,mock-endpoints"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        env:
+          TC: ${{ matrix.rust }}
+        run: |
+          rustup toolchain install "$TC" --profile minimal
+          rustup default "$TC"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          prefix-key: v0-features-${{ matrix.rust }}
+      - name: Check all targets
+        env:
+          TC: ${{ matrix.rust }}
+          FLAGS: ${{ matrix.feature.flags }}
+        run: |
+          # shellcheck disable=SC2086 # intentional word splitting of feature flags
+          cargo +"$TC" check --all-targets --locked $FLAGS
+      - name: Unit tests on stable
+        if: matrix.rust == '1.99.1'
+        env:
+          TC: ${{ matrix.rust }}
+          FLAGS: ${{ matrix.feature.flags }}
+        run: |
+          # shellcheck disable=SC2086 # intentional word splitting of feature flags
+          cargo +"$TC" test --locked --lib --bins $FLAGS

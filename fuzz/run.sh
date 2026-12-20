@@ -30,11 +30,13 @@ if ! cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml 
     exit 2
 fi
 cargo run --locked --quiet --example fuzz_seeds -- fuzz/corpus || exit 2
-cargo fuzz build "${fuzz_args[@]}" || exit 2
-
 if [ $# -gt 0 ]; then
     targets=("$@")
+    for t in "${targets[@]}"; do
+        cargo fuzz build "${fuzz_args[@]}" "$t" || exit 2
+    done
 else
+    cargo fuzz build "${fuzz_args[@]}" || exit 2
     mapfile -t targets < <(cargo fuzz list)
 fi
 

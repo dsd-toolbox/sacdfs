@@ -1,0 +1,65 @@
+# Full Miri over the library unit tests, sharded into six parallel jobs (~10-15 min each).
+# Nightly and by hand. Not on a push of main, and not on a release tag (docs/ci.md, GitHub budget).
+# Pull requests run a short engine:: subset in the lab.
+# Uses scripts/miri.sh, scripts/miri-known.tsv, and scripts/miri-tree-borrows.tsv.
+name: miri
+
+on:
+  schedule:
+    - cron: "23 2 * * *"  # nightly: full Miri evidence with MIRI_MAX_TIMEOUTS=0
+  workflow_dispatch:
+
+concurrency:
+  # Push to main: one group per workflow and ref; the newest run cancels the older one.
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_NIGHTLY: nightly-2026-11-01
+
+jobs:
+  miri:
+    name: miri (shard ${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned nightly with Miri
+        env:
+          TC: ${{ env.RUST_NIGHTLY }}
+        run: |
+          rustup toolchain install "$TC" --profile minimal --component miri,rust-src
+          rustup default "$TC"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          prefix-key: v0-miri-nightly
+      - name: Run Miri shard
+        env:
+          MIRI_TOOLCHAIN: ${{ env.RUST_NIGHTLY }}
+          MIRI_MAX_TIMEOUTS: ${{ github.event_name == 'schedule' && '0' || '4' }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          bash scripts/miri.sh --shard "${SHARD}/6" "$RUNNER_TEMP/miri-out" 4 2>&1 | tee "$RUNNER_TEMP/miri.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: failure()
+        with:
+          name: miri-shard-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/miri.log
+            ${{ runner.temp }}/miri-out/results.tsv
+            ${{ runner.temp }}/miri-out/logs/
+          retention-days: 14
