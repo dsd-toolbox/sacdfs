@@ -495,6 +495,32 @@ const ACCESS3_EXECUTE: u32 = 0x0020;
  };
 */
 
+/// sacdfs: the ACCESS bits to grant (RFC 1813 lets a server grant a subset of those asked).
+/// The rule: never more than was asked; on a read-only file system only READ and LOOKUP;
+/// a directory is never granted EXECUTE; a regular file never LOOKUP or DELETE, and EXECUTE
+/// only if some execute bit is set in its mode; a symlink or special file only READ.
+/// When the attributes cannot be read, only the file system capability limits the reply.
+fn access_granted(asked: u32, attrs: Option<&nfs::fattr3>, read_write: bool) -> u32 {
+    let mut allowed = if read_write {
+        ACCESS3_READ | ACCESS3_LOOKUP | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_DELETE | ACCESS3_EXECUTE
+    } else {
+        ACCESS3_READ | ACCESS3_LOOKUP
+    };
+    if let Some(a) = attrs {
+        allowed &= match a.ftype {
+            nfs::ftype3::NF3DIR => {
+                ACCESS3_READ | ACCESS3_LOOKUP | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_DELETE
+            }
+            nfs::ftype3::NF3REG => {
+                let exec = if a.mode & 0o111 != 0 { ACCESS3_EXECUTE } else { 0 };
+                ACCESS3_READ | ACCESS3_MODIFY | ACCESS3_EXTEND | exec
+            }
+            _ => ACCESS3_READ,
+        };
+    }
+    asked & allowed
+}
+
 pub async fn nfsproc3_access(
     xid: u32,
     input: &mut impl Read,
@@ -521,10 +547,12 @@ pub async fn nfsproc3_access(
         Ok(v) => nfs::post_op_attr::attributes(v),
         Err(_) => nfs::post_op_attr::Void,
     };
-    // TODO better checks here
-    if !matches!(context.vfs.capabilities(), VFSCapabilities::ReadWrite) {
-        access &= ACCESS3_READ | ACCESS3_LOOKUP;
-    }
+    let attrs = match &obj_attr {
+        nfs::post_op_attr::attributes(a) => Some(a),
+        nfs::post_op_attr::Void => None,
+    };
+    let read_write = matches!(context.vfs.capabilities(), VFSCapabilities::ReadWrite);
+    access = access_granted(access, attrs, read_write);
     debug!(" {:?} ---> {:?}", xid, access);
     make_success_reply(xid).serialize(output)?;
     nfs::nfsstat3::NFS3_OK.serialize(output)?;
@@ -2071,4 +2099,63 @@ pub async fn nfsproc3_readlink(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+
+    const ALL: u32 = 0x3f;
+
+    fn attr(ftype: nfs::ftype3, mode: u32) -> nfs::fattr3 {
+        nfs::fattr3 { ftype, mode, ..Default::default() }
+    }
+
+    #[test]
+    fn file_read_write() {
+        let a = attr(nfs::ftype3::NF3REG, 0o755);
+        assert_eq!(
+            access_granted(ALL, Some(&a), true),
+            ACCESS3_READ | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_EXECUTE
+        );
+        let a = attr(nfs::ftype3::NF3REG, 0o644);
+        assert_eq!(access_granted(ALL, Some(&a), true), ACCESS3_READ | ACCESS3_MODIFY | ACCESS3_EXTEND);
+    }
+
+    #[test]
+    fn file_read_only() {
+        let a = attr(nfs::ftype3::NF3REG, 0o755);
+        assert_eq!(access_granted(ALL, Some(&a), false), ACCESS3_READ);
+    }
+
+    #[test]
+    fn directory() {
+        let a = attr(nfs::ftype3::NF3DIR, 0o755);
+        assert_eq!(
+            access_granted(ALL, Some(&a), true),
+            ACCESS3_READ | ACCESS3_LOOKUP | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_DELETE
+        );
+        assert_eq!(access_granted(ALL, Some(&a), false), ACCESS3_READ | ACCESS3_LOOKUP);
+    }
+
+    #[test]
+    fn symlink() {
+        let a = attr(nfs::ftype3::NF3LNK, 0o777);
+        assert_eq!(access_granted(ALL, Some(&a), true), ACCESS3_READ);
+        assert_eq!(access_granted(ALL, Some(&a), false), ACCESS3_READ);
+    }
+
+    #[test]
+    fn never_more_than_asked() {
+        let a = attr(nfs::ftype3::NF3DIR, 0o755);
+        assert_eq!(access_granted(ACCESS3_LOOKUP, Some(&a), true), ACCESS3_LOOKUP);
+        assert_eq!(access_granted(ACCESS3_EXECUTE, Some(&a), true), 0);
+        assert_eq!(access_granted(0, Some(&a), true), 0);
+    }
+
+    #[test]
+    fn no_attributes_uses_capability_only() {
+        assert_eq!(access_granted(ALL, None, true), ALL);
+        assert_eq!(access_granted(ALL, None, false), ACCESS3_READ | ACCESS3_LOOKUP);
+    }
 }
