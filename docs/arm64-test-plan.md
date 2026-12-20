@@ -47,8 +47,12 @@ The candidate gate's verdict includes `arm64-tests`, `arm64-soak` (30 minutes, i
 
 ## Planned, not yet written
 
-These need the project's own virtual-machine harness (the guests boot under KVM, one at a time, 2 GiB
-each), which this repository does not have; each is its own follow-up.
+These run in guests of the project's own virtual-machine harness, `scripts/vm-fuse-test.sh` (the guests boot
+under KVM, one at a time, 2 GiB each). The harness is written and its option handling is tested; no guest
+image is registered with it yet, so none of the legs below has run. Each leg is a call of the harness with
+its own image and checks: `--min-kernel 6.12` for the newer-kernel leg, the distribution's own kernel for the
+enterprise leg, and `--page-size 65536` with `--kernel`/`--initrd` for the 64K-page leg (the harness exits 4
+when the guest is not what the leg asked for). Each is its own follow-up.
 
 | Leg | Runs | Release-blocking | What it will prove |
 |---|---|---|---|
