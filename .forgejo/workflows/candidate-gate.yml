@@ -464,7 +464,7 @@ jobs:
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", persist-credentials: false}
-      - name: Build the image, then ask the binary for its version (the steps of arm64.yml, leg image-arm64)
+      - name: Build the image, then ask the binary for its version (the build and version steps of arm64.yml, leg image-arm64; the SMB share step is not copied here)
         run: |
           set -o pipefail
           export BUILDAH_ISOLATION=chroot
