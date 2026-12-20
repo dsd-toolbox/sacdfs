@@ -24,7 +24,7 @@ SACDFS_REAL_IMAGES=/path/to/images cargo test --release --locked --test library_
 
 ## Results
 
-Not recorded yet: the first run on a lab runner did not finish within the session. The expected cost is already known in kind: the pass reads the whole audio of each area once, so on a local image it costs one sequential read of the image, and on a network share the same read over the network.
+Not recorded yet: the first measuring run did not finish in the time allowed. The expected cost is already known in kind: the pass reads the whole audio of each area once, so on a local image it costs one sequential read of the image, and on a network share the same read over the network.
 
 ## Recommendation
 
