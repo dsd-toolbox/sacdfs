@@ -285,6 +285,18 @@ case $mode in
         ;;
     host-systemd | host-compose)
         method=${mode#host-}
+        # A version bump names the new image before its release is published (the release
+        # follows the merge): the Compose route cannot pull it yet, so it is skipped, loudly.
+        if [ "$method" = compose ] && [ -n "$img_version" ]; then
+            tok=$(curl -fsSL "https://ghcr.io/token?scope=repository:dsd-toolbox/sacdfs:pull" 2>/dev/null |
+                sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+            if ! curl -fsSLI -o /dev/null -H "Authorization: Bearer $tok" \
+                -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
+                "https://ghcr.io/v2/dsd-toolbox/sacdfs/manifests/$img_version" 2>/dev/null; then
+                echo "host-compose: image $img_version not published yet, skipped"
+                exit 0
+            fi
+        fi
         # The runner's own sh (dash on Ubuntu), as root through sudo, with the real unit or
         # Docker Compose. The compose route's images line takes the folder as it is on the host.
         sudo env PATH="$PATH" sh "$here/ci-install-steps.sh" "$url" "$work/music" "$work/ref.sha" install --method "$method" ||
