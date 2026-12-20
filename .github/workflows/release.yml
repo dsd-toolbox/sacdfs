@@ -150,9 +150,10 @@ on:
 permissions:
   contents: read
 
-# One release per tag at a time; a second run for the same ref waits instead of racing it.
+# A release tag is never cancelled, and it does not share a group with any other run.
+# A second run of the same pull request waits; it is not cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.ref_type == 'tag' && format('tag-{0}-{1}', github.ref, github.run_id) || github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: false
 
 env:

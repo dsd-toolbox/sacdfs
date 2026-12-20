@@ -10,7 +10,7 @@ name: windows
 on:
   pull_request:
     # Not a required check, so a path filter is fine: a pull request runs it only when code that differs
-    # between platforms (or the front end itself) changes. Pushes to main, the nightly schedule and a release's own run are unfiltered.
+    # between platforms (or the front end itself) changes. The nightly schedule is unfiltered. A push of main does not start this workflow.
     paths:
       - "src/platform/**"
       - "src/nfs/**"
@@ -33,15 +33,16 @@ on:
       - "winfsp/**"
       - ".github/scripts/**"
       - ".github/workflows/windows.yml"
-  push:
-    branches: [main]
   schedule:
     - cron: "27 3 * * *"  # nightly: what a pull request skipped by path still runs here
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Push to main: one group per workflow and ref; the newest run cancels the older one.
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
 
 permissions:
   contents: read

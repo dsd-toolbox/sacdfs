@@ -1,18 +1,20 @@
 # Full Miri over the library unit tests, sharded into six parallel jobs (~10-15 min each).
-# Runs post-merge on main and nightly; PRs run a short engine:: subset in the lab.
+# Nightly and by hand. Not on a push of main, and not on a release tag (docs/ci.md, GitHub budget).
+# Pull requests run a short engine:: subset in the lab.
 # Uses scripts/miri.sh, scripts/miri-known.tsv, and scripts/miri-tree-borrows.tsv.
 name: miri
 
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: "23 2 * * *"  # nightly: full Miri evidence with MIRI_MAX_TIMEOUTS=0
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.run_id }}
-  cancel-in-progress: false
+  # Push to main: one group per workflow and ref; the newest run cancels the older one.
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
 
 permissions:
   contents: read

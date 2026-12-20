@@ -1,4 +1,5 @@
 # Leak hunting off PR CI (#151): every week, and on demand, the test suite under valgrind
+# Not on a push of main: memcheck is allowed three hours (docs/ci.md, GitHub budget).
 # memcheck and a short soak on the corpus. Too slow for every pull request (pull request CI
 # is kept fast); pull requests run only tests/no_growth.rs, in the tests job. The
 # long soak (hours, real discs) runs on a test host: see docs/development.md.
@@ -10,8 +11,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  # Push to main: one group per workflow and ref; the newest run cancels the older one.
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
 
 permissions:
   contents: read
