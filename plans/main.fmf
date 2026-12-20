@@ -27,5 +27,22 @@ discover:
         set -euo pipefail
         unset SACDFS_FUSE_TESTS
         cargo test --locked --lib --bins
+    - name: fuse-probe
+      duration: 5m
+      test: |
+        # Report only; never fails the run.
+        echo "kernel: $(uname -r) arch: $(uname -m)"
+        . /etc/os-release 2>/dev/null && echo "compose: ${ID:-?} ${VERSION_ID:-?}"
+        if [ -e /dev/fuse ]; then
+          echo "/dev/fuse: present"
+          if ( exec 3<>/dev/fuse ) 2>/dev/null; then
+            echo "/dev/fuse: open ok"
+          else
+            echo "/dev/fuse: open failed"
+          fi
+        else
+          echo "/dev/fuse: absent"
+        fi
+        exit 0
 execute:
   how: tmt

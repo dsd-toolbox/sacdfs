@@ -51,6 +51,9 @@ Packages built by Packit Service must comply with Fedora Copr rules.
   `plans/main.fmf` therefore runs only the installed-RPM smoke check and the non-FUSE unit tests
   (`cargo test --locked --lib --bins`). Once live runs confirm `/dev/fuse` works on the target
   composes, FUSE mount tests can be considered as a follow-up.
+  The `fuse-probe` test in the plan prints the kernel version and whether `/dev/fuse` exists and
+  can be opened; it never fails the run. Results per compose will be recorded here after two live
+  runs each.
 
 ## See also
 
