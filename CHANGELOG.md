@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `sacdfs --help-json` prints every option (name, type, default, allowed values, description) as JSON for front ends, from the same definitions as `--help`. See [options](docs/options.md#for-front-ends---help-json). (#808)
+
 ## [0.11.2] - 2026-12-19
 
 ### Added
