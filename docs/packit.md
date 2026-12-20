@@ -1,6 +1,6 @@
-[sacdfs](../README.md) › [Documentation](README.md) › Packit and Testing Farm
+[sacdfs](../README.md) › [Documentation](README.md) › Packit and testing farm
 
-# Packit and Testing Farm
+# Packit and testing farm
 
 [`.packit.yaml`](../.packit.yaml) configures Packit Service to build RPMs in Fedora Copr and
 run [`plans/main.fmf`](../plans/main.fmf) on Testing Farm for `fedora-all` and `epel-10` on both
@@ -15,7 +15,7 @@ A maintainer must do these steps once before Packit Service will run:
 
 1. **Install the Packit GitHub App.** Open
    [Packit-as-a-Service](https://github.com/apps/packit-as-a-service) on GitHub and install it
-   on the `dsd-toolbox` organization, scoped to `dsd-toolbox/sacdfs` (or the whole organization).
+   on the `dsd-toolbox` organisation, scoped to `dsd-toolbox/sacdfs` (or the whole organisation).
 2. **Link a Fedora account (FAS).** Sign in to or create an account at
    [Fedora Account System](https://accounts.fedoraproject.org/). In your FAS profile settings,
    set **GitHub Username** to the GitHub account that installed the app.
