@@ -291,7 +291,10 @@ fn real_discs() {
 /// Reads `starts` short ranges of every area of `path` from cold cursors, drops them, and has
 /// the disc settle its provisional readings (#799). Returns the disc's reading counts
 /// (provisional, exact) and verdict counts, with the seconds the verifying pass took.
-fn settle_counts(path: &Path, tuning: Tuning, starts: u32) -> Option<((u64, u64), (u64, u64, u64), f64)> {
+/// Reading counts (provisional, exact), verdict counts, and the verifying pass's seconds.
+type SettleCounts = ((u64, u64), (u64, u64, u64), f64);
+
+fn settle_counts(path: &Path, tuning: Tuning, starts: u32) -> Option<SettleCounts> {
     let disc = Disc::open_with(path, 1, tuning, None).ok()?;
     for (a, area) in disc.toc().areas.iter().enumerate() {
         let p = area.playtime_frames();
