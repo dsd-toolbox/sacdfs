@@ -165,13 +165,15 @@ jobs:
   image-arm64:
     name: container image (arm64)
     if: ${{ vars.LAB_ARM64 == '1' }}
-    runs-on: lab-arm64
+    # lab-arm64-fuse, not lab-arm64: the share test runs the image's entry point, which mounts sacdfs and
+    # dies without /dev/fuse and CAP_SYS_ADMIN (the plain lab-arm64 container has neither).
+    runs-on: lab-arm64-fuse
     timeout-minutes: 40
     container:
       # The runner does not hand its podman socket to jobs: podman runs inside the job (vfs storage, chroot
       # isolation), which needs /dev/fuse-free storage but a privileged-enough container.
       image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
-      options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
+      options: --privileged --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
     steps:
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman cifs-utils python3 kmod && dnf clean all
@@ -202,7 +204,7 @@ jobs:
           # limits), so the image is not run as a container: export its files and run the binary in a chroot.
           pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
           root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
-          trap 'rm -rf "$ctx" "$ctx.seccomp.json" "$root"' EXIT
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json"; rm -rf --one-file-system "$root"' EXIT
           pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
           pod rm sacdfs-arm64-smoke-ctr >/dev/null
           chroot "$root" /usr/local/bin/sacdfs --version

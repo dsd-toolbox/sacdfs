@@ -30,8 +30,15 @@ cleanup() {
     if [ "$status" -ne 0 ] && [ -r "$root/tmp/server.log" ]; then
         echo "--- server log (last 100 lines)"; tail -n 100 "$root/tmp/server.log"
     fi
+    # A mount that stays is reported and fails the run: the caller's rm -rf must not reach it.
     for m in sys proc dev images; do
-        mountpoint -q "$root/$m" && umount -l "$root/$m" || true
+        if mountpoint -q "$root/$m"; then
+            umount "$root/$m" 2>/dev/null || umount -l "$root/$m" 2>/dev/null || true
+            if mountpoint -q "$root/$m"; then
+                echo "ERROR: $root/$m is still mounted after the unmount"
+                [ "$status" -ne 0 ] || status=1
+            fi
+        fi
     done
     rmdir "$mnt" 2>/dev/null || true
     exit "$status"
