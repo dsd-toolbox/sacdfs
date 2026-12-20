@@ -6,9 +6,11 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-19
+
 ### Added
 
-- **Licence notices of the bundled crates.** Every archive, the .rpm and .deb packages, the Windows installer and the container image now carry `THIRD-PARTY-LICENSES`, the copyright and permission notices of the Rust crates inside the binaries. The .deb also has a `/usr/share/doc/sacdfs/copyright` file, and the source RPM's `License:` names the licences of the bundled crates as well as GPL-3.0-or-later.
+- **Licence notices of the bundled crates.** Every archive, the .rpm and .deb packages, the Windows installer and the container image now carry `THIRD-PARTY-LICENSES`, the copyright and permission notices of the Rust crates inside the binaries. The .deb also has a `/usr/share/doc/sacdfs/copyright` file, and the source RPM's `License:` names the licences of the bundled crates as well as GPL-3.0-or-later. See [the package details](docs/install/packages.md#details).
 
 ### Changed
 
@@ -17,6 +19,16 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Fixed
 
 - Giving cache memory back to the system, or taking a new block of it, no longer makes other reads wait. (#712)
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
 
 ## [0.11.1] - 2026-12-19
 
@@ -2414,7 +2426,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...v0.10.4

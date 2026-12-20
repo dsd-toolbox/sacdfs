@@ -56,8 +56,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 |---|---|---|---|
 | Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Every change, in CI | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [apt repository](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt) · [container](docs/install/docker-podman.md) |
 | 32-bit x86 NAS | Static `.tar.gz` (from 0.7.1) | Every change, in CI. Stereo discs play; multichannel DST is slow | [32-bit x86](docs/install/binary.md#32-bit-x86) |
-| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.11.1-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
-| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.11.1-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
+| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.11.2-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
+| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.11.2-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
 
 A failure on Linux, a NAS or 32-bit x86 holds up a release; one on Windows or macOS is reported
 and fixed, but does not hold one up ([test plan](docs/test-plan.md)).
@@ -132,6 +132,9 @@ All documents are listed in [docs/README.md](docs/README.md). The main ones:
 The code is free software under the [GNU General Public License](COPYING), version 3 or (at your
 option) any later version. The text, documentation, icons and data are licensed under
 [CC BY 4.0](LICENSES/CC-BY-4.0.txt): reuse them with credit to the sacdfs authors.
+
+The release archives and packages carry `THIRD-PARTY-LICENSES`, the notices of the bundled
+crates ([package details](docs/install/packages.md#details)).
 
 How to cite: see [CITATION.cff](CITATION.cff), which GitHub's "Cite this repository" button reads.
 From 0.9.0 on, each release is archived with a DOI on Zenodo.
