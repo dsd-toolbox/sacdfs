@@ -1330,7 +1330,8 @@ mod tests {
         std::fs::write(mnt.join("real.iso"), &sacd).unwrap();
         std::fs::write(src.join("ok.iso"), &sacd).unwrap();
         std::os::unix::fs::symlink(mnt.join("real.iso"), src.join("A/link.iso")).unwrap();
-        let mut root = SourceDir::scan_with(&src, &Default::default(), Some(&mnt)).unwrap();
+        let mut root = SourceDir::scan_with(&src, &Default::default(), None).unwrap();
+        // (A scan told of the mount point drops the link itself; this one is not told.)
         assert_eq!(root.image_count(), 2);
         // The lexical check cannot see it ...
         assert!(refuse_images_under_mountpoint(&root, &mnt).is_ok());

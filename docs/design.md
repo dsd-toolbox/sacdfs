@@ -969,8 +969,8 @@ gocryptfs, ratarmount and others):
   `$HOME`) is not an error: the cache is turned off with a warning, as for any cache that
   cannot be used, since the cache is only ever a speed-up. An empty mount point inside SOURCE
   is fine (`sacdfs ~/Music ~/Music/sacd`): sacdfs scans before mounting and never again.
-  Not covered: an image that is a symbolic link to a file inside the mount point (the scan,
-  in `tree.rs`, would have to resolve every link; a follow-up).
+  An image that is a symbolic link to a file inside the mount point is covered too: the scan
+  resolves a link only to test that, and skips the image with a warning that names it.
 - **A non-empty mount point is allowed, with a warning.** *Why:* libfuse 3 and `fusermount3`
   allow it (libfuse 3.0 dropped the `nonempty` check), a service's mount point may hold a
   placeholder, and refusing it would refuse setups that work; the cases that can hang are
