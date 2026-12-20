@@ -214,7 +214,7 @@ pub fn toc_threads() -> usize {
     TOC_THREADS.load(Ordering::SeqCst)
 }
 
-/// `f` of each of `items`, in order, on up to [`TOC_PER_CALL`] threads named `sacdfs-toc-<i>`
+/// `f` of each of `items`, in order, on up to `TOC_PER_CALL` threads named `sacdfs-toc-<i>`
 /// and the caller's.
 ///
 /// *Why not rayon's global pool, as until now (#797):* it was fixed at 8 threads, so 8 images
