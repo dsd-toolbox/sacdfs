@@ -282,39 +282,6 @@ fn thread_names() -> String {
     by_name.iter().map(|(n, c)| format!("{n}:{c}")).collect::<Vec<_>>().join(" ")
 }
 
-/// The thread count with the exits that are under way finished (on a host loaded with many times its CPUs a
-/// thread that has been joined or has finished its work is gone from `/proc` tens of ms or seconds later).
-/// With a `base`, a count above it is read again for up to [`SETTLE`]: a thread that is held never goes away, so
-/// a leak still shows. Without one (the baseline sample), the lowest count seen until no lower one has come for
-/// [`SETTLE_QUIET`].
-fn threads_settled(base: Option<u64>) -> u64 {
-    let mut count = proc_status("Threads:");
-    let start = std::time::Instant::now();
-    match base {
-        Some(b) => {
-            while count > b && start.elapsed() < SETTLE {
-                std::thread::sleep(Duration::from_millis(5));
-                count = proc_status("Threads:");
-            }
-        }
-        None => {
-            let mut since = std::time::Instant::now();
-            while start.elapsed() < SETTLE && since.elapsed() < SETTLE_QUIET {
-                std::thread::sleep(Duration::from_millis(5));
-                let c = proc_status("Threads:");
-                if c < count {
-                    count = c;
-                    since = std::time::Instant::now();
-                }
-            }
-        }
-    }
-    count
-}
-
-/// How long the baseline thread count must hold without a lower reading to be taken.
-const SETTLE_QUIET: Duration = Duration::from_millis(500);
-
 /// Whether a series of readings is EXACTLY flat after its second: every one equals the second.
 fn flat(series: &[u64]) -> bool {
     series[1..].iter().all(|&b| b == series[1])
@@ -432,16 +399,14 @@ fn conversions_in_one_cache(
         // that is gone a moment after (candidate-gate run 990). So, from the baseline on, a count above the
         // baseline is read again for up to SETTLE; a thread that is held (accumulation) never goes away, so the
         // check still fails with the count and the names of the sample.
-        // The baseline sample itself is settled too: a count caught with an exiting thread still in it, as the
-        // baseline, makes every later (lower) sample "differ", and each of those pushes a thread-name String
-        // that moves the live heap by its length (the +66 byte steps of runs 15165, 16771 and 19046).
-        let count = threads_settled(if k > WARMUP {
-            Some(threads[WARMUP])
-        } else if k == WARMUP {
-            None
-        } else {
-            Some(u64::MAX)
-        });
+        let mut count = proc_status("Threads:");
+        if k > WARMUP {
+            let t = std::time::Instant::now();
+            while count > threads[WARMUP] && t.elapsed() < SETTLE {
+                std::thread::sleep(Duration::from_millis(5));
+                count = proc_status("Threads:");
+            }
+        }
         threads.push(count);
         names.push(if k == WARMUP - 2 || (k > WARMUP && count != threads[WARMUP]) {
             thread_names()
@@ -556,9 +521,7 @@ fn the_view_does_not_grow_the_heap_and_the_check_can_fail() {
     for _ in 0..CYCLES {
         cycle(root, &images, false);
         clean.push(settled_bytes());
-        // Settled against the second cycle's count (the baseline the check below uses): an exiting thread of the
-        // cycle that is still in `/proc` on a loaded host is not a kept one (candidate-gate run 20471).
-        threads.push(threads_settled(if threads.len() >= 2 { Some(threads[1]) } else { Some(u64::MAX) }));
+        threads.push(proc_status("Threads:"));
         mapped.push(proc_status("VmSize:"));
     }
     eprintln!("threads after each cycle: {threads:?}; mapped size kB (an observation): {mapped:?}");
