@@ -23,6 +23,7 @@ the printed `sha256` of the whole tree (names, sizes and the first 64 KiB of eac
 The memory is not limited here (no cgroup): a limit would drop images and hide the copies.
 Needs `/dev/fuse` and `fusermount3`. Exit status 0 when the three runs were measured.
 """
+
 import argparse
 import hashlib
 import os
@@ -49,8 +50,12 @@ def png(size):
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
 
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 0)) + chunk(b"IEND", b""))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 0))
+        + chunk(b"IEND", b"")
+    )
 
 
 def library(root, corpus, links):
@@ -63,8 +68,12 @@ def library(root, corpus, links):
 def keys(sacdfs, tags, corpus):
     out = {}
     for name in IMAGES:
-        r = subprocess.run([sacdfs, "tags", "key", "--tags", str(tags), str(corpus / "images" / f"{name}.iso")],
-                           check=True, capture_output=True, text=True)
+        r = subprocess.run(
+            [sacdfs, "tags", "key", "--tags", str(tags), str(corpus / "images" / f"{name}.iso")],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
         out[name] = r.stdout.split()[0]
     return out
 
@@ -142,8 +151,10 @@ def main():
         print(f"{r['mode']:5} {r['files']:6} {r['rss']:9} {r['anon']:9} {r['hwm']:9}  {r['sha256'][:16]}")
     a, t = rows["art"], rows["text"]
     copies = (len(art) >> 10) * a["files"]
-    print(f"art - text: rss {a['rss'] - t['rss']} KiB, anon {a['anon'] - t['anon']} KiB, "
-          f"peak {a['hwm'] - t['hwm']} KiB; copies if every file held one: {copies} KiB")
+    print(
+        f"art - text: rss {a['rss'] - t['rss']} KiB, anon {a['anon'] - t['anon']} KiB, "
+        f"peak {a['hwm'] - t['hwm']} KiB; copies if every file held one: {copies} KiB"
+    )
     print(f"text - none: rss {t['rss'] - rows['none']['rss']} KiB, anon {t['anon'] - rows['none']['anon']} KiB")
     return 0
 
