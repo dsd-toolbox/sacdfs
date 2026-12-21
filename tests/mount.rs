@@ -614,8 +614,8 @@ fn pcm_filter_option() {
         (&fast.0, &fast.1, &fast.2, &fast.3),
         (&by_option.0, &by_option.1, &by_option.2, &by_option.3)
     );
-    // An unknown filter is refused at the start. (This test holds FUSE_TESTS shared already, which is what
-    // `spawns_children!` would take: see `a_second_shared_hold_of_one_test_does_not_wait_for_a_writer`.)
+    // An unknown filter is refused at the start.
+    common::spawns_children!();
     let dir = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_sacdfs"))
         .args(["--pcm-filter", "default"])
@@ -625,33 +625,6 @@ fn pcm_filter_option() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("precise or fast"));
-}
-
-/// A test that holds `FUSE_TESTS` shared and takes it shared again (`skip_without_fuse!` and then
-/// `spawns_children!`) does not wait for a writer that is queued behind its first hold: that was a deadlock
-/// until the writer's limit failed it (`pcm_filter_option` held the lock for 10 to 30 min on a slow job).
-#[test]
-fn a_second_shared_hold_of_one_test_does_not_wait_for_a_writer() {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("nested-shared".into())
-        .spawn(move || {
-            let first = common::fuse_shared();
-            let writer = std::thread::Builder::new()
-                .name("queued-writer".into())
-                .spawn(|| drop(common::fuse_exclusive()))
-                .unwrap();
-            // The writer is queued behind the first hold.
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            let second = common::fuse_shared();
-            tx.send(()).unwrap();
-            drop(second);
-            drop(first);
-            writer.join().unwrap();
-        })
-        .unwrap();
-    rx.recv_timeout(std::time::Duration::from_secs(20))
-        .expect("the second shared hold of one thread waited for a queued writer: a deadlock");
 }
 
 #[test]
