@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- When the helper process that unmounts for sacdfs cannot take over the mount, so that sacdfs keeps `CAP_SYS_ADMIN`, the log now says why: `no answer in 5 s` instead of `Resource temporarily unavailable`, what the helper was doing, and how long each step took. A slow start of the helper is logged too. See [Capabilities](docs/deployment.md#capabilities). (#1038)
+
 ## [0.12.0] - 2026-12-24
 
 **Before you update a container:** it no longer starts with its shares open to every client. Set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first entry under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.
@@ -24,6 +28,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Fixed
 
 - Images on a drive or share that hangs no longer keep other folders from opening: before, eight such images were enough to make every later folder listing wait and then fail.
+- **An image that is copied over an old one while sacdfs runs appears when the copy is complete.** With `--flatten`, looking at the folder during the copy left it empty until a restart. An image that could be recognised but not opened yet was not looked at again either, with or without `--flatten`. (#1037)
 - An image file that is a symbolic link into the mount point is skipped, with a warning that names it. Listing it made sacdfs wait for itself. (#796)
 - Giving cache memory back to the system, or taking a new block of it, no longer makes other reads wait. (#712)
 
