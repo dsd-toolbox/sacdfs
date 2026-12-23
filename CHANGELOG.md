@@ -25,7 +25,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Fixed
 
 - Images on a drive or share that hangs no longer keep other folders from opening: before, eight such images were enough to make every later folder listing wait and then fail.
-- **An image that is replaced while sacdfs runs is picked up, however it was replaced.** The new disc appears by itself about a second later on a local mount, and within a minute for NFS clients, which keep folders in a cache. (#1037)
+- **An image that is replaced while sacdfs runs is picked up, however it was replaced.** The new disc appears by itself about a second later on a local mount, and within a minute for clients of the container's NFS share, which keep folders in a cache. With `sacdfs-nfs`, and so on a Mac, this holds for an image renamed into place; after one is overwritten in place, restart sacdfs. (#1037)
   - An image copied over an old one appears when the copy is complete. With `--flatten`, looking at the folder during the copy left it empty until a restart. An image that could be recognised but not opened yet was not looked at again either.
   - With a single image as `SOURCE`, another disc put in its place appears when a file is next opened on a local mount. Before, every read failed until a restart. For NFS clients of such a mount, restart sacdfs after you replace the image.
   - Names of the old disc no longer stay reachable for up to a day.
