@@ -37,11 +37,11 @@ The ARM files of a release may come out later than the others, but every release
 
 | Leg (workflow `arm64.yml`) | Runs | Release-blocking | Needs | What it proves |
 |---|---|---|---|---|
-| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | ARM candidate run (`arm64-tests`), by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
+| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Candidate gate (`arm64-tests`), by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
 | `file handles (arm64)`: export tests as root | Skipped in the lab until `LAB_ARM64_ROOT` is `1`; GitHub's `nfs.yml` runs them | Yes (the GitHub job) | The board, `/dev/fuse`, and a runner with real root: the lab's is rootless, where `CAP_DAC_READ_SEARCH` does not reach the kernel's initial user namespace | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
 | `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only | No | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
 | `installer (arm64)`: `deploy/ci-install-test.sh userland` in Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only, after the tag | No | The board, `/dev/fuse`, and the published aarch64 release of the installer's default version | The installer picks and installs the aarch64 files, a second run changes nothing, the mounted files match the published binary's, uninstall restores the start |
-| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | ARM candidate run (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account (green on 18 Dec 2026, 13.5 minutes) | The image builds natively on the board |
+| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Candidate gate (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account (green on 18 Dec 2026, 13.5 minutes) | The image builds natively on the board |
 
 Queueing and budget of the two userland legs: `userland (arm64)` and `installer (arm64)` both run on the one
 board slot, so a manual dispatch of `arm64.yml` runs them one after another, `userland (arm64)` first (up to about
@@ -50,7 +50,7 @@ part of it. Each installer row installs packages, downloads the release, mounts 
 installs twice and uninstalls twice inside that 30 minutes. No measured run of this leg exists yet: record the
 first one here and adjust the timeout to it.
 
-The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
+The candidate gate's verdict includes `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
 
 ## Planned, not yet written
 

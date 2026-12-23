@@ -9,7 +9,7 @@ import fnmatch
 import json
 import sys
 
-GATE_PATHS = (".forgejo/workflows/candidate-gate.yml", ".forgejo/workflows/candidate-gate-arm64.yml", ".forgejo/pipeline/*", ".forgejo/gate/*")
+GATE_PATHS = (".forgejo/workflows/candidate-gate.yml", ".forgejo/pipeline/*", ".forgejo/gate/*")
 
 
 def touches_gate(paths):
