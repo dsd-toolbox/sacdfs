@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::unmount_helper::{FUSE_TYPE, Refused, UnmountHelper, filter};
+use crate::unmount_helper::{FUSE_TYPE, Refused, Step, UnmountHelper, filter};
 
 const CAP_SYS_ADMIN_MASK: &str = "0000000000200000";
 /// The proof levels the kernel here (6.8+ for level 3) lets each test run at.
@@ -43,13 +43,14 @@ pub fn main() {
     }
     let dir = PathBuf::from(std::env::var_os("SACDFS_TEST_DIR").unwrap());
     let mut failed = 0;
-    let tests: [Test; 19] = [
+    let tests: [Test; 20] = [
         ("hardened_helper_status", hardened),
         ("unmount_on_command_at_every_level", unmount_on_command),
         ("busy_mount_is_detached", busy_detached),
         ("u_before_m_refused", unarmed_refused),
         ("wrong_type_refused_at_arming", wrong_type),
         ("second_m_refused", second_arming),
+        ("stopped_helper_is_a_timeout", stopped_helper),
         ("stacked_mount_refused_at_every_level", stacked_refused),
         ("recycled_path_refused", recycled_refused),
         ("successor_of_another_type_refused", other_type_successor),
@@ -253,6 +254,27 @@ fn wrong_type(d: &Path) {
     assert!(is_mounted(&m));
     h.stand_down();
     let _ = umount(&m, libc::MNT_DETACH);
+}
+
+/// A helper that does not run (stopped here, starved on a busy machine) is a time-out with no step
+/// begun, and one that is let go then neither arms for good nor touches the mount.
+fn stopped_helper(d: &Path) {
+    let m = d.join("m");
+    let mut h = UnmountHelper::spawn_for(&m, "tmpfs", SRC, 3).unwrap().unwrap();
+    mount_tmpfs(&m);
+    let pid = h.pid();
+    // SAFETY: a signal to our own child.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+    let e = h.mounted().unwrap_err();
+    assert_eq!((e.kind(), e.raw_os_error()), (std::io::ErrorKind::TimedOut, None));
+    assert_eq!(h.arm_report().last_step(), None);
+    // SAFETY: as above.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
+    h.stand_down();
+    drop(h);
+    wait_until("the helper's end", Duration::from_secs(5), || !alive(pid));
+    assert!(is_mounted(&m), "the late helper unmounted");
+    assert_eq!(umount(&m, 0), 0);
 }
 
 fn second_arming(d: &Path) {

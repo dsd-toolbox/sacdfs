@@ -10,8 +10,9 @@
 //! byte. `M` arms the helper once (a second `M` is refused), `U` detaches the armed mount and
 //! ends the helper, `Q` stands it down. End of file on the socket with the helper armed (the
 //! daemon died, or let go of its handle without `stand_down`: there is deliberately no
-//! `Drop`) is a `U`. Replies are one status byte (0 or an errno); `M` adds the proof level, and
-//! a refused `U` adds both identities (recorded and found) so that the daemon can log them.
+//! `Drop`) is a `U`. Replies are one status byte (0 or an errno); `M` sends one byte before it at the
+//! start of each arming step ([`Step`]), so that the daemon can say where a slow helper is, and
+//! adds the proof level; a refused `U` adds both identities (recorded and found) so that the daemon can log them.
 //!
 //! # What it checks, and when
 //!
@@ -84,6 +85,7 @@ use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// The file system type of a sacdfs mount in `/proc/self/mountinfo`: `fuse` or `fuse.SUBTYPE`.
 pub const FUSE_TYPE: &str = "fuse";
@@ -129,6 +131,66 @@ const E_NOT_ARMED: u8 = libc::EINVAL as u8;
 /// No daemon-free proof exists on this kernel.
 const E_NO_PROOF: u8 = libc::ENOSYS as u8;
 
+/// How long the daemon waits for the helper's whole answer to one command.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+
+/// What the helper does at `M`, in this order. It sends the step's byte as it begins it; the bytes
+/// are above every errno Linux has (133 at most), so none can be taken for a status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Step {
+    /// `openat(O_PATH)` of the mount point.
+    Open = 0xF1,
+    /// `statx` on it.
+    Statx = 0xF2,
+    /// Reading `/proc/self/mountinfo` to its end.
+    MountTable = 0xF3,
+}
+
+impl Step {
+    fn from_byte(b: u8) -> Option<Step> {
+        [Step::Open, Step::Statx, Step::MountTable].into_iter().find(|&s| s as u8 == b)
+    }
+}
+
+impl std::fmt::Display for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Step::Open => "opening the mount point",
+            Step::Statx => "statx on the mount point",
+            Step::MountTable => "reading the mount table",
+        })
+    }
+}
+
+/// How far the helper came with `M` and when, by the daemon's clock (the helper's filter allows no
+/// clock call).
+#[derive(Clone, Debug, Default)]
+pub struct ArmReport {
+    /// The steps begun, in order, each with the time from the command to its start.
+    pub steps: Vec<(Step, Duration)>,
+    /// From the command to the answer, or to giving up.
+    pub total: Duration,
+}
+
+impl ArmReport {
+    /// The step begun last: after an error, where the helper failed or still was.
+    pub fn last_step(&self) -> Option<Step> {
+        self.steps.last().map(|s| s.0)
+    }
+}
+
+/// Each step with the time it took (the last one: until the answer, or until giving up).
+impl std::fmt::Display for ArmReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, (step, at)) in self.steps.iter().enumerate() {
+            let end = self.steps.get(i + 1).map_or(self.total, |next| next.1);
+            write!(f, "{step} {} ms, ", end.saturating_sub(*at).as_millis())?;
+        }
+        write!(f, "{} ms in all", self.total.as_millis())
+    }
+}
+
 const CMD_MOUNTED: u8 = b'M';
 const CMD_UNMOUNT: u8 = b'U';
 const CMD_QUIT: u8 = b'Q';
@@ -164,6 +226,7 @@ pub struct UnmountHelper {
     pid: libc::pid_t,
     status: u8,
     done: bool,
+    report: ArmReport,
 }
 
 impl UnmountHelper {
@@ -227,9 +290,10 @@ impl UnmountHelper {
             }
             pid => {
                 drop(theirs);
-                let mut h = UnmountHelper { sock: mine, pid, status: 0, done: false };
+                let mut h =
+                    UnmountHelper { sock: mine, pid, status: 0, done: false, report: ArmReport::default() };
                 // Before the first read: a helper stuck before its status byte must not hang the start.
-                h.set_timeout();
+                h.set_timeout(ANSWER_LIMIT);
                 let mut b = [0u8; 1];
                 match h.recv(&mut b) {
                     Ok(1) if b[0] & FATAL == 0 => {
@@ -243,9 +307,13 @@ impl UnmountHelper {
                             b[0] & 0x7f
                         )))
                     }
-                    _ => {
+                    Ok(_) => {
                         h.reap();
                         Err(io::Error::other("the unmount helper died while starting"))
+                    }
+                    Err(e) => {
+                        h.reap();
+                        Err(io::Error::new(e.kind(), format!("the unmount helper did not start: {e}")))
                     }
                 }
             }
@@ -272,11 +340,21 @@ impl UnmountHelper {
     /// identity. Call it right after the mount, before serving. Returns the proof level (3 the
     /// best, see the module documentation) for the daemon to log once. Errors: `ENOTSUP` the
     /// mount is not of the expected type, `ENOSYS` the kernel has no proof free of the daemon,
-    /// `EALREADY` armed before. On an error the helper stays unarmed (and still answers `Q`).
+    /// `EALREADY` armed before, `TimedOut` (no errno) no answer in 5 s. On an error of its own the
+    /// helper stays unarmed (and still answers `Q`); after a time-out it may still arm, so let it go
+    /// with [`Self::stand_down`]. [`Self::arm_report`] tells where the time went, in every case.
     pub fn mounted(&mut self) -> io::Result<u8> {
+        self.report = ArmReport::default();
+        let begun = Instant::now();
         let mut extra = [0u8; 1];
-        self.request(CMD_MOUNTED, &mut extra)?;
-        Ok(extra[0])
+        let r = self.request(CMD_MOUNTED, &mut extra);
+        self.report.total = begun.elapsed();
+        r.map(|()| extra[0])
+    }
+
+    /// How far the last [`Self::mounted`] came, and the time each step took.
+    pub fn arm_report(&self) -> &ArmReport {
+        &self.report
     }
 
     /// Detaches the mount (`MNT_DETACH`) and ends the helper. The error is the helper's errno,
@@ -316,16 +394,26 @@ impl UnmountHelper {
                 return Ok(n as usize);
             }
             let e = io::Error::last_os_error();
-            if e.kind() != io::ErrorKind::Interrupted {
-                return Err(e);
+            match e.kind() {
+                io::ErrorKind::Interrupted => {}
+                // SO_RCVTIMEO: not the helper's errno, which comes as a status byte.
+                io::ErrorKind::WouldBlock => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("no answer in {} s", ANSWER_LIMIT.as_secs()),
+                    ));
+                }
+                _ => return Err(e),
             }
         }
     }
 
-    /// No answer for 5 s is an error, for every read: the first (status) byte included.
+    /// No answer for `limit` is an error, for every read: the first (status) byte included.
     #[allow(unsafe_code)]
-    fn set_timeout(&self) {
-        let tv = libc::timeval { tv_sec: 5, tv_usec: 0 };
+    fn set_timeout(&self, limit: Duration) {
+        // Zero would mean no limit at all.
+        let limit = limit.max(Duration::from_millis(1));
+        let tv = libc::timeval { tv_sec: limit.as_secs() as _, tv_usec: limit.subsec_micros() as _ };
         // SAFETY: a valid timeval of the size given, on an open socket.
         unsafe {
             libc::setsockopt(
@@ -355,19 +443,29 @@ impl UnmountHelper {
     }
 
     /// Sends the one-byte command and reads the reply: the status byte, then what the command
-    /// adds on success (`extra`) or, for a refused `U`, both identities.
+    /// adds on success (`extra`) or, for a refused `U`, both identities. The steps the helper sends
+    /// before its answer to `M` go to the report; they do not extend the time it has.
     #[allow(unsafe_code)]
     fn request(&mut self, cmd: u8, extra: &mut [u8]) -> io::Result<()> {
         if self.done {
             return Err(io::Error::new(io::ErrorKind::NotConnected, "the unmount helper has ended"));
         }
-        self.set_timeout();
+        let begun = Instant::now();
+        self.set_timeout(ANSWER_LIMIT);
         if let Err(e) = self.send(&[cmd]) {
             self.done = true;
             return Err(e);
         }
         let mut b = [0u8; 1];
-        self.recv_all(&mut b)?;
+        loop {
+            self.recv_all(&mut b)?;
+            let Some(step) = Step::from_byte(b[0]) else { break };
+            let at = begun.elapsed();
+            if cmd == CMD_MOUNTED {
+                self.report.steps.push((step, at));
+            }
+            self.set_timeout(ANSWER_LIMIT.saturating_sub(at));
+        }
         match b[0] {
             0 => self.recv_all(extra),
             E_MISMATCH if cmd == CMD_UNMOUNT => {
@@ -773,6 +871,7 @@ fn parse_line(line: &[u8], fstype: &[u8], source: &[u8]) -> Option<(u64, u64, bo
 /// reaches the daemon (it is not even served yet).
 #[allow(unsafe_code)]
 fn arm(t: &Target) -> Result<Armed, u8> {
+    reply(&[Step::Open as u8]);
     // SAFETY: a NUL-terminated path; the descriptor is closed before returning.
     let fd = sys_openat(&t.path);
     if fd < 0 {
@@ -785,6 +884,7 @@ fn arm(t: &Target) -> Result<Armed, u8> {
             2 => libc::STATX_MNT_ID,
             _ => 0,
         };
+        reply(&[Step::Statx as u8]);
         let (mask, id, dev) =
             statx_mount(fd, ask).map_err(|e| if e == libc::ENOSYS as u8 { E_NO_PROOF } else { e })?;
         let (level, mount_id) = if t.max_level >= 3 && mask & libc::STATX_MNT_ID_UNIQUE != 0 {
@@ -795,6 +895,7 @@ fn arm(t: &Target) -> Result<Armed, u8> {
             (1, None)
         };
         // The type, by the mount table: the helper's own reading, not the daemon's word.
+        reply(&[Step::MountTable as u8]);
         let (table_id, is_type, _) = mountinfo(dev, t, None).ok_or(libc::ENOENT as u8)?;
         if !is_type {
             return Err(E_WRONG_FS);
@@ -1071,5 +1172,51 @@ mod tests {
         // Not a line.
         assert_eq!(parse_line(b"garbage", b"fuse", b"x"), None);
         assert_eq!(parse_line(b"1 2 3 / /x rw - fuse a b", b"fuse", b"a"), None);
+    }
+
+    /// A handle whose helper is the other end of a socket pair, which has already sent `sent`.
+    fn scripted(sent: &[u8]) -> (UnmountHelper, std::os::unix::net::UnixStream) {
+        use std::io::Write;
+        let (mine, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        theirs.write_all(sent).unwrap();
+        let sock = OwnedFd::from(mine);
+        (UnmountHelper { sock, pid: 0, status: 0, done: false, report: ArmReport::default() }, theirs)
+    }
+
+    #[test]
+    fn arming_reports_its_steps() {
+        let all = [Step::Open, Step::Statx, Step::MountTable];
+        let (mut h, _peer) = scripted(&[0xF1, 0xF2, 0xF3, 0, 3]);
+        assert_eq!(h.mounted().unwrap(), 3);
+        assert_eq!(h.arm_report().steps.iter().map(|s| s.0).collect::<Vec<_>>(), all);
+        // An errno of the helper's own, EAGAIN included, stays an errno, with the step it came from.
+        let (mut h, _peer) = scripted(&[0xF1, 0xF2, libc::EAGAIN as u8]);
+        assert_eq!(h.mounted().unwrap_err().raw_os_error(), Some(libc::EAGAIN));
+        assert_eq!(h.arm_report().last_step(), Some(Step::Statx));
+    }
+
+    #[test]
+    fn a_silent_helper_is_a_timeout_at_its_step() {
+        let (mut h, _peer) = scripted(&[0xF1, 0xF2, 0xF3]);
+        let e = h.mounted().unwrap_err();
+        assert_eq!((e.kind(), e.raw_os_error()), (io::ErrorKind::TimedOut, None));
+        assert_eq!(e.to_string(), "no answer in 5 s");
+        assert_eq!(h.arm_report().last_step(), Some(Step::MountTable));
+        // One limit for the whole answer.
+        let total = h.arm_report().total;
+        assert!(total >= Duration::from_millis(4900) && total < Duration::from_secs(9), "{total:?}");
+    }
+
+    #[test]
+    fn the_report_gives_each_step_its_time() {
+        let ms = Duration::from_millis;
+        let r = ArmReport {
+            steps: vec![(Step::Open, ms(1)), (Step::Statx, ms(3)), (Step::MountTable, ms(10))],
+            total: ms(5010),
+        };
+        assert_eq!(
+            r.to_string(),
+            "opening the mount point 2 ms, statx on the mount point 7 ms, reading the mount table 5000 ms, 5010 ms in all"
+        );
     }
 }
