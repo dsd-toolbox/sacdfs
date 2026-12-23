@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A replaced image is picked up in the cases that still needed a restart.** With a single image as `SOURCE`, another disc put in its place now appears when a file is next opened; before, every read failed until a restart. An image that was listed while it was only half copied shows once the copy is done. Names of the old disc no longer stay reachable for up to a day, and network clients that go by a folder's time see the change also when the image was overwritten in place. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
+
 ## [0.12.0] - 2026-12-24
 
 **Before you update a container:** it no longer starts with its shares open to every client. Set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first entry under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.
