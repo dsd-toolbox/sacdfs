@@ -29,3 +29,10 @@ Not recorded yet: the first measuring run did not finish in the time allowed. Th
 ## Recommendation
 
 Open. Decide from the refuted count on the corpus and on real discs: if it is zero on real discs, do not verify; if it is not, verify only when idle on local images and file the follow-up (`notify_inval_inode` of the refuted range).
+
+## See also
+
+- [Design](../design.md)
+- [Planned work](../planned.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
