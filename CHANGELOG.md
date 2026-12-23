@@ -12,6 +12,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- **NFS clients see a replaced single image without a restart.** With a single image as `SOURCE`, sacdfs now looks at the file itself, as it does for the images in a folder, so another disc put in its place also reaches clients that only check whether a folder changed. (#1045)
 - **A replaced image is picked up in the cases that still needed a restart.** With a single image as `SOURCE`, another disc put in its place now appears when a file is next opened; before, every read failed until a restart. Names of the old disc no longer stay reachable for up to a day, and network clients that go by a folder's time see the change also when the image was overwritten in place. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
 
 ## [0.12.0] - 2026-12-24

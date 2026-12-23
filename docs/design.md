@@ -649,8 +649,12 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   entries are remembered for the refresh interval only, and its `readdir` is not cached.
   An area is re-read too, for its folder art, but its track files keep the 24 hours
   (with `--tags` their size and time follow the tags file, so they don't).
-  Everything else (the audio, the images' own areas) keeps the 24 hours, and a mount that
-  does not watch (a single image as SOURCE) is as before. *Why not inotify or
+  Everything else (the audio, the images' own areas) keeps the 24 hours. *A single image as
+  SOURCE:* its folder is not read, since nothing else in it is shown, but the image file is looked
+  at when the root is asked about or a folder listed (at most one `stat` a second), and the mount's
+  folders are remembered for the refresh interval only. *Why:* the kernel kept the root's time for
+  24 hours, so an NFS server and its clients, which look again only when that time moves, showed the
+  old disc until a restart (#1045). *Why not inotify or
   `inval_entry` notifications:* inotify does not see changes made by other clients of a
   network source, and a short TTL needs no notifier thread. An image file replaced by another
   disc under the same name is opened again as a new image when its folder is re-read
@@ -2447,8 +2451,7 @@ open would. A disc that is dropped closes its handle.
   whatever the refresh interval. An open that finds it lists the folder again itself and answers
   `ESTALE`, at which the kernel looks the path up afresh and opens the new file. An area asked
   directly looks at its disc too. *Why:* an NFS client holds the area's handle and asks its parent
-  only when the parent's time moves, which an in-place rewrite does not do; and a single image as
-  SOURCE is not watched, so nothing else would ever list it again. *Kernel names:* a track file's
+  only when the parent's time moves, which an in-place rewrite does not do. *Kernel names:* a track file's
   name is cached for 24 hours below its area, and the area keeps its number, so the old names stayed
   valid. The area of a disc that replaced another gets another generation, which the
   kernel sees when it asks about the area again (2 s): it drops the area and every name in it.

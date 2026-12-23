@@ -396,3 +396,39 @@ fn an_area_asked_directly_shows_the_new_disc() {
         assert!(times(&tree).iter().zip(&before).all(|(now, was)| now > was), "flatten {flatten}");
     }
 }
+
+/// A single image as SOURCE, asked only for the root's attributes ([`Tree::sweep`]), as behind an
+/// NFS server (#1045): the root shows a new time once another disc is there, and once more when
+/// a copy that did not open at first is whole. The rest of the image's folder stays out of it.
+#[test]
+fn a_single_image_is_looked_at_with_the_root() {
+    sacdfs::handles::global().set_revalidate_every(Duration::ZERO);
+    let (_dir, lib) = library(IMAGE);
+    let path = lib.join("artist/album/disc.iso");
+    let tree = Tree::with_options(SourceDir::scan(&path).unwrap(), Tuning::default(), Output::dsf_only())
+        .watching_image();
+    let names = |t: &Tree| -> Vec<_> { t.all_files().into_iter().map(|(p, _)| p).collect() };
+    let time = |t: &Tree| t.mtime(&t.get(sacdfs::tree::ROOT).unwrap());
+    let (old, first) = (names(&tree), time(&tree));
+    assert!(!old.is_empty());
+
+    // Another file in the folder is nothing to this mount.
+    std::fs::copy(common::corpus().join(OTHER), path.with_file_name("beside.iso")).unwrap();
+    tree.sweep();
+    assert_eq!((names(&tree), time(&tree)), (old.clone(), first));
+
+    // Half copied over it: the old disc goes.
+    let other = std::fs::read(common::corpus().join(OTHER)).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&path, &other[..511 * 2048]).unwrap();
+    until(&tree, "a new time for the lost disc", |t| time(t) > first);
+    assert!(names(&tree).is_empty());
+
+    // The rest of it: found with nothing but the root asked for.
+    let lost = time(&tree);
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&path, &other).unwrap();
+    until(&tree, "a new time for the new disc", |t| time(t) > lost);
+    let new = names(&tree);
+    assert!(!new.is_empty() && new != old, "{new:?}");
+}

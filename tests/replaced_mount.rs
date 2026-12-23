@@ -3,7 +3,7 @@
 //! Another disc put in place of an image under a live mount (#1037), in every way a user does
 //! it: renamed over it, copied over it in place, removed and added again, with a file open,
 //! while sacdfs is stopped; with and without the persistent seek index and `--flatten`, and
-//! with a single image as SOURCE (which is not watched). Each time the new disc must appear by
+//! with a single image as SOURCE. Each time the new disc must appear by
 //! itself: its names, sizes, times and bytes, also at a path a client asks for without listing
 //! the folder first.
 //!
@@ -288,7 +288,32 @@ fn a_disc_replaced_while_stopped_is_not_read_through_the_old_index() {
     }
 }
 
-/// A single image as SOURCE is not watched: the change is found when a file is opened.
+/// A single image as SOURCE, in every way it is replaced, for a client that asks only for the
+/// attributes of the mount's root, as an NFS server does for clients that keep names and
+/// listings until a folder's time moves (#1045): that time moves, and the new disc is there.
+#[test]
+fn a_replaced_single_image_moves_the_roots_time() {
+    skip_without_fuse!();
+    let old = expected(IMAGE);
+    for (name, new, change) in CASES {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().canonicalize().unwrap().join("disc.iso");
+        std::fs::write(&path, image(IMAGE)).unwrap();
+        let m = Mount::start(&path, None, &[]);
+        let shown = m.path().join("disc");
+        assert_eq!(scan(&shown).as_ref(), Some(&old), "{name}: before the change");
+        let time = || std::fs::metadata(m.path()).unwrap().modified().unwrap();
+        let before = time();
+        settle_mtime();
+        assert_eq!(time(), before, "{name}: nothing changed yet");
+        change(&path, &image(new));
+        wait_for(&format!("{name}: the root's new time"), || time() > before);
+        let new = expected(new);
+        wait_for(&format!("{name}: the new disc"), || at_paths(&shown, &new, &old));
+    }
+}
+
+/// The same for a client that opens and reads the files.
 #[test]
 fn a_replaced_single_image_appears_by_itself() {
     skip_without_fuse!();
