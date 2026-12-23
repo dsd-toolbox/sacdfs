@@ -153,6 +153,19 @@ permissions. It counts no requests (the NFS front end logs none).
 A second player can be added as one
 function in `player_import.py`; a player that imports DSF is the useful next one.
 
+## macOS: the first read after a restart
+
+`tests/macos-smb-restart-read.sh OUT` checks that a macOS SMB client's first read after a
+container restart gives the file's bytes or an error, never a short read with no error
+(public issue 583). It runs from a Linux machine with `VM`, `SHARE`, `HOST` (the server as the VM
+reaches it), `RESTART` (a command that restarts the container) and, optionally, `SERVER_LOG`; run
+the server with `SMB_LOG_LEVEL=3` so that its log shows the client's reopen and read requests.
+Each of `ROUNDS` (default 20) restarts waits from the VM until port 445 answers and then reads one
+DSF file at once, with the size the client shows before and after and `smbutil statshares`. A
+round is ok, an error, or a drop of the mount (the known one, mounted again for the next round);
+it fails on a read of no data, or of other data, with no error. Run it in the macOS run of each
+release, on macOS 27.2 and macOS 15.
+
 ## Behaviour: every client
 
 Each Tier 1 and Tier 2 client is judged on the same list. Anything not checked is reported as not
