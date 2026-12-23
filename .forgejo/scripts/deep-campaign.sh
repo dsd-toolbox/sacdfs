@@ -67,7 +67,13 @@ case "$SUITE" in
     uniq_bugs=$(cat "$OUT"/fuzz-*.log 2>/dev/null | grep -E '^SUMMARY: ' | sed -E 's/0x[0-9a-f]+//g; s/[0-9]+ byte\(s\)//' | sort -u | tee "$OUT/fuzz-unique.txt" | wc -l)
     summary="$summary unique=$uniq_bugs"
     # Shrink each corpus to the inputs that add coverage before it is saved for the next run.
-    for t in "${targets[@]}"; do timeout 1800 cargo fuzz cmin -O "$t" >>"$LOG" 2>&1 || log "cmin $t failed (corpus kept unminimised)"; done
+    # In parallel and under one total cap (DEEP_CMIN_TIMEOUT, default 1800 s), so the job budget is a sum of known phases.
+    pids=()
+    for t in "${targets[@]}"; do
+      ( timeout -k 30 "${DEEP_CMIN_TIMEOUT:-1800}" cargo fuzz cmin -O "$t" >>"$OUT/cmin-$t.log" 2>&1 || echo "cmin $t failed or timed out (corpus kept unminimised)" >>"$LOG" ) &
+      pids+=("$!")
+    done
+    for p in "${pids[@]}"; do wait "$p"; done
     log "fuzz summary:$summary"
     [ "$execs" -gt 0 ] || broken "fuzzing made 0 executions in total"
     mkdir -p "$OUT/artifacts"; cp -r artifacts/. "$OUT/artifacts/" 2>/dev/null || true
@@ -109,14 +115,25 @@ for l in sys.stdin:
     except ValueError: continue
     if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test"): print(m["executable"])' > "$OUT/valgrind-bins.txt"
     [ -s "$OUT/valgrind-bins.txt" ] || broken "no test binaries built"
-    bad=0; n=0
+    bad=0; n=0; skipped=0; unfinished=0; deadline=$(( $(date +%s) + ${DEEP_TIMEOUT:-10800} ))
     while read -r b; do
+      left=$(( deadline - $(date +%s) ))
+      if [ "$left" -le 60 ]; then skipped=$((skipped+1)); continue; fi
       n=$((n+1)); log "valgrind $b"
-      timeout -k 60 3600 valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \
+      timeout -k 60 "$(( left < 3600 ? left : 3600 ))" valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \
         "$b" --test-threads=1 >>"$LOG" 2>&1; rc=$?
-      [ "$rc" -eq 99 ] && { bad=$((bad+1)); log "valgrind errors in $b"; }
+      # 0 clean; 124/137 cut by the time limit: unfinished. 126/127 the binary cannot run, 1 valgrind's own fatal exit
+      # (a failing test is 101, memcheck errors 99): the tool is broken, not a finding. Anything else is a finding.
+      case "$rc" in
+        0) ;;
+        124|137) unfinished=$((unfinished+1)); log "valgrind did not finish $b (rc=$rc)" ;;
+        1|126|127) broken "valgrind or $b could not run (exit $rc) after $n binaries" ;;
+        *) bad=$((bad+1)); log "valgrind exit $rc in $b" ;;
+      esac
     done < "$OUT/valgrind-bins.txt"
-    if [ "$bad" -gt 0 ]; then result FAIL "$bad of $n binaries with memcheck errors"; exit 1; fi
+    [ "$skipped" -eq 0 ] || broken "total budget used up: $skipped binaries not run ($n run, $bad with errors)"
+    if [ "$bad" -gt 0 ]; then result FAIL "$bad of $n binaries with memcheck errors or failing tests"; exit 1; fi
+    [ "$unfinished" -eq 0 ] || broken "$unfinished of $n binaries did not finish"
     result PASS "$n binaries clean"
     ;;
   deny)
@@ -139,7 +156,7 @@ for l in sys.stdin:
     result PASS "passed=$passed"
     ;;
   mutants)
-    command -v cargo-mutants >/dev/null || broken "cargo-mutants missing (needs the image with it, devsys #2524)"
+    command -v cargo-mutants >/dev/null || broken "cargo-mutants missing"
     # shellcheck disable=SC2046
     timeout -k 60 "${DEEP_TIMEOUT:-16200}" nice -n 10 cargo mutants $( [ -n "$(ws)" ] && echo --workspace ) \
       -j "$(( JOBS / 2 > 0 ? JOBS / 2 : 1 ))" --timeout-multiplier 3 --output "$OUT" -- --lib >>"$LOG" 2>&1; rc=$?
