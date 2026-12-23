@@ -107,6 +107,7 @@ directories. Shared scripts that both tiers need live in `scripts/`:
 - `scripts/miri-tree-borrows.tsv` — tests run under `-Zmiri-tree-borrows` for upstream
   `crossbeam-epoch` Stacked Borrows incompatibility.
 - `scripts/lsan.supp` — LeakSanitizer suppressions paired with `scripts/leak-check.supp`.
+- `scripts/tsan.supp` — the ThreadSanitizer suppression of `sanitizers.yml`: one report inside tokio, with its proof beside it.
 
 `sanitizers.yml` excludes integration tests that replace the global allocator
 (`acoustid_memory`, `upsample_memory`) or manipulate process capabilities and signal handlers
