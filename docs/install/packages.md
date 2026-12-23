@@ -231,7 +231,7 @@ first walked on 0.10.3: steps 1 to 3 on Debian 13 and Ubuntu 24.04 (x86_64).
 - **Files:** `/usr/bin/sacdfs`, `/usr/bin/sacdfs-ctl`, `/usr/lib/systemd/system/sacdfs.service`,
   the settings (`/etc/sysconfig/sacdfs` on Fedora and RHEL, `/etc/default/sacdfs` on Debian and
   Ubuntu; the unit and `sacdfs-ctl` both read it), and the README, changelog, licence and `THIRD-PARTY-LICENSES` (the notices of the bundled
-  crates; the .deb also has `/usr/share/doc/sacdfs/copyright`). The
+  crates; the .deb also has `/usr/share/doc/sacdfs/copyright`, and the source RPM's `License:` names the bundled crates' licences alongside `GPL-3.0-or-later`). The
   service keeps its seek index cache in `/var/cache/sacdfs`, which removal (`dnf remove`,
   `apt purge`) deletes. In the release's `.rpm` and `.deb` files the program is the release
   archive's, byte for byte.

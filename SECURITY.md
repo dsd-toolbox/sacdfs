@@ -79,7 +79,7 @@ attacker-controlled. In scope:
   documentation describes, or running code that didn't come from the release;
 - a way round the checks on a release's files (see below).
 
-Parsing and DST decoding happen in [scarletbook](https://github.com/aclater/scarletbook-rs);
+Parsing and DST decoding happen in [scarletbook](https://github.com/dsd-toolbox/scarletbook-rs);
 a problem there is reported to that project, but a report here is welcome too.
 
 Out of scope: `--allow-other` exposes the mount to every local user, by design; and a user

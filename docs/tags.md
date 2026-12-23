@@ -79,6 +79,60 @@ album = "Album Name (5.1)"
 - **Album name:** an `album` the file sets gets no ` (Multichannel)` suffix: you named it. Put
   a name for the multichannel copy in `[multichannel.album]`.
 
+## Tag corrections from a sidecar file
+
+sacdfs also reads the metadata file that foobar2000's SACD plugin writes: `<image name without extension>.xml`
+in the folder of the image (`Album.xml` for `Album.iso`; fooyin's SACD plugin writes it too, and mpd-sacd and JRiver
+read it). It is read, never written: the mount stays read-only, and you edit the file outside it, with one of those
+players or by hand. Nothing needs to be switched on.
+
+The sidecar sits between the text on the disc and a [tags file](#your-own-tags---tags):
+
+1. the disc's own text;
+2. the sidecar: each field it sets replaces the field of that name, an empty value removes it, and a field it does
+   not name stays as it is, so a file that sets only a genre changes only the genre;
+3. your tags file, if you gave `--tags`, which wins over both.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <store id="C7D3E02E9653F4967F2FD1186B7B1902" type="SACD" version="1.2">
+    <track id="0"><meta name="genre" value="Classical"/></track>
+    <track id="1">
+      <meta name="title" value="Corrected title"/>
+      <meta name="tracknumber" value="1"/>
+      <meta name="musicbrainz_albumid" value="..."/>
+      <replaygain name="replaygain_track_gain" value="-6.20 dB"/>
+    </track>
+    <albumart id="3"><![CDATA[BASE64 PICTURE]]></albumart>
+  </store>
+</root>
+```
+
+- **Which disc.** `store id` is the MD5 of the disc's Master TOC (as foobar2000 computes it). A store of another disc
+  is ignored. `track id` counts from 1 across the areas in disc order (the stereo area's tracks, then the
+  multichannel area's); `0` is the whole disc (sacdfs's reading: other tools may not write it).
+- **Fields.** `title`, `artist`, `album`, `album artist`, `composer`, `genre`, `date`, `tracknumber` (with
+  `totaltracks`), `discnumber` (with `totaldiscs`), `comment`, `publisher`, `copyright` and `isrc` set the tag of that
+  name. The `musicbrainz_*` names set the MusicBrainz frames of the [tags file](#your-own-tags---tags); `replaygain`
+  elements and any other name are written as user-defined frames. A name given twice is joined with `; `: sacdfs keeps a value as one
+  text and does not split it at `;`.
+- **Picture.** The front cover (`albumart id="3"`, a JPEG or PNG) is embedded, up to the size a tags file's picture may
+  have; others are ignored.
+- **Edits** are served at once: the files of the disc get a new size, modification time and file generation, and the
+  directories above move their modification time, so that NFS and SMB clients and media servers look again.
+- **Not shown.** When `--sidecars` would show it (`all`, or `xml` in the list), the `<image name>.xml` of an image that
+  is a metabase file is left out of the listing.
+- **Hostile files.** The file is read by a strict reader of its own: at most 4 MiB, nesting at most 4 deep, 255 tracks per area,
+  64 fields of 16 KiB per track, 32 KiB of text per track, no `DOCTYPE` and no entity but the five predefined ones. A
+  file over a limit, that does not read, or that belongs to another disc is ignored whole, with one warning in the log;
+  the disc's own text is served as without it. A picture that is not valid, or too large, is left out alone. Another
+  tool's file of the same name (sacd-vfs's `Album.iso.xml` has another name; a note of your own does not look like a
+  store) is not touched.
+- Two copies of one disc each read the file next to them.
+
+The format and the choice of it are in the [research note](research/sidecar-formats.md).
+
 ## From extracts: `sacdfs tags import`
 
 Before you delete extracts, copy what their tags have and sacdfs's lack into the tags

@@ -1,0 +1,199 @@
+# The ARM release check of the candidate gate (owner, 18 Dec 2026), a workflow of its own (issue 930). It ran as legs of
+# candidate-gate.yml, whose concurrency group is held until the whole run ends: an ARM leg pending for hours (board
+# down or busy; a job timeout starts only when the job runs) kept the next candidate's gate waiting behind it. Here the
+# legs have their own group, so they queue only behind an earlier ARM run, and the gate's verdict never waits for them
+# (owner rule of 11 Dec: nothing waits for ARM). Runs for release candidate tags, or by hand.
+name: candidate-gate-arm64
+on:
+  push:
+    tags: ['v*-rc*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Release candidate tag (or commit) to test (empty: the commit of the workflow)'
+        required: false
+      only:
+        description: 'Re-run only these jobs (space-separated job ids, e.g. "arm64-image"); empty: all'
+        required: false
+concurrency:
+  group: candidate-gate-arm64-${{ github.repository }}-${{ github.event_name == 'push' && 'rc' || format('dispatch-{0}', github.run_id) }}
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  pin:
+    name: pin the commit under test (resolved once; every job and the verdict use this SHA)
+    runs-on: lab-container
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      is_rc: ${{ steps.rc.outputs.is_rc }}
+    steps:
+      - name: Resolve the ref to a full commit SHA, once (no repository code is checked out in this job)
+        id: resolve
+        env:
+          REF: ${{ inputs.ref || github.sha }}
+          READ: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+        run: |
+          if printf '%s\n' "$REF" | grep -Eq '^[0-9a-f]{40}$'; then sha=$REF
+          else sha=$(node -e 'const r=process.env;fetch(`${r.API}/repos/${r.REPO}/commits?sha=${encodeURIComponent(r.REF)}&limit=1&stat=false&verification=false&files=false`,{headers:{Authorization:"token "+r.READ}}).then(x=>x.json()).then(j=>console.log(j[0].sha))'); fi
+          printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$' || { echo "could not resolve $REF to a commit"; exit 1; }
+          echo "tested commit: $sha"; echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Is this a release candidate (owner rule of 20 Dec 2026, lab ARM jobs run for release candidates only)
+        id: rc
+        env:
+          # A tag push names its tag; a hand run is a candidate only when its `ref` input names an rc tag.
+          NAME: ${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
+        run: |
+          if printf '%s\n' "$NAME" | grep -Eq '^(refs/tags/)?v[0-9]+\.[0-9]+\.[0-9]+-rc\.?[0-9]+$'; then v=true; else v=false; fi
+          echo "is_rc=$v (from '$NAME')"; echo "is_rc=$v" >> "$GITHUB_OUTPUT"
+  # The ARM release check on the lab's aarch64 board (owner, 18 Dec 2026): native build, the full suite with the
+  # FUSE tests, a short soak, the image smoke test, in sequence (`needs:`) because the board has one slot, 6 cores
+  # and 7 GiB. Measured on 18 Dec (arm64.yml run 19745): tests 38.5 min, image 13.5 min. Only the aarch64
+  # labels are used here. No valgrind, fuzzing or Miri on ARM (x86 covers them), no emulation. Skipped, not
+  # queued, while the repository variable LAB_ARM64 is not "1" or the run is not for a release candidate (`pin` output is_rc). The verdict does not read these legs (owner rule of 11 Dec:
+  # nothing waits for ARM): a queued leg cannot hold it, and a red leg does not make it a failure. They report in
+  # their own jobs of this run; a red one goes to the ARM issue path (docs/release.md).
+  arm64-tests:
+    needs: [pin]
+    name: tests (arm64, full suite, FUSE)
+    runs-on: lab-arm64-fuse
+    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-tests ')) }}
+    timeout-minutes: 90
+    container:
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
+    defaults:
+      run:
+        shell: runuser -u ci -- bash --noprofile --norc -eo pipefail {0}
+        working-directory: src
+    steps:
+      - name: Packages
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: Rust and the build user
+        shell: bash
+        working-directory: src
+        run: |
+          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+      - run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
+        shell: bash
+        working-directory: src
+      - name: Kernel and capabilities (diagnostics)
+        shell: bash
+        run: uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
+      - name: Tests (FUSE tests required)
+        env: {SACDFS_FUSE_TESTS: "1"}
+        run: |
+          set -o pipefail
+          cargo test --locked 2>&1 | tee "$HOME/test-output.txt"
+      - name: Only the expected tests skipped
+        run: python3 -I scripts/check_skips.py --job tests-arm64 "$HOME/test-output.txt"
+
+  arm64-soak:
+    needs: [pin, arm64-tests]
+    name: soak (arm64, 30 minutes, induced stalls)
+    runs-on: lab-arm64-fuse
+    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-soak ')) }}
+    timeout-minutes: 75
+    container:
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
+    defaults:
+      run:
+        shell: runuser -u ci -- bash --noprofile --norc -eo pipefail {0}
+        working-directory: src
+    steps:
+      - name: Packages
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs procps-ng && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: Rust and the build user
+        shell: bash
+        working-directory: src
+        run: |
+          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+      - run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
+        shell: bash
+        working-directory: src
+      - run: python3 -I scripts/test_soak.py
+      - run: cargo build --locked --release --bins --example stallfs
+      - name: Soak, 30 minutes (scripts/soak.py; the 2-hour soak stays on x86-64)
+        run: |
+          mkdir -p target/soak-images ../gate-out
+          for i in dsd-stereo-mch-2048 dst-features-2ch-6ch dst-features-4ch album-set-disc-2-of-3; do ln -sf "$PWD/tests/corpus/images/$i.iso" target/soak-images/; done
+          python3 -I scripts/soak.py --sacdfs target/release/sacdfs --images target/soak-images --work "$HOME/soak-work" \
+            --sample-paths --hours 0.5 --interval 30 --warmup 300 --out ../gate-out/soak.tsv 2>&1 | tee ../gate-out/soak.log
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: arm64-soak, path: gate-out, if-no-files-found: warn}
+
+  arm64-image:
+    needs: [pin, arm64-soak]
+    name: container image (arm64, smoke build)
+    runs-on: lab-arm64
+    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-image ')) }}
+    timeout-minutes: 40
+    container:
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
+    steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", persist-credentials: false}
+      - name: Build the image, then ask the binary for its version (the steps of arm64.yml, leg image-arm64)
+        run: |
+          set -o pipefail
+          export BUILDAH_ISOLATION=chroot
+          pod() { podman --storage-driver vfs --storage-opt vfs.ignore_chown_errors=true "$@"; }
+          ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json"' EXIT
+          cp -a . "$ctx/"
+          cat > "$ctx.seccomp.json" <<'JSON'
+          {"defaultAction": "SCMP_ACT_ALLOW",
+           "syscalls": [{"names": ["chown", "fchown", "lchown", "fchownat"], "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
+          JSON
+          pod build --userns=host --cap-add=all --security-opt seccomp="$ctx.seccomp.json" -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
+          pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
+          root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json" "$root"' EXIT
+          pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
+          pod rm sacdfs-arm64-smoke-ctr >/dev/null
+          chroot "$root" /usr/local/bin/sacdfs --version
+          pod rmi sacdfs-arm64-smoke
+
+  # Install, upgrade and remove the arm64 .rpm and .deb in userland containers (docs/arm64-test-plan.md). Non-blocking
+  # like the other ARM legs: the verdict does not read it. Runs last on the one slot.
+  arm64-packages:
+    needs: [pin, arm64-image]
+    name: packages (arm64, install and remove in userlands)
+    if: ${{ !cancelled() && vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-packages ')) }}
+    runs-on: lab-arm64
+    timeout-minutes: 90
+    container:
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      options: --privileged --device /dev/fuse --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
+    steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs podman curl tar && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", fetch-depth: 0, persist-credentials: false}
+      - name: Rust
+        run: |
+          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+      - name: Install, upgrade and remove the packages in each userland (one result line per image)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export BUILDAH_ISOLATION=chroot
+          cargo build --locked --release --bin sacdfs
+          prev=$(sh .forgejo/gate/prev-release.sh)
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          scripts/arm64-package-install.sh --bin target/release/sacdfs --prev-tag "$prev" --work "$work"

@@ -36,7 +36,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use rayon::prelude::*;
 use scarletbook::{MASTER_TOC_LSN, SectorFormat, Slot};
 
 use crate::disc::{Disc, Tuning};
@@ -357,6 +356,11 @@ impl SourceDir {
                 sidecars.push(Sidecar { name, path, kind, mtime });
             }
         }
+        // A metadata sidecar (#899) is read by sacdfs, not shown: the `<image name>.xml` of an
+        // image of this folder, when it is a foobar2000 store.
+        if !images.is_empty() && !sidecars.is_empty() && crate::sidecar_tags::enabled() {
+            sidecars.retain(|s: &Sidecar| !crate::sidecar_tags::hides(&s.path, &images));
+        }
         // The subdirectories left to read: those of the source's top level in parallel, each
         // image of them being a read of a network share that waits (#175). Scoped threads, not
         // rayon: the mount scans before it forks into the background, which needs a process
@@ -649,10 +653,10 @@ fn live(d: &Dir) -> bool {
     match d.kind {
         DirKind::Source(_) | DirKind::Flat(..) | DirKind::Folder(..) => true,
         // An area's files follow its folder art and its disc's tags file (#81).
-        DirKind::Area(..) => d.art.is_some() || crate::tags::installed(),
+        DirKind::Area(..) => d.art.is_some() || crate::tags::watching(),
         // Never re-read, but its mtime moves with the tags file: kept by the kernel no
         // longer than a re-read directory's.
-        DirKind::Image(_) | DirKind::Closed(_) => crate::tags::installed(),
+        DirKind::Image(_) | DirKind::Closed(_) => crate::tags::watching(),
         // The view is not re-read: with `--tags` it follows a tags file only after a remount.
         DirKind::Up(..) => false,
     }
@@ -1024,8 +1028,8 @@ static NEXT_DISC: AtomicU32 = AtomicU32::new(1);
 /// A directory's flag `gone` is set without its lock and `closed` with it; whoever takes the
 /// lock looks at both first.
 ///
-/// `Tree::load` opens images and looks at sidecars on rayon's global pool with the directory
-/// locked. That is safe because nothing that runs on that pool lists a directory: a pool thread
+/// `Tree::load` opens images and looks at sidecars on the TOC threads ([`crate::vfs::par_map`]) with the directory
+/// locked. That is safe because nothing that runs on them lists a directory: a pool thread
 /// that waited there could be given such a job and wait for the lock it holds itself.
 #[derive(Debug)]
 pub struct Tree {
@@ -1925,7 +1929,7 @@ impl Tree {
                 b.remove(*p);
             }
         }
-        if !images.is_empty() && crate::tags::installed() {
+        if !images.is_empty() && crate::tags::watching() {
             let mut w = self.tagged.lock().unwrap_or_else(|p| p.into_inner());
             for i in &images {
                 w.forget(i);
@@ -2155,10 +2159,13 @@ impl Tree {
     /// from the start. Nothing without a tags directory.
     #[must_use]
     pub fn with_tag_watch(self, file: Option<PathBuf>) -> Tree {
-        if !crate::tags::installed() {
+        if !crate::tags::watching() {
             return self;
         }
         let images = self.images();
+        // Kept across mounts only with a tags directory: a sidecar is looked at when its image is
+        // opened, and a mount with none leaves nothing in the cache directory.
+        let file = file.filter(|_| crate::tags::installed());
         let mut w = crate::tags::Watch::load(file, images.iter().map(PathBuf::as_path));
         for (image, t) in w.check(true) {
             self.bump(&image, Stamp { own: None, other: Some(t), image: None });
@@ -2201,7 +2208,7 @@ impl Tree {
     /// [`Tree::sweep`], and if it has one, the image's directories and every directory above
     /// show an mtime no older than it (its files' are, see [`ident::mtime`]).
     fn opened(&self, disc: &Disc) {
-        if !crate::tags::installed() {
+        if !crate::tags::watching() {
             return;
         }
         let t = self.tagged.lock().unwrap_or_else(|p| p.into_inner()).opened(&disc.path, disc.toc());
@@ -2216,7 +2223,7 @@ impl Tree {
     /// folders finds the files whose tags changed. Their areas list them again
     /// (`Tree::stale`).
     fn sweep_tags(&self) {
-        if !crate::tags::installed() {
+        if !crate::tags::watching() {
             return;
         }
         let mut w = self.tagged.lock().unwrap_or_else(|p| p.into_inner());
@@ -2514,23 +2521,23 @@ impl Tree {
         let files = crate::handles::global().max_open();
         let batch = if self.bounded() { OPEN_BATCH } else { new.len().max(1) }.min(files);
         for images in new.chunks(batch) {
-            let opened: Vec<Result<(&PathBuf, Disc), ()>> = images
-                .par_iter()
-                .filter_map(|&p| {
-                    let id = self.disc_id();
-                    match Disc::open(p, id, self.tuning) {
-                        Ok(d) => {
-                            self.opened_ok(p);
-                            Some(Ok((p, d)))
-                        }
-                        Err(e) if self.passing(p, &e) => Some(Err(())),
-                        Err(e) => {
-                            log::info!("{}: not shown: {e}", p.display());
-                            None
-                        }
+            let opened: Vec<Result<(&PathBuf, Disc), ()>> = crate::vfs::par_map(images, |&p| {
+                let id = self.disc_id();
+                match Disc::open(p, id, self.tuning) {
+                    Ok(d) => {
+                        self.opened_ok(p);
+                        Some(Ok((p, d)))
                     }
-                })
-                .collect();
+                    Err(e) if self.passing(p, &e) => Some(Err(())),
+                    Err(e) => {
+                        log::info!("{}: not shown: {e}", p.display());
+                        None
+                    }
+                }
+            })
+            .into_iter()
+            .flatten()
+            .collect();
             cx.retry |= opened.iter().any(Result::is_err);
             for (path, disc) in opened.into_iter().flatten() {
                 let ino = self.ids.image(path);
@@ -2874,46 +2881,42 @@ impl Tree {
         }
         let Some(root) = self.root_fd() else { return };
         let src = self.source();
-        let found: Vec<Option<Node>> = list
-            .par_iter()
-            .map(|sc| {
-                let rel = sc.path.strip_prefix(src).ok()?;
-                let node = match &sc.kind {
-                    SidecarKind::Folder(inner) => sidecar::stat_dir(root, rel).map(|m| {
-                        // `own` is the folder's mtime when its content was read, to tell
-                        // whether its first listing must read it again.
-                        let stamp =
-                            Stamp { own: sc.mtime, other: sc.newest().max(Some(m.mtime)), image: None };
-                        Node::Dir(Box::new(
-                            Dir::new(DirKind::Folder(sc.path.clone(), inner.clone()), m.mtime, parent)
-                                .with_stamp(stamp),
-                        ))
-                    }),
-                    SidecarKind::File | SidecarKind::Link => {
-                        let link = matches!(sc.kind, SidecarKind::Link);
-                        sidecar::target(root, src, rel, link, self.exclude.as_deref()).and_then(|target| {
-                            let meta = sidecar::stat_file(root, &target)?;
-                            let generation = ident::sidecar_generation(meta.size, meta.mtime);
-                            Ok(Node::Sidecar(Arc::new(SidecarFile { target, meta, generation })))
-                        })
-                    }
-                };
-                match node {
-                    Ok(n) => Some(n),
-                    Err(e) if crate::platform::is_cross_device(&e) => {
-                        log::warn!(
-                            "{}: link not followed: it points outside SOURCE or into the mount",
-                            sc.path.display()
-                        );
-                        None
-                    }
-                    Err(e) => {
-                        log::info!("{}: not passed through: {e}", sc.path.display());
-                        None
-                    }
+        let found: Vec<Option<Node>> = crate::vfs::par_map(list, |sc| {
+            let rel = sc.path.strip_prefix(src).ok()?;
+            let node = match &sc.kind {
+                SidecarKind::Folder(inner) => sidecar::stat_dir(root, rel).map(|m| {
+                    // `own` is the folder's mtime when its content was read, to tell
+                    // whether its first listing must read it again.
+                    let stamp = Stamp { own: sc.mtime, other: sc.newest().max(Some(m.mtime)), image: None };
+                    Node::Dir(Box::new(
+                        Dir::new(DirKind::Folder(sc.path.clone(), inner.clone()), m.mtime, parent)
+                            .with_stamp(stamp),
+                    ))
+                }),
+                SidecarKind::File | SidecarKind::Link => {
+                    let link = matches!(sc.kind, SidecarKind::Link);
+                    sidecar::target(root, src, rel, link, self.exclude.as_deref()).and_then(|target| {
+                        let meta = sidecar::stat_file(root, &target)?;
+                        let generation = ident::sidecar_generation(meta.size, meta.mtime);
+                        Ok(Node::Sidecar(Arc::new(SidecarFile { target, meta, generation })))
+                    })
                 }
-            })
-            .collect();
+            };
+            match node {
+                Ok(n) => Some(n),
+                Err(e) if crate::platform::is_cross_device(&e) => {
+                    log::warn!(
+                        "{}: link not followed: it points outside SOURCE or into the mount",
+                        sc.path.display()
+                    );
+                    None
+                }
+                Err(e) => {
+                    log::info!("{}: not passed through: {e}", sc.path.display());
+                    None
+                }
+            }
+        });
         for (sc, node) in list.iter().zip(found) {
             let Some(node) = node else { continue };
             let is_dir = matches!(node, Node::Dir(_));

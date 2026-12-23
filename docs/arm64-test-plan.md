@@ -20,7 +20,7 @@ and build; its own time is to be recorded here after the first candidate run). T
 
 ## The one slot
 
-The board runs one job at a time (6 cores, 7 GiB). So the legs of the release check run one after the other (`needs:`), on release candidates and by hand, none on a pull request and none nightly (the nightly ARM watch is off). ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
+The board runs one job at a time (6 cores, 7 GiB). So the legs of the release check run one after the other (`needs:`), on release candidates only in the candidate gate (`is_rc`, owner rule of 20 Dec 2026; arm64.yml by hand), none on a pull request and none nightly (the nightly ARM watch is off). ARM follows the other platforms (owner, 11 Dec 2026): no pull request, merge or release waits for these legs.
 The ARM files of a release may come out later than the others, but every release gets them.
 
 ## What is published for aarch64
@@ -37,19 +37,30 @@ The ARM files of a release may come out later than the others, but every release
 
 | Leg (workflow `arm64.yml`) | Runs | Release-blocking | Needs | What it proves |
 |---|---|---|---|---|
-| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | Candidate gate (`arm64-tests`), by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
+| `tests (arm64)`: full suite as a normal user, mount tests required, UBI 10, host kernel | ARM candidate run (`arm64-tests`), by hand | No: it blocks the ARM files only | The board, with `/dev/fuse` | The code builds and the FUSE mount works on the board's kernel |
 | `file handles (arm64)`: export tests as root | Skipped in the lab until `LAB_ARM64_ROOT` is `1`; GitHub's `nfs.yml` runs them | Yes (the GitHub job) | The board, `/dev/fuse`, and a runner with real root: the lab's is rootless, where `CAP_DAC_READ_SEARCH` does not reach the kernel's initial user namespace | `open_by_handle_at` and handle layout on aarch64 (the NFS front end's file handles) |
 | `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only | No | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
 | `installer (arm64)`: `deploy/ci-install-test.sh userland` in Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only, after the tag | No | The board, `/dev/fuse`, and the published aarch64 release of the installer's default version | The installer picks and installs the aarch64 files, a second run changes nothing, the mounted files match the published binary's, uninstall restores the start |
-| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | Candidate gate (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account (green on 18 Dec 2026, 13.5 minutes) | The image builds natively on the board |
-| `packages (arm64)`: install the candidate's `.rpm` and `.deb` (`scripts/arm64-package-install.sh`), `sacdfs --version`, upgrade from the previous release's package, remove; in Fedora 44, UBI 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04 | Candidate gate (`arm64-packages`), by hand | No | The board, `/dev/fuse`, podman inside the job | The arm64 packages install, upgrade and remove on each userland; one result line per image |
+| `container image (arm64)`: build the `Containerfile`, run `sacdfs --version` | ARM candidate run (`arm64-image`), by hand | No (the GitHub share test blocks) | The board, rootless podman for the test account (green on 18 Dec 2026, 13.5 minutes) | The image builds natively on the board |
+| `packages (arm64)`: install the candidate's `.rpm` and `.deb` (`scripts/arm64-package-install.sh`), `sacdfs --version`, upgrade from the previous release's package, remove; in Fedora 44, UBI 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04 | ARM candidate run (`arm64-packages`), by hand | No | The board, `/dev/fuse`, podman inside the job | The arm64 packages install, upgrade and remove on each userland; one result line per image |
 
-The candidate gate's verdict includes `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
+Queueing and budget of the two userland legs: `userland (arm64)` and `installer (arm64)` both run on the one
+board slot, so a manual dispatch of `arm64.yml` runs them one after another, `userland (arm64)` first (up to about
+8 hours). The installer leg's 30-minute timeout starts when its job starts, not at the dispatch, so the wait is not
+part of it. Each installer row installs packages, downloads the release, mounts three images for the reference,
+installs twice and uninstalls twice inside that 30 minutes. No measured run of this leg exists yet: record the
+first one here and adjust the timeout to it.
+
+The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
 
 ## Planned, not yet written
 
-These need the project's own virtual-machine harness (the guests boot under KVM, one at a time, 2 GiB
-each), which this repository does not have; each is its own follow-up.
+These run in guests of the project's own virtual-machine harness, `scripts/vm-fuse-test.sh` (the guests boot
+under KVM, one at a time, 2 GiB each). The harness is written and its option handling is tested; no guest
+image is registered with it yet, so none of the legs below has run. Each leg is a call of the harness with
+its own image and checks: `--min-kernel 6.12` for the newer-kernel leg, the distribution's own kernel for the
+enterprise leg, and `--page-size 65536` with `--kernel`/`--initrd` for the 64K-page leg (the harness exits 4
+when the guest is not what the leg asked for). Each is its own follow-up.
 
 | Leg | Runs | Release-blocking | What it will prove |
 |---|---|---|---|

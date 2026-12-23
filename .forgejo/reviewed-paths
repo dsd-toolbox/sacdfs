@@ -3,3 +3,7 @@
 .forgejo/
 .github/
 Containerfile
+# Hash-pinned gate files and the documents that hold their pins (devsys#2610): a changed hash is a changed check, read again by a Reviewer on the exact head.
+tests/upsample_memory.rs
+docs/test-plan.md
+docs/notes/test-results.md

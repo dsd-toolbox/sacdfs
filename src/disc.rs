@@ -361,11 +361,17 @@ pub struct Disc {
     source: Source,
     /// Cursors that started reading provisionally, and those that read exactly.
     readings: [AtomicU64; 2],
+    /// Verdicts on provisional readings that `settle_speculation` has taken: confirmed,
+    /// refuted, unverified. Nothing in the mount fills them (#799).
+    verdicts: [AtomicU64; 3],
     /// Seek hints loaded from the persistent seek index, per area.
     loaded: Vec<usize>,
     /// Used since the tree last looked, when it bounds what listed images hold (#237).
     pub(crate) referenced: AtomicBool,
 }
+
+/// Sectors of the verifying pass per round of `Disc::settle_speculation`.
+const VERIFY_ROUND_SECTORS: u64 = 1 << 16;
 
 /// One audio area.
 #[derive(Debug)]
@@ -516,6 +522,7 @@ impl Disc {
             retired,
             source,
             readings: [AtomicU64::new(0), AtomicU64::new(0)],
+            verdicts: [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)],
             loaded: loaded_hints,
             referenced: AtomicBool::new(true),
         })
@@ -674,6 +681,43 @@ impl Disc {
     /// Cursors that started reading provisionally so far, and those that read exactly.
     pub fn readings(&self) -> (u64, u64) {
         (self.readings[0].load(Ordering::Relaxed), self.readings[1].load(Ordering::Relaxed))
+    }
+
+    /// Verdicts taken so far by [`Disc::settle_speculation`]: provisional readings confirmed,
+    /// refuted, and left unverified.
+    pub fn verdicts(&self) -> (u64, u64, u64) {
+        let v = &self.verdicts;
+        (v[0].load(Ordering::Relaxed), v[1].load(Ordering::Relaxed), v[2].load(Ordering::Relaxed))
+    }
+
+    /// Measurement only (#799), never called by the mount: runs the library's verifying pass
+    /// over every area, from a clone of the library disc, and counts the verdicts on the
+    /// provisional readings that finished cursors have registered. The pass reads the whole
+    /// audio of each area. Returns the verdicts of this call as (confirmed, refuted,
+    /// unverified), which [`Disc::verdicts`] adds up.
+    ///
+    /// # Errors
+    ///
+    /// Any read error of the pass other than an unreadable sector.
+    pub fn settle_speculation(&self) -> Result<(u64, u64, u64), ReadError> {
+        let mut pass = (*self.lib).clone();
+        let mut got = [0u64; 3];
+        for st in &self.areas {
+            // A round settles the readings the index held when it began; one more after the
+            // pass ends takes those that joined during it.
+            while !pass.verify_speculation(st.slot, VERIFY_ROUND_SECTORS)? {}
+            for e in self.lib.take_seek_events(st.slot) {
+                match e.speculation {
+                    Speculation::Confirmed { .. } => got[0] += 1,
+                    Speculation::Refuted { .. } => got[1] += 1,
+                    _ => got[2] += 1,
+                }
+            }
+        }
+        for (v, n) in self.verdicts.iter().zip(got) {
+            v.fetch_add(n, Ordering::Relaxed);
+        }
+        Ok((got[0], got[1], got[2]))
     }
 
     /// The image file, from the cache of open files (opened again if it was closed), for

@@ -38,6 +38,7 @@ pub mod printable;
 pub mod safe_file;
 pub mod serve;
 pub mod sidecar;
+pub mod sidecar_tags;
 pub mod tags;
 pub mod tags_cli;
 pub mod trace;

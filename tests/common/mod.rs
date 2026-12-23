@@ -82,12 +82,26 @@ fn thread_name() -> String {
 
 /// A hold of [`FUSE_TESTS`]: the lock guard, and the entry in [`FUSE_HOLDERS`] until it drops.
 pub struct FuseHold<G> {
-    _guard: G,
+    _guard: Option<G>,
     name: String,
+    /// Whether this is a shared hold taken by [`fuse_shared`] that took the lock (not a nested one).
+    shared_outer: bool,
+}
+
+thread_local! {
+    /// Whether this thread holds [`FUSE_TESTS`] shared now (see [`fuse_shared`]).
+    static HOLDS_SHARED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl<G> Drop for FuseHold<G> {
     fn drop(&mut self) {
+        if self._guard.is_none() {
+            // A nested shared hold: the outer one is still listed and still holds the lock.
+            return;
+        }
+        if self.shared_outer {
+            HOLDS_SHARED.with(|h| h.set(false));
+        }
         let mut h = FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(i) = h.iter().position(|(n, _)| *n == self.name) {
             h.remove(i);
@@ -120,7 +134,7 @@ fn fuse_take<G>(how: &'static str, mut attempt: impl FnMut() -> Option<G>) -> Fu
         std::thread::sleep(Duration::from_millis(20));
     };
     FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner()).push((name.clone(), how));
-    FuseHold { _guard: guard, name }
+    FuseHold { _guard: Some(guard), name, shared_outer: false }
 }
 
 /// The tests waiting for the exclusive hold: new shared holds wait for them, as the blocking
@@ -128,19 +142,35 @@ fn fuse_take<G>(how: &'static str, mut attempt: impl FnMut() -> Option<G>) -> Fu
 static WRITERS_WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The shared hold of [`FUSE_TESTS`], taken by [`skip_without_fuse!`] for the whole test.
+///
+/// A thread that holds it shared already (a test that has `skip_without_fuse!` and `spawns_children!`) takes
+/// no second hold: with a writer waiting, new shared holds wait for it, so a second read lock of the same
+/// thread waits for a writer that waits for the first one, until the writer's limit fails it (candidate-gate
+/// runs 19157, 20471, 22196: `pcm_filter_option` held the lock for 10 to 30 min, then two exclusive tests failed).
 pub fn fuse_shared() -> FuseHold<std::sync::RwLockReadGuard<'static, ()>> {
     use std::sync::atomic::Ordering::SeqCst;
-    fuse_take("shared", || match FUSE_TESTS.try_read() {
+    if HOLDS_SHARED.with(|h| h.get()) {
+        return FuseHold { _guard: None, name: thread_name(), shared_outer: false };
+    }
+    let mut hold = fuse_take("shared", || match FUSE_TESTS.try_read() {
         _ if WRITERS_WAITING.load(SeqCst) > 0 => None,
         Ok(g) => Some(g),
         Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
         Err(std::sync::TryLockError::WouldBlock) => None,
-    })
+    });
+    HOLDS_SHARED.with(|h| h.set(true));
+    hold.shared_outer = true;
+    hold
 }
 
 /// The exclusive hold of [`FUSE_TESTS`], for a test that stops a daemon.
 pub fn fuse_exclusive() -> FuseHold<std::sync::RwLockWriteGuard<'static, ()>> {
     use std::sync::atomic::Ordering::SeqCst;
+    assert!(
+        !HOLDS_SHARED.with(|h| h.get()),
+        "{}: exclusive FUSE_TESTS hold while holding it shared: a deadlock",
+        thread_name()
+    );
     /// Counts this test as waiting, until it has the lock or fails.
     struct Waiting;
     impl Drop for Waiting {
