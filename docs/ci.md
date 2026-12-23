@@ -78,7 +78,7 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 | `core-portable` (`core-portable.yml`) | GitHub Actions | PR (paths), nightly, hand | Core non-FUSE tests on Windows and macOS runners. |
 | `arm` (`tests (arm64)`) | GitHub Actions (`arm.yml`) | PR, nightly, hand | Native arm64 FUSE tests. Not on a push of `main`. |
 | `ci` (`test`, `test-i686`, `lint`, `readme-options`) | GitHub Actions | PR, `main` | Linux checks, including 32-bit i686. See the note below on FUSE. |
-| `clusterfuzzlite` | GitHub Actions (`clusterfuzzlite.yml`) | nightly, hand | ClusterFuzzLite over the fuzz targets in `batch` mode (1200 s) with a cached corpus and SARIF upload. |
+| `clusterfuzzlite` | GitHub Actions (`clusterfuzzlite.yml`) | nightly, hand | ClusterFuzzLite builds the fuzz targets; `scripts/fuzz-built-targets.sh` runs each for the same time (1200 s on all CPUs) with a cached corpus, and fails unless every one ran. |
 | `fuzz` (`fuzz.yml`) | GitHub Actions | PR (paths), weekly, hand | `cargo-fuzz` on x86-64 and i686 (without ASan) with weekly 20 min runs and corpus cache. |
 | `coverage` (`coverage.yml`) | GitHub Actions | PR, nightly, hand | Full test suite under `cargo-llvm-cov` with Codecov OIDC upload. |
 | `nfs` (`nfs.yml`) | GitHub Actions | PR, nightly, hand | Root `open_by_handle_at` file-handle tests (x86-64 and ARM64) and loopback kernel NFS export. |
@@ -130,9 +130,8 @@ directories. Shared scripts that both tiers need live in `scripts/`:
 ## Security rules for GitHub Actions workflows
 
 - Every `uses:` action is pinned to a full 40-character commit SHA with a version comment.
-- Top-level permissions are `contents: read`. Only `clusterfuzzlite.yml` grants job-level
-  `security-events: write`, solely so `output-sarif: true` can upload findings to GitHub Code
-  Scanning (matching `codeql.yml`).
+- Top-level permissions are `contents: read`. Only `codeql.yml` and `scorecard.yml` grant job-level
+  `security-events: write`.
 - No repository secrets are required by the new workflows.
 - Every workflow uses caching (`Swatinem/rust-cache` or `actions/cache`).
 - Every job sets an explicit `timeout-minutes` well under 6 hours (45 minutes or less for the
