@@ -81,7 +81,8 @@ qemu_args() { # DIR (holds overlay.qcow2, seed.iso, share.tar and result.tar)
     printf '%s\n' -m "$mem" -smp "$cpus" -display none -monitor none -serial "file:$r/console"
     # Without another kernel to boot into, a reboot is a guest in trouble.
     [ -n "$kernel_package" ] || printf '%s\n' -no-reboot
-    printf '%s\n' -drive "file=$d/overlay.qcow2,if=virtio,format=qcow2"
+    # Named as the boot disk: QEMU gives the -device disks below the first slots, and the x86 BIOS tries only one disk.
+    printf '%s\n' -drive "file=$d/overlay.qcow2,if=none,id=root,format=qcow2" -device virtio-blk-pci,drive=root,bootindex=1
     printf '%s\n' -drive "file=$d/seed.iso,if=virtio,format=raw,readonly=on"
     for disk in share result; do
         printf '%s\n' -drive "file=$d/$disk.tar,if=none,id=$disk,format=raw$([ $disk = result ] || echo ,readonly=on)"

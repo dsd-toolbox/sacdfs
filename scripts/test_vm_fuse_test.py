@@ -55,6 +55,12 @@ class VmHarness(unittest.TestCase):
         self.assertIn(" echo a\\ b >", script)
         self.assertEqual(subprocess.run(["bash", "-n"], input=script, text=True, check=False).returncode, 0)
 
+    def test_only_the_system_disk_is_the_boot_disk(self):
+        for arch in ("aarch64", "x86_64"):
+            words, _ = self.dry("--arch", arch)
+            self.assertIn("file=WORK/overlay.qcow2,if=none,id=root,format=qcow2", words)
+            self.assertEqual([w for w in words if "bootindex" in w], ["virtio-blk-pci,drive=root,bootindex=1"])
+
     def test_kernel_package_reboots_into_it(self):
         words, data = self.dry("--arch", "aarch64", "--kernel-package", "kernel-64k")
         self.assertNotIn("-no-reboot", words)
