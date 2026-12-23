@@ -244,8 +244,9 @@ so in a warning.
   A process that calls through another system call ABI than its own (32-bit `int 0x80` on x86_64,
   the x32 ABI) is killed. Everything else is allowed, so the container runtime's own seccomp
   profile stays what limits the rest; both apply. Where the filter cannot be installed, sacdfs
-  logs a warning and goes on without it. **On ARM no filter is installed** until it has run on ARM
-  hardware of our own. Tested on x86_64 and 32-bit x86 (`tests/deny_list.rs`).
+  logs a warning and goes on without it. On aarch64 the same list is installed (without
+  `iopl` and `ioperm`, which do not exist there); a process on another ABI is killed. Tested on x86_64,
+  32-bit x86 and aarch64 (`tests/deny_list.rs`).
 
 The reasons for each of these choices are in the [design](design.md#deployment-on-a-nas-the-container)
 and in [SECURITY.md](../SECURITY.md#privileges-of-the-mount-process), which also says what is planned.
