@@ -63,7 +63,7 @@ when the guest is not what the leg asked for). Each is its own follow-up.
 
 | Leg | Runs | Release-blocking | What it will prove |
 |---|---|---|---|
-| FUSE mount tests inside a KVM guest with kernel 6.12 or later (Fedora, Debian or Ubuntu) | Candidate | Candidate: yes | The mount on a newer kernel than the host's 5.14 |
+| FUSE mount tests inside a KVM guest with kernel 6.12 or later (Fedora, Debian or Ubuntu) | Candidate | No; a failure is an issue | The mount on a newer kernel than the host's 5.14 |
 | The same in a guest on the 5.14 to 6.x distributions' own kernels (RHEL 9.8 and 10.3, Alma, Rocky, CentOS Stream) | Candidate | No; a failure is an issue | Enterprise kernels, where the NAS and server users are |
 | NFS export mounted by a guest client (the front end, end to end) | Candidate | No | The NFS front end on arm64; the loopback NFS test is x86-64 only today |
 | Page size: the suite on a 64K-page kernel | When a guest offers one | No | 4K against 64K pages (the board and most guests are 4K; a 64K guest has not been seen) |
