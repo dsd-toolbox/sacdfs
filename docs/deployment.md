@@ -72,8 +72,8 @@ published only after the share test (SMB and NFS) passed on that very image:
 <!-- docs-run: skip="needs a container engine and the GitHub CLI signed in" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='docker pull ghcr.io/dsd-toolbox/sacdfs:{version}       # a release; :latest is the newest\ngh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:{version} -R dsd-toolbox/sacdfs'
-docker pull ghcr.io/dsd-toolbox/sacdfs:0.11.2       # a release; :latest is the newest
-gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.11.2 -R dsd-toolbox/sacdfs
+docker pull ghcr.io/dsd-toolbox/sacdfs:0.12.0       # a release; :latest is the newest
+gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.12.0 -R dsd-toolbox/sacdfs
 # /facts
 ```
 
@@ -623,7 +623,7 @@ In one Compose file, make the player wait for sacdfs's health check:
 services:
   sacdfs:
     # facts:release repo=dsd-toolbox/sacdfs fmt='image: ghcr.io/dsd-toolbox/sacdfs:{version}'
-    image: ghcr.io/dsd-toolbox/sacdfs:0.11.2
+    image: ghcr.io/dsd-toolbox/sacdfs:0.12.0
     # /facts
     restart: unless-stopped
     devices:
