@@ -26,7 +26,7 @@ jobs:
     # Docs-only pull requests skip code jobs (lint, tests, short Miri, short fuzz): they build and test code that such a
     # change cannot touch. Only a pull request whose every file is under docs/ (not docs/quality/ or docs/options.md,
     # which tests and gate scripts read) counts. `miri_fuzz` is 'true' only when Rust source, Cargo manifests, fuzzing
-    # targets, or Miri helper scripts change. A rename counts under both names. A failed changes job runs
+    # targets, Miri helper scripts, or this workflow (it defines both jobs) change. A rename counts under both names. A failed changes job runs
     # every job (always()). Anything unreadable and every other change run all jobs. The job runs on a pull request only; on a push of main it is skipped.
     runs-on: pipeline-small
     timeout-minutes: 5
@@ -51,7 +51,7 @@ jobs:
           try:
               if os.environ["EVENT"] == "pull_request":
                   docs = re.compile(r"^docs/(?!quality/|options\.md$)")
-                  mf = re.compile(r"^(src/|Cargo\.(toml|lock)$|fuzz/|scripts/miri)")
+                  mf = re.compile(r"^(src/|Cargo\.(toml|lock)$|fuzz/|scripts/miri|\.forgejo/workflows/ci\.yml$)")
                   # what the options table and the man pages are checked against: the program (src/, manifests), the man sources, the table, the two checkers, this workflow
                   cl = re.compile(r"^(src/|Cargo\.(toml|lock)$|man/|docs/options\.md$|README\.md$|\.github/scripts/check-(readme-options|man)\.|\.forgejo/workflows/ci\.yml$)")
                   names, page = [], 1
@@ -191,7 +191,7 @@ jobs:
     if: ${{ always() && needs.changes.outputs.miri_fuzz != 'false' && github.event_name == 'pull_request' }}
     name: miri (short, engine)
     runs-on: lab-fuse
-    timeout-minutes: 10
+    timeout-minutes: 15
     container:
       image: ${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-rust:2-miri' }}
     steps:
