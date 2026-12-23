@@ -68,7 +68,7 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 | `docs` | Pre-merge | PR; `main` runs on GitHub, except job `docs (apt key)` on the lab | Fast offline link, version-drift, release-page, and APT-key checks. |
 | `no private names` | Pre-merge | PR, `main` | Scans commit identities, tracked files and the lines each commit adds before merge. |
 | `miri (short, engine)` | Pre-merge (non-required) | PR (Rust/Miri paths, lab `ci.yml`) | Short smoke check on `engine::` (hand-written `unsafe` slab pool). Time-boxed to 15 min. |
-| `fuzz (short, headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths, lab `ci.yml`) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |
+| `fuzz-smoke (headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths, lab `ci.yml`) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |
 | `miri` (6 shards) | GitHub Actions (`miri.yml`) | nightly, hand | Full library unit test suite under Miri (`scripts/miri.sh --shard K/6`, round-robin). Too slow for a push of `main`; 6 shards keep each job around 10–15 min. |
 | `sanitizers` (5 shards) | GitHub Actions (`sanitizers.yml`) | nightly, hand | ASan+LSan (`lib`, `integration 1/2`, `integration 2/2`) and TSan (`lib`, `integration`) across unit tests and non-FUSE integration tests. |
 | `msrv (1.85)` | GitHub Actions (`msrv.yml`) | PR, `main`, nightly | `cargo check` on Rust 1.85. Stays on a push of `main`: it is short, and the name is a required check. |
@@ -122,8 +122,8 @@ directories. Shared scripts that both tiers need live in `scripts/`:
   by a push of `main`.
 - `release.yml` is never cancelled.
 - Docs-only pull requests (files strictly under `docs/`, excluding `docs/quality/` and
-  `docs/options.md`) skip `lint`, `tests`, `miri-short`, and `fuzz-short`.
-- `miri-short` and `fuzz-short` run only on pull requests that touch `src/`, `Cargo.toml`,
+  `docs/options.md`) skip `lint`, `tests`, `miri-short`, and `fuzz-smoke`.
+- `miri-short` and `fuzz-smoke` run only on pull requests that touch `src/`, `Cargo.toml`,
   `Cargo.lock`, `fuzz/`, or the Miri helper scripts.
 - `miri.yml`, `sanitizers.yml` and `clusterfuzzlite.yml` have no `pull_request` trigger.
   They run nightly and by hand.
@@ -152,7 +152,7 @@ Measured across the last 50 pre-merge workflow runs:
 - After: `check-i686`, `cross-windows`, `cross-macos`, and `msrv` are removed from pre-merge
   `ci.yml`, cutting the baseline `ci.yml` run from 11 to **7 jobs** (or **9 jobs** when Rust
   or fuzz paths trigger the two short non-required smoke checks). Documentation-only PRs skip
-  `lint`, `tests`, `miri-short`, and `fuzz-short`.
+  `lint`, `tests`, `miri-short`, and `fuzz-smoke`.
 
 ### Post-merge GitHub Actions estimates (parallel shards)
 
