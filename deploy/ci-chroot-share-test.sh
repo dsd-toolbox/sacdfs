@@ -69,8 +69,10 @@ echo "::group::Read the corpus over SMB"
 mount -t cifs //127.0.0.1/sacd "$mnt" -o ro,guest,vers=3.1.1
 read -r size avail < <(df -B1 --output=size,avail "$mnt" | tail -n 1)
 echo "share: size $size, available $avail"
-[ "$size" -gt 0 ] && [ "$avail" -eq 0 ]
-[ -z "$(find "$mnt" -type f -perm /222 -print -quit)" ]
+[ "$size" -gt 0 ] || { echo "the share reports size 0"; exit 1; }
+[ "$avail" -eq 0 ] || { echo "the share reports free space: $avail"; exit 1; }
+writable=$(find "$mnt" -type f -perm /222 -print -quit)
+[ -z "$writable" ] || { echo "a file on the share is writable: $writable"; exit 1; }
 python3 "$repo/deploy/check-share.py" "$repo/tests/corpus/manifest.json" "$mnt" --min 400 --wav
 echo "::endgroup::"
 echo "share test passed (SMB, chroot of the image)"
