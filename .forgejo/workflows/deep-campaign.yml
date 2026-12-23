@@ -2,7 +2,8 @@
 # Dispatched by the idle backfill (one suite per run) whenever lab runners are idle; never a merge gate.
 # A red suite opens or updates one issue "Deep campaign: <suite> red" in this repository.
 # The idle backfill finds this file on the default branch by itself and runs the suites listed in the deep-suites line.
-# deep-suites: fuzz miri asan lsan tsan valgrind deny mutants
+# deep-suites: fuzz miri asan lsan tsan valgrind deny
+# mutants is not in the line: the image has no cargo-mutants yet, and the suite then ends as broken.
 # Fuzz seconds are capped at 13000: the suite step ends at 280 min (16800 s) = seconds + 600 s grace + cmin cap 1800 s + build.
 # Two fuzz runs at once may save deep-corpus together; the later forced push wins (accepted, the corpus regrows).
 name: deep-campaign
@@ -19,7 +20,7 @@ on:
 jobs:
   deep:
     runs-on: lab-container-rust
-    container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:latest' }}"}
+    container: {image: "${{ vars.CI_DEEP_IMAGE || 'localhost/lab/ci-dsd2pcm:2' }}"}
     timeout-minutes: 300
     env:
       DEEP_DIR: ""
