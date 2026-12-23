@@ -14,7 +14,6 @@ here and its sentence in the source file.
 | [packit.md](packit.md) | Testing Farm plan | FUSE mount tests, once `/dev/fuse` is confirmed on the composes the plan uses | #800 |
 | [arm64-test-plan.md](arm64-test-plan.md) | What is published for aarch64 | `.rpm` and `.deb` install and remove in userland containers on the board | #804 |
 | [arm64-test-plan.md](arm64-test-plan.md) | Legs | The userland leg (suite on Debian, Ubuntu, Fedora, UBI) run from the candidate gate, not by hand | #805 |
-| [arm64-test-plan.md](arm64-test-plan.md) | What is published for aarch64 | A share test on the container image built on the board | #813 |
 | [arm64-test-plan.md](arm64-test-plan.md) | Guests with other kernels | Record the first run of the guest legs on the board, with its times | #810 |
 
 ## See also
