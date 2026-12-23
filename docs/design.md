@@ -1187,9 +1187,11 @@ speaker of each channel in decoded-frame order (`Area::channel_speakers`):
   usable default, and a file is always shown. sacdfs logs it at Info once per disc, when the
   image is opened, naming the areas and their stored fields, so that a surprising mask can be
   traced to the disc.
-- **A speaker sacdfs doesn't know** (scarletbook's `Speaker` may gain variants from 0.6.0) gives
-  the WAV mask of the channel count too. *Why:* a mask without that speaker's bit would have
-  fewer bits than the file has channels.
+- **A layout sacdfs doesn't know** (scarletbook's `LoudspeakerLayout` may gain variants) gives
+  the WAV mask of the channel count too, so that the mask has as many bits as the file has
+  channels.
+- *The table is dsd2pcm's* (`dsd2pcm::channels`, 0.3.0): masks and DSF types come from there; the
+  tests here check them against the values above.
 
 ## Reading a range of a DSF file
 

@@ -415,9 +415,13 @@ dependencies = [
 
 [[package]]
 name = "dsd2pcm"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "904186099469e17d4e70597bf3d4e87e9446f130eb894be506aaef928353079e"
+version = "0.3.0"
+source = "git+https://github.com/dsd-toolbox/dsd2pcm-rs.git?rev=87f8a4f8c599e664d58fde00265fb4c6bd1ce657#87f8a4f8c599e664d58fde00265fb4c6bd1ce657"
+dependencies = [
+ "prodash",
+ "tempfile",
+ "thiserror",
+]
 
 [[package]]
 name = "either"
@@ -461,7 +465,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -968,6 +972,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "prodash"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf52d87428247c5aa3760ac8e7d8b13ec7b3579b955a8c3f311668b6860acba5"
+
+[[package]]
 name = "proptest"
 version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1161,7 +1171,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1217,7 +1227,7 @@ dependencies = [
  "crossbeam-epoch",
  "dhat",
  "dsd-upsample",
- "dsd2pcm 0.2.1",
+ "dsd2pcm 0.3.0",
  "env_logger",
  "fuser",
  "libc",
@@ -1414,7 +1424,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1681,7 +1691,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

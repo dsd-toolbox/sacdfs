@@ -26,7 +26,7 @@ include = [
 scarletbook = "=1.3.4"
 # The DSD-to-PCM converter behind the WAV files, from crates.io, pinned exactly. Without its FLAC
 # reader (default feature `flac`), which sacdfs does not use.
-dsd2pcm = { version = "=0.2.1", default-features = false }
+dsd2pcm = { version = "=0.3.0", default-features = false }
 clap = { version = "4.5", features = ["derive"] }
 clap_mangen = { version = "0.3", optional = true }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
@@ -74,7 +74,7 @@ windows-sys = { version = "0.101", features = ["Wdk_Foundation", "Wdk_Storage_Fi
 
 # The upsampled view (docs: docs/design.md): the engine, from crates.io, pinned exactly. It
 # brings dsd2pcm 0.1.2, so two dsd2pcm versions are in the binary on purpose: this one, used only
-# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.2.1` above, used for the WAV
+# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.3.0` above, used for the WAV
 # files; deny.toml allows exactly that pair. That copy has its default `flac` feature (the claxon FLAC
 # reader) on, because the engine asks for it: sacdfs never gives the engine a file from SOURCE; the
 # only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`
@@ -186,3 +186,9 @@ opt-level = 2
 
 [profile.dev.package.scarletbook]
 opt-level = 2
+
+# Until dsd2pcm 0.3.0 is on crates.io: its public source at version 0.3.0, pinned to a commit. Remove
+# this section then, with the one in fuzz/Cargo.toml and winfsp/Cargo.toml and `allow-git` in
+# deny.toml, and refresh the three lock files. Not to be merged with it.
+[patch.crates-io]
+dsd2pcm = { git = "https://github.com/dsd-toolbox/dsd2pcm-rs.git", rev = "87f8a4f8c599e664d58fde00265fb4c6bd1ce657" }
