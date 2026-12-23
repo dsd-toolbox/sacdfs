@@ -14,7 +14,9 @@ on:
     branches: [main]
   pull_request:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # A new push to a pull request cancels the run it replaces. Runs of main are one group and are never cancelled by it: they queue, and the merge bot drops the older ones that
+  # have not started, so a wave of merges costs one or two runs and not one each.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: never
@@ -206,12 +208,12 @@ jobs:
           MIRI_MAX_TIMEOUTS: "2"
         run: bash scripts/miri.sh --filter '^engine::' "$HOME/miri-short-out" 4
 
-  fuzz-short:
+  fuzz-smoke:
     # Non-required, path-filtered short fuzz smoke check (10 s each on headers and names).
     # Full fuzzing runs on GitHub (clusterfuzzlite.yml and fuzz.yml) and in candidate-gate.yml.
     needs: [changes]
     if: ${{ always() && needs.changes.outputs.miri_fuzz != 'false' && github.event_name == 'pull_request' }}
-    name: fuzz (short, headers + names)
+    name: fuzz-smoke (headers + names)
     runs-on: lab-fuse
     timeout-minutes: 10
     steps:

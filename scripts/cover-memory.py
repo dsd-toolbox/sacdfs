@@ -15,10 +15,12 @@ mounts it three times with `--tags`, each time on a fresh tags directory with a 
 After each mount is up it lists every folder, `stat`s every file and reads the first bytes of
 each, as a library scan does, then prints the main process's resident (`VmRSS`), anonymous
 (`Anonymous` of `smaps_rollup`) and peak (`VmHWM`) memory, and the files it saw. The picture's
-share is `art - text`; `copies` is the picture's size times the files of the discs that embed
-it, the most those per-file copies can add. Run it again after the sharing change (#798) with
-the same arguments and compare the `art - text` column: the served bytes must not change, which
-the printed `sha256` of the whole tree (names, sizes and the first 64 KiB of each file) shows.
+share is `art - text`; `copies` is what the per-file copies come to: two for a DSF file (its
+tag, and the one in scarletbook's layout) and one for a WAV file. Run it again after the sharing
+change (#798) with the same arguments and compare the `art - text` line. Each mode's `sha256`
+(names, sizes and the first 64 KiB of each file) must be the same before and after; the modes
+differ from each other, since a tag changes a file's size. The tag is at the end of a file, so
+the hash does not cover the picture's own bytes: compare whole files for that.
 
 The memory is not limited here (no cgroup): a limit would drop images and hide the copies.
 Needs `/dev/fuse` and `fusermount3`. Exit status 0 when the three runs were measured.
@@ -91,9 +93,10 @@ def status(pid):
 
 
 def scan(mp):
-    """Lists and reads the tree as a scanner does; a hash of what it saw, and the file count."""
+    """Lists and reads the tree as a scanner does; a hash of what it saw, the file count, and the
+    copies of a tag held for them (two for a DSF file, one for a WAV file)."""
     h = hashlib.sha256()
-    files = 0
+    files = copies = 0
     for d, dirs, names in os.walk(mp):
         dirs.sort()
         for n in sorted(names):
@@ -103,7 +106,8 @@ def scan(mp):
             h.update(f"{os.path.relpath(p, mp)} {os.stat(p).st_size}\n".encode())
             h.update(data)
             files += 1
-    return h.hexdigest(), files
+            copies += {".dsf": 2, ".wav": 1}.get(os.path.splitext(n)[1], 0)
+    return h.hexdigest(), files, copies
 
 
 def run(mode, args, corpus, work, art):
@@ -126,13 +130,21 @@ def run(mode, args, corpus, work, art):
             if time.time() - t0 > 60 or child.poll() is not None:
                 raise SystemExit(f"{mode}: no mount")
             time.sleep(0.1)
-        digest, files = scan(mp)
+        digest, files, copies = scan(mp)
         time.sleep(3)  # the memory watch and the heap trim run on a timer
         rss, anon, hwm = status(child.pid)
     finally:
         subprocess.run(["fusermount3", "-u", "-z", str(mp)], check=False)
         child.wait(timeout=30)
-    return {"mode": mode, "rss": rss, "anon": anon, "hwm": hwm, "files": files, "sha256": digest}
+    return {
+        "mode": mode,
+        "rss": rss,
+        "anon": anon,
+        "hwm": hwm,
+        "files": files,
+        "copies": copies,
+        "sha256": digest,
+    }
 
 
 def main():
@@ -150,10 +162,10 @@ def main():
     for r in rows.values():
         print(f"{r['mode']:5} {r['files']:6} {r['rss']:9} {r['anon']:9} {r['hwm']:9}  {r['sha256'][:16]}")
     a, t = rows["art"], rows["text"]
-    copies = (len(art) >> 10) * a["files"]
+    copies = (len(art) * a["copies"]) >> 10
     print(
         f"art - text: rss {a['rss'] - t['rss']} KiB, anon {a['anon'] - t['anon']} KiB, "
-        f"peak {a['hwm'] - t['hwm']} KiB; copies if every file held one: {copies} KiB"
+        f"peak {a['hwm'] - t['hwm']} KiB; {a['copies']} copies: {copies} KiB"
     )
     print(f"text - none: rss {t['rss'] - rows['none']['rss']} KiB, anon {t['anon'] - rows['none']['anon']} KiB")
     return 0

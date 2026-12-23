@@ -35,3 +35,10 @@ Cost of the pass, from what it does: it reads the whole audio of each area once,
 Do not verify in the background. The refuted count is zero on the corpus, so there is nothing to drop, and the pass would cost a full read of the image for no change in what is served. No follow-up issue is filed.
 
 Revisit if the real-disc run (second command) ever shows a refuted reading: then verify only when idle on local images, and drop the frames of the refuted range with `notify_inval_inode`.
+
+## See also
+
+- [Design](../design.md)
+- [Planned work](../planned.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
