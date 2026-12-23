@@ -148,7 +148,7 @@ jobs:
         run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", persist-credentials: false}
-      - name: Build the image, then ask the binary for its version (the steps of arm64.yml, leg image-arm64)
+      - name: Build the image, then ask the binary for its version (the build and version steps of arm64.yml, leg image-arm64; the SMB share step is not copied here)
         run: |
           set -o pipefail
           export BUILDAH_ISOLATION=chroot
@@ -163,11 +163,11 @@ jobs:
           pod build --userns=host --cap-add=all --security-opt seccomp="$ctx.seccomp.json" -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
           pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
           root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
-          trap 'rm -rf "$ctx" "$ctx.seccomp.json" "$root"' EXIT
+          # The image goes with the job's exit, red or green.
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json"; rm -rf --one-file-system "$root"; pod rm -f sacdfs-arm64-smoke-ctr >/dev/null 2>&1 || true; pod rmi -f sacdfs-arm64-smoke >/dev/null 2>&1 || true' EXIT
           pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
           pod rm sacdfs-arm64-smoke-ctr >/dev/null
           chroot "$root" /usr/local/bin/sacdfs --version
-          pod rmi sacdfs-arm64-smoke
 
   # Install, upgrade and remove the arm64 .rpm and .deb in userland containers (docs/arm64-test-plan.md). Non-blocking
   # like the other ARM legs: the verdict does not read it. Runs last on the one slot.

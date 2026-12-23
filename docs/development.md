@@ -518,7 +518,7 @@ with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, fo
 `BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line with the
 tail of its `.out` file (the last test started). `SHARD=K/N` runs in each binary only the tests at
 position K modulo N of its `--list`. Each test runs as a process of its own with
-`TEST_TIMEOUT=SECONDS` (default 2400): a test that runs longer is a FAIL line that names it, and the run
+`TEST_TIMEOUT=SECONDS` (default 2400; the memcheck gate, `.forgejo/gate/memcheck.sh`, sets 4800): a test that runs longer is a FAIL line that names it, and the run
 goes on with the next test (`readers_of_one_disc_on_several_threads` of `concurrent` needs about 25 minutes).
 A test that fails under valgrind is a FAIL too, with the end of its output, and so is a valgrind that ends
 on an error of its own: either stops before the end of the test, and the memory after that point was never
