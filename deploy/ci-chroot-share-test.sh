@@ -45,9 +45,12 @@ smb() { LC_ALL=C.UTF-8 timeout 900 smbclient //127.0.0.1/sacd -U guest% -m SMB3_
 
 echo "::group::Start the server (the image's entry point, in a chroot)"
 mkdir -p "$root/images"
+# The caller's mktemp -d makes ROOT 0700, and it is the server's /: smbd serves guests as nobody, who must get through it.
+chmod 755 "$root"
 # rbind: in a container, /dev/fuse and /dev/null can be mounts of their own on /dev.
+# setsid: a stop signal the server sends to its process group must not reach this script.
 # shellcheck disable=SC2016  # expanded by the inner shell
-unshare --mount --propagation private bash -euc '
+setsid unshare --mount --propagation private bash -euc '
     mount --bind "$2" "$1/images"
     for d in dev proc sys; do mount --rbind "/$d" "$1/$d"; done
     exec chroot "$1" env SMB=1 NFS=0 SMB_GUEST=1 /usr/local/bin/entrypoint.sh
