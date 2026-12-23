@@ -250,6 +250,27 @@ fn a_replaced_disc_is_found_by_path() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
+/// The old disc's names go with it, also for a client that asks for nothing else and when the
+/// new disc has fewer tracks: the kernel keeps a track file's name for a day.
+#[test]
+fn the_names_of_a_replaced_disc_go() {
+    skip_without_fuse!();
+    let dir = tempfile::tempdir().unwrap();
+    let lib = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(lib.join("album")).unwrap();
+    let path = lib.join("album/disc.iso");
+    std::fs::write(&path, image(OTHER_SIZE)).unwrap();
+    let m = Mount::start(&lib, None, &[]);
+    let shown = m.path().join("album/disc");
+    let (old, new) = (expected(OTHER_SIZE), expected(SAME_SIZE));
+    assert!(old.len() > new.len() && old.keys().all(|p| !new.contains_key(p)));
+    assert_eq!(scan(&shown).as_ref(), Some(&old));
+    settle_mtime();
+    rename_over(&path, &image(SAME_SIZE));
+    wait_for("the old names to go", || old.keys().all(|p| std::fs::metadata(shown.join(p)).is_err()));
+    assert_eq!(scan(&shown), Some(new));
+}
+
 /// Replaced while sacdfs is stopped, then mounted with the seek index of the disc before.
 #[test]
 fn a_disc_replaced_while_stopped_is_not_read_through_the_old_index() {
