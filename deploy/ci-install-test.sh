@@ -13,6 +13,8 @@
 #   deploy/ci-install-test.sh nas-sim       # simulated NAS layouts (github.com/aclater/nas-sim)
 #   deploy/ci-install-test.sh host-systemd  # this host, as root through sudo (systemd unit)
 #   deploy/ci-install-test.sh host-compose  # this host, as root through sudo (Compose)
+#   deploy/ci-install-test.sh userland      # the system this runs in (a userland container, as root,
+#                                           # no container runtime, no sudo; the aarch64 legs)
 #   deploy/ci-install-test.sh unsupported   # unsupported systems and --report (#382)
 #   deploy/ci-install-test.sh security      # who can change what root runs, folder names,
 #                                           # built-in checksums, upgrades from the shared folder
@@ -174,6 +176,8 @@ echo "reference: $(wc -l <"$work/ref.sha") files"
 # to WAV differently (0.9.0's dsd2pcm 0.2 changed it on purpose; #635). Its reference, next to
 # the other as ref-image.sha, is read with the release of the image's version.
 img_version=$(sed -n 's|^ *image: ghcr.io/[^/]*/sacdfs:\([0-9][^@ ]*\).*|\1|p' "$here/nas-compose.yaml")
+# The userland mode installs by the systemd-free route and has no container engine: no image reference.
+[ "$mode" != userland ] || img_version=
 # A version bump names the new image before its release is published (the release follows the
 # merge): then there is no release to take a reference from, and the step is skipped, loudly.
 refurl=https://github.com/dsd-toolbox/sacdfs/releases/download/v$img_version
@@ -283,15 +287,33 @@ case $mode in
         target sim-truenas "$sim/truenas" pointer /mnt/tank/music
         target sim-unraid "$sim/unraid" pointer /mnt/user/music
         ;;
+    userland)
+        # The system this script runs in, as root (an aarch64 userland container on the lab's board, leg
+        # installer-arm64 of .forgejo/workflows/arm64.yml): the one-liner, then the install-mode
+        # steps of ci-install-steps.sh. The folder of the images and the served files must be readable by every user.
+        sh "$here/ci-install-steps.sh" "$url" "$work/music" "$work/ref.sha" install || failed+=("$mode")
+        ;;
     host-systemd | host-compose)
         method=${mode#host-}
+        # A version bump names the new image before its release is published (the release
+        # follows the merge): the Compose route cannot pull it yet, so it is skipped, loudly.
+        if [ "$method" = compose ] && [ -n "$img_version" ]; then
+            tok=$(curl -fsSL "https://ghcr.io/token?scope=repository:dsd-toolbox/sacdfs:pull" 2>/dev/null |
+                sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+            if ! curl -fsSLI -o /dev/null -H "Authorization: Bearer $tok" \
+                -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
+                "https://ghcr.io/v2/dsd-toolbox/sacdfs/manifests/$img_version" 2>/dev/null; then
+                echo "host-compose: image $img_version not published yet, skipped"
+                exit 0
+            fi
+        fi
         # The runner's own sh (dash on Ubuntu), as root through sudo, with the real unit or
         # Docker Compose. The compose route's images line takes the folder as it is on the host.
         sudo env PATH="$PATH" sh "$here/ci-install-steps.sh" "$url" "$work/music" "$work/ref.sha" install --method "$method" ||
             failed+=("$mode")
         ;;
     *)
-        echo "usage: $0 containers|nas-sim|host-systemd|host-compose|unsupported|security" >&2
+        echo "usage: $0 containers|nas-sim|userland|host-systemd|host-compose|unsupported|security" >&2
         exit 2
         ;;
 esac

@@ -30,6 +30,14 @@ app screen, or `journalctl -u sacdfs` where sacdfs runs as a systemd unit. For m
   [TrueNAS SCALE](deployment.md#truenas-scale).
 - **`SACDFS_SOURCE /images does not exist`**: the images volume isn't mounted. Mount your
   images folder there, read-only.
+- **`SMB: neither SMB_USER nor SMB_GUEST=1 is set ...`**: SMB refuses to start open to every
+  client by default. Set `SMB_USER` and `SMB_PASSWORD` (or `SMB_PASSWORD_FILE`), or
+  `SMB_GUEST=1` for guest access on purpose, or `SMB=0` to turn SMB off
+  ([Who can reach the shares](deployment.md#who-can-reach-the-shares)).
+- **`NFS: NFS_CLIENTS is not set ...`**: NFS refuses to start open to every host by default.
+  Set `NFS_CLIENTS` to a comma-separated list of hosts or networks, or `NFS_CLIENTS=*` for
+  every host on purpose, or `NFS=0` to turn NFS off
+  ([Who can reach the shares](deployment.md#who-can-reach-the-shares)).
 - **`sacdfs did not mount within 300 s`**: sacdfs lists every image before it mounts, and a
   large library on a slow disk can take longer than the container waits. Raise
   `SACDFS_MOUNT_TIMEOUT` (seconds, 1 to 86400, default 300) and the health check's start

@@ -1,0 +1,91 @@
+# Deep deterministic test campaign (devsys #2524): long fuzzing, Miri, ASan, LSan, valgrind, cargo-deny.
+# Dispatched by the lab idle backfill (one suite per run) whenever lab runners are idle; never a merge gate.
+# A red suite opens or updates one issue "Deep campaign: <suite> red" in this repository.
+name: deep-campaign
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'fuzz | miri | asan | lsan | tsan | valgrind | deny | mutants'
+        required: true
+      seconds:
+        description: 'fuzz only: seconds per target'
+        required: false
+        default: '7200'
+jobs:
+  deep:
+    runs-on: lab-container-rust
+    container: {image: "${{ vars.CI_DSD2PCM_IMAGE || 'localhost/lab/ci-rust:2-miri' }}"}
+    timeout-minutes: 300
+    env:
+      DEEP_DIR: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore the fuzz corpus from the branch deep-corpus (kept between runs)
+        if: inputs.suite == 'fuzz'
+        env:
+          TOKEN: ${{ github.token }}
+          URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -eu
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$URL" deep-corpus 2>/dev/null || { echo "no saved corpus yet (first run)"; exit 0; }
+          d="${DEEP_DIR:-.}/fuzz/corpus"; mkdir -p "$d"
+          git archive FETCH_HEAD corpus | tar -x --strip-components=1 -C "$d"
+          echo "restored $(find "$d" -type f | wc -l) corpus files"
+      - name: Run the suite (exit 1 = findings, 2 = the suite could not run; both are red)
+        id: run
+        run: |
+          set +e
+          bash .forgejo/scripts/deep-campaign.sh "${{ inputs.suite }}" "${{ inputs.seconds }}"
+          rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+      - name: Save the minimised fuzz corpus to the branch deep-corpus
+        if: always() && inputs.suite == 'fuzz'
+        env:
+          TOKEN: ${{ github.token }}
+          URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -eu
+          d="${DEEP_DIR:-.}/fuzz/corpus"; [ -d "$d" ] || exit 0
+          size=$(du -sm "$d" | cut -f1); [ "$size" -le 300 ] || { echo "::warning::corpus is ${size} MB (> 300): not saved"; exit 0; }
+          w=$(mktemp -d); mkdir -p "$w/corpus"; cp -r "$d"/. "$w/corpus/"
+          cd "$w"; git init -q -b deep-corpus; git add -A
+          git -c user.name="deep campaign" -c user.email=pipeline@home.arpa commit -q -m "corpus after run ${{ github.run_number }}"
+          git -c http.extraHeader="Authorization: token $TOKEN" push -q -f "$URL" HEAD:refs/heads/deep-corpus && echo "saved ${size} MB corpus"
+      - name: Open or update the issue for a red suite
+        if: failure() && steps.run.outcome != 'success'
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          SUITE: ${{ inputs.suite }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, urllib.request
+          api, repo, suite = os.environ["API"], os.environ["REPO"], os.environ["SUITE"]
+          def call(method, path, body=None):
+              req = urllib.request.Request(api + path, method=method, data=json.dumps(body).encode() if body else None,
+                    headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return json.load(r)
+          try:
+              res = open(f"deep-out/{suite}.result").read().strip()
+          except OSError:
+              res = "no result line (the job failed before the suite ended)"
+          title = f"Deep campaign: {suite} red"
+          text = f"{res}\n\nRun: {os.environ['RUN_URL']} (logs and fuzz artifacts are attached to the run)."
+          found = [i for i in call("GET", f"/repos/{repo}/issues?state=open&type=issues&page=1&limit=50") if i["title"] == title]
+          if found:
+              call("POST", f"/repos/{repo}/issues/{found[0]['number']}/comments", {"body": text})
+          else:
+              call("POST", f"/repos/{repo}/issues", {"title": title, "body": text + "\n\nFiled by the deep test campaign (devsys #2524)."})
+          PY
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: deep-${{ inputs.suite }}
+          path: deep-out

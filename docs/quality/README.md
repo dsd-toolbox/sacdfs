@@ -27,7 +27,7 @@ CHANGELOG entry.
 
 ## The upsampled view
 
-The DSD128 and DSD256 files of `--upsample` are made by a separate converter, the `dsd-upsample`
+The DSD128, DSD256 and DSD512 files of `--upsample` are made by a separate converter, the `dsd-upsample`
 engine, and have a suite of their own, [suites/sacdfs-upsample.toml](../../suites/sacdfs-upsample.toml),
 with the same pinned dsd-measure. The example `dsf_upsample` runs the engine's file conversion
 with the view's options, which the test suite holds the view's files to byte for byte. dsd-measure
@@ -40,9 +40,8 @@ release and the candidate is flagged.
 
 `scripts/quality-upsample.sh PREVIOUS_TAG` builds both examples, runs the suite and prints the
 figures; it runs on a dedicated test machine, not on a small host. [0.11.0](0.11.0.md) carries
-the first figures: every release so far (0.10.0 to 0.10.4) has the same engine, dsd-upsample 0.1.0,
-so old and new are equal there. The first release whose `Cargo.lock` names another `dsd-upsample`
-version is measured with it, and its page carries the table. dsd-measure stays at 0.1.2:
+the first figures (0.10.0 to 0.10.4 all used dsd-upsample 0.1.0, so old and new were equal
+there), and [0.11.1](0.11.1.md) measures the bump to dsd-upsample 0.2.0. dsd-measure stays at 0.1.2:
 0.1.3 gives figures that differ by up to 0.17 dB (see the 0.11.0 page).
 
 ## When the converter did not change

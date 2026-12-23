@@ -495,6 +495,32 @@ const ACCESS3_EXECUTE: u32 = 0x0020;
  };
 */
 
+/// sacdfs: the ACCESS bits to grant (RFC 1813 lets a server grant a subset of those asked).
+/// The rule: never more than was asked; on a read-only file system only READ and LOOKUP;
+/// a directory is never granted EXECUTE; a regular file never LOOKUP or DELETE, and EXECUTE
+/// only if some execute bit is set in its mode; a symlink or special file only READ.
+/// When the attributes cannot be read, only the file system capability limits the reply.
+fn access_granted(asked: u32, attrs: Option<&nfs::fattr3>, read_write: bool) -> u32 {
+    let mut allowed = if read_write {
+        ACCESS3_READ | ACCESS3_LOOKUP | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_DELETE | ACCESS3_EXECUTE
+    } else {
+        ACCESS3_READ | ACCESS3_LOOKUP
+    };
+    if let Some(a) = attrs {
+        allowed &= match a.ftype {
+            nfs::ftype3::NF3DIR => {
+                ACCESS3_READ | ACCESS3_LOOKUP | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_DELETE
+            }
+            nfs::ftype3::NF3REG => {
+                let exec = if a.mode & 0o111 != 0 { ACCESS3_EXECUTE } else { 0 };
+                ACCESS3_READ | ACCESS3_MODIFY | ACCESS3_EXTEND | exec
+            }
+            _ => ACCESS3_READ,
+        };
+    }
+    asked & allowed
+}
+
 pub async fn nfsproc3_access(
     xid: u32,
     input: &mut impl Read,
@@ -521,10 +547,12 @@ pub async fn nfsproc3_access(
         Ok(v) => nfs::post_op_attr::attributes(v),
         Err(_) => nfs::post_op_attr::Void,
     };
-    // TODO better checks here
-    if !matches!(context.vfs.capabilities(), VFSCapabilities::ReadWrite) {
-        access &= ACCESS3_READ | ACCESS3_LOOKUP;
-    }
+    let attrs = match &obj_attr {
+        nfs::post_op_attr::attributes(a) => Some(a),
+        nfs::post_op_attr::Void => None,
+    };
+    let read_write = matches!(context.vfs.capabilities(), VFSCapabilities::ReadWrite);
+    access = access_granted(access, attrs, read_write);
     debug!(" {:?} ---> {:?}", xid, access);
     make_success_reply(xid).serialize(output)?;
     nfs::nfsstat3::NFS3_OK.serialize(output)?;
@@ -822,66 +850,14 @@ pub async fn nfsproc3_readdirplus(
     debug!(" -- Dir attr {:?}", dir_attr);
     debug!(" -- Dir version {:?}", dirversion);
     let has_version = args.cookieverf != nfs::cookieverf3::default();
-    // initial call should hve empty cookie verf
-    // subsequent calls should have cvf_version as defined above
-    // which is based off the mtime.
-    //
-    // TODO: This is *far* too aggressive. and unnecessary.
-    // The client should maintain this correctly typically.
-    //
-    // The way cookieverf is handled is quite interesting...
-    //
-    // There are 2 notes in the RFC of interest:
-    // 1. If the
-    // server detects that the cookie is no longer valid, the
-    // server will reject the READDIR request with the status,
-    // NFS3ERR_BAD_COOKIE. The client should be careful to
-    // avoid holding directory entry cookies across operations
-    // that modify the directory contents, such as REMOVE and
-    // CREATE.
-    //
-    // 2. One implementation of the cookie-verifier mechanism might
-    //  be for the server to use the modification time of the
-    //  directory. This might be overly restrictive, however. A
-    //  better approach would be to record the time of the last
-    //  directory modification that changed the directory
-    //  organization in a way that would make it impossible to
-    //  reliably interpret a cookie. Servers in which directory
-    //  cookies are always valid are free to use zero as the
-    //  verifier always.
-    //
-    //  Basically, as long as the cookie is "kinda" intepretable,
-    //  we should keep accepting it.
-    //  On testing, the Mac NFS client pretty much expects that
-    //  especially on highly concurrent modifications to the directory.
-    //
-    //  1. If part way through a directory enumeration we fail with BAD_COOKIE
-    //  if the directory contents change, the client listing may fail resulting
-    //  in a "no such file or directory" error.
-    //  2. if we cache readdir results. i.e. we think of a readdir as two parts a. enumerating everything first b. the
-    //     cookie is then used to paginate the enumeration we can run into file time synchronization issues. i.e. while
-    //     one listing occurs and another file is touched, the listing may report an outdated file status.
-    //
-    //     This cache also appears to have to be *quite* long lasting
-    //     as the client may hold on to a directory enumerator
-    //     with unbounded time.
-    //
-    //  Basically, if we think about how linux directory listing works
-    //  is that you just get an enumerator. There is no mechanic available for
-    //  "restarting" a pagination and this enumerator is assumed to be valid
-    //  even across directory modifications and should reflect changes
-    //  immediately.
-    //
-    //  The best solution is simply to really completely avoid sending
-    //  BAD_COOKIE all together and to ignore the cookie mechanism.
-    //
-    /*if args.cookieverf != nfs::cookieverf3::default() && args.cookieverf != dirversion {
-        info!(" -- Dir version mismatch. Received {:?}", args.cookieverf);
-        make_success_reply(xid).serialize(output)?;
-        nfs::nfsstat3::NFS3ERR_BAD_COOKIE.serialize(output)?;
-        dir_attr.serialize(output)?;
-        return Ok(());
-    }*/
+    // sacdfs: the verifier is sent (the directory's mtime) but never checked. RFC 1813 3.3.16
+    // lets a server answer NFS3ERR_BAD_COOKIE when a cookie can no longer be read, and says
+    // that a verifier built on the mtime "might be overly restrictive"; one that always
+    // matches is allowed. Linux and Mac clients keep an enumerator across changes to the
+    // directory and a BAD_COOKIE in the middle of a listing fails it. A cookie here is a file
+    // id and the listing resumes after that entry, so a changed directory is refused exactly
+    // when the entry the cookie names is gone (NFS3ERR_BAD_COOKIE from the file system),
+    // which is when the cookie cannot be read. Pinned by `a_stale_verifier_is_not_refused` below.
     // subtract off the final entryplus* field (which must be false) and the eof
     // sacdfs: no underflow, and no reply larger than LIST_BYTES whatever the client asks.
     let max_bytes_allowed = (args.maxcount.min(LIST_BYTES) as usize).saturating_sub(128);
@@ -2071,4 +2047,190 @@ pub async fn nfsproc3_readlink(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::nfs::proto::context::RPCContext;
+    use crate::nfs::proto::transaction_tracker::TransactionTracker;
+    use crate::nfs::proto::vfs::NFSFileSystem;
+
+    /// A context over a source folder with the folders `a`..`e` in it (a folder with no SACD
+    /// image in it is hidden, so each holds the signature of a master TOC and nothing more).
+    fn context(dir: &std::path::Path) -> RPCContext {
+        use crate::nfs::{Callers, NfsFront, handle};
+        use crate::tree::{Output, SourceDir, Tree};
+        let format = scarletbook::SectorFormat::DETECTION_ORDER[0];
+        let at = u64::from(scarletbook::MASTER_TOC_LSN) * format.stored_size() + format.data_offset();
+        let mut image = vec![0u8; usize::try_from(at).unwrap() + 8];
+        image[usize::try_from(at).unwrap()..].copy_from_slice(b"SACDMTOC");
+        for n in ["a", "b", "c", "d", "e"] {
+            std::fs::create_dir(dir.join(n)).unwrap();
+            std::fs::write(dir.join(n).join("x.iso"), &image).unwrap();
+        }
+        let src = dir.canonicalize().unwrap();
+        let tree = Arc::new(Tree::with_options(
+            SourceDir::scan(&src).unwrap(),
+            crate::disc::Tuning::default(),
+            Output::default(),
+        ));
+        let engine = Arc::new(crate::engine::Engine::new(1, 1 << 20).unwrap());
+        let volume = Arc::new(crate::vfs::Volume::new(tree, engine, 1, 1000, 1000).unwrap());
+        let front = NfsFront::new(volume, handle::volume_id(&src), Callers::User(1000));
+        RPCContext {
+            local_port: 0,
+            client_addr: "127.0.0.1:1".to_string(),
+            auth: super::super::rpc::auth_unix::default(),
+            vfs: Arc::new(front),
+            mount_signal: None,
+            export_name: Arc::from("/".to_string()),
+            transaction_tracker: Arc::new(TransactionTracker::new(Duration::from_secs(60))),
+        }
+    }
+
+    /// What a READDIR reply holds: its status, verifier, the (file id, cookie) of its entries and eof.
+    struct Page {
+        status: u32,
+        verf: [u8; 8],
+        entries: Vec<(u64, u64)>,
+        eof: bool,
+    }
+
+    async fn readdir(context: &RPCContext, cookie: u64, verf: [u8; 8], dircount: u32) -> Page {
+        let root = context.vfs.id_to_fh(context.vfs.root_dir()).await;
+        let mut call = Vec::new();
+        READDIR3args { dir: root, cookie, cookieverf: verf, dircount }.serialize(&mut call).unwrap();
+        let mut reply = Vec::new();
+        nfsproc3_readdir(1, &mut call.as_slice(), &mut reply, context).await.unwrap();
+        // xid, REPLY, ACCEPTED, verifier (flavor, length), SUCCESS, then the status.
+        let word = |at: usize| u32::from_be_bytes(reply[at..at + 4].try_into().unwrap());
+        let long = |at: usize| u64::from_be_bytes(reply[at..at + 8].try_into().unwrap());
+        let status = word(24);
+        let mut page = Page { status, verf: [0; 8], entries: Vec::new(), eof: false };
+        if status != 0 {
+            return page;
+        }
+        // post_op_attr: a flag, then 84 bytes of attributes.
+        let mut at = 28;
+        if word(at) == 1 {
+            at += 4 + 84;
+        } else {
+            at += 4;
+        }
+        page.verf = reply[at..at + 8].try_into().unwrap();
+        at += 8;
+        while word(at) == 1 {
+            let id = long(at + 4);
+            let len = word(at + 12) as usize;
+            at += 16 + len.div_ceil(4) * 4;
+            page.entries.push((id, long(at)));
+            at += 8;
+        }
+        page.eof = word(at + 4) == 1;
+        page
+    }
+
+    /// What the server answers today (#793): a verifier that is stale, forged or from before
+    /// the directory changed does not stop a listing; a cookie whose entry is gone does.
+    #[tokio::test]
+    async fn a_stale_verifier_is_not_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = context(dir.path());
+        // Two pages: grow dircount until the first page holds some of the entries but not all
+        // (the reply keeps 128 bytes back; the header and entry sizes are not pinned here).
+        let mut first = readdir(&context, 0, [0; 8], 128).await;
+        for dircount in (160..4096).step_by(8) {
+            first = readdir(&context, 0, [0; 8], dircount).await;
+            if !first.entries.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(first.status, 0);
+        assert!(
+            !first.eof && !first.entries.is_empty(),
+            "{} entries, eof {}",
+            first.entries.len(),
+            first.eof
+        );
+        let last = first.entries.last().unwrap().1;
+        let rest = readdir(&context, last, first.verf, 4096).await;
+        assert_eq!(rest.status, 0);
+        assert!(rest.eof);
+        assert_eq!(first.entries.len() + rest.entries.len(), 5, "every entry once");
+        // The directory changed between the pages: the verifier of the first page is not the
+        // one now, and the listing goes on all the same.
+        for stale in [[0xff; 8], [0, 0, 0, 1, 0, 0, 0, 2]] {
+            let again = readdir(&context, last, stale, 4096).await;
+            assert_eq!(again.status, 0, "a stale verifier {stale:?}");
+            assert_eq!(again.entries, rest.entries);
+        }
+        // An entry that is gone leaves its cookie unreadable: NFS3ERR_BAD_COOKIE (10003).
+        let gone = readdir(&context, 0x7fff_ffff, first.verf, 4096).await;
+        assert_eq!(gone.status, 10003);
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+
+    const ALL: u32 = 0x3f;
+
+    fn attr(ftype: nfs::ftype3, mode: u32) -> nfs::fattr3 {
+        nfs::fattr3 { ftype, mode, ..Default::default() }
+    }
+
+    #[test]
+    fn file_read_write() {
+        let a = attr(nfs::ftype3::NF3REG, 0o755);
+        assert_eq!(
+            access_granted(ALL, Some(&a), true),
+            ACCESS3_READ | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_EXECUTE
+        );
+        let a = attr(nfs::ftype3::NF3REG, 0o644);
+        assert_eq!(access_granted(ALL, Some(&a), true), ACCESS3_READ | ACCESS3_MODIFY | ACCESS3_EXTEND);
+    }
+
+    #[test]
+    fn file_read_only() {
+        let a = attr(nfs::ftype3::NF3REG, 0o755);
+        assert_eq!(access_granted(ALL, Some(&a), false), ACCESS3_READ);
+    }
+
+    #[test]
+    fn directory() {
+        let a = attr(nfs::ftype3::NF3DIR, 0o755);
+        assert_eq!(
+            access_granted(ALL, Some(&a), true),
+            ACCESS3_READ | ACCESS3_LOOKUP | ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_DELETE
+        );
+        assert_eq!(access_granted(ALL, Some(&a), false), ACCESS3_READ | ACCESS3_LOOKUP);
+    }
+
+    #[test]
+    fn symlink() {
+        let a = attr(nfs::ftype3::NF3LNK, 0o777);
+        assert_eq!(access_granted(ALL, Some(&a), true), ACCESS3_READ);
+        assert_eq!(access_granted(ALL, Some(&a), false), ACCESS3_READ);
+    }
+
+    #[test]
+    fn never_more_than_asked() {
+        let a = attr(nfs::ftype3::NF3DIR, 0o755);
+        assert_eq!(access_granted(ACCESS3_LOOKUP, Some(&a), true), ACCESS3_LOOKUP);
+        assert_eq!(access_granted(ACCESS3_EXECUTE, Some(&a), true), 0);
+        assert_eq!(access_granted(0, Some(&a), true), 0);
+    }
+
+    #[test]
+    fn no_attributes_uses_capability_only() {
+        assert_eq!(access_granted(ALL, None, true), ALL);
+        assert_eq!(access_granted(ALL, None, false), ACCESS3_READ | ACCESS3_LOOKUP);
+    }
 }

@@ -102,22 +102,22 @@ if on "${SMB:-1}"; then
     done <<<"$extra"
     unset extra first line
 fi
-# Who may reach the shares (F2). Today an unset SMB_USER means guest access and an unset
-# NFS_CLIENTS means every host; both stay the default in this version and the entry point says
-# so at every start, on the first run only. SMB_GUEST=1 (guest access on purpose) and an
-# NFS_CLIENTS list say it is meant: neither warns. A later version will not start SMB with
-# neither, and not NFS without NFS_CLIENTS (docs/deployment.md, "Who can reach the shares").
+# Who may reach the shares (F2). SMB does not start with neither SMB_USER nor SMB_GUEST=1,
+# and NFS does not start without NFS_CLIENTS: the entry point exits with a message that names
+# the setting to add. SMB_GUEST=1 (guest access on purpose) and NFS_CLIENTS=* (every host on
+# purpose) stay as explicit choices; a * or a 0.0.0.0/0 in the list still warns, on the first
+# run only (docs/deployment.md, "Who can reach the shares").
 warn_exposure() {
     if on "${SMB:-1}"; then
         if [ -n "${SMB_USER:-}" ]; then
             ! on "${SMB_GUEST:-0}" || warn_setting "SMB_GUEST=1 is ignored because SMB_USER is set: the share needs that user's password"
         elif ! on "${SMB_GUEST:-0}"; then
-            warn_setting "SMB: neither SMB_USER nor SMB_GUEST=1 is set, so the share '$SHARE' is open to every client that can reach port 445 (guest access). Set SMB_USER and SMB_PASSWORD (or SMB_PASSWORD_FILE) to require a login, or SMB_GUEST=1 to keep guest access on purpose and silence this; a later version will not start SMB with neither"
+            die "SMB: neither SMB_USER nor SMB_GUEST=1 is set, so the share '$SHARE' would be open to every client that can reach port 445 (guest access). Set SMB_USER and SMB_PASSWORD (or SMB_PASSWORD_FILE) to require a login, or SMB_GUEST=1 for guest access on purpose, or SMB=0 to run without SMB"
         fi
     fi
     if on "${NFS:-1}"; then
         if [ -z "${NFS_CLIENTS:-}" ]; then
-            warn_setting "NFS: NFS_CLIENTS is not set, so every host that can reach port 2049 may mount the export. Set NFS_CLIENTS to a list of hosts or networks (a.b.c.d/n); a later version will not start NFS without it"
+            die "NFS: NFS_CLIENTS is not set, so every host that can reach port 2049 would be able to mount the export. Set NFS_CLIENTS to a list of hosts or networks (a.b.c.d/n), or NFS_CLIENTS=* for every host on purpose, or NFS=0 to run without NFS"
         elif [[ $NFS_CLIENTS == *'*'* ]]; then
             warn_setting "NFS: NFS_CLIENTS contains *, so every host that can reach port 2049 may mount the export. List the hosts or networks (a.b.c.d/n) that need it instead"
         elif [[ ,$NFS_CLIENTS, == *,0.0.0.0/0,* || ,$NFS_CLIENTS, == *,::/0,* ]]; then

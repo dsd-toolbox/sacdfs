@@ -1,19 +1,20 @@
 # ClusterFuzzLite over the existing cargo-fuzz targets (.clusterfuzzlite/).
-# Runs a short batch on push to main and a longer nightly batch. Uses mode: batch
-# on both because code-change mode expects a pull-request diff against a base ref.
+# Nightly and by hand. Not on a push of main, and not on a release tag (docs/ci.md, GitHub budget).
+# mode: batch, because code-change mode expects a pull-request diff against a base ref.
 # The corpus is kept in the GitHub Actions cache across runs.
 name: clusterfuzzlite
 
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: "43 3 * * *"  # nightly batch
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.run_id }}
-  cancel-in-progress: false
+  # One group per workflow and ref; only a pull request run is cancelled by a newer push (the fast-lane check requires this form).
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -50,7 +51,7 @@ jobs:
           language: rust
           sanitizer: address
           mode: batch
-          fuzz-seconds: ${{ github.event_name == 'push' && 300 || 1200 }}
+          fuzz-seconds: 1200
           output-sarif: true
           github-token: ${{ github.token }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

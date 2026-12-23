@@ -90,12 +90,16 @@ pub(crate) fn generate_man_pages(dir: Option<std::ffi::OsString>) -> ExitCode {
 }
 
 /// The command line, for the test that keeps the `-o` option lists in step with it.
-#[cfg(any(test, feature = "man"))]
 pub(crate) fn command() -> clap::Command {
     <Args as clap::CommandFactory>::command()
 }
 
 pub fn main() -> ExitCode {
+    // `sacdfs --help-json` (#808): the options as JSON for front ends; nothing is mounted.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--help-json") {
+        print!("{}", sacdfs::help_json::render(&command()));
+        return ExitCode::SUCCESS;
+    }
     // `-o` options, as `mount -t fuse.sacdfs` and fstab pass them (#60).
     let argv = match mount_opts::expand(std::env::args_os().collect()) {
         Ok(v) => v,
@@ -1197,6 +1201,28 @@ fn redirect_stdio(keep_stderr: bool) {
 mod tests {
     use super::*;
 
+    /// Every option `--help` prints is in `--help-json`, with its text.
+    #[test]
+    fn help_json_covers_help() {
+        let doc = sacdfs::help_json::document(&command());
+        let opts = doc["options"].as_array().unwrap();
+        let mut cmd = command();
+        cmd.build();
+        let help = cmd.render_long_help().to_string();
+        for a in cmd.get_arguments().filter(|a| !a.is_hide_set() && a.get_long().is_some()) {
+            let long = a.get_long().unwrap();
+            if long == "help" || long == "version" {
+                continue;
+            }
+            assert!(help.contains(&format!("--{long}")), "--help lacks --{long}");
+            let o = opts.iter().find(|o| o["long"] == long);
+            assert!(o.is_some(), "--{long} not in JSON");
+            let o = o.unwrap();
+            assert!(!o["description"].is_null(), "--{long} has no description");
+        }
+        assert_eq!(doc["schema"], 1);
+    }
+
     const USER: &str = "123 45 0:61 / /home/user/mnt\\040x rw,nosuid,nodev,relatime shared:1 - fuse.sacdfs \
                         sacdfs ro,user_id=1000,group_id=1000,max_read=1048576";
     const ROOT: &str = "123 45 0:62 / /mnt rw,nosuid,nodev,noexec - fuse sacdfs ro,user_id=0,group_id=0";
@@ -1304,7 +1330,8 @@ mod tests {
         std::fs::write(mnt.join("real.iso"), &sacd).unwrap();
         std::fs::write(src.join("ok.iso"), &sacd).unwrap();
         std::os::unix::fs::symlink(mnt.join("real.iso"), src.join("A/link.iso")).unwrap();
-        let mut root = SourceDir::scan_with(&src, &Default::default(), Some(&mnt)).unwrap();
+        let mut root = SourceDir::scan_with(&src, &Default::default(), None).unwrap();
+        // (A scan told of the mount point drops the link itself; this one is not told.)
         assert_eq!(root.image_count(), 2);
         // The lexical check cannot see it ...
         assert!(refuse_images_under_mountpoint(&root, &mnt).is_ok());

@@ -12,7 +12,7 @@
 # What each guide checked, and where, is in docs/install/. Every setting: docs/deployment.md.
 services:
   sacdfs:
-    image: ghcr.io/dsd-toolbox/sacdfs:0.11.1@sha256:766f438d6738c4d7753db22e87b0fe05a266bded4b06827928027b15ce6730eb
+    image: ghcr.io/dsd-toolbox/sacdfs:0.11.2
     container_name: sacdfs
     # hostname: sacdfs   # keeps the SMB server identity across a recreate (docs/deployment.md#smb-and-restarts)
     restart: unless-stopped
@@ -60,10 +60,12 @@ services:
       SACDFS_FORMATS: dsf,wav
       # "1": one folder per disc instead of per area (see docs/deployment.md).
       SACDFS_FLATTEN: "0"
-      # Without these two lines the shares are open to the whole network (guest, read-only).
+      # SMB does not start without SMB_USER (and a password) or SMB_GUEST, and NFS not without
+      # NFS_CLIENTS: uncomment and change these before the first start.
       # SMB_USER: music
       # SMB_PASSWORD: change-me
-      # NFS_CLIENTS: 192.168.1.0/24   # who may mount over NFS: default: everyone
+      # SMB_GUEST: "1"                # instead of SMB_USER: guest access on purpose
+      # NFS_CLIENTS: YOUR-NETWORK/24   # who may mount over NFS; "*" for every host on purpose
     # The health check, in the file because Podman's OCI image format cannot carry one. The
     # long start period lets a large library on a slow disk finish mounting.
     healthcheck:

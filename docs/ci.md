@@ -2,48 +2,99 @@
 
 # Continuous integration layout
 
-sacdfs splits CI into two tiers so pull requests stay fast while full verification runs on
-public `main` and nightly schedules:
+sacdfs splits CI into two tiers so pull requests stay fast. A push of public `main` runs
+only the short checks; the slow checks run on a nightly or weekly schedule:
 
 1. **Pre-merge checks** run on every pull request push and aim to finish within 10 minutes.
    They gate merges with required status checks. Unreviewed pull-request code is never pushed
    to GitHub.
-2. **Post-merge and nightly checks** run on GitHub Actions after commits land on `main`
-   (and on scheduled runs). Their results gate release tags.
+2. **Post-merge checks** on GitHub Actions are split again, by cost. A push of `main` runs
+   only the short checks in [GitHub budget](#github-budget). The slow ones run nightly or
+   weekly, and by hand. A release tag starts the release workflow, not that slow set.
+
+## GitHub budget
+
+The organisation's GitHub-hosted runners are one pool (about 20 jobs at once, 5 of them
+macOS). Public `main` moves often. A push of `main` used to start the full set of workflows,
+and that set filled the pool.
+
+A push of `main` now starts only short checks:
+
+- `ci` (Linux: lint, tests, i686, readme options, private names)
+- `cargo-deny`
+- `docs-check`
+- `zizmor`, when workflow files change
+- `msrv` job `msrv (1.85)` only
+
+These do not run on a push of `main`. They run on a pull request where they already did,
+and on a nightly or weekly schedule, and by hand:
+
+- macOS and Windows: `core-portable`, `sacdfs-nfs`, `windows`, `windows-installer`, `installer`
+- `arm` (native arm64 FUSE tests)
+- `coverage`, `codeql`, `scorecard`
+- `fuzz`, `nfs`, `container`, `benchmark`, `stall-gate`
+- `miri` (six shards), `sanitizers`, `clusterfuzzlite`
+- the twelve-job `features` matrix in `msrv.yml`
+
+`codeql`, `scorecard` and `fuzz` stay weekly. The others that had no schedule run nightly.
+`leaks` stays weekly: memcheck is allowed three hours, so it is not a check for every commit
+on `main`. `docs` (shared docs lint, facts and command runs) is not started by a push of
+`main`; `docs-check` is. `dependency-review` stays on pull requests only.
+
+A workflow that runs on a push of `main` uses one concurrency group, the workflow name and
+the ref, and cancels the older run. Only the newest commit on `main` keeps its run. A
+schedule or a hand run adds the run id to its group, so a push of `main` does not cancel it.
+A pull request cancels only its own older run.
+
+A release tag starts `release.yml` and nothing else from the slow set. Those jobs would take
+the same runners the release needs, and they do not decide whether the release publishes.
+`release.yml` is never cancelled. A cancelled check is not a success, so cancellation is
+only for an older push of `main`: the commit that is current is the one whose checks are
+still running. A release waits until that commit's checks have finished and are green.
+
+These names are required on a pull request, so their workflows keep a `pull_request`
+trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency review`,
+`analyze (rust)`, `analyze (actions)`, `coverage`, `container (SMB, NFS, x86_64)`,
+`nfs export`, `no private names`, `docs links (offline)`, `docs version drift`.
 
 ## Which check runs where
 
 | Check | Tier | Trigger | Why it runs there |
 |---|---|---|---|
-| `fmt + clippy` (required) | Pre-merge | PR (code), `main` | Fast feedback via `make check`, ShellCheck, ruff, systemd verify, clippy, and rustdoc. Skipped on docs-only PRs. |
-| `tests` with FUSE (required) | Pre-merge | PR (code), `main` | Linux FUSE mount tests need `/dev/fuse` and `fusermount3`; pre-merge is the authoritative FUSE gate. Skipped on docs-only PRs. |
-| `cargo-deny` (required) | Pre-merge | PR, `main` | Fast offline checks for licenses, bans, and sources on the core and fuzz lock files. |
-| `readme options and man pages` | Pre-merge | PR, `main` | Keeps `docs/options.md`, `man/`, equal copies, hash lists, and container hardening in sync. |
-| `docs` | Pre-merge | PR, `main` | Fast offline link, version-drift, release-page, and APT-key checks. |
+| `fmt + clippy` (required) | Pre-merge | PR (code); `main` runs on GitHub, except job `clippy (mock-endpoints)` on the lab | Fast feedback via `make check`, ShellCheck, ruff, systemd verify, clippy, and rustdoc. Skipped on docs-only PRs. |
+| `tests` with FUSE (required) | Pre-merge | PR (code), `main` (a lab job on a push of `main`: the nfs-feature run and the pipeline self-tests; GitHub runs a FUSE `tests` too) | Linux FUSE mount tests need `/dev/fuse` and `fusermount3`; pre-merge is the authoritative FUSE gate. Skipped on docs-only PRs. |
+| `cargo-deny` (required) | Pre-merge | PR; `main` runs on GitHub | Fast offline checks for licenses, bans, and sources on the core and fuzz lock files. |
+| `readme options and man pages` | Pre-merge | PR; `main` runs on GitHub | Keeps `docs/options.md`, `man/`, equal copies, hash lists, and container hardening in sync. |
+| `docs` | Pre-merge | PR; `main` runs on GitHub, except job `docs (apt key)` on the lab | Fast offline link, version-drift, release-page, and APT-key checks. |
 | `no private names` | Pre-merge | PR, `main` | Scans commit identities and tracked files before merge. |
 | `miri (short, engine)` | Pre-merge (non-required) | PR (Rust/Miri paths) | Short smoke check on `engine::` (hand-written `unsafe` slab pool). Time-boxed to 15 min. |
 | `fuzz (short, headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |
-| `miri` (6 shards) | GitHub Actions (`miri.yml`) | `main`, nightly | Full library unit test suite under Miri (`scripts/miri.sh --shard K/6`, round-robin). Too slow for PRs; 6 shards keep each job around 10–15 min. |
-| `sanitizers` (5 shards) | GitHub Actions (`sanitizers.yml`) | `main`, nightly | ASan+LSan (`lib`, `integration 1/2`, `integration 2/2`) and TSan (`lib`, `integration`) across unit tests and non-FUSE integration tests. |
-| `msrv` and `features` matrix | GitHub Actions (`msrv.yml`) | PR, `main`, nightly | MSRV 1.85.0 checks and full feature matrix (`no-default`, default, `nfs`, `man`, `nfs+man`, `nfs+mock-endpoints`) across MSRV and stable. |
-| `windows` (`windows.yml`) | GitHub Actions | PR, `main`, nightly | Native Windows WinFsp build, clippy, tests, corpus mount, and `winfsp/` cargo-deny. |
-| `sacdfs-nfs` (`sacdfs-nfs.yml`) | GitHub Actions | PR, `main`, nightly | Linux kernel NFS comparison and native macOS (Apple Silicon and Intel) tests and mounts. |
-| `core-portable` (`core-portable.yml`) | GitHub Actions | PR, `main`, nightly | Core non-FUSE tests on Windows and macOS runners. |
-| `ci` (`test-arm64`, `test-i686`, `lint`, `readme-options`) | GitHub Actions | PR, `main` | Portable Linux checks plus native ARM64 (`ubuntu-24.04-arm`) and 32-bit i686 coverage. See note below on FUSE. |
-| `clusterfuzzlite` | GitHub Actions (`clusterfuzzlite.yml`) | `main`, nightly | ClusterFuzzLite over all 16 fuzz targets in `batch` mode (300 s on `main`, 1200 s nightly) with cached corpus and SARIF upload. |
-| `fuzz` (`fuzz.yml`) | GitHub Actions | PR (paths), `main`, weekly | `cargo-fuzz` on x86-64 and i686 (without ASan) with weekly 20 min runs and corpus cache. |
-| `coverage` (`coverage.yml`) | GitHub Actions | PR, `main` | Full test suite under `cargo-llvm-cov` with Codecov OIDC upload. |
-| `nfs` (`nfs.yml`) | GitHub Actions | PR, `main`, nightly | Root `open_by_handle_at` file-handle tests (x86-64 and ARM64) and loopback kernel NFS export. |
+| `miri` (6 shards) | GitHub Actions (`miri.yml`) | nightly, hand | Full library unit test suite under Miri (`scripts/miri.sh --shard K/6`, round-robin). Too slow for a push of `main`; 6 shards keep each job around 10–15 min. |
+| `sanitizers` (5 shards) | GitHub Actions (`sanitizers.yml`) | nightly, hand | ASan+LSan (`lib`, `integration 1/2`, `integration 2/2`) and TSan (`lib`, `integration`) across unit tests and non-FUSE integration tests. |
+| `msrv (1.85)` | GitHub Actions (`msrv.yml`) | PR, `main`, nightly | `cargo check` on Rust 1.85. Stays on a push of `main`: it is short, and the name is a required check. |
+| `features` matrix | GitHub Actions (`msrv.yml`) | PR, nightly, hand | Twelve `cargo check` jobs (`no-default`, default, `nfs`, `man`, `nfs+man`, `nfs+mock-endpoints`) on 1.85.0 and 1.99.1. Skipped on a push of `main`. |
+| `windows` (`windows.yml`) | GitHub Actions | PR (paths), nightly, hand | Native Windows WinFsp build, clippy, tests, corpus mount, and `winfsp/` cargo-deny. |
+| `sacdfs-nfs` (`sacdfs-nfs.yml`) | GitHub Actions | PR (paths), nightly, hand | Linux kernel NFS comparison and native macOS (Apple Silicon and Intel) tests and mounts. |
+| `core-portable` (`core-portable.yml`) | GitHub Actions | PR (paths), nightly, hand | Core non-FUSE tests on Windows and macOS runners. |
+| `arm` (`tests (arm64)`) | GitHub Actions (`arm.yml`) | PR, nightly, hand | Native arm64 FUSE tests. Not on a push of `main`. |
+| `ci` (`test`, `test-i686`, `lint`, `readme-options`) | GitHub Actions | PR, `main` | Linux checks, including 32-bit i686. See the note below on FUSE. |
+| `clusterfuzzlite` | GitHub Actions (`clusterfuzzlite.yml`) | nightly, hand | ClusterFuzzLite over the fuzz targets in `batch` mode (1200 s) with a cached corpus and SARIF upload. |
+| `fuzz` (`fuzz.yml`) | GitHub Actions | PR (paths), weekly, hand | `cargo-fuzz` on x86-64 and i686 (without ASan) with weekly 20 min runs and corpus cache. |
+| `coverage` (`coverage.yml`) | GitHub Actions | PR, nightly, hand | Full test suite under `cargo-llvm-cov` with Codecov OIDC upload. |
+| `nfs` (`nfs.yml`) | GitHub Actions | PR, nightly, hand | Root `open_by_handle_at` file-handle tests (x86-64 and ARM64) and loopback kernel NFS export. |
 | `deny` (`deny.yml`) | GitHub Actions | PR, `main`, weekly | Dependency licenses, bans, sources, and fresh advisory checks. |
-| `codeql`, `scorecard`, `zizmor`, `dependency-review` | GitHub Actions | PR / `main` / weekly | Security scanning for Rust, workflows, and dependencies. |
-| `docs`, `docs-check` | GitHub Actions | PR, `main`, weekly | Shared documentation lint, link checks, command execution, and drift checks. |
+| `codeql` | GitHub Actions | PR, weekly, hand | Security queries for Rust and for the workflows. Not on a push of `main`. |
+| `scorecard` | GitHub Actions | weekly, hand | Supply-chain score. Not on a push of `main`. |
+| `zizmor` | GitHub Actions | PR, `main` (workflow paths) | Workflow security lint. Stays on a push of `main` when workflow files change. |
+| `dependency-review` | GitHub Actions | PR only | Does nothing on a push. |
+| `docs-check` | GitHub Actions | PR, `main`, weekly | Offline links, version drift and release pages. Stays on a push of `main`. |
+| `docs` | GitHub Actions | PR, weekly, hand | Shared docs lint, facts and command runs. Not on a push of `main`. |
 | `leaks` (`memcheck`, `soak`) | GitHub Actions | Weekly, manual | Long valgrind memcheck and 20 min corpus soak. |
 | Release-candidate gate, perf timing, real discs | Pre-merge environment | Candidate tags, manual | Hardware-specific, FUSE-intensive, or long-running release checks stay in the release gate. |
 
 > **Note on FUSE tests on GitHub:** Pre-merge CI is the authoritative gate for Linux FUSE
-> tests. Existing GitHub `ci.yml` jobs (`test`, `test-arm64`, `test-i686`) still run FUSE
-> tests post-merge because they also provide the only automated ARM64 and 32-bit i686 FUSE
-> regression coverage on every push to `main`.
+> tests. GitHub `ci.yml` still runs `test` and `test-i686` on a push of `main`. The arm64
+> FUSE tests (`arm.yml`) run on a pull request, nightly and by hand, not on every push of `main`.
 
 ## Shared scripts
 
@@ -63,14 +114,18 @@ directories. Shared scripts that both tiers need live in `scripts/`:
 
 ## Concurrency and path filters
 
-- Pre-merge `ci.yml` uses `cancel-in-progress: true` for pull requests only; pushes to `main`
-  finish.
+- A push of `main` cancels the older run of that same workflow. The group is the workflow name
+  and the ref. See [GitHub budget](#github-budget).
+- A pull request cancels only its own older run.
+- A schedule or a hand run has its own group (the run id is part of it) and is not cancelled
+  by a push of `main`.
+- `release.yml` is never cancelled.
 - Docs-only pull requests (files strictly under `docs/`, excluding `docs/quality/` and
   `docs/options.md`) skip `lint`, `tests`, `miri-short`, and `fuzz-short`.
 - `miri-short` and `fuzz-short` run only on pull requests that touch `src/`, `Cargo.toml`,
   `Cargo.lock`, `fuzz/`, or the Miri helper scripts.
-- New post-merge GitHub workflows (`miri.yml`, `sanitizers.yml`, `clusterfuzzlite.yml`) run on
-  `push` to `main`, `schedule`, and `workflow_dispatch` with no `pull_request` trigger.
+- `miri.yml`, `sanitizers.yml` and `clusterfuzzlite.yml` have no `pull_request` trigger.
+  They run nightly and by hand.
 
 ## Security rules for GitHub Actions workflows
 
@@ -106,8 +161,8 @@ Measured across the last 50 pre-merge workflow runs:
   integration): ~10–25 min wall time per shard.
 - `msrv.yml` (MSRV check plus 12-cell feature matrix across 1.85.0 and 1.99.1): ~5–15 min
   wall time per job.
-- `clusterfuzzlite.yml`: ~10–15 min on `push` to `main` (300 s batch + build) and ~25–30 min
-  nightly (1200 s batch + build).
+- `clusterfuzzlite.yml`: ~25–30 min nightly (1200 s batch + build). It does not run on a
+  push of `main`.
 
 ## Rule for adding new CI jobs
 
@@ -115,8 +170,10 @@ Measured across the last 50 pre-merge workflow runs:
    `/dev/fuse` or lab-only hardware, or completes reliably in under 10 minutes (or as a
    strictly time-boxed, path-filtered, non-required smoke check).
 2. Put everything else—cross-platform runners, sharded Miri, sanitizers, feature matrices,
-   long fuzzing batches, weekly advisories, and coverage—in **GitHub Actions** on `main` and
-   scheduled runs.
+   long fuzzing batches, weekly advisories, and coverage—on a schedule or a hand run, not on
+   a push of `main`. A push of `main` keeps only the short checks in
+   [GitHub budget](#github-budget). Do not add those slow jobs to a release tag: the release
+   workflow is already using the runners, and those jobs do not decide whether it publishes.
 3. Put any script shared between the two tiers in `scripts/` (never in a private CI
    directory).
 4. Pin actions by full SHA, keep `permissions: contents: read` unless a specific step requires

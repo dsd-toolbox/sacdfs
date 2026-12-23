@@ -633,7 +633,7 @@ index, built or loaded, and the default mount uses one. A per-read log with the 
 of a track at the seek checkpoint before it (67,584 bytes earlier on the multichannel disc, where
 0.6.2 begins at the track's start), and its last read of a file is about 10 KB shorter. The files
 read are identical byte for byte. Tracked in
-[scarletbook-rs#431](https://github.com/aclater/scarletbook-rs/issues/431).
+[scarletbook-rs#431](https://github.com/dsd-toolbox/scarletbook-rs/issues/431).
 
 ### By scarletbook release (1.0.1)
 

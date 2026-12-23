@@ -1,5 +1,6 @@
 # The minimum supported Rust version (rust-version in Cargo.toml) and the feature matrix
-# across MSRV and stable. Runs post-merge on main, nightly, and on pull requests.
+# across MSRV and stable. A push of main runs msrv (1.85) only. The feature matrix runs on
+# pull requests, nightly and by hand (docs/ci.md, GitHub budget).
 name: msrv
 
 on:
@@ -11,8 +12,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  # One group per workflow and ref; only a pull request run is cancelled by a newer push (the fast-lane check requires this form).
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -55,6 +59,8 @@ jobs:
 
   features:
     name: features (${{ matrix.rust }}, ${{ matrix.feature.label }})
+    # Twelve jobs. A push of main runs only msrv (1.85). Pull requests, the nightly run and a hand run still run these.
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

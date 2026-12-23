@@ -38,7 +38,8 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    changes, so this run is the check of them before the tag. A red job blocks the tag. Put the
    link to the run in the release notes.
 4. **Release pull request:** bump `version` in `Cargo.toml` (and `Cargo.lock`, with
-   `cargo update -p sacdfs --offline`), and rename `## [Unreleased]` in CHANGELOG.md to
+   `cargo update -p sacdfs --offline`; the same in `winfsp/` and `fuzz/`, which have their own
+   lock files), and rename `## [Unreleased]` in CHANGELOG.md to
    `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. That section
    becomes the release notes. At the end of the file, point `[Unreleased]` at
    `compare/vX.Y.Z...HEAD` and add `[X.Y.Z]: .../compare/v<previous>...vX.Y.Z`, so every
@@ -122,7 +123,7 @@ macOS assets": delete the macOS assets it uploaded (`gh release delete-asset`), 
 
 ## Linux aarch64 files that follow the release
 
-> **ARM is back (18 Dec 2026).** The candidate gate has an ARM release check on the lab's aarch64 board (legs `arm64-tests`, `arm64-soak` and `arm64-image`, in sequence), and the aarch64 files are listed in the release checklist again. The nightly ARM run stays off. The verdict does not read these legs: they show in their own jobs of the gate run, and a red or queued one neither delays nor fails the verdict.
+> **ARM is back (18 Dec 2026).** Each candidate tag also starts an ARM release check (workflow `candidate-gate-arm64.yml`, a run of its own so that a queued ARM job cannot hold the next candidate's gate) on the lab's aarch64 board (legs `arm64-tests`, `arm64-soak` and `arm64-image`, in sequence), and the aarch64 files are listed in the release checklist again. The nightly ARM run stays off. The verdict does not read these legs: they show in the jobs of the ARM run, and a red or queued one neither delays nor fails the verdict.
 
 The release does not wait for any Linux aarch64 job (jobs with the suffix `-arm` in
 `release.yml`), and a red one does not stop it: the other platforms' files are published, and the

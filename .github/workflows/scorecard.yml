@@ -6,14 +6,16 @@
 name: scorecard
 
 on:
-  push:
-    branches: [main]
   schedule:
-    - cron: "29 6 * * 1"  # weekly
+    - cron: "29 6 * * 1"  # weekly: a supply-chain score, not a per-push check
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a new push supersedes the old PR run; main runs finish
+  # One group per workflow and ref; only a pull request run is cancelled by a newer push (the fast-lane check requires this form).
+  # A tag, a schedule and a hand run include the run id, so they are not cancelled.
+  # A pull request cancels only its own older run.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref_type == 'tag' && format('-{0}', github.run_id) || (github.event_name != 'push' && github.event_name != 'pull_request') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

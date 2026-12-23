@@ -851,7 +851,7 @@ daemon now stays quiet once it has told the parent.
   `verify` readers and reports, MusicBrainz responses, the NFS server's decoding (`nfs_rpc`), and the audio read path (`read_path`, #390); fuzz/README.md lists them.
 
 - **The corpus.** Integration tests run against the synthetic CC0 conformance corpus of
-  [sacd-spec](https://github.com/aclater/sacd-spec) (copied into `tests/corpus/` with its
+  [sacd-spec](https://github.com/dsd-toolbox/sacd-spec) (copied into `tests/corpus/` with its
   licence). `tests/corpus.rs` reads every case through the tree and readers without
   mounting, twice: with the default seeking, and with every read that does not continue its
   cursor starting a new one, provisionally wherever the library allows (`Tuning::exhaustive`),

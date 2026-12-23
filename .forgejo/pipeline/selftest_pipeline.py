@@ -64,7 +64,7 @@ class Selftest(unittest.TestCase):
             }
 
         m = "github-mirror"
-        self.assertEqual(pl.github_from_status([st(1, "gitea-actions", "success")], m), ("absent", []))
+        self.assertEqual(pl.github_from_status([st(1, "gitea-actions", "success")], m), ("absent", ["gitea-actions"]))
         self.assertEqual(
             pl.github_from_status([st(1, m, "failure"), st(2, "gitea-actions", "success")], m), ("red", ["a"])
         )

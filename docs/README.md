@@ -40,20 +40,22 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
 - [Design](design.md): architecture and decisions, with the reasons
 - [PCM quality](pcm-quality.md): how good the WAV conversion is
 - [Development](development.md): leak hunting, memory profiling, skipped and real-disc tests
-- [CI layout](ci.md): which checks run pre-merge vs on GitHub Actions, sharding, and rules for new jobs
+- [CI layout](ci.md): which checks run pre-merge vs on GitHub Actions, the GitHub runner budget, and rules for new jobs
 - [Release quality comparison](quality/README.md): the WAV view measured against the previous release
 - [Performance](performance.md): what speed to expect, the targets and the settings that matter
   (the measurements are in the notes)
+- [Planned work](planned.md): every follow-up named in the design notes, with its issue number
 - [Release test plan](test-plan.md): what is tested, on what, and when a result blocks a release
 - [ARM (aarch64 Linux) test plan](arm64-test-plan.md): what is built and tested on arm64, and what is not
   (the results are in the notes)
 - [Notes](notes/README.md): the engineering records, measurements and test logs
 - [Research](research/six-channel-32bit-atom.md): 6-channel DST on 32-bit Atom NAS CPUs
+- [Research](research/sidecar-formats.md): tag corrections from a sidecar file
 - [Icon](assets/README.md): the sacdfs icon and its files
 
 ## Project
 
-- [Releasing](release.md) · [Maintaining](notes/maintaining.md)
+- [Releasing](release.md) · [Maintaining](notes/maintaining.md) · [Packit and testing farm](packit.md)
 - [Changelog](../CHANGELOG.md) · [contributing](../CONTRIBUTING.md) · [security](../SECURITY.md)
 - [README](../README.md) · [Releases](https://github.com/dsd-toolbox/sacdfs/releases)
 

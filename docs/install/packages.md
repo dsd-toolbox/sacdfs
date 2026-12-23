@@ -16,8 +16,8 @@ the release page yet.
 
 | System | Package |
 |---|---|
-| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.11.1-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.11.1-1.aarch64.rpm`<!-- /facts --> |
-| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.11.1-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.11.1-1_arm64.deb`<!-- /facts --> |
+| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.11.2-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.11.2-1.aarch64.rpm`<!-- /facts --> |
+| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.11.2-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.11.2-1_arm64.deb`<!-- /facts --> |
 
 The `.deb` files are for Debian 12 and 13 and Ubuntu 22.04 and 24.04; they need `fuse3` and glibc 2.17 or later, which all four
 have. The upsampled view (`--upsample`) is in the x86_64 and aarch64 packages. For `apt upgrade` to bring
@@ -37,14 +37,14 @@ The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use 
    <!-- docs-run: group=packages-rpm image=fedora45 setup="dnf -y -q install sudo tar iproute && echo assumeyes=True >> /etc/dnf/dnf.conf" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-1.x86_64.rpm\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-1.x86_64.rpm.sha256\nsha256sum -c sacdfs-{version}-1.x86_64.rpm.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.1/sacdfs-0.11.1-1.x86_64.rpm
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.1/sacdfs-0.11.1-1.x86_64.rpm.sha256
-   sha256sum -c sacdfs-0.11.1-1.x86_64.rpm.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs-0.11.2-1.x86_64.rpm
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs-0.11.2-1.x86_64.rpm.sha256
+   sha256sum -c sacdfs-0.11.2-1.x86_64.rpm.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm: OK`' -->`sacdfs-0.11.1-1.x86_64.rpm: OK`<!-- /facts -->. With the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-1.x86_64.rpm -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.11.1-1.x86_64.rpm -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm: OK`' -->`sacdfs-0.11.2-1.x86_64.rpm: OK`<!-- /facts -->. With the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-1.x86_64.rpm -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.11.2-1.x86_64.rpm -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it
    was built.
 
 2. **Install it:**
@@ -52,7 +52,7 @@ The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use 
    <!-- docs-run: group=packages-rpm image=fedora45 expect="Complete!" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sudo dnf install ./sacdfs-{version}-1.x86_64.rpm'
-   sudo dnf install ./sacdfs-0.11.1-1.x86_64.rpm
+   sudo dnf install ./sacdfs-0.11.2-1.x86_64.rpm
    # /facts
    ```
 
@@ -83,14 +83,14 @@ The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use 
    <!-- docs-run: group=packages-deb image=debian setup="apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates && echo 'APT::Get::Assume-Yes \"true\";' > /etc/apt/apt.conf.d/90yes" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb.sha256\nsha256sum -c sacdfs_{version}-1_amd64.deb.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.1/sacdfs_0.11.1-1_amd64.deb
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.1/sacdfs_0.11.1-1_amd64.deb.sha256
-   sha256sum -c sacdfs_0.11.1-1_amd64.deb.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs_0.11.2-1_amd64.deb
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs_0.11.2-1_amd64.deb.sha256
+   sha256sum -c sacdfs_0.11.2-1_amd64.deb.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb: OK`' -->`sacdfs_0.11.1-1_amd64.deb: OK`<!-- /facts -->. With the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs_{version}-1_amd64.deb -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs_0.11.1-1_amd64.deb -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it was
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb: OK`' -->`sacdfs_0.11.2-1_amd64.deb: OK`<!-- /facts -->. With the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs_{version}-1_amd64.deb -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs_0.11.2-1_amd64.deb -R dsd-toolbox/sacdfs`<!-- /facts --> also checks where it was
    built.
 
 2. **Install it:**
@@ -98,7 +98,7 @@ The commands below are for x86_64; on aarch64 (`uname -m` prints `aarch64`) use 
    <!-- docs-run: group=packages-deb image=debian -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sudo apt install ./sacdfs_{version}-1_amd64.deb'
-   sudo apt install ./sacdfs_0.11.1-1_amd64.deb
+   sudo apt install ./sacdfs_0.11.2-1_amd64.deb
    # /facts
    ```
 
@@ -159,7 +159,7 @@ sudo curl -fsSL -o /etc/yum.repos.d/aclater-sacdfs.repo https://copr.fedorainfra
 sudo dnf install sacdfs
 ```
 
-*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.11.1`<!-- /facts -->. On RHEL,
+*You should see* `Complete!`; `sacdfs --version` then prints <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.11.2`<!-- /facts -->. On RHEL,
 `sudo dnf copr enable aclater/sacdfs` alone looks for an EPEL build, which this project
 doesn't have; with `dnf-plugins-core` installed, `sudo dnf copr enable aclater/sacdfs
 rhel-9-x86_64` works too. Then go on with step 3 above (settings, then start).
@@ -230,7 +230,8 @@ first walked on 0.10.3: steps 1 to 3 on Debian 13 and Ubuntu 24.04 (x86_64).
 
 - **Files:** `/usr/bin/sacdfs`, `/usr/bin/sacdfs-ctl`, `/usr/lib/systemd/system/sacdfs.service`,
   the settings (`/etc/sysconfig/sacdfs` on Fedora and RHEL, `/etc/default/sacdfs` on Debian and
-  Ubuntu; the unit and `sacdfs-ctl` both read it), and the README, changelog and licence. The
+  Ubuntu; the unit and `sacdfs-ctl` both read it), and the README, changelog, licence and `THIRD-PARTY-LICENSES` (the notices of the bundled
+  crates; the .deb also has `/usr/share/doc/sacdfs/copyright`, and the source RPM's `License:` names the bundled crates' licences alongside `GPL-3.0-or-later`). The
   service keeps its seek index cache in `/var/cache/sacdfs`, which removal (`dnf remove`,
   `apt purge`) deletes. In the release's `.rpm` and `.deb` files the program is the release
   archive's, byte for byte.

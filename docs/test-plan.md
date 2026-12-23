@@ -101,7 +101,7 @@ Each client has a tier, which says what a failure means:
 | MPD (so moOde, Volumio) | 1 | rslave bind | Scripted container | 0.4.1-rc.1, against 0.4.0 |
 | MinimServer | 1 | rslave bind | Scripted container | 0.4.1-rc.1, against 0.4.0 |
 | Windows 11 Explorer, PowerShell, Robocopy | 1 | SMB 3 | Unattended VM, not a physical client | 0.4.1-rc.1 |
-| Windows 11, native: `sacdfs-win` on WinFsp (Explorer as a normal user, Robocopy, files over 4 GiB, WinFsp.Launcher) | 2 | Local drive letter (WinFsp) | `windows` workflow on every pull request (corpus bytes against Linux); the rest in a Windows 11 VM by hand | 0.6.5-rc.1: guide followed, 186 of 186 files identical to Linux ([results](notes/test-results.md#results-065-gate)); not in 0.4.1 or 0.5.0 |
+| Windows 11, native: `sacdfs-win` on WinFsp (Explorer as a normal user, Robocopy, files over 4 GiB, WinFsp.Launcher) | 2 | Local drive letter (WinFsp) | `windows` workflow on every pull request (corpus bytes against Linux); Robocopy (copy, bytes, times, a second pass that copies nothing: `winfsp/ci/robocopy.ps1`) and WinFsp.Launcher (`winfsp/ci/launcher.ps1`) in the candidate gate's `windows` job; Explorer as a normal user and files over 4 GiB in a Windows 11 VM by hand | 0.6.5-rc.1: guide followed, 186 of 186 files identical to Linux ([results](notes/test-results.md#results-065-gate)); not in 0.4.1 or 0.5.0 |
 | Linux NFS and SMB mounts (Fedora, RHEL, Debian, Ubuntu) | 1 | NFSv4, SMB 3 | VMs and containers | 0.4.1-rc.1 on seven distributions |
 | beets-pysacd | 1 | Local mount | Its CI, plus an import run | sacdfs main, each change |
 | FFmpeg, sox, mediainfo, ExifTool, mpv, VLC | 2 | Mount and shares | Script: tags, duration, format, seek | 0.4.1-rc.1 |
@@ -339,7 +339,7 @@ fail, to show that the check can fail.
 **In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute).** It
 measures with `dhat`, which counts every live byte of the process.
 
-- The test file is pinned by its hash: sha256 `3d201ee05ef55c2b502fe549acabb08fb955d42f6a2ae004788162d385c1a619`.
+- The test file is pinned by its hash: sha256 `2939acc7861419518427d961c4b477918f017077cfe15e42fd779c5ce217176a`.
   A release candidate records the hash of the file it ran; a changed hash is a changed check, to be reviewed
   again (the history of the hash is in [the record](notes/test-results.md#memory-of-the-upsampled-view-measurements)).
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing
