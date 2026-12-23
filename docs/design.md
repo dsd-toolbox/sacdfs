@@ -2877,7 +2877,7 @@ MusicBrainz IDs on 26.
   the tree's names, sizes and first 64 KiB must stay the same; `--whole` hashes whole files, the tags at
   their end included.
 
-  Measured before the picture was shared, on 23 December 2026 (x86-64, glibc 2.43, release build of
+  Measured before the picture was shared, on 2026-12-23 (x86-64, glibc 2.43, release build of
   0.12.0's code, 300 images with 2,400 files, half of them DSF, no memory limit; the first of two
   runs, which agree within 2 MiB):
 
