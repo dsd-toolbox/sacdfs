@@ -2844,20 +2844,20 @@ MusicBrainz IDs on 26.
 - **Art only when named.** *Decision:* art is embedded only when a disc's tags file names an
   image, and with no tags file the output stays byte-identical. The picture is an `APIC` front cover
   appended to scarletbook's tag (as `Tags::Raw`), at most 960 KiB, since scarletbook caps a tag
-  at 1 MiB. *Trade-off:* the tag is held in memory per listed track file, twice for a DSF file and
-  once for a WAV file, so with both formats a picture costs three times its size per track of the
-  discs that embed one (33 of 1,066 files in the library check); sharing it between files is a
-  follow-up if it matters.
+  at 1 MiB. The disc's listed files share one copy of the picture (#798): a tag is held as its text
+  and a reference to the picture (`tag_bytes::TagBytes`). scarletbook's layout of a DSF file holds a
+  copy of its whole tag, so the layout kept is the one without the picture, used for the audio only;
+  the one of the whole tag is made to check the tag and take the header from, then dropped.
 - **Baseline of that memory (#935).** `scripts/cover-memory.py` mounts a library with `--tags` three
   times (no tags files; a genre only; the same plus a picture of 900 KiB per disc), lists and reads the
   start of every file, and prints the main process's resident, anonymous and peak memory. The
-  picture's share is the difference of the last two. Repeat it with the same arguments after sharing
-  the picture (#798): `cargo build --release --bin sacdfs`, then
+  picture's share is the difference of the last two. To compare two builds, run it with the same
+  arguments on both: `cargo build --release --bin sacdfs`, then
   `python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs`. Each mode's printed `sha256` of
-  the tree's names, sizes and first 64 KiB must stay the same; it does not cover the tags at the end
-  of the files, so compare whole files too.
+  the tree's names, sizes and first 64 KiB must stay the same; `--whole` hashes whole files, the tags at
+  their end included.
 
-  Measured on 23 December 2026 (x86-64, glibc 2.43, release build of 0.12.0's code, 300 images with
+  Measured before the picture was shared, on 23 December 2026 (x86-64, glibc 2.43, release build of 0.12.0's code, 300 images with
   2,400 files, half of them DSF, no memory limit; the first of two runs, which agree within 2 MiB):
 
   | Tags files | Resident | Anonymous | Peak |

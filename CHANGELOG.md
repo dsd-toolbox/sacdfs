@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A cover picture embedded through a tags file or a metadata sidecar is held in memory once per disc, not once or twice per track file. The files served are the same. (#798)
+
 ## [0.12.0] - 2026-12-24
 
 **Before you update a container:** it no longer starts with its shares open to every client. Set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first entry under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.
