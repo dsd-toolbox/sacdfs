@@ -8,9 +8,9 @@
 Environment: TOKEN (status/issue/tag rights), API (http://host/api/v1), REPO (owner/name), PR (security), ACTOR (major).
 Config on the base branch: .forgejo/pipeline.json
 {"reviewers":[..],"need":2,"paths_file":".forgejo/security-paths","gate":"candidate-gate / verdict","verdict_account":"gate-verdict",
-"mirror_account":"github-mirror","rc_quiet_minutes":30,"release_owner":true,"public":"<public repo>","changelog":"CHANGELOG.md"}.
+"mirror_account":"merge-bot","rc_quiet_minutes":30,"release_owner":true,"public":"<public repo>","changelog":"CHANGELOG.md"}.
 `verdict_account`: the gate verdict counts only when this account posted it (default gate-verdict; not a job's own token).
-`mirror_account`: `github-checks` counts only when this account posted it (default github-mirror; the older key `checks_account` is read when `mirror_account` is absent).
+`mirror_account`: `github-checks` counts only when this account posted it (default merge-bot, the account the publish mirror posts it as; the older key `checks_account` is read when `mirror_account` is absent).
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
@@ -29,7 +29,9 @@ def _tls(url):
 FOOT = "\n\n(pipeline step, no agent involved)"
 GATE_DEFAULT = "candidate-gate / verdict"
 VERDICT_ACCOUNT_DEFAULT = "gate-verdict"
-MIRROR_ACCOUNT_DEFAULT = "github-mirror"
+# The account that posts `github-checks` today: the publish mirror posts it with the merge bot token (role variable publish_mirror_status_identity empty). If a dedicated account is switched on, change this one constant (and the products' `mirror_account` if set). Issue 2325.
+MIRROR_ACCOUNT_DEFAULT = "merge-bot"
+ABSENT_GREEN_MINUTES = 2 * 24 * 60    # an absent github-checks status counts as "mirror off" (green wait) only this long after the commit
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -315,13 +317,14 @@ def counted_candidates(rc_tags, tip_tags, verdicts, lost):
     return counted, skipped
 
 
-def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, freeze=None, rc_allowed=RC_BUDGET, quiet=0, age=None, used=None):
+def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=False, gh=None, freeze=None, rc_allowed=RC_BUDGET, quiet=0, age=None, used=None, silent=None):
     """-> (action, detail). action: none | freeze-none | issue-major | issue-prep | rc | wait | issue-failed | issue-budget | tag. detail = version or text.
     freeze: None = candidates on every merge (no release owner for the product); True/False = the release owner's freeze is on/off, and a candidate is
     asked for only while it is on. rc_allowed: candidates this version may have (rc_allowance); used: candidates that count against it
     (counted_candidates; None = every rc tag).
     quiet: minutes the tip must be old before a candidate is tagged (a newer candidate cancels the running gate, so tagging during a stream of
-    merges throws every gate away); age: minutes since the tip was committed, None = unknown."""
+    merges throws every gate away); age: minutes since the tip was committed, None = unknown.
+    silent: minutes the mirror has been silent (age of the oldest commit in the unbroken run of commits from the tip that have no mirror status), None = unknown."""
     if any(STABLE.match(t) for t in tip_tags):
         return "none", "the tip already carries a release tag"
     last = last_stable(tags)
@@ -350,6 +353,11 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
             return "tag", version
         if gh[0] == "red":
             return "issue-ghred", "GitHub checks red on the tip: %s" % ", ".join(gh[1])
+        if gh[0] == "absent" and gh[1]:
+            return "wait", "GitHub checks not counted for v%s: github-checks was posted by %s, not the mirror account (check mirror_account)" % (version, ", ".join(gh[1]))
+        if gh[0] == "absent" and silent is not None and silent > ABSENT_GREEN_MINUTES:
+            # issue 2153: an off mirror is the owner's switch, but a mirror that stays silent for days may have failed to post: the tag run ends red
+            return "wait", "GitHub checks not started for v%s: no github-checks status for %.0f hours (the mirror may have failed to post)" % (version, silent / 60)
         return "wait", "GitHub checks %s for v%s" % ("not started: the commit is not on public main yet (the mirror is off or behind)" if gh[0] == "absent" else "still running", version)
     if verdict in ("failure", "error"):
         return "issue-failed", version
@@ -371,11 +379,16 @@ def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
     (the lab's runners share one address and the unauthenticated GitHub limit is 60 an hour for all of it).
     Only statuses that `account` posted count; any other creator is ignored, so a job's own token cannot release a tag. -> (state, names)"""
     cur = None
+    others = []
     for s in sorted(statuses, key=lambda x: x["id"]):
-        if s["context"] == "github-checks" and (s.get("creator") or {}).get("login") == account:
+        who = (s.get("creator") or {}).get("login")
+        if s["context"] == "github-checks" and who == account:
             cur = s
+        elif s["context"] == "github-checks" and who and who not in others:
+            others.append(who)
     if cur is None:
-        return "absent", []
+        # names = accounts that posted `github-checks` but are not `account` (issue 2153: a mirror under another name is not a mirror that is off)
+        return "absent", others
     d = {"success": "ok", "pending": "running"}.get(cur["status"], "red")
     if d != "red":
         return d, []
@@ -576,6 +589,24 @@ def candidate_commit(api, repo, branch, tags, tip, last):
     return best[1]
 
 
+def mirror_silence(api, repo, branch, account, limit=50):
+    """Minutes since the oldest commit in the unbroken run from the branch tip that has no `github-checks` status from `account`
+    (a push to main must not reset the clock). None = unknown; the run is cut at `limit` commits (then the age is a lower bound)."""
+    try:
+        commits = api.get("/repos/%s/commits?sha=%s&limit=%d&stat=false&verification=false&files=false" % (repo, branch, limit))
+        oldest = None
+        for c in commits:
+            if any(x["context"] == "github-checks" and (x.get("creator") or {}).get("login") == account
+                   for x in api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, c["sha"]))):
+                break
+            oldest = c["commit"]["committer"]["date"]
+        if oldest is None:
+            return 0.0
+        return max(0.0, (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(oldest)).total_seconds() / 60)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def cmd_tag(env, major=False):
     api, repo = Api(env["API"], env["TOKEN"]), env["REPO"]
     branch = api.get("/repos/%s" % repo)["default_branch"]
@@ -610,9 +641,11 @@ def cmd_tag(env, major=False):
         changelog = api.file(repo, cfg.get("changelog", "CHANGELOG.md"), sha)
         st = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, sha))
         verdict = gate_verdict(st, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
-        gh = github_from_status(st, cfg.get("mirror_account", cfg.get("checks_account", MIRROR_ACCOUNT_DEFAULT))) if cfg.get("public") else None
+        acct = cfg.get("mirror_account", cfg.get("checks_account", MIRROR_ACCOUNT_DEFAULT))
+        gh = github_from_status(st, acct) if cfg.get("public") else None
+        silent = mirror_silence(api, repo, branch, acct) if gh and gh[0] == "absent" and not gh[1] else None   # the same silence for the tip and a candidate
         # The budget holds for every product, so a closed budget issue must count for every product too, not only with a release owner.
-        want = decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, RC_BUDGET)
+        want = decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, RC_BUDGET, silent=silent)
         used, evidence = None, []
         if want[0] in ("issue-budget", "rc"):
             if issues is None:
@@ -627,7 +660,7 @@ def cmd_tag(env, major=False):
             used = len(counted)
             evidence = ["%s: counted" % t for t in counted] + ["%s: not counted, %s" % x for x in skipped]
             allowed = rc_allowance(issues, ver)
-        return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used), gh, allowed, used, evidence
+        return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used, silent), gh, allowed, used, evidence
 
     # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
     target = tip

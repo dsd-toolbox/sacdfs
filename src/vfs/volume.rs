@@ -1028,12 +1028,13 @@ impl Shared {
     /// re-read for its folder art only, which never changes its tracks' names, numbers or
     /// attributes, and a changed image is a new folder in its parent. Without this, every
     /// track's name was looked up again 2 s after the last time, on every listing. With tags
-    /// (#81) a track's size and time follow its tags file, so they stay short.
+    /// (#81) a track's size and time follow its tags file, and with a metadata sidecar (#899) its
+    /// sidecar, so they stay short once either is in use.
     fn entry(&self, parent: u64, ino: u64, node: &Node) -> EntryAttr {
         let ttl = match node {
             // Art in an area is asked about again each time (#235), in a listing too.
             Node::Sidecar(_) if self.tree.is_area_art(parent, node) => Duration::ZERO,
-            Node::File(_) if !crate::tags::installed() => TTL,
+            Node::File(_) if !(crate::tags::installed() || crate::sidecar_tags::seen()) => TTL,
             // Fixed: a view file's size, time and number follow nothing that changes under a mount.
             Node::Up(_) => TTL,
             _ => self.ttl(parent, ino),

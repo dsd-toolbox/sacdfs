@@ -571,11 +571,6 @@ pub fn build(options: &Options, parts: Parts<'_>) -> io::Result<(Arc<Tree>, Arc<
     crate::handles::global().configure(max_open_images, crate::handles::DEFAULT_IDLE);
     crate::vfs::sidecar_slots::global().set_cap(sidecars_open);
     let threads = parts.sizing.threads;
-    // Opening the images of a directory listing runs on rayon's global pool.
-    let _ = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads.min(8))
-        .thread_name(|i| format!("sacdfs-toc-{i}"))
-        .build_global();
     let output = options.output();
     let engine = Arc::new(
         Engine::with_pcm(threads, parts.sizing.cache_mb.saturating_mul(1 << 20), parts.pcm)?

@@ -40,7 +40,7 @@ docker rm client-build
 endgroup
 
 group "Start the server on the corpus (guest access)"
-server
+server "${OPEN_ACCESS[@]}"
 endgroup
 
 group "Read the corpus over SMB and NFS"
@@ -117,6 +117,12 @@ docker run --rm --network sacdfs-ci --privileged \
       test -z "$(find /mnt/smb -name "*.wav" -print -quit)"
       python3 /repo/deploy/check-share.py /repo/tests/corpus/manifest.json /mnt/smb --min 400
       umount /mnt/smb'
+endgroup
+group "The image refuses open access that was not asked for (#795)"
+if out=$(docker run --rm -e NFS=0 "$image" 2>&1); then echo "SMB started with no user and no SMB_GUEST=1"; exit 1; fi
+grep -q "SMB: neither SMB_USER nor SMB_GUEST=1 is set" <<<"$out" || { echo "$out"; exit 1; }
+if out=$(docker run --rm -e SMB=0 "$image" 2>&1); then echo "NFS started without NFS_CLIENTS"; exit 1; fi
+grep -q "NFS: NFS_CLIENTS is not set" <<<"$out" || { echo "$out"; exit 1; }
 endgroup
 group "A bad SACDFS_MOUNT_TIMEOUT stops the container with a message"
 for v in abc 0 99999; do

@@ -45,7 +45,7 @@ cleanup() {
 trap cleanup EXIT
 
 export RUNTIME="${rt[*]}"
-"${rt[@]}" run -d --name "$srv" "${SERVER_OPTS[@]}" --security-opt label=disable \
+"${rt[@]}" run -d --name "$srv" "${SERVER_OPTS[@]}" "${OPEN_ACCESS[@]}" --security-opt label=disable \
     -p "127.0.0.1:$nfs_port:2049" -p "127.0.0.1:$smb_port:445" \
     -v "$PWD/tests/corpus/images:/images:ro" "$image" >/dev/null
 "$here/ci-wait-healthy.sh" "$srv"

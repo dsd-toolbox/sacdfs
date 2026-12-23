@@ -6,6 +6,15 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Tag corrections from a metadata sidecar.** A foobar2000 metabase file next to an image, `Album.xml` for `Album.iso`, corrects the tags sacdfs serves for that disc: a field it sets replaces the disc's text, an empty value removes the field, and what it leaves out stays as on the disc. Genre, album artist, track and disc numbers, MusicBrainz IDs, ReplayGain, comments, other named fields and the front cover can be set. sacdfs only reads the file, the audio is never touched, an edit is served at once, and the file is not shown in the mount. A file that does not read, or belongs to another disc, is ignored with a warning. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#899)
+- `sacdfs --help-json` prints every option (name, type, default, allowed values, description) as JSON for front ends, from the same definitions as `--help`. See [options](docs/options.md#for-front-ends---help-json). (#808)
+
+### Changed
+
+- **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
+
 ## [0.11.2] - 2026-12-19
 
 ### Added
@@ -284,13 +293,13 @@ A pre-release of 0.10.0. What it adds is under 0.10.0.
   0.6.2 reads 19,822 calls and 1,415,730,896 bytes, and the step from 0.6.2 to 0.7.0 alone gives
   the growth (it stays through 1.0.x). Listing the library reads nothing; the folder warmer reads
   3 calls and 335,872 bytes in 90 s of idle. Tracked in
-  [scarletbook-rs#431](https://github.com/aclater/scarletbook-rs/issues/431).
+  [scarletbook-rs#431](https://github.com/dsd-toolbox/scarletbook-rs/issues/431).
   `scripts/read_phases.py` now measures the reads by phase and compares two builds, so a jump
   like this fails a release test ([test plan](docs/test-plan.md#read-counts-by-phase)).
 - **scarletbook 1.0.1 (`=1.0.1`); scarletbook-pcm stays at 0.7.0.** 1.0.0 is 0.7.0's code under
   a 1.0 version, with the Rust API frozen under Semantic Versioning, and 1.0.1 is 1.0.0 released
   again so that `scarletbook-ffi` 1.x reaches crates.io
-  ([release notes](https://github.com/aclater/scarletbook-rs/releases/tag/v1.0.1)). No API change:
+  ([release notes](https://github.com/dsd-toolbox/scarletbook-rs/releases/tag/v1.0.1)). No API change:
   only the version moves. The corpus and eight real discs are byte-identical to 0.7.0's, so `DSF_VERSION` and `WAV_VERSION` stay, and whole-area reads on an i9-13900H take the same time ([figures](docs/notes/performance-measurements.md#by-scarletbook-release-101)). `scarletbook-pcm` is outside the freeze and keeps 0.7.0; it does not
   depend on `scarletbook`, so the build holds one copy of each.
 
@@ -323,11 +332,11 @@ A pre-release of 0.10.0. What it adds is under 0.10.0.
 
 - **scarletbook and scarletbook-pcm 0.7.0 (`=0.7.0`).** The release that removes the items
   0.6.0 deprecated, none of which sacdfs used
-  ([release notes](https://github.com/aclater/scarletbook-rs/releases/tag/v0.7.0)). It carries
+  ([release notes](https://github.com/dsd-toolbox/scarletbook-rs/releases/tag/v0.7.0)). It carries
   0.6.2's decoder change, which brings a 6-channel DST frame decoded on its own back near 0.5.x
-  speed ([scarletbook-rs#378](https://github.com/aclater/scarletbook-rs/issues/378)). A read
+  speed ([scarletbook-rs#378](https://github.com/dsd-toolbox/scarletbook-rs/issues/378)). A read
   of only a DSF file's tag no longer decodes the file's last frame
-  ([scarletbook-rs#307](https://github.com/aclater/scarletbook-rs/issues/307)). The corpus
+  ([scarletbook-rs#307](https://github.com/dsd-toolbox/scarletbook-rs/issues/307)). The corpus
   files and eight real discs are byte-identical to 0.6.1's, so `DSF_VERSION` and `WAV_VERSION`
   stay. Whole-area reads on an i9-13900H take the same time as on 0.6.2 and 2 to 12 % less
   than on 0.5.9, on P-cores and E-cores alike
@@ -689,9 +698,9 @@ once. The gate results are in docs/test-plan.md ("Results: 0.7.0 gate").
   generation once; files whose INFO text is ASCII keep their bytes.
 - **scarletbook 0.6.1: faster DST decoding on 32-bit x86.** scarletbook and scarletbook-pcm
   move to 0.6.1 (`=0.6.1`), whose DST decoder keeps its arithmetic decoder's state in a 32-bit
-  word on 32-bit targets ([release notes](https://github.com/aclater/scarletbook-rs/releases/tag/v0.6.1),
-  [scarletbook-rs#369](https://github.com/aclater/scarletbook-rs/issues/369),
-  [scarletbook-rs#370](https://github.com/aclater/scarletbook-rs/pull/370)). An i686 build
+  word on 32-bit targets ([release notes](https://github.com/dsd-toolbox/scarletbook-rs/releases/tag/v0.6.1),
+  [scarletbook-rs#369](https://github.com/dsd-toolbox/scarletbook-rs/issues/369),
+  [scarletbook-rs#370](https://github.com/dsd-toolbox/scarletbook-rs/pull/370)). An i686 build
   decodes 6-channel DST in about 0.58 of 0.6.0's time and 2-channel in about 0.58. 64-bit builds
   keep the 64-bit form, measured unchanged; the corpus files are byte-identical to 0.6.0's, so
   `DSF_VERSION` and `WAV_VERSION` stay.

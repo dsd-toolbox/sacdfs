@@ -71,7 +71,7 @@ decisions behind it, are in [#11](https://github.com/dsd-toolbox/sacdfs/issues/1
 ## Engine
 
 All SACD parsing and DST decoding comes from
-[scarletbook](https://github.com/aclater/scarletbook-rs), the clean-room Rust library
+[scarletbook](https://github.com/dsd-toolbox/scarletbook-rs), the clean-room Rust library
 (MIT OR Apache-2.0), used through its public API, from crates.io, pinned exactly (below). sacdfs adds no SACD format knowledge of its own beyond what that
 API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), seeking and frame
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
@@ -869,14 +869,14 @@ Linux; the daemon's only use of a real-time signal, ignored again afterwards), a
 that the daemon cannot touch its helper rests on the helper being non-dumpable and the daemon holding no
 `CAP_SYS_PTRACE`, which a bare `sudo sacdfs` has. *What is NOT covered:* **the start-up scan of SOURCE parses
 the images before the drop**, with the full capability set the process started with: the cut protects what comes
-after the mount (every read of an image while serving), not the scan that precedes it. **The programs the daemon can start after the mount** are none: the mounted `sacdfs` runs no other program once it is serving (checked in the source: every `Command` in it is a test, `sacdfs tags` or `sacdfs verify`, which are other processes that never have the cut or the filter, or the setuid `fusermount3 -u -z` of the in-process unmount, which is skipped once the capability is gone). The MusicBrainz lookups of `--musicbrainz` go by barcode or catalogue number over HTTPS in the process itself; Chromaprint's `fpcalc` belongs to `sacdfs tags fetch`. So `no_new_privs` costs nothing on this path. *Why `DAC_READ_SEARCH`
+after the mount (every read of an image while serving), not the scan that precedes it. **The programs the daemon can start after the mount** are none: the mounted `sacdfs` runs no other program once it is serving (checked in the source: every `Command` in it is a test, `sacdfs tags` or `sacdfs verify`, which are other processes that never have the cut or the filter, or the setuid `fusermount3 -u -z` of the in-process unmount, which is skipped once the capability is gone). The MusicBrainz lookups of `--musicbrainz` go over HTTPS in the process itself; with `--musicbrainz=acoustid`, the mount's background lookup also runs Chromaprint's `fpcalc` (like `sacdfs tags fetch --acoustid`). So `no_new_privs` costs nothing on this path. *Why `DAC_READ_SEARCH`
 only without `DAC_OVERRIDE`:* with both it would only add `open_by_handle_at`.
 
 **The seccomp deny-list (0.9.1).** After the mount, `src/deny_list.rs` puts a filter on every thread that fails the calls
 listed in [Privileges](deployment.md#privileges) with `EPERM` and kills another system call ABI.
 *Why a deny-list and not an allow-list:* the decode and FUSE threads, the engine and the servers' helpers
 make hundreds of calls that vary with the kernel and libc, and an allow-list needs a full-suite `strace`
-per release and per platform to stay right (planned for 0.10); a deny-list of what
+per release and per platform to stay right (`scripts/syscall-census.sh` records calls and checks them against `src/deny_list.rs`, see [development](development.md#the-syscall-census)); a deny-list of what
 a process in a container must never need after the mount cannot break the read path and still closes the
 known routes out (the "shocker" file handle calls, mounting, tracing, BPF, module and namespace calls).
 *Why `EPERM` and not a kill:* a stray call from a library must not take the daemon down; only another
@@ -969,8 +969,8 @@ gocryptfs, ratarmount and others):
   `$HOME`) is not an error: the cache is turned off with a warning, as for any cache that
   cannot be used, since the cache is only ever a speed-up. An empty mount point inside SOURCE
   is fine (`sacdfs ~/Music ~/Music/sacd`): sacdfs scans before mounting and never again.
-  Not covered: an image that is a symbolic link to a file inside the mount point (the scan,
-  in `tree.rs`, would have to resolve every link; a follow-up).
+  An image that is a symbolic link to a file inside the mount point is covered too: the scan
+  resolves a link only to test that, and skips the image with a warning that names it.
 - **A non-empty mount point is allowed, with a warning.** *Why:* libfuse 3 and `fusermount3`
   allow it (libfuse 3.0 dropped the `nonempty` check), a service's mount point may hold a
   placeholder, and refusing it would refuse setups that work; the cases that can hang are
@@ -2340,10 +2340,12 @@ everything:
 
 **Not done, and why.** *A timeout on the source I/O itself:* a thread blocked in the kernel
 cannot be stopped from user space; only the request can be answered. *Moving the TOC loads
-off rayon's global pool:* a listing opens its images in parallel there (`sacdfs-toc`, at most
-8 threads), so 8 images stalled at once leave later listings that open images queued, and
-the watchdog fails them; listings of directories made already, and reads, are not affected.
-A follow-up can give TOC loads a growing pool like the request pools.
+off rayon's global pool:* done (#797). A listing used to open its images there (`sacdfs-toc`, at most
+8 threads), so 8 images stalled at once left later listings that open images queued, and the
+watchdog failed them. Now each listing starts up to 8 threads of its own (`vfs::par_map`, named
+`sacdfs-toc`) and works on its caller's too, so a stalled image costs one thread; all listings
+together are bounded by `MAX_TOC_THREADS` (64, as the request pools), and a call that finds the
+bound reached runs its items on its caller. Threads end with their listing; none is parked.
 
 **Audit of every wait on the read path.** Looking for a wait that a missed wakeup or a
 lost reply could make endless:
@@ -2474,8 +2476,8 @@ so reads of one disc by several players, a tagger and read-ahead run at once.
 
 ## The upsampled view (`--upsample`)
 
-An opt-in view that shows each image's first stereo area as DSD128 and DSD256 DSF files, made by the
-`dsd-upsample` crate (`=0.1.0`, from crates.io). Source: `src/upsample/`.
+An opt-in view that shows each image's first stereo area as DSD128, DSD256 and DSD512 DSF files, made by the
+`dsd-upsample` crate (`=0.2.0`, from crates.io). Source: `src/upsample/`.
 
 - **Opt-in, and nothing on the read path without it.** *Why:* a media server's scan must not be able to
   start a conversion that keeps a core busy for minutes; the view is `DirKind::Up` folders and
@@ -3356,7 +3358,7 @@ they do not cover.
   caught by the 64-bit run only; overflow checks, panics and the targets' own checks still
   fail it.
 - **The corpus and the kernel.** Integration tests run against the synthetic CC0 conformance corpus
-  of [sacd-spec](https://github.com/aclater/sacd-spec) (copied into `tests/corpus/` with its
+  of [sacd-spec](https://github.com/dsd-toolbox/sacd-spec) (copied into `tests/corpus/` with its
   licence). `tests/corpus.rs` reads every case through the tree and readers without mounting,
   twice: with the default seeking, and with every read that does not continue its cursor starting
   a new one and no frame cache, so that seeking is exercised on the small corpus images too

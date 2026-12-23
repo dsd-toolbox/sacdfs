@@ -37,6 +37,7 @@ jobs:
     runs-on: lab-container
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
+      is_rc: ${{ steps.rc.outputs.is_rc }}
     steps:
       - name: Resolve the ref to a full commit SHA, once (no repository code is checked out in this job)
         id: resolve
@@ -50,6 +51,14 @@ jobs:
           else sha=$(node -e 'const r=process.env;fetch(`${r.API}/repos/${r.REPO}/commits?sha=${encodeURIComponent(r.REF)}&limit=1&stat=false&verification=false&files=false`,{headers:{Authorization:"token "+r.READ}}).then(x=>x.json()).then(j=>console.log(j[0].sha))'); fi
           printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$' || { echo "could not resolve $REF to a commit"; exit 1; }
           echo "tested commit: $sha"; echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Is this a release candidate (owner rule of 20 Dec 2026, lab ARM jobs run for release candidates only)
+        id: rc
+        env:
+          # A tag push names its tag; a hand run is a candidate only when its `ref` input names an rc tag.
+          NAME: ${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
+        run: |
+          if printf '%s\n' "$NAME" | grep -Eq '^(refs/tags/)?v[0-9]+\.[0-9]+\.[0-9]+-rc\.?[0-9]+$'; then v=true; else v=false; fi
+          echo "is_rc=$v (from '$NAME')"; echo "is_rc=$v" >> "$GITHUB_OUTPUT"
   tests:
     needs: [pin]
     name: tests (full suite, FUSE, nfs feature)
@@ -172,6 +181,7 @@ jobs:
     steps:
       - name: Stop early when the gate is already red
         id: early
+        working-directory: ${{ github.workspace }}
         env:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1
@@ -272,6 +282,7 @@ jobs:
     steps:
       - name: Stop early when the gate is already red
         id: early
+        working-directory: ${{ github.workspace }}
         env:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1
@@ -370,14 +381,14 @@ jobs:
   # FUSE tests, a short soak, the image smoke test, in sequence (`needs:`) because the board has one slot, 6 cores
   # and 7 GiB. Measured on 18 Dec (arm64.yml run 19745): tests 38.5 min, image 13.5 min. Only the aarch64
   # labels are used here. No valgrind, fuzzing or Miri on ARM (x86 covers them), no emulation. Skipped, not
-  # queued, while the repository variable LAB_ARM64 is not "1". The verdict does not read these legs (owner rule of 11 Dec:
+  # queued, while the repository variable LAB_ARM64 is not "1" or the run is not for a release candidate (`pin` output is_rc). The verdict does not read these legs (owner rule of 11 Dec:
   # nothing waits for ARM): a queued leg cannot hold it, and a red leg does not make it a failure. They report in
   # their own jobs of this run; a red one goes to the ARM issue path (docs/release.md).
   arm64-tests:
     needs: [pin]
     name: tests (arm64, full suite, FUSE)
     runs-on: lab-arm64-fuse
-    if: ${{ vars.LAB_ARM64 == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-tests ')) }}
+    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-tests ')) }}
     timeout-minutes: 90
     container:
       image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
@@ -389,6 +400,7 @@ jobs:
     steps:
       - name: Packages
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
@@ -415,7 +427,7 @@ jobs:
     needs: [pin, arm64-tests]
     name: soak (arm64, 30 minutes, induced stalls)
     runs-on: lab-arm64-fuse
-    if: ${{ vars.LAB_ARM64 == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-soak ')) }}
+    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-soak ')) }}
     timeout-minutes: 75
     container:
       image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
@@ -427,6 +439,7 @@ jobs:
     steps:
       - name: Packages
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs procps-ng && dnf clean all
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
@@ -454,7 +467,7 @@ jobs:
     needs: [pin, arm64-soak]
     name: container image (arm64, smoke build)
     runs-on: lab-arm64
-    if: ${{ vars.LAB_ARM64 == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-image ')) }}
+    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-image ')) }}
     timeout-minutes: 40
     container:
       image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
@@ -497,6 +510,7 @@ jobs:
     steps:
       - name: Stop early when the gate is already red
         id: early
+        working-directory: ${{ github.workspace }}
         env:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1
@@ -701,6 +715,7 @@ jobs:
     steps:
       - name: Stop early when the gate is already red
         id: early
+        working-directory: ${{ github.workspace }}
         env:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1

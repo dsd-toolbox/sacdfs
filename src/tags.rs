@@ -94,8 +94,9 @@ pub type Picture = (&'static str, Arc<Vec<u8>>);
 /// A picture read before: its MIME type, and its bytes while anything holds them.
 type KnownPicture = (&'static str, Weak<Vec<u8>>);
 
-/// A tags file as cached: its mtime and size when read, and its tags.
-type Cached = (SystemTime, u64, Option<Arc<DiscTags>>);
+/// A disc's tags as cached: the tags file's and the sidecar's mtime and size when read (`None`:
+/// there was none), and the tags made of them.
+type Cached = (FileState, FileState, Option<Arc<DiscTags>>);
 
 /// A tags file as written.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -436,18 +437,31 @@ pub struct DiscTags {
     /// [`RECENT_PICTURES`] or a caller holds them: see there.
     art: Mutex<HashMap<String, Option<KnownPicture>>>,
     dir: PathBuf,
+    /// The metadata sidecar of the disc's image (#899), under the tags file: what it sets, and
+    /// its picture.
+    side: Option<crate::sidecar_tags::Sidecar>,
 }
 
 impl DiscTags {
     /// The tags of `file` in the tags directory `dir`.
     pub fn new(file: TagsFile, mtime: SystemTime, dir: &Path) -> DiscTags {
-        DiscTags { file, mtime, art: Mutex::new(HashMap::new()), dir: dir.to_owned() }
+        DiscTags { file, mtime, art: Mutex::new(HashMap::new()), dir: dir.to_owned(), side: None }
+    }
+
+    /// These tags with the metadata sidecar `side`, modified at `mtime`, as the layer under the
+    /// tags file: what the file sets wins, field by field.
+    #[must_use]
+    pub fn with_sidecar(mut self, side: crate::sidecar_tags::Sidecar, mtime: SystemTime) -> DiscTags {
+        self.mtime = self.mtime.max(mtime);
+        self.side = Some(side);
+        self
     }
 
     /// The overrides of track `number` of the area in `slot`; `None` if the file sets
     /// nothing for it.
     pub fn overrides(&self, slot: Slot, number: u8) -> Option<Overrides> {
-        let fields = self.file.fields_for(slot, number);
+        let mut fields = self.side.as_ref().map(|s| s.file.fields_for(slot, number)).unwrap_or_default();
+        fields.extend(self.file.fields_for(slot, number));
         if fields.is_empty() {
             return None;
         }
@@ -472,6 +486,9 @@ impl DiscTags {
     }
 
     fn picture(&self, name: &str) -> Option<Picture> {
+        if name == crate::sidecar_tags::ART {
+            return self.side.as_ref().and_then(|s| s.art.clone());
+        }
         let mut m = self.art.lock().unwrap_or_else(|p| p.into_inner());
         match m.get(name) {
             Some(None) => return None,
@@ -574,13 +591,21 @@ pub fn disc_key(toc: &Toc) -> String {
 #[derive(Debug)]
 pub struct Store {
     dir: PathBuf,
+    /// Whether there is a tags directory (`--tags`); not for the store of the sidecars alone.
+    has_dir: bool,
     cache: Mutex<HashMap<String, Cached>>,
 }
 
 impl Store {
     /// The store of the tags directory `dir`.
     pub fn new(dir: &Path) -> Store {
-        Store { dir: dir.to_owned(), cache: Mutex::new(HashMap::new()) }
+        Store { dir: dir.to_owned(), has_dir: true, cache: Mutex::new(HashMap::new()) }
+    }
+
+    /// The store of a mount without a tags directory: only the metadata sidecars next to the
+    /// images (#899).
+    fn sidecars_only() -> Store {
+        Store { dir: PathBuf::new(), has_dir: false, cache: Mutex::new(HashMap::new()) }
     }
 
     /// The directory.
@@ -593,43 +618,88 @@ impl Store {
         self.dir.join(format!("{key}.toml"))
     }
 
-    /// The tags of the disc with `toc`, if it has a usable tags file. A file that does not
-    /// parse is logged and ignored: the disc's files are then as without one.
-    pub fn get(&self, toc: &Toc) -> Option<Arc<DiscTags>> {
+    /// The tags of the disc with `toc`, if it has a usable tags file or a metadata sidecar
+    /// (#899). A file that does not parse is logged and ignored: the disc's files are then as
+    /// without it.
+    pub fn get(&self, toc: &Toc, image: Option<&Path>) -> Option<Arc<DiscTags>> {
         let key = disc_key(toc);
         let path = self.path(&key);
-        let meta = fs::symlink_metadata(&path).ok().filter(fs::Metadata::is_file)?;
-        let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let tmeta =
+            if self.has_dir { fs::symlink_metadata(&path).ok().filter(fs::Metadata::is_file) } else { None };
+        let image = image.filter(|_| crate::sidecar_tags::enabled());
+        let smeta = image.and_then(|i| {
+            fs::symlink_metadata(crate::sidecar_tags::path_for(i)).ok().filter(fs::Metadata::is_file)
+        });
+        if tmeta.is_none() && smeta.is_none() {
+            return None;
+        }
+        let stat = |m: &Option<fs::Metadata>| -> FileState {
+            m.as_ref().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
+        };
+        let (tnow, snow) = (stat(&tmeta), stat(&smeta));
+        // One entry per image: two copies of a disc may have different sidecars.
+        let ckey = match image {
+            Some(i) => format!("{key}\0{}", i.display()),
+            None => key.clone(),
+        };
         let mut c = self.cache.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((t, len, tags)) = c.get(&key) {
-            if *t == mtime && *len == meta.len() {
+        if let Some((t, s, tags)) = c.get(&ckey) {
+            if *t == tnow && *s == snow {
                 return tags.clone();
             }
         }
         // Read through one descriptor that follows no link: the check above is by name only.
         // The stamp kept is that descriptor's, so that it and the tags come from one file.
-        let (stamp, tags) = match safe_file::read_text(&path, safe_file::MAX_TAGS_TEXT)
-            .map_err(|e| e.to_string())
-            .and_then(|(s, m)| TagsFile::parse(&s).map(|f| (f, m)))
-        {
-            Ok((f, m)) => {
-                // Once per read of the file: it is cached until it changes.
-                for (section, canonical) in f.unapplied_sections() {
-                    log::warn!(
-                        "tags: {}: section [{section}] is not applied: write it as [{canonical}]",
-                        safe_file::shown(&path)
-                    );
+        let (tstamp, tfile) = match &tmeta {
+            None => (None, None),
+            Some(_) => match safe_file::read_text(&path, safe_file::MAX_TAGS_TEXT)
+                .map_err(|e| e.to_string())
+                .and_then(|(s, m)| TagsFile::parse(&s).map(|f| (f, m)))
+            {
+                Ok((f, m)) => {
+                    // Once per read of the file: it is cached until it changes.
+                    for (section, canonical) in f.unapplied_sections() {
+                        log::warn!(
+                            "tags: {}: section [{section}] is not applied: write it as [{canonical}]",
+                            safe_file::shown(&path)
+                        );
+                    }
+                    let mtime = m.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                    (Some((mtime, m.len())), (!f.is_empty()).then_some((f, mtime)))
                 }
-                let mtime = m.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                let tags = (!f.is_empty()).then(|| Arc::new(DiscTags::new(f, mtime, &self.dir)));
-                ((mtime, m.len()), tags)
-            }
-            Err(e) => {
-                log::warn!("tags: {}: {}; ignored", safe_file::shown(&path), safe_file::printable(&e));
-                ((mtime, meta.len()), None)
+                Err(e) => {
+                    log::warn!("tags: {}: {}; ignored", safe_file::shown(&path), safe_file::printable(&e));
+                    (tnow, None)
+                }
+            },
+        };
+        let (sstamp, side) = match (&smeta, &image) {
+            (Some(_), Some(image)) => match crate::sidecar_tags::load(image, toc) {
+                Ok(Some((side, mtime, len))) => (Some((mtime, len)), Some((side, mtime))),
+                Ok(None) => (snow, None),
+                Err(e) => {
+                    log::warn!(
+                        "sidecar: {}: {}; ignored",
+                        safe_file::shown(&crate::sidecar_tags::path_for(image)),
+                        safe_file::printable(&e)
+                    );
+                    (snow, None)
+                }
+            },
+            _ => (None, None),
+        };
+        let tags = match (tfile, side) {
+            (None, None) => None,
+            (f, side) => {
+                let (file, mtime) = f.unwrap_or_else(|| (TagsFile::default(), SystemTime::UNIX_EPOCH));
+                let d = DiscTags::new(file, mtime, &self.dir);
+                Some(Arc::new(match side {
+                    Some((side, smtime)) => d.with_sidecar(side, smtime),
+                    None => d,
+                }))
             }
         };
-        c.insert(key, (stamp.0, stamp.1, tags.clone()));
+        c.insert(ckey, (tstamp, sstamp, tags.clone()));
         tags
     }
 }
@@ -644,10 +714,20 @@ pub fn install(store: Option<Store>) {
     *STORE.write().unwrap_or_else(|p| p.into_inner()) = store.map(Arc::new);
 }
 
-/// The tags of the disc with `toc` in the process's tags directory, if any.
-pub fn lookup(toc: &Toc) -> Option<Arc<DiscTags>> {
-    let store = STORE.read().unwrap_or_else(|p| p.into_inner()).clone()?;
-    store.get(toc)
+/// The tags of the disc with `toc` in the process's tags directory, and of its metadata sidecar
+/// when `image` (the file the disc was opened from) is given, if any.
+pub fn lookup(toc: &Toc, image: Option<&Path>) -> Option<Arc<DiscTags>> {
+    let store = STORE.read().unwrap_or_else(|p| p.into_inner()).clone();
+    match store {
+        Some(s) => s.get(toc, image),
+        None => {
+            static SIDECARS: std::sync::OnceLock<Store> = std::sync::OnceLock::new();
+            if !crate::sidecar_tags::enabled() {
+                return None;
+            }
+            SIDECARS.get_or_init(Store::sidecars_only).get(toc, image)
+        }
+    }
 }
 
 /// Whether the process has a tags directory (`--tags`).
@@ -655,17 +735,42 @@ pub fn installed() -> bool {
     STORE.read().unwrap_or_else(|p| p.into_inner()).is_some()
 }
 
-/// The key of the disc with `toc`, when the process has a tags directory.
+/// Whether tags may change under a mount: it has a tags directory (`--tags`) or reads the
+/// metadata sidecars next to its images (#899, on unless [`crate::sidecar_tags::set_enabled`]).
+pub fn watching() -> bool {
+    installed() || crate::sidecar_tags::enabled()
+}
+
+/// The key of the disc with `toc`, when tags may change under the mount ([`watching`]).
 pub fn key_of(toc: &Toc) -> Option<String> {
-    installed().then(|| disc_key(toc))
+    watching().then(|| disc_key(toc))
+}
+
+/// Two files' states as one: the newer time, and the sizes together. `None` if neither exists.
+fn merge_state(a: FileState, b: FileState) -> FileState {
+    match (a, b) {
+        (Some((m1, l1)), Some((m2, l2))) => Some((m1.max(m2), l1.wrapping_add(l2))),
+        (x, None) | (None, x) => x,
+    }
 }
 
 /// What a tags file is like now, to tell an edit (live reload): its modification time and
 /// size; `None` if there is none (or no tags directory). One `stat`.
 pub type FileState = Option<(SystemTime, u64)>;
 
-/// The [`FileState`] of the tags file of the disc with key `key`.
+/// The [`FileState`] of the tags file of the disc with key `key` and of its metadata sidecar
+/// together (two `stat`s).
 pub fn state_of(key: &str) -> FileState {
+    let side = if crate::sidecar_tags::enabled() {
+        crate::sidecar_tags::image_of(key).and_then(|i| crate::sidecar_tags::state(&i))
+    } else {
+        None
+    };
+    merge_state(tags_state(key), side)
+}
+
+/// The [`FileState`] of the tags file alone.
+fn tags_state(key: &str) -> FileState {
     let store = STORE.read().unwrap_or_else(|p| p.into_inner()).clone()?;
     let meta = fs::symlink_metadata(store.path(key)).ok().filter(fs::Metadata::is_file)?;
     Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len()))
@@ -759,6 +864,7 @@ impl Watch {
     /// and those above show at least, if its disc has a tags file.
     pub fn opened(&mut self, image: &Path, toc: &Toc) -> Option<SystemTime> {
         let key = key_of(toc)?;
+        crate::sidecar_tags::register(&key, image);
         if self.images.get(image).is_some_and(|(k, _)| *k == key) {
             return None;
         }
@@ -774,21 +880,26 @@ impl Watch {
     /// moved forward, else the time now, so that they move. `initial`: also each image
     /// with a tags file, unchanged, with its mtime (at the mount, before anything is shown).
     pub fn check(&mut self, initial: bool) -> Vec<(PathBuf, SystemTime)> {
-        let Some(dir) = STORE.read().unwrap_or_else(|p| p.into_inner()).as_ref().map(|s| s.dir().to_owned())
-        else {
+        let dir = STORE.read().unwrap_or_else(|p| p.into_inner()).as_ref().map(|s| s.dir().to_owned());
+        let sidecars = crate::sidecar_tags::enabled();
+        if dir.is_none() && !sidecars {
             return Vec::new();
-        };
-        let dm = fs::metadata(&dir).and_then(|m| m.modified()).ok();
-        let listing = (!self.listed || dm != self.dir_mtime).then(|| {
-            self.listed = true;
-            self.dir_mtime = dm;
-            list_dir(&dir)
+        }
+        let listing = dir.as_ref().and_then(|dir| {
+            let dm = fs::metadata(dir).and_then(|m| m.modified()).ok();
+            (!self.listed || dm != self.dir_mtime).then(|| {
+                self.listed = true;
+                self.dir_mtime = dm;
+                list_dir(dir)
+            })
         });
+        let side = |image: &Path| if sidecars { crate::sidecar_tags::state(image) } else { None };
         let mut out = Vec::new();
         for (image, (key, was)) in &mut self.images {
             let now = match &listing {
-                Some(l) => l.get(key.as_str()).copied(),
-                None if was.is_some() => state_of(key),
+                Some(l) => merge_state(l.get(key.as_str()).copied(), side(image)),
+                // A sidecar may appear without a word to the tags directory: looked for each time.
+                None if was.is_some() || sidecars => merge_state(tags_state(key), side(image)),
                 None => continue,
             };
             if now == *was {

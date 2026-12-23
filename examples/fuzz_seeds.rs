@@ -34,6 +34,13 @@ const LEAD_IN: usize = 510 * 2048;
 /// Longest input the fuzzers are given (`-max_len` in fuzz/run.sh).
 const MAX_INPUT: usize = 256 << 10;
 
+/// Metadata sidecars (#899): the foobar2000 shape, with a picture, with tracks of both areas.
+const SIDECARS: [&str; 3] = [
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!--SACD metabase file-->\n<root>\n  <store id=\"C7D3E02E9653F4967F2FD1186B7B1902\" type=\"SACD\" version=\"1.2\">\n    <track id=\"1\">\n      <meta name=\"title\" value=\"Track One; Part A\"/>\n      <meta name=\"artist\" value=\"Artist A; Artist B\"/>\n      <meta name=\"tracknumber\" value=\"1\"/>\n      <meta name=\"comment\" value=\"Line 1&#13;&#10;Line 2\"/>\n      <meta name=\"CUSTOM_NOTE\" value=\"anything\"/>\n      <replaygain name=\"replaygain_track_gain\" value=\"-6.20 dB\"/>\n    </track>\n  </store>\n</root>",
+    "<root><store id=\"C7D3E02E9653F4967F2FD1186B7B1902\" type=\"SACD\" version=\"1.1\"><track id=\"0\"><meta name=\"genre\" value=\"Jazz\"/><meta name=\"musicbrainz_albumid\" value=\"mb\"/></track><track id=\"2\"><meta name=\"title\" value=\"\"/></track><track id=\"9\"><meta name=\"title\" value=\"Another\"/></track></store></root>",
+    "<root><store id=\"c7d3e02e9653f4967f2fd1186b7b1902\" type='SACD'><track id=\"1\"/><albumart id=\"3\"><![CDATA[/9j/4AAQSkZJRgABAQ==]]></albumart></store></root>",
+];
+
 struct Out {
     dir: PathBuf,
     count: usize,
@@ -504,6 +511,11 @@ fn main() {
     for text in TAGS {
         assert!(text.contains('[') && (TagsFile::parse(text).is_ok() || text.contains("track.0")));
         out.seed("tags_toml", text.as_bytes());
+    }
+
+    for xml in SIDECARS {
+        assert!(sacdfs::sidecar_tags::parse(xml.as_bytes()).is_ok(), "{xml}");
+        out.seed("sidecar_xml", xml.as_bytes());
     }
 
     let responses = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/musicbrainz");

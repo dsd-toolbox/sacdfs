@@ -61,10 +61,12 @@ services:
       # SACDFS_PCM_GAIN: "0"
       # SACDFS_START_BURST: "3.5"  # players' start-up rate (#504); "0" turns the slow-CPU help off
       # SACDFS_SIDECARS: default   # folder art, scans and playlists passed through
+      # SMB does not start without SMB_USER (and a password) or SMB_GUEST, and NFS not without
+      # NFS_CLIENTS: set them before the first start.
       # SMB_USER: music
       # SMB_PASSWORD_FILE: /run/secrets/smb_password
-      # SMB_GUEST: "1"          # instead of SMB_USER: guest access on purpose (silences the start-up warning)
-      # NFS_CLIENTS: 192.0.2.0/24
+      # SMB_GUEST: "1"          # instead of SMB_USER: guest access on purpose 
+      # NFS_CLIENTS: 192.0.2.0/24   # "*" for every host on purpose
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]
       interval: 30s

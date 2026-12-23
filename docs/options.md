@@ -39,6 +39,10 @@ above it.
 | `-h`, `--help` | Print help (`-h` for a summary). |
 | `-V`, `--version` | Print the version. |
 
+## For front ends: `--help-json`
+
+`sacdfs --help-json` prints every option (except `help` and `version`) as one JSON document and exits with status 0; nothing is mounted. It is made from the same definitions as `--help`, so it cannot drift from it. The document has `"schema": 1` (raised if a change would break a reader), `name`, `version`, `about` and `options`. Each option has `id`, `long`, `short` (or `null`), `type` (`flag`, `count`, `value`, `optional-value` or `positional`), `value_name`, `default` (or `null`), `allowed_values` (empty when any value is accepted), `required`, `hidden` (`true` for the [tuning options](#tuning) and the deprecated spellings that `--help` leaves out) and `description` (the text of `--help`). It must be the first argument.
+
 ## Tuning
 
 The defaults size themselves to the machine, so these are for a NAS with little memory, a

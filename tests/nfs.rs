@@ -950,7 +950,7 @@ fn mount_calls_are_answered() {
 }
 
 /// The calls that only read and need no test of their own elsewhere, from the network: ACCESS
-/// grants no more than reading and looking up, FSINFO and PATHCONF answer, READLINK of a file
+/// grants a file no more than reading (a directory also looking up), FSINFO and PATHCONF answer, READLINK of a file
 /// is an error, COMMIT (which the server does not have) is "procedure unavailable", and each
 /// of them given a handle that is no file's is an error, with the connection still served.
 #[test]
@@ -961,6 +961,7 @@ fn the_other_read_calls_are_answered() {
     const PATHCONF: u32 = 20;
     const COMMIT: u32 = 21;
     const ALL_BITS: u32 = 0x3f;
+    const READ: u32 = 0x01;
     const READ_AND_LOOKUP: u32 = 0x03;
     const PROC_UNAVAIL: u32 = 3;
     let src = source();
@@ -972,7 +973,12 @@ fn the_other_read_calls_are_answered() {
     let (a, mut r) = c.call(Cred::Sys(UID), NFS, ACCESS, Xdr::default().opaque(&file).u32(ALL_BITS));
     assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK), "ACCESS");
     r.post_op_attr();
-    assert_eq!(r.u32(), READ_AND_LOOKUP, "ACCESS grants reading and looking up only");
+    assert_eq!(r.u32(), READ, "ACCESS grants a file reading only");
+
+    let (a, mut r) = c.call(Cred::Sys(UID), NFS, ACCESS, Xdr::default().opaque(&root).u32(ALL_BITS));
+    assert_eq!((a, r.u32()), (Answer::Accepted(0), NFS3_OK), "ACCESS of a directory");
+    r.post_op_attr();
+    assert_eq!(r.u32(), READ_AND_LOOKUP, "ACCESS grants a directory reading and looking up only");
 
     for (name, proc_) in [("FSINFO", FSINFO), ("PATHCONF", PATHCONF)] {
         let (a, mut r) = c.call(Cred::Sys(UID), NFS, proc_, Xdr::default().opaque(&root));
