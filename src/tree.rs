@@ -338,9 +338,11 @@ impl SourceDir {
                 }
                 // An image that is not an SACD (a DVD-Video or Blu-ray image, say) is not
                 // a candidate: a folder with none is hidden (#175).
+                // The time is taken before the look: a write after it is noticed.
+                let before = mtime_of(&path);
                 if !may_be_sacd(&path) {
                     log::info!("{}: not an SACD image: not listed", path.display());
-                    rejected.push((path.clone(), mtime_of(&path)));
+                    rejected.push((path.clone(), before));
                     continue;
                 }
                 stamp.image = stamp.image.max(mtime_of(&path));
@@ -2521,24 +2523,30 @@ impl Tree {
         let files = crate::handles::global().max_open();
         let batch = if self.bounded() { OPEN_BATCH } else { new.len().max(1) }.min(files);
         for images in new.chunks(batch) {
-            let opened: Vec<Result<(&PathBuf, Disc), ()>> = crate::vfs::par_map(images, |&p| {
+            let opened: Vec<Result<(&PathBuf, Disc), Option<Watched>>> = crate::vfs::par_map(images, |&p| {
                 let id = self.disc_id();
+                let before = mtime_of(p);
                 match Disc::open(p, id, self.tuning) {
                     Ok(d) => {
                         self.opened_ok(p);
-                        Some(Ok((p, d)))
+                        Ok((p, d))
                     }
-                    Err(e) if self.passing(p, &e) => Some(Err(())),
+                    Err(e) if self.passing(p, &e) => Err(None),
+                    // Opened again when the file changes: it may be a copy in progress, whose
+                    // later writes move no folder's time (#1037).
                     Err(e) => {
                         log::info!("{}: not shown: {e}", p.display());
-                        None
+                        Err(Some((p.clone(), before)))
                     }
                 }
-            })
-            .into_iter()
-            .flatten()
-            .collect();
-            cx.retry |= opened.iter().any(Result::is_err);
+            });
+            for failed in opened.iter().filter_map(|o| o.as_ref().err()) {
+                match failed {
+                    Some(w) if self.watching => cx.watch.push(w.clone()),
+                    Some(_) => {}
+                    None => cx.retry = true,
+                }
+            }
             for (path, disc) in opened.into_iter().flatten() {
                 let ino = self.ids.image(path);
                 self.opened(&disc);
@@ -2717,6 +2725,7 @@ impl Tree {
             Some(Snapshot::Dir(d)) => d,
             _ => top,
         };
+        let mut unfinished = Vec::new();
         let fresh;
         let chain = if reread {
             match known.reread_chain(&self.sel, exclude, &self.regained()) {
@@ -2727,6 +2736,13 @@ impl Tree {
                     fresh = n;
                     cx.snapshot = Some(Snapshot::Dir(fresh.clone()));
                     &fresh
+                }
+                // No image for now: removed, or a copy over it is in progress. The chain stays
+                // as it was, and the file is watched, since the writes that complete it move
+                // no folder's time (#1037).
+                Ok(n) if n.image_count() == 0 => {
+                    unfinished = n.chain_rejected();
+                    known
                 }
                 Ok(_) => {
                     log::info!("{}: changed in a way that needs a remount", image.display());
@@ -2743,6 +2759,7 @@ impl Tree {
         if self.watching {
             cx.watch = chain.chain_dirs().into_iter().map(|d| (d.clone(), mtime_of(&d))).collect();
             cx.watch.extend(chain.chain_rejected());
+            cx.watch.extend(unfinished);
         }
         let sidecars = chain.chain_sidecars();
         // The image's own entries are kept, unless its file now holds another disc: then
@@ -2766,6 +2783,7 @@ impl Tree {
             }
             _ => {
                 let id = self.disc_id();
+                let before = mtime_of(image);
                 match Disc::open(image, id, self.tuning) {
                     // Listed exactly as the image's own directory would be, then the
                     // sidecars of the chain.
@@ -2785,7 +2803,12 @@ impl Tree {
                         cx.head = out.len();
                     }
                     Err(e) if self.passing(image, &e) => cx.retry = true,
-                    Err(e) => log::info!("{}: not shown: {e}", image.display()),
+                    Err(e) => {
+                        log::info!("{}: not shown: {e}", image.display());
+                        if self.watching {
+                            cx.watch.push((image.to_owned(), before));
+                        }
+                    }
                 }
             }
         }
@@ -3703,6 +3726,50 @@ mod tests {
         assert_eq!(names(&t, "Artist"), ["Deeper", "Other", "Short", "Zeros"]);
         assert_eq!(names(&t, "Artist/Short/s"), ["Stereo", "Multichannel"]);
         assert_eq!(names(&t, "Artist/Deeper"), ["Sub"]);
+    }
+
+    #[test]
+    fn an_image_copied_over_bit_by_bit_comes_back() {
+        // 1037: the old image is written over by a slow copy while clients list the folder. At
+        // each stage of the copy, the finished image must appear by itself.
+        use std::io::Write;
+        let full = fs::read(corpus_image()).unwrap();
+        // Nothing yet; no master TOC; the master TOC only; short of the area TOCs.
+        for cut in [0, 300 * 2048, 511 * 2048, 530 * 2048, 545 * 2048] {
+            for (flatten, deleted) in [(false, false), (false, true), (true, false), (true, true)] {
+                let what = format!("cut {cut}, flatten {flatten}, deleted first {deleted}");
+                let dir = source(&["Artist/Album/Rip/x.iso", "Artist/Other/y.iso"]);
+                let path = dir.path().join("Artist/Album/Rip/x.iso");
+                // A file of its own: the others are links to the one corpus image.
+                fs::remove_file(&path).unwrap();
+                fs::write(&path, &full).unwrap();
+                let t = watching(dir.path(), "default", flatten);
+                let shown = if flatten { "Artist/Album" } else { "Artist/Album/Rip/x" };
+                assert_eq!(names(&t, shown), ["Stereo", "Multichannel"], "{what}");
+                let at = |s| std::time::SystemTime::now() + Duration::from_secs(s);
+                if deleted {
+                    fs::remove_file(&path).unwrap();
+                    crate::platform::set_modified(path.parent().unwrap(), at(10)).unwrap();
+                    paths(&t);
+                }
+                let mut f =
+                    fs::OpenOptions::new().write(true).create(true).truncate(true).open(&path).unwrap();
+                if deleted {
+                    crate::platform::set_modified(path.parent().unwrap(), at(20)).unwrap();
+                }
+                f.write_all(&full[..cut]).unwrap();
+                f.set_modified(at(30)).unwrap();
+                for _ in 0..2 {
+                    paths(&t);
+                }
+                f.write_all(&full[cut..]).unwrap();
+                f.set_modified(at(40)).unwrap();
+                drop(f);
+                paths(&t);
+                assert!(t.resolve(Path::new(shown)).is_some(), "{what}: {:?}", names(&t, "Artist"));
+                assert_eq!(names(&t, shown), ["Stereo", "Multichannel"], "{what}");
+            }
+        }
     }
 
     #[test]
