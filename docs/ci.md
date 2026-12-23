@@ -67,8 +67,8 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 | `readme options and man pages` | Pre-merge | PR; `main` runs on GitHub | Keeps `docs/options.md`, `man/`, equal copies, hash lists, and container hardening in sync. |
 | `docs` | Pre-merge | PR; `main` runs on GitHub, except job `docs (apt key)` on the lab | Fast offline link, version-drift, release-page, and APT-key checks. |
 | `no private names` | Pre-merge | PR, `main` | Scans commit identities and tracked files before merge. |
-| `miri (short, engine)` | Pre-merge (non-required) | PR (Rust/Miri paths) | Short smoke check on `engine::` (hand-written `unsafe` slab pool). Time-boxed to 15 min. |
-| `fuzz (short, headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |
+| `miri (short, engine)` | Pre-merge (non-required) | PR (Rust/Miri paths, lab `ci.yml`) | Short smoke check on `engine::` (hand-written `unsafe` slab pool). Time-boxed to 15 min. |
+| `fuzz (short, headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths, lab `ci.yml`) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |
 | `miri` (6 shards) | GitHub Actions (`miri.yml`) | nightly, hand | Full library unit test suite under Miri (`scripts/miri.sh --shard K/6`, round-robin). Too slow for a push of `main`; 6 shards keep each job around 10–15 min. |
 | `sanitizers` (5 shards) | GitHub Actions (`sanitizers.yml`) | nightly, hand | ASan+LSan (`lib`, `integration 1/2`, `integration 2/2`) and TSan (`lib`, `integration`) across unit tests and non-FUSE integration tests. |
 | `msrv (1.85)` | GitHub Actions (`msrv.yml`) | PR, `main`, nightly | `cargo check` on Rust 1.85. Stays on a push of `main`: it is short, and the name is a required check. |
