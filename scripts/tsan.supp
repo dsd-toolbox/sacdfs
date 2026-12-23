@@ -1,0 +1,8 @@
+# ThreadSanitizer suppressions (TSAN_OPTIONS=suppressions=scripts/tsan.supp). Only reports that are proven to be the tool's.
+#
+# tokio registers a new socket: it writes the ScheduledIo and hands its address to epoll; the I/O driver gets it back from
+# epoll_wait and reads it. The kernel orders the two. mio 1.2.5 registers through a copy of the epoll descriptor made with
+# fcntl(F_DUPFD_CLOEXEC), which the sanitizer of this toolchain does not follow, so it misses the order. Shown in #979 with
+# a program without tokio: no report with the same descriptor or with dup(), a report with fcntl(). Remove this line when
+# the pinned nightly follows fcntl. tokio 1.54.1.
+race:tokio::runtime::io::registration_set::RegistrationSet>::allocate

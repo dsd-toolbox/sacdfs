@@ -8,15 +8,20 @@ What is built for aarch64 Linux, what is tested on it, on what, and what is not 
 **Status, plainly.** The aarch64 binary, packages and image are built and tested on GitHub's native
 arm64 runners, and the release check also runs on the project's own aarch64 board (a Jetson Orin Nano
 class machine: 6 cores, 7 GiB of memory, NVMe, kernel 5.14, FUSE present), natively, never under
-emulation (owner order of 18 Dec 2026, which lifts the suspension of 14 Dec). The legs are a part of the
-[candidate gate](release.md); a leg is skipped, not failed, while the repository variable `LAB_ARM64` is not `1`.
+emulation (owner order of 18 Dec 2026, which lifts the suspension of 14 Dec). The legs start on a
+release candidate tag, in a run of their own beside the [candidate gate](release.md); a leg is skipped, not failed,
+while the repository variable `LAB_ARM64` is not `1`.
 
 **First measured run** (`arm64.yml` on main, 18 Dec 2026, two jobs ran together for the first 13 minutes, so
 the times are a little long): `tests (arm64)` green in 38.5 minutes (build of all test targets 17 min,
 suite about 19.5 min; the longest single test over 8 min); `container image (arm64)` green in 13.5 minutes.
 Leg limits follow: 90 minutes for the tests, 40 for the image, 75 for the soak (30 minutes of soak plus setup
-and build; its own time is to be recorded here after the first candidate run). Table cells below that say
-"Not yet" are to be filled from the first candidate gate on the board.
+and build; its own time is to be recorded here after the first candidate run that reaches it). Table cells below
+that say "Not yet" are to be filled from the first green candidate run on the board.
+
+**First candidate run** (`v0.11.2-rc1`, 21 Dec 2026): no result about sacdfs. `arm64-tests` failed in its first
+step, which ran in a folder that the checkout had not made yet, and the soak and the image were skipped. The
+workflow is repaired; the next candidate tag is the first to run all three legs with the repair.
 
 ## The one slot
 
@@ -27,7 +32,7 @@ The ARM files of a release may come out later than the others, but every release
 
 | Artifact | Built by | Tested on GitHub's arm64 runners | Tested on the board |
 |---|---|---|---|
-| `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | Not yet: leg `tests-arm64` |
+| `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | The suite, built from source on main, passed on 18 Dec 2026 (leg `tests (arm64)`); not yet on a release candidate |
 | `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: leg `packages-arm64` (install, upgrade and remove in container userlands) |
 | Container image, linux/arm64 | release workflow, native arm64 runner | Built, and the share test runs on that very image | Leg `image-arm64` builds it, starts the binary and runs the SMB share test in a chroot of the image (first run on the board to come; NFS stays with GitHub) |
 | Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Written, not yet run: leg `installer (arm64)`, in the four userland containers, after the tag |
@@ -53,8 +58,8 @@ first one here and adjust the timeout to it.
 
 The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak), `arm64-image` and `arm64-packages`, one after the other.
 Budget of `arm64-packages`: at most 90 minutes (its timeout) more on the one board slot for each candidate. A run is not
-cancelled by a newer one, so the next ARM run waits that much longer; the gate's verdict does not. No measured run of it
-exists yet: record the first one here and set the timeout to it.
+cancelled by a newer one, so the next ARM run waits that much longer; the gate's verdict does not. No green run of it
+is measured yet: record the first one here and set the timeout to it.
 
 To run one leg of `arm64.yml` by hand, name its job in the input `only` (for example `packages-arm64`); empty runs them all.
 
@@ -69,7 +74,7 @@ when the guest is not what the leg asked for). Each is its own follow-up.
 
 | Leg | Runs | Release-blocking | What it will prove |
 |---|---|---|---|
-| FUSE mount tests inside a KVM guest with kernel 6.12 or later (Fedora, Debian or Ubuntu) | Nightly, candidate | Candidate: yes | The mount on a newer kernel than the host's 5.14 |
+| FUSE mount tests inside a KVM guest with kernel 6.12 or later (Fedora, Debian or Ubuntu) | Candidate | No; a failure is an issue | The mount on a newer kernel than the host's 5.14 |
 | The same in a guest on the 5.14 to 6.x distributions' own kernels (RHEL 9.8 and 10.3, Alma, Rocky, CentOS Stream) | Candidate | No; a failure is an issue | Enterprise kernels, where the NAS and server users are |
 | NFS export mounted by a guest client (the front end, end to end) | Candidate | No | The NFS front end on arm64; the loopback NFS test is x86-64 only today |
 | Page size: the suite on a 64K-page kernel | When a guest offers one | No | 4K against 64K pages (the board and most guests are 4K; a 64K guest has not been seen) |

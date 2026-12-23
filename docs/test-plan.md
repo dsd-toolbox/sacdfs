@@ -153,6 +153,20 @@ permissions. It counts no requests (the NFS front end logs none).
 A second player can be added as one
 function in `player_import.py`; a player that imports DSF is the useful next one.
 
+## macOS: the first read after a restart
+
+`tests/macos-smb-restart-read.sh OUT` checks that a macOS SMB client's first read after a
+container restart gives the file's bytes or an error, never a short read with no error
+(public issue 583). It runs from a Linux machine with `VM`, `SHARE`, `HOST` (the server as the VM
+reaches it), `RESTART` (a command that restarts the container) and, optionally, `SERVER_LOG`; run
+the server with `SMB_LOG_LEVEL=3` so that its log shows the client's reopen and read requests.
+Each of `ROUNDS` (default 20) restarts waits from the VM until port 445 answers and then reads one
+DSF file at once, with the size the client shows before and after and `smbutil statshares`. A
+round is ok, an error, or a drop of the mount (the known one, mounted again for the next round);
+it fails on a read of no data, or of other data, with no error, and when port 445 does not answer
+within 60 seconds or the probe gives no result. Run it in the macOS run of each release, on
+macOS 27.2 and macOS 15.
+
 ## Behaviour: every client
 
 Each Tier 1 and Tier 2 client is judged on the same list. Anything not checked is reported as not
@@ -250,7 +264,7 @@ Run on the release they describe, following the docs as written, in a clean envi
 - **Container,** x86-64 and arm64, anonymous pull, under Docker and rootful and rootless Podman.
   Rootless Podman runs SMB only (NFS needs a rootful container, documented). Podman has no
   health check from the published OCI image: give it `--health-*` options. Docker reads it from the
-  image. arm64 runs natively under CI and, once the project's arm64 test machine runs CI jobs, there ([arm64 plan](arm64-test-plan.md)); there is no arm64 NAS to test on, and the docs say so;
+  image. arm64 runs natively under CI, and a smoke build runs on the project's own arm64 board ([arm64 plan](arm64-test-plan.md)); there is no arm64 NAS to test on, and the docs say so;
   on an x86-64 host with `qemu-user` binfmt, `podman run --platform linux/arm64` can start the
   arm64 image for a smoke test of SMB.
 - **crates.io:** `cargo install --locked sacdfs` in a clean container; confirm the published
