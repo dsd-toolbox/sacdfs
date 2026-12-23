@@ -32,7 +32,7 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
 
    <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
    ```sh
-   # facts:release repo=dsd-toolbox/sacdfs fmt='sudo podman run -d --name sacdfs --restart unless-stopped \\n  --device /dev/fuse --cap-drop ALL \\n  --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \\n  --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE --cap-add SETPCAP \\n  --security-opt no-new-privileges:true \\n  --security-opt label=disable \\n  -p 445:445 -p 2049:2049 \\n  -v /srv/music:/images:ro \\n  -v sacdfs-cache:/cache \\n  --health-cmd /usr/local/bin/healthcheck.sh --health-interval 30s \\n  --health-timeout 10s --health-start-period 300s --health-retries 3 \\n  ghcr.io/dsd-toolbox/sacdfs:{version}'
+   # facts:release repo=dsd-toolbox/sacdfs fmt='sudo podman run -d --name sacdfs --restart unless-stopped \\n  --device /dev/fuse --cap-drop ALL \\n  --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \\n  --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE --cap-add SETPCAP \\n  --security-opt no-new-privileges:true \\n  --security-opt label=disable \\n  -p 445:445 -p 2049:2049 \\n  -e SMB_USER=music -e SMB_PASSWORD=choose-a-password \\n  -e NFS_CLIENTS=YOUR-NETWORK/24 \\n  -v /srv/music:/images:ro \\n  -v sacdfs-cache:/cache \\n  --health-cmd /usr/local/bin/healthcheck.sh --health-interval 30s \\n  --health-timeout 10s --health-start-period 300s --health-retries 3 \\n  ghcr.io/dsd-toolbox/sacdfs:{version}'
    sudo podman run -d --name sacdfs --restart unless-stopped \
      --device /dev/fuse --cap-drop ALL \
      --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \
@@ -40,6 +40,8 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
      --security-opt no-new-privileges:true \
      --security-opt label=disable \
      -p 445:445 -p 2049:2049 \
+     -e SMB_USER=music -e SMB_PASSWORD=choose-a-password \
+     -e NFS_CLIENTS=YOUR-NETWORK/24 \
      -v /srv/music:/images:ro \
      -v sacdfs-cache:/cache \
      --health-cmd /usr/local/bin/healthcheck.sh --health-interval 30s \
@@ -52,7 +54,7 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
 
    <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
    ```sh
-   # facts:release repo=dsd-toolbox/sacdfs fmt='sudo docker run -d --name sacdfs --restart unless-stopped \\n  --device /dev/fuse --cap-drop ALL \\n  --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \\n  --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE --cap-add SETPCAP \\n  --security-opt no-new-privileges:true \\n  --security-opt label=disable \\n  -p 445:445 -p 2049:2049 \\n  -v /srv/music:/images:ro \\n  -v sacdfs-cache:/cache \\n  ghcr.io/dsd-toolbox/sacdfs:{version}'
+   # facts:release repo=dsd-toolbox/sacdfs fmt='sudo docker run -d --name sacdfs --restart unless-stopped \\n  --device /dev/fuse --cap-drop ALL \\n  --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \\n  --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE --cap-add SETPCAP \\n  --security-opt no-new-privileges:true \\n  --security-opt label=disable \\n  -p 445:445 -p 2049:2049 \\n  -e SMB_USER=music -e SMB_PASSWORD=choose-a-password \\n  -e NFS_CLIENTS=YOUR-NETWORK/24 \\n  -v /srv/music:/images:ro \\n  -v sacdfs-cache:/cache \\n  ghcr.io/dsd-toolbox/sacdfs:{version}'
    sudo docker run -d --name sacdfs --restart unless-stopped \
      --device /dev/fuse --cap-drop ALL \
      --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \
@@ -60,6 +62,8 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
      --security-opt no-new-privileges:true \
      --security-opt label=disable \
      -p 445:445 -p 2049:2049 \
+     -e SMB_USER=music -e SMB_PASSWORD=choose-a-password \
+     -e NFS_CLIENTS=YOUR-NETWORK/24 \
      -v /srv/music:/images:ro \
      -v sacdfs-cache:/cache \
      ghcr.io/dsd-toolbox/sacdfs:0.11.2
@@ -169,12 +173,14 @@ Clients then name the ports when they mount: see [linux-client.md](linux-client.
 ### Options
 
 - **`label=disable`** is for SELinux hosts (Fedora, RHEL): it leaves your folder's labels alone.
-- **A password on the SMB share:** add `-e SMB_USER=music -e SMB_PASSWORD=...` to step 2. Windows 11
-  needs one: it refuses guest shares. Without these two (or `-e SMB_GUEST=1`, to say guests are meant), the shares are open to the whole network, read-only, and the log warns about it at every start.
+- **SMB and NFS settings in step 2:** the container does not start SMB without `SMB_USER` and
+  `SMB_PASSWORD` (or `-e SMB_GUEST=1`, to say that guests are meant; Windows 11 refuses guest
+  shares), and does not start NFS without `NFS_CLIENTS`. Change the user, the password and the
+  network to yours.
 - **A player on the same computer, or one that scans with FFmpeg (Jellyfin, MPD) or Roon:** add
   `-e SACDFS_FORMATS=dsf`; see [A player on the same computer](#a-player-on-the-same-computer).
 <!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
-- **Who may mount over NFS:** `-e NFS_CLIENTS=192.168.1.0/24` (default: everyone).
+- **Who may mount over NFS:** `-e NFS_CLIENTS=YOUR-NETWORK/24`; `-e NFS_CLIENTS=*` says every host is meant.
 - **Who can reach the shares:** [the deployment guide](../deployment.md#who-can-reach-the-shares).
 - **The `--health-*` lines:** the published image is in OCI format, which has no field for a health
   check, so Podman needs them. Docker reads the check from the image.

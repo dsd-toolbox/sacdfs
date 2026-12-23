@@ -3,7 +3,7 @@
 # sacdfs-win started by WinFsp.Launcher with a SOURCE that ends in a backslash (#466), run by
 # the windows workflow (as administrator) and by hand on a Windows test machine:
 #
-#   pwsh -File winfsp\ci\launcher.ps1 -Exe PATH\sacdfs-win.exe -Source tests\corpus\images -Files 914
+#   pwsh -File winfsp\ci\launcher.ps1 -Exe PATH\sacdfs-win.exe -Source tests\corpus\images -Files <count in the reference>
 #
 # Registers a launcher entry as docs/install/windows.md does, with `--log-file` after %1 %2,
 # then starts two mounts: SOURCE with a backslash at the end on Y:, and a drive root (`T:\`, a

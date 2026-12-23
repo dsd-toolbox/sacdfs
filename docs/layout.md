@@ -65,7 +65,7 @@ appears as `Stereo [DSD128]`, `Stereo [DSD256]` and/or `Stereo [DSD512]`, next t
 - `Stereo [DSD128]`, `Stereo [DSD256]` and `Stereo [DSD512]`: `01 - Title.dsf`, and so on;
 - `Multichannel`: as before.
 
-It is there on Linux x86-64 and aarch64 on macOS and on Windows x86-64 ([user guide](user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
+It is there on Linux x86-64 and aarch64, on macOS and on Windows x86-64 ([user guide](user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
 
 The files have the same names, in the same order, as the DSF files of `Stereo`, and the same tag
 (the tag never says DSD128, DSD256 or DSD512; a player reads the rate from the file's header). Only DSF, and

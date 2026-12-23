@@ -7,6 +7,7 @@ sacdfs's package or its build.
 | Target | Input | What must hold |
 |---|---|---|
 | `tags_toml` | a tags file (`--tags`) | No panic. Its text form reads back as the same tags. Applied through the tag store to a real disc's tracks, every tag is well formed |
+| `sidecar_xml` | a metadata sidecar (`<image name>.xml`, a foobar2000 store, #899) | No panic. A file over a limit, deeper than allowed or with a `DOCTYPE` or an unknown entity is refused whole; what is accepted, applied to a real disc's tracks, gives well formed tags |
 | `sidecars` | a `--sidecars` list, a name, a link's target, a path | Hidden names and images never pass the list. Nothing outside SOURCE is read, and no target lies under MOUNTPOINT |
 | `names` | track numbers, titles and names in SOURCE | Every name is one path component of at most `NAME_MAX` bytes, unique in its directory |
 | `disc_text` | an image from its master TOC on | From hostile text in the TOC: file names, DSF tag and header, WAV chunks and header are all well formed |

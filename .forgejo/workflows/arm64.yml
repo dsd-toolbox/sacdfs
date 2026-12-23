@@ -8,7 +8,7 @@
 # To undo: unset the variable.
 # ARM is back on real ARM hardware only (owner, 18 Dec 2026; lifts the suspension of 14 Dec). The release check
 # of the product (tests, then the short soak, then the image smoke test, one after the other on the one slot)
-# is a leg of .forgejo/workflows/candidate-gate.yml, so a candidate tag does not start this file as well (the
+# is in .forgejo/workflows/candidate-gate-arm64.yml (its own concurrency group, issue 930), so a candidate tag does not start this file as well (the
 # same legs would run twice on one runner). This file is for starting the legs by hand, also on a branch to
 # prove a change to it. There is no nightly schedule: the nightly ARM watch stays off. The userland legs are a
 # manual extra, not part of the release check.
@@ -31,7 +31,7 @@ jobs:
           echo "::notice::The arm64 legs did not run: no lab runner with the labels lab-arm64 and lab-arm64-fuse is registered (repository variable LAB_ARM64 is not 1)."
           echo "arm64 test legs SKIPPED, not failed: see docs/arm64-test-plan.md"
 
-  # By hand, and in the candidate gate (leg arm64-tests): the same tests as .github/workflows/ci.yml's tests (arm64),
+  # By hand, and in the ARM candidate gate (candidate-gate-arm64.yml, leg arm64-tests): the same tests as .github/workflows/ci.yml's tests (arm64),
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
@@ -169,16 +169,16 @@ jobs:
     name: installer ${{ matrix.image }} (arm64)
     if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' }}
     runs-on: lab-arm64-fuse
-    timeout-minutes: 30
+    timeout-minutes: 30 # per leg; check the first real run (a timeout is a failed leg)
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include:
-          - {image: "docker.io/library/debian:12", pm: apt}
-          - {image: "docker.io/library/ubuntu:24.04", pm: apt}
-          - {image: "registry.fedoraproject.org/fedora:44", pm: dnf}
-          - {image: "registry.access.redhat.com/ubi9/ubi", pm: dnf}
+          - {image: "docker.io/library/debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6", pm: apt}
+          - {image: "docker.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18", pm: apt}
+          - {image: "registry.fedoraproject.org/fedora:44@sha256:116539b3da049c991be3234558f527e52ec590d76e9a2335b46f6b0303b9b935", pm: dnf}
+          - {image: "registry.access.redhat.com/ubi9/ubi@sha256:35c93b76060e80aa3c44d2581b35e8d8bc1273e49af5fcb26de3ddf0c8d2c61c", pm: dnf}
     container:
       image: ${{ matrix.image }}
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
@@ -202,7 +202,7 @@ jobs:
           [ "$(uname -m)" = aarch64 ] || { echo "not aarch64"; exit 1; }
           deploy/ci-install-test.sh userland
 
-  # By hand, and in the candidate gate (leg arm64-image): the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
+  # By hand, and in the ARM candidate gate (candidate-gate-arm64.yml, leg arm64-image): the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)

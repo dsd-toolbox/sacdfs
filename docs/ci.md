@@ -61,11 +61,11 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 
 | Check | Tier | Trigger | Why it runs there |
 |---|---|---|---|
-| `fmt + clippy` (required) | Pre-merge | PR (code), `main` | Fast feedback via `make check`, ShellCheck, ruff, systemd verify, clippy, and rustdoc. Skipped on docs-only PRs. |
-| `tests` with FUSE (required) | Pre-merge | PR (code), `main` | Linux FUSE mount tests need `/dev/fuse` and `fusermount3`; pre-merge is the authoritative FUSE gate. Skipped on docs-only PRs. |
-| `cargo-deny` (required) | Pre-merge | PR, `main` | Fast offline checks for licenses, bans, and sources on the core and fuzz lock files. |
-| `readme options and man pages` | Pre-merge | PR, `main` | Keeps `docs/options.md`, `man/`, equal copies, hash lists, and container hardening in sync. |
-| `docs` | Pre-merge | PR, `main` | Fast offline link, version-drift, release-page, and APT-key checks. |
+| `fmt + clippy` (required) | Pre-merge | PR (code); `main` runs on GitHub, except job `clippy (mock-endpoints)` on the lab | Fast feedback via `make check`, ShellCheck, ruff, systemd verify, clippy, and rustdoc. Skipped on docs-only PRs. |
+| `tests` with FUSE (required) | Pre-merge | PR (code), `main` (a lab job on a push of `main`: the nfs-feature run and the pipeline self-tests; GitHub runs a FUSE `tests` too) | Linux FUSE mount tests need `/dev/fuse` and `fusermount3`; pre-merge is the authoritative FUSE gate. Skipped on docs-only PRs. |
+| `cargo-deny` (required) | Pre-merge | PR; `main` runs on GitHub | Fast offline checks for licenses, bans, and sources on the core and fuzz lock files. |
+| `readme options and man pages` | Pre-merge | PR; `main` runs on GitHub | Keeps `docs/options.md`, `man/`, equal copies, hash lists, and container hardening in sync. |
+| `docs` | Pre-merge | PR; `main` runs on GitHub, except job `docs (apt key)` on the lab | Fast offline link, version-drift, release-page, and APT-key checks. |
 | `no private names` | Pre-merge | PR, `main` | Scans commit identities and tracked files before merge. |
 | `miri (short, engine)` | Pre-merge (non-required) | PR (Rust/Miri paths) | Short smoke check on `engine::` (hand-written `unsafe` slab pool). Time-boxed to 10 min. |
 | `fuzz (short, headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |

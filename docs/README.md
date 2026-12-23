@@ -50,6 +50,7 @@ Every sacdfs document, by what you want to do. Start with the install guide, the
   (the results are in the notes)
 - [Notes](notes/README.md): the engineering records, measurements and test logs
 - [Research](research/six-channel-32bit-atom.md): 6-channel DST on 32-bit Atom NAS CPUs
+- [Research](research/sidecar-formats.md): tag corrections from a sidecar file
 - [Icon](assets/README.md): the sacdfs icon and its files
 
 ## Project

@@ -1,6 +1,7 @@
 # Per-change checks on the lab's own runners: fast pre-merge checks (lint, FUSE tests,
 # cargo-deny, private names, readme options, docs) plus short path-filtered Miri and fuzz
-# smoke jobs. Cross-target compile checks (i686, Windows, macOS) and MSRV run post-merge on
+# smoke jobs. These run on a pull request. A push of main runs only `private-names`, `tests`,
+# `lint-main` and `docs-main`; GitHub runs the rest after the mirror (devsys#2410). Cross-target compile checks (i686, Windows, macOS) and MSRV run post-merge on
 # GitHub Actions (docs/ci.md has the full split and the reason for each job).
 # Label lab-fuse: image .forgejo/gate/Containerfile (the lab-gate image plus FUSE 3, the pinned
 # toolchains, zig and cargo-zigbuild, cargo-deny, cargo-llvm-cov, ShellCheck), /dev/fuse and CAP_SYS_ADMIN.
@@ -20,11 +21,13 @@ env:
   NOCAP: "setpriv --inh-caps=-all --ambient-caps=-all"
 jobs:
   changes:
+    # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.
+    if: ${{ github.event_name == 'pull_request' }}
     # Docs-only pull requests skip code jobs (lint, tests, short Miri, short fuzz): they build and test code that such a
     # change cannot touch. Only a pull request whose every file is under docs/ (not docs/quality/ or docs/options.md,
     # which tests and gate scripts read) counts. `miri_fuzz` is 'true' only when Rust source, Cargo manifests, fuzzing
     # targets, or Miri helper scripts change. A rename counts under both names. A failed changes job runs
-    # every job (always()). Push to main, anything unreadable and every other change run all jobs.
+    # every job (always()). Anything unreadable and every other change run all jobs. The job runs on a pull request only; on a push of main it is skipped.
     runs-on: pipeline-small
     timeout-minutes: 5
     outputs:
@@ -71,6 +74,7 @@ jobs:
           print("miri_fuzz=" + miri_fuzz)
           PY
   private-names:
+    # Stays on a push of main (devsys#2410): the leak scan is cheap and stays as a backstop on main; GitHub scans again after the mirror (second opinion, devsys#2410).
     name: no private names
     runs-on: lab-container-rust
     timeout-minutes: 15
@@ -91,8 +95,9 @@ jobs:
         run: bash scripts/test-check-private-names.sh
 
   lint:
+    # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.
     needs: [changes]
-    if: ${{ always() && needs.changes.outputs.code != 'false' }}
+    if: ${{ github.event_name == 'pull_request' && (always() && needs.changes.outputs.code != 'false') }}
     name: fmt + clippy
     runs-on: lab-fuse
     timeout-minutes: 60
@@ -118,9 +123,21 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  lint-main:
+    # A push of main only: the one clippy run that has no GitHub twin (the mock-endpoints feature). Everything else in `lint` runs on GitHub.
+    if: ${{ github.event_name == 'push' }}
+    name: clippy (mock-endpoints)
+    runs-on: lab-fuse
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: cargo clippy --all-targets --locked --features mock-endpoints -- -D warnings
+
   tests:
+    # Stays on a push of main: the nfs-feature run and the pipeline and perf self-tests have no GitHub twin (devsys#2410). `changes` is skipped on a push.
     needs: [changes]
-    if: ${{ always() && needs.changes.outputs.code != 'false' }}
+    if: ${{ always() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     name: tests
     runs-on: lab-fuse
     timeout-minutes: 90
@@ -195,6 +212,8 @@ jobs:
         run: bash fuzz/run.sh 10 2 headers names
 
   deny:
+    # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.
+    if: ${{ github.event_name == 'pull_request' }}
     # The name is a required check of the main branch ("ci / cargo-deny (pull_request)"): renaming it makes the server
     # refuse every merge. Here: licenses, bans, sources; the advisories run nightly (nightly.yml).
     name: cargo-deny
@@ -209,6 +228,8 @@ jobs:
         run: cargo-deny --log-level warn --all-features check bans licenses sources
 
   readme-options:
+    # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.
+    if: ${{ github.event_name == 'pull_request' }}
     name: readme options and man pages
     runs-on: lab-fuse
     timeout-minutes: 30
@@ -227,6 +248,8 @@ jobs:
           bash deploy/test-exposure-warnings.sh
 
   docs:
+    # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.
+    if: ${{ github.event_name == 'pull_request' }}
     name: docs
     runs-on: lab-fuse
     timeout-minutes: 20
@@ -236,4 +259,15 @@ jobs:
       - run: python3 -I scripts/check-docs.py
       - run: python3 -I scripts/check-version-drift.py --offline
       - run: python3 -I scripts/check-release-pages.py
+      - run: python3 -I scripts/check-apt-key.py
+
+  docs-main:
+    # A push of main only: the APT key check has no GitHub twin (GitHub runs only its unit test). The other `docs` steps run on GitHub.
+    if: ${{ github.event_name == 'push' }}
+    name: docs (apt key)
+    runs-on: lab-fuse
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - run: python3 -I scripts/check-apt-key.py

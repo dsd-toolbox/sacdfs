@@ -23,6 +23,9 @@ cat >"$override" <<YAML
 services:
   sacdfs:
     image: $image
+    environment:
+      SMB_GUEST: "1"
+      NFS_CLIENTS: "*"
     volumes:
       - $PWD/tests/corpus/images:/images:ro
       - sacdfs-cache:/cache

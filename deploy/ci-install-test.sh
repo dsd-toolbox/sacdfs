@@ -289,8 +289,8 @@ case $mode in
         ;;
     userland)
         # The system this script runs in, as root (an aarch64 userland container on the lab's board, leg
-        # installer-arm64 of .forgejo/workflows/arm64.yml): the one-liner, then the steps of every other
-        # mode. The folder of the images and the served files must be readable by every user.
+        # installer-arm64 of .forgejo/workflows/arm64.yml): the one-liner, then the install-mode
+        # steps of ci-install-steps.sh. The folder of the images and the served files must be readable by every user.
         sh "$here/ci-install-steps.sh" "$url" "$work/music" "$work/ref.sha" install || failed+=("$mode")
         ;;
     host-systemd | host-compose)

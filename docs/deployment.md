@@ -95,6 +95,8 @@ docker run -d --name sacdfs --restart unless-stopped \
   --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE --cap-add SETPCAP \
   --security-opt no-new-privileges:true --security-opt apparmor=unconfined \
   -p 445:445 -p 2049:2049 \
+  -e SMB_USER=music -e SMB_PASSWORD=choose-a-password \
+  -e NFS_CLIENTS=192.0.2.0/24 \
   -v /path/to/images:/images:ro \
   -v sacdfs-cache:/cache \
   sacdfs
@@ -311,13 +313,13 @@ All settings are environment variables.
 | `SMB` | `1` | `0` to turn the SMB server off |
 | `NFS` | `1` | `0` to turn the NFS server off (then `CAP_DAC_READ_SEARCH` isn't needed, and no process keeps it) |
 | `SHARE_NAME` | `sacd` | the SMB share name, and the NFS export path (`/sacd`) |
-| `SMB_USER` | (none: guest access) | a user name: the share then needs it and `SMB_PASSWORD`, and refuses guests. With neither this nor `SMB_GUEST=1` the entry point warns at every start |
-| `SMB_GUEST` | | `1` to keep guest access on purpose: it is the same as the default and silences the warning. Ignored (with a warning) when `SMB_USER` is set |
+| `SMB_USER` | (required unless `SMB_GUEST=1` or `SMB=0`) | a user name: the share then needs it and `SMB_PASSWORD` (or `SMB_PASSWORD_FILE`), and refuses guests. With neither this nor `SMB_GUEST=1` the entry point refuses to start SMB |
+| `SMB_GUEST` | | `1` to allow guest access on purpose when `SMB_USER` is unset. Ignored (with a warning) when `SMB_USER` is set |
 | `SMB_PASSWORD` / `SMB_PASSWORD_FILE` | | the password, or a file holding it (for Docker or Podman secrets) |
 | `SMB_NAME_MAPPING` | `sfm` | how names with characters Windows forbids are shown; see [below](#file-names-over-smb) |
 | `SMB_LOG_LEVEL` | `1` | Samba's `log level`: a number from 0 to 99; anything else is ignored with a warning, and `1` is used |
 | `SMB_EXTRA_GLOBAL` | | extra lines for smb.conf's `[global]` section (for example `server min protocol = SMB3`); several lines are taken, one setting per line, ending in LF, CRLF or CR. From a line that opens a section (starts with `[`) on, the value is ignored, with a warning |
-| `NFS_CLIENTS` | `*` | who may mount over NFS: a comma-separated list of hosts, networks (`192.0.2.0/24`) or `*`. Unset, or with a `*` in it, the entry point warns at every start |
+| `NFS_CLIENTS` | (required unless `NFS=0`) | who may mount over NFS: a comma-separated list of hosts, networks (`192.0.2.0/24`) or `*`. Unset, the entry point refuses to start NFS; `*`, `0.0.0.0/0` or `::/0` starts with a warning |
 | `NFS_LOG_LEVEL` | `EVENT` | NFS-Ganesha's log level: `NULL`, `FATAL`, `MAJ`, `CRIT`, `WARN`, `EVENT`, `INFO`, `DEBUG`, `MID_DEBUG` (or `M_DBG`) or `FULL_DEBUG` (or `F_DBG`), in any case; anything else is ignored with a warning, and `EVENT` is used |
 
 The shares are always read-only, and every NFS client is mapped to the `nobody` user
@@ -325,24 +327,26 @@ The shares are always read-only, and every NFS client is mapped to the `nobody` 
 
 ### Who can reach the shares
 
-Out of the box both shares are open to every host that can reach the ports: SMB lets guests in,
-and NFS, which has no passwords (`sec=sys`), exports to every client. The entry point says so in
-the log at every start, one line each:
+The container does not start a share that would be open to everyone by default. SMB needs a user
+or an explicit choice of guest access, and NFS, which has no passwords (`sec=sys`), needs a list of
+clients. Without them the entry point exits with one of these messages:
 
 - `SMB: neither SMB_USER nor SMB_GUEST=1 is set ...`: set `SMB_USER` and `SMB_PASSWORD` (or
-  `SMB_PASSWORD_FILE`) to require a login, or `SMB_GUEST=1` to say that guest access is meant.
-  `SMB_GUEST=1` changes nothing else; it only ends the warning.
-- `NFS: NFS_CLIENTS is not set ...` or `NFS: NFS_CLIENTS contains * ...` (also for `0.0.0.0/0` and
-  `::/0`, which are every address too): list the hosts or networks that need the export
-  (`NFS_CLIENTS=192.0.2.0/24`), or turn NFS off with `NFS=0`.
+  `SMB_PASSWORD_FILE`) to require a login, or `SMB_GUEST=1` to say that guest access is meant, or
+  `SMB=0` to run without SMB. `SMB_GUEST=1` changes nothing else.
+- `NFS: NFS_CLIENTS is not set ...`: list the hosts or networks that need the export
+  (`NFS_CLIENTS=192.0.2.0/24`), or `NFS_CLIENTS=*` to say that every host is meant, or turn NFS off
+  with `NFS=0`.
+
+`NFS_CLIENTS` with a `*`, `0.0.0.0/0` or `::/0` in it still starts, and the log warns about it at
+every start.
 
 Publishing the ports on one address only (`-p 192.0.2.10:445:445`) or a firewall also limits who
 can reach them.
 
-**This default will change.** A later version will not start SMB with neither `SMB_USER` nor
-`SMB_GUEST=1`, and will not start NFS without `NFS_CLIENTS`. `SMB_GUEST=1` and `NFS_CLIENTS=*` will
-stay available as explicit choices, so setting the two you want now means nothing changes for you
-then.
+**Upgrading from 0.11 or earlier:** a container that ran with neither setting stops at start with
+the message above. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep today's behaviour, or set the
+user and the clients you want.
 
 ## Memory
 
