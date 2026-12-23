@@ -2810,6 +2810,7 @@ impl Tree {
         });
         let mut seen = std::collections::HashSet::new();
         let mut held = 0;
+        let mut pictures: Vec<Arc<Vec<u8>>> = Vec::new();
         // Each track's frames as listed (pause included when kept), checked against
         // the area's sectors that hold data (crate::track_ranges, crate::area_data).
         let sectors = crate::area_data::data_sectors(disc, area);
@@ -2827,6 +2828,12 @@ impl Tree {
                 let name = track_file_name(track.number, track.text.title.as_deref(), format.extension());
                 let ino = ident::file(parent, area.slot, track.number, format, self.wav_flavour);
                 held += file.held_bytes();
+                // The files share it (#798). Another area's files share it too, but they are
+                // counted on their own: rather too much than too little.
+                if let Some(p) = file.picture().filter(|p| !pictures.iter().any(|q| Arc::ptr_eq(p, q))) {
+                    held += p.capacity();
+                    pictures.push(p.clone());
+                }
                 // Listed again (art or tags file changed): a file whose tags changed
                 // gets a new node under the same number, with a new generation (#81).
                 let added = if prev.is_some() {

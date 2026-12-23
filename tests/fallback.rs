@@ -50,7 +50,7 @@ fn tree(lib: &Path) -> Tree {
 }
 
 fn text(f: &TrackFile, key: &str) -> Option<String> {
-    id3::frames(f.tag()).into_iter().find(|x| x.key == key).map(|x| x.value)
+    id3::frames(&f.tag()).into_iter().find(|x| x.key == key).map(|x| x.value)
 }
 
 /// The files of a tree under their paths as text, DSF and WAV.

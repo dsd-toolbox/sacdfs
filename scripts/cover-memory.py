@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Resident memory of a mount for discs that embed a cover picture (#935, step 1 of #798).
+"""Resident memory of a mount for discs that embed a cover picture (#935, #798).
 
   cargo build --release --bin sacdfs
-  python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs [--links 300] [--art-kib 900]
+  python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs [--links 300] [--art-kib 900] [--whole]
 
 It builds a library of links to the corpus images (`--links` of them, two to a folder), and
 mounts it three times with `--tags`, each time on a fresh tags directory with a file per disc:
@@ -15,12 +15,11 @@ mounts it three times with `--tags`, each time on a fresh tags directory with a 
 After each mount is up it lists every folder, `stat`s every file and reads the first bytes of
 each, as a library scan does, then prints the main process's resident (`VmRSS`), anonymous
 (`Anonymous` of `smaps_rollup`) and peak (`VmHWM`) memory, and the files it saw. The picture's
-share is `art - text`; `copies` is what the per-file copies come to: two for a DSF file (its
-tag, and the one in scarletbook's layout) and one for a WAV file. Run it again after the sharing
-change (#798) with the same arguments and compare the `art - text` line. Each mode's `sha256`
-(names, sizes and the first 64 KiB of each file) must be the same before and after; the modes
-differ from each other, since a tag changes a file's size. The tag is at the end of a file, so
-the hash does not cover the picture's own bytes: compare whole files for that.
+share is `art - text`, printed beside what one picture per image comes to, which is what a mount
+holds since #798. To compare two builds, run both with the same arguments: each mode's `sha256`
+(names, sizes and the first 64 KiB of each file) must be the same; the modes differ from each
+other, since a tag changes a file's size. The tag is at the end of a file, so that hash does not
+cover it: with `--whole` every file is read and hashed to its end (use fewer `--links`).
 
 The memory is not limited here (no cgroup): a limit would drop images and hide the copies.
 Needs `/dev/fuse` and `fusermount3`. Exit status 0 when the three runs were measured.
@@ -92,22 +91,22 @@ def status(pid):
     return int(st["VmRSS"]), anon, int(st["VmHWM"])
 
 
-def scan(mp):
-    """Lists and reads the tree as a scanner does; a hash of what it saw, the file count, and the
-    copies of a tag held for them (two for a DSF file, one for a WAV file)."""
+def scan(mp, whole):
+    """Lists and reads the tree as a scanner does, or to the end of every file with `whole`; a hash
+    of what it saw, and the file count."""
     h = hashlib.sha256()
-    files = copies = 0
+    files = 0
     for d, dirs, names in os.walk(mp):
         dirs.sort()
         for n in sorted(names):
             p = os.path.join(d, n)
-            with open(p, "rb") as f:
-                data = f.read(HEAD)
             h.update(f"{os.path.relpath(p, mp)} {os.stat(p).st_size}\n".encode())
-            h.update(data)
+            with open(p, "rb") as f:
+                h.update(f.read(HEAD))
+                while whole and (data := f.read(1 << 20)):
+                    h.update(data)
             files += 1
-            copies += {".dsf": 2, ".wav": 1}.get(os.path.splitext(n)[1], 0)
-    return h.hexdigest(), files, copies
+    return h.hexdigest(), files
 
 
 def run(mode, args, corpus, work, art):
@@ -130,7 +129,7 @@ def run(mode, args, corpus, work, art):
             if time.time() - t0 > 60 or child.poll() is not None:
                 raise SystemExit(f"{mode}: no mount")
             time.sleep(0.1)
-        digest, files, copies = scan(mp)
+        digest, files = scan(mp, args.whole)
         time.sleep(3)  # the memory watch and the heap trim run on a timer
         rss, anon, hwm = status(child.pid)
     finally:
@@ -142,7 +141,6 @@ def run(mode, args, corpus, work, art):
         "anon": anon,
         "hwm": hwm,
         "files": files,
-        "copies": copies,
         "sha256": digest,
     }
 
@@ -152,6 +150,7 @@ def main():
     ap.add_argument("--sacdfs", required=True)
     ap.add_argument("--links", type=int, default=300, help="images in the library")
     ap.add_argument("--art-kib", type=int, default=900, help="picture size, at most 960")
+    ap.add_argument("--whole", action="store_true", help="read and hash every file to its end")
     ap.add_argument("--corpus", type=Path, default=Path(__file__).resolve().parent.parent / "tests/corpus")
     args = ap.parse_args()
     art = png(args.art_kib << 10)
@@ -162,10 +161,10 @@ def main():
     for r in rows.values():
         print(f"{r['mode']:5} {r['files']:6} {r['rss']:9} {r['anon']:9} {r['hwm']:9}  {r['sha256'][:16]}")
     a, t = rows["art"], rows["text"]
-    copies = (len(art) * a["copies"]) >> 10
+    once = (len(art) * args.links) >> 10
     print(
         f"art - text: rss {a['rss'] - t['rss']} KiB, anon {a['anon'] - t['anon']} KiB, "
-        f"peak {a['hwm'] - t['hwm']} KiB; {a['copies']} copies: {copies} KiB"
+        f"peak {a['hwm'] - t['hwm']} KiB; one picture per image: {once} KiB"
     )
     print(f"text - none: rss {t['rss'] - rows['none']['rss']} KiB, anon {t['anon'] - rows['none']['anon']} KiB")
     return 0
