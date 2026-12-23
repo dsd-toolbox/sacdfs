@@ -2844,17 +2844,33 @@ MusicBrainz IDs on 26.
 - **Art only when named.** *Decision:* art is embedded only when a disc's tags file names an
   image, and with no tags file the output stays byte-identical. The picture is an `APIC` front cover
   appended to scarletbook's tag (as `Tags::Raw`), at most 960 KiB, since scarletbook caps a tag
-  at 1 MiB. *Trade-off:* the tag is held in memory per listed track file, so a picture costs
-  its size per track and format of the discs that embed one (33 of 1,066 files in the library
-  check); sharing it between files is a follow-up if it matters.
+  at 1 MiB. *Trade-off:* the tag is held in memory per listed track file, twice for a DSF file and
+  once for a WAV file, so with both formats a picture costs three times its size per track of the
+  discs that embed one (33 of 1,066 files in the library check); sharing it between files is a
+  follow-up if it matters.
 - **Baseline of that memory (#935).** `scripts/cover-memory.py` mounts a library with `--tags` three
   times (no tags files; a genre only; the same plus a picture of 900 KiB per disc), lists and reads the
   start of every file, and prints the main process's resident, anonymous and peak memory. The
-  picture's share is the difference of the last two; the printed `sha256` of the tree's names, sizes
-  and first 64 KiB must be the same in both, and after sharing the picture (#798) too. Repeat it
-  with the same arguments: `cargo build --release --bin sacdfs`, then
-  `python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs`. Numbers (300 images, no
-  memory limit): not yet recorded; the first run of the script is pending.
+  picture's share is the difference of the last two. Repeat it with the same arguments after sharing
+  the picture (#798): `cargo build --release --bin sacdfs`, then
+  `python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs`. Each mode's printed `sha256` of
+  the tree's names, sizes and first 64 KiB must stay the same; it does not cover the tags at the end
+  of the files, so compare whole files too.
+
+  Measured on 23 December 2026 (x86-64, glibc 2.43, release build of 0.12.0's code, 300 images with
+  2,400 files, half of them DSF, no memory limit; the first of two runs, which agree within 2 MiB):
+
+  | Tags files | Resident | Anonymous | Peak |
+  |---|---|---|---|
+  | none | 55.2 MiB | 47.8 MiB | 55.6 MiB |
+  | genre only | 55.6 MiB | 48.3 MiB | 55.6 MiB |
+  | genre and picture | 3,233.6 MiB | 3,226.2 MiB | 3,235.0 MiB |
+
+  The picture's share is 3,178 MiB resident, 98 % of the total: 3,600 copies of 899 KiB, about
+  10.6 MiB per image. *Why three copies for two files:* `TrackFile` keeps a DSF file's tag as its
+  trailer, and scarletbook's layout of the file keeps it again. It is memory in use, not freed blocks
+  left in the heap: with `MALLOC_MMAP_THRESHOLD_=131072` the share is the same. One picture held per
+  image would be about 263 MiB here, so #798 has to remove the copy in the layout as well.
 - **Byte identity.** Without `--tags`, nothing is looked up. With it, a file whose tag comes
   out equal to the TOC's (no tags file, or nothing set for that track) keeps its bytes, mtime
   and generation. *Why not bump `DSF_VERSION`/`WAV_VERSION`:* those move every file; only the
