@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::unmount_helper::{FUSE_TYPE, Refused, Step, UnmountHelper, filter};
+use crate::unmount_helper::{FUSE_TYPE, Refused, UnmountHelper, filter};
 
 const CAP_SYS_ADMIN_MASK: &str = "0000000000200000";
 /// The proof levels the kernel here (6.8+ for level 3) lets each test run at.

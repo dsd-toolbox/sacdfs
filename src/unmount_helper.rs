@@ -1074,6 +1074,8 @@ pub fn filter() -> Option<Vec<libc::sock_filter>> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     /// A reference evaluation of the program, to test it without installing it.
