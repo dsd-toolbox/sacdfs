@@ -248,7 +248,8 @@ pub fn tagged(toc: &Toc, area: &Area, track: &Track, image: Option<&Path>) -> Op
     };
     let of_set =
         |s: &TagSet| if s.is_empty() { Tags::None } else { Tags::Set(crate::tags::without_controls(s)) };
-    let user = crate::tags::lookup(toc).and_then(|d| Some((d.mtime, d.overrides(area.slot, track.number)?)));
+    let user =
+        crate::tags::lookup(toc, image).and_then(|d| Some((d.mtime, d.overrides(area.slot, track.number)?)));
     if let Some((mtime, o)) = user {
         let (mut set, _) = filled_tag_set(toc, area, track, &options, image);
         o.apply(&mut set);

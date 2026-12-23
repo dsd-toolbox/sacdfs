@@ -60,6 +60,9 @@ mount would hang beyond what even `kill -9` can stop. So sacdfs refuses, before 
 - an `--index-cache` directory inside `MOUNTPOINT`. If the default cache directory is inside
   it (a mount point at your home directory), sacdfs mounts without the cache and warns.
 
+An image that is a symbolic link resolving into `MOUNTPOINT` is skipped during the scan, with
+a warning that names it.
+
 A `MOUNTPOINT` that is not empty is allowed, as FUSE 3 allows it, with a warning: its files are
 hidden while sacdfs is mounted.
 

@@ -540,7 +540,7 @@ def acoustid_run(args, images):
             fpcalc = args.work / "fpcalc"
             fpcalc.write_text(FAKE_FPCALC)
             fpcalc.chmod(0o755)
-        env = dict(os.environ, ACOUSTID_API_KEY="soak-mock-key",
+        env = dict(os.environ, ACOUSTID_API_KEY="soakmockkey",  # letters and digits only: the client refuses others
                    SACDFS_MOCK_ACOUSTID=f"http://127.0.0.1:{port}/v2/lookup",
                    SACDFS_MOCK_MUSICBRAINZ=f"http://127.0.0.1:{port}/ws/2")
         n = 0
@@ -560,7 +560,9 @@ def acoustid_run(args, images):
                         if pid:
                             break
                         if STOP.wait(1):
-                            p.send_signal(signal.SIGTERM)
+                            # not p.send_signal: it polls first and may reap the child, and wait4 then fails
+                            with contextlib.suppress(ProcessLookupError):
+                                os.kill(p.pid, signal.SIGTERM)
                             pid, status, ru = os.wait4(p.pid, 0)
                             break
                 finally:
@@ -569,7 +571,9 @@ def acoustid_run(args, images):
             stopped = STOP.is_set()
             with LOCK:
                 COUNTS["aid_runs"] += 1
-                COUNTS["aid_fails"] += int(p.returncode != 0 and not stopped)
+                # exit 2 is "some images were refused" (the whole corpus holds damaged ones on purpose);
+                # exit 1, a signal or a crash is a failed run
+                COUNTS["aid_fails"] += int(p.returncode not in (0, 2) and not stopped)
                 COUNTS["aid_discs"] += 0 if stopped else len(images)
                 COUNTS["aid_rss_kb"] = max(COUNTS["aid_rss_kb"], ru.ru_maxrss)
                 COUNTS["aid_cpu_ms"] += int((ru.ru_utime + ru.ru_stime) * 1000)
@@ -907,16 +911,27 @@ def main():
     images = sorted(p.resolve() for p in args.images.glob("*.iso"))
     if len(images) < 2:
         sys.exit("--images needs at least two .iso images")
+    for d in ("tags", "cache", "mnt", "mnt2"):
+        (args.work / d).mkdir(parents=True, exist_ok=True)
+    # The whole corpus holds hostile images that `tags key` refuses (a damaged layout): they go to the
+    # fingerprinting part only, which must survive them; the mount, the readers and the churn use the
+    # images that a key can be made for.
+    all_images, images, keys = images, [], []
+    for img in all_images:
+        try:
+            keys.append(tags_key(args, img))
+        except subprocess.CalledProcessError:
+            continue
+        images.append(img)
+    if len(images) < 2:
+        sys.exit("--images needs at least two images that `tags key` accepts")
     lib = args.work / "lib"
     for i, img in enumerate(images):
         (lib / f"a{i}").mkdir(parents=True, exist_ok=True)
         (lib / f"a{i}" / "disc.iso").symlink_to(img)
     (lib / "churn").mkdir()
-    for d in ("tags", "cache", "mnt", "mnt2"):
-        (args.work / d).mkdir(exist_ok=True)
     stallfs = StallFs(args, images[0], args.work / "stallfs")
     new_stall_album(lib / "stall", stallfs.file, 0)
-    keys = [tags_key(args, img) for img in images]
     for n, k in enumerate(keys):
         write_tags(args, k, n)
 
@@ -924,7 +939,7 @@ def main():
     # job of a non-interactive shell ignores SIGINT, so SIGTERM is the one to send).
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: STOP.set())
-    log(f"work directory {args.work}; {len(images)} images; {args.hours} h")
+    log(f"work directory {args.work}; {len(images)} of {len(all_images)} images; {args.hours} h")
     main_mount = Mount(args, lib, args.work / "mnt", "main.log", args.wrap)
     TIMES["listed"] = time.monotonic()
     state = {"files": files_under(args.work / "mnt")}
@@ -933,7 +948,7 @@ def main():
         (refresher, (args, state)), (churner, (args, images, keys)), (staller, (args, stallfs)),
         (remounter, (args,)))]
     if args.acoustid_every:
-        threads.append(threading.Thread(target=acoustid_runner, args=(args, images), daemon=True))
+        threads.append(threading.Thread(target=acoustid_runner, args=(args, all_images), daemon=True))
     TIMES["end"] = time.monotonic() + args.hours * 3600
     for t in threads:
         t.start()

@@ -20,6 +20,7 @@ These are the project's engineering records, kept for maintainers. They are not 
 - [PCM converter history](pcm-converter-history.md): the decision to use scarletbook-pcm and the comparison with the converter it replaced
 - [NFS upstream](nfs-upstream.md): the vendored NFS protocol layer compared with nfs3_server, and why it stays
 - [Design history](design-history.md): the history and measurements cut from the design page
+- [Verifying speculative readings](speculation-verify.md): the counter and the measurement behind the question of verifying in the background
 
 ## See also
 

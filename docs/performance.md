@@ -56,7 +56,7 @@ On a CPU slower than that one, DSD512 is the rate that fails first: a track then
 
 ## Measuring your own
 
-The commands below need a source checkout. `IMAGE` is an SACD disc image. `bench decode` is the benchmark tool of the [scarletbook](https://github.com/aclater/scarletbook-rs) library, built from its own checkout: it decodes an area without sacdfs, as the figure to compare a straight read through the mount with.
+The commands below need a source checkout. `IMAGE` is an SACD disc image. `bench decode` is the benchmark tool of the [scarletbook](https://github.com/dsd-toolbox/scarletbook-rs) library, built from its own checkout: it decodes an area without sacdfs, as the figure to compare a straight read through the mount with.
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh

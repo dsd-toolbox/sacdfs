@@ -41,6 +41,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "sidecar_xml"
+path = "fuzz_targets/sidecar_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tags_toml"
 path = "fuzz_targets/tags_toml.rs"
 test = false

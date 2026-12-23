@@ -20,7 +20,7 @@ pub use volume::{
     ART_KERNEL_GENERATION, Access, Attr, Caching, DataReply, DirOpen, EntryAttr, Kind, Listing, ListingPlus,
     Lookup, Opened, Reply, StatFs, TTL, Volume,
 };
-pub use workers::{MAX_POOL_THREADS, Workers};
+pub use workers::{MAX_POOL_THREADS, MAX_TOC_THREADS, Workers, par_map};
 
 /// Largest read a front end asks for, and the longest reply buffer kept. On Linux, the largest
 /// read the kernel is asked to send, and the read-ahead it is asked for. It grants no more
