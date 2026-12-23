@@ -685,6 +685,7 @@ impl Volume {
         // The read trace (#456): timed only while it is on.
         let came = crate::trace::enabled().then(std::time::Instant::now);
         let engine = self.engine.clone();
+        let tree = self.shared.tree.clone();
         let pool = self.requests.clone();
         let key = reader.file.disc.path.display().to_string();
         let what = What::keyed("read", key, ReadOf { reader: reader.clone(), offset, size });
@@ -740,7 +741,9 @@ impl Volume {
                     }
                 }
                 Ok(Err(e)) if reader.file.disc.is_replaced() => {
-                    // The image file holds another disc now: the client's open file is stale.
+                    // The image file holds another disc now: the client's open file is stale,
+                    // and the folder is listed again at the next request (#1037).
+                    tree.note_replaced(&reader.file.disc);
                     let path = reader.file.disc.path.display();
                     crate::errlog::failed(
                         &path.to_string(),
@@ -1100,6 +1103,18 @@ impl Shared {
         // New readers wait out a shortage, so that the ones reading now go on (#237).
         if self.tree.refusing() && matches!(&*node, Node::File(_)) {
             return Err(Error::NoMemory);
+        }
+        // The image file holds another disc now (#1037): its folder is listed again here, and the
+        // client told to look the name up again, which the kernel does by itself: the open then
+        // gets the new disc's file, with its size, or finds the name gone.
+        let disc = match &*node {
+            Node::File(f) => Some(&f.disc),
+            Node::Up(u) => Some(&u.plain.disc),
+            Node::Sidecar(_) | Node::Dir(_) => None,
+        };
+        if let Some(disc) = disc.filter(|d| !d.fresh()) {
+            self.tree.renew_replaced(disc);
+            return Err(Error::Stale);
         }
         let mut caching = Caching::Keep;
         let open = match &*node {
