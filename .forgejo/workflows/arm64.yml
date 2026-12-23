@@ -165,6 +165,8 @@ jobs:
   # install, a second run that changes nothing, the mounted files against a reference read with the published
   # aarch64 binary, uninstall. Needs the published release of install.sh's default version (it downloads
   # the aarch64 archive from GitHub). One at a time: the runner has one slot.
+  # A manual dispatch of this file runs userlands-arm64 first (up to about 8 hours) on the same slot; the
+  # timeout below starts when this job starts, not at the dispatch.
   installer-arm64:
     name: installer ${{ matrix.image }} (arm64)
     if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' }}
