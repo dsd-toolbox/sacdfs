@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- When the helper process that unmounts for sacdfs cannot take over the mount, so that sacdfs keeps `CAP_SYS_ADMIN`, the log now says why: `no answer in 5 s` instead of `Resource temporarily unavailable`, what the helper was doing, and how long each step took. A slow start of the helper is logged too. See [Capabilities](docs/deployment.md#capabilities). (#1038)
+
 ### Fixed
 
 - **A replaced image is picked up in the cases that still needed a restart.** With a single image as `SOURCE`, another disc put in its place now appears when a file is next opened; before, every read failed until a restart. Names of the old disc no longer stay reachable for up to a day, and network clients that go by a folder's time see the change also when the image was overwritten in place. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
