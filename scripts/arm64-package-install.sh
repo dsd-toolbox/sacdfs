@@ -7,15 +7,21 @@
 # --work      an empty scratch directory (kept; the caller removes it)
 # --images    the test corpus (default tests/corpus/images)
 # IMAGE-NAME  names from the list below, to run only those (default: all)
-# Needs on PATH: podman (or CONTAINER_ENGINE), curl, tar, sha256sum, and nfpm (NFPM=PATH, else it is downloaded
-# and checked against its SHA-256). The work per image is packaging/test-packages.sh: install, version, same
-# files served as the archive's binary, removal leaves nothing, then the previous package upgraded to this one.
-# Run from the repository root. Each image runs privileged with /dev/fuse, one after the other.
+# Needs root with CAP_SYS_ADMIN and /dev/fuse, and on PATH: skopeo, python3, curl, tar, unshare, sha256sum, and nfpm
+# (NFPM=PATH, else it is downloaded and checked against its SHA-256). No container engine: a container cannot be started
+# inside the board's job container (crun may not mount proc there), so each image is fetched with skopeo, unpacked and
+# entered with chroot in a mount namespace of its own. The work per image is packaging/test-packages.sh: install,
+# version, same files served as the archive's binary, removal leaves nothing, then the previous package upgraded to this
+# one. Run from the repository root; the images run one after the other. On x86-64 it does the same with the x86-64
+# packages: a way to try a change to this script without the board, not a proof for arm64.
 set -uo pipefail
 
-engine=${CONTAINER_ENGINE:-podman}
 nfpm_version=2.48.0
-nfpm_sha256=a9a75213763783b7669719e505474c748c5ad7dc66591a195619deb50f85c2f4 # nfpm_2.48.0_Linux_arm64.tar.gz
+case $(uname -m) in
+    aarch64) arch=aarch64 nfpm_arch=arm64 nfpm_sha256=a9a75213763783b7669719e505474c748c5ad7dc66591a195619deb50f85c2f4 ;;
+    x86_64) arch=x86_64 nfpm_arch=x86_64 nfpm_sha256=6d7f9a28b2f397934403950fcbba83f598b08d02edbe79a0815b3b4897341750 ;;
+    *) echo "arm64-package-install: no packages for $(uname -m)" >&2; exit 2 ;;
+esac
 repo_url=https://github.com/dsd-toolbox/sacdfs
 
 # name|image, pinned by digest (the multi-arch indexes of the release workflow's package test)
@@ -48,7 +54,10 @@ done
 [[ -z $(ls -A "$work") ]] || die "--work: $work is not empty"
 [[ -d $corpus ]] || die "--images: no directory $corpus"
 [[ -f packaging/pack-linux.sh ]] || die "run from the repository root"
-[[ $(uname -m) == aarch64 ]] || die "this runs on aarch64 only (this is $(uname -m))"
+((EUID == 0)) || die "run as root"
+for t in skopeo python3 curl tar unshare; do
+    command -v "$t" >/dev/null || die "$t is not installed"
+done
 work=$(cd "$work" && pwd)
 corpus=$(cd "$corpus" && pwd)
 bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin")
@@ -60,7 +69,7 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 nfpm=${NFPM:-}
 if [[ -z $nfpm ]]; then
     curl -sSfL --proto =https --tlsv1.2 -o "$work/nfpm.tar.gz" \
-        "https://github.com/goreleaser/nfpm/releases/download/v$nfpm_version/nfpm_${nfpm_version}_Linux_arm64.tar.gz" || die "nfpm download failed"
+        "https://github.com/goreleaser/nfpm/releases/download/v$nfpm_version/nfpm_${nfpm_version}_Linux_${nfpm_arch}.tar.gz" || die "nfpm download failed"
     echo "$nfpm_sha256  $work/nfpm.tar.gz" | sha256sum -c --status || die "nfpm checksum mismatch"
     mkdir "$work/nfpm-bin"
     tar -C "$work/nfpm-bin" -xzf "$work/nfpm.tar.gz" nfpm
@@ -70,7 +79,7 @@ PATH=$(dirname "$nfpm"):$PATH
 export PATH
 
 # The candidate's archive: the files the release workflow's Package step puts in it that the packages use.
-pkg=sacdfs-$version-aarch64-linux
+pkg=sacdfs-$version-$arch-linux
 mkdir -p "$work/cand/$pkg/man" "$work/pk" "$work/tar"
 install -m 0755 "$bin" "$work/cand/$pkg/sacdfs"
 install -m 0644 COPYING THIRD-PARTY-LICENSES README.md CHANGELOG.md deploy/systemd/sacdfs.service deploy/sacdfs.conf.example "$work/cand/$pkg/"
@@ -80,14 +89,46 @@ tar -C "$work/cand" -czf "$work/cand/$pkg.tar.gz" "$pkg"
 packaging/pack-linux.sh "$work/cand/$pkg.tar.gz" "$work/pk" || die "packing the candidate failed"
 tar -C "$work/tar" -xzf "$work/cand/$pkg.tar.gz"
 
-# The previous release's published aarch64 archive, packed the same way, for the upgrade step.
+# The previous release's published archive, packed the same way, for the upgrade step.
 pv=${prev#v}
-curl -sSfL --proto =https --tlsv1.2 -o "$work/sacdfs-$pv-aarch64-linux.tar.gz" \
-    "$repo_url/releases/download/$prev/sacdfs-$pv-aarch64-linux.tar.gz" || die "no aarch64 archive published for $prev"
+curl -sSfL --proto =https --tlsv1.2 -o "$work/sacdfs-$pv-$arch-linux.tar.gz" \
+    "$repo_url/releases/download/$prev/sacdfs-$pv-$arch-linux.tar.gz" || die "no $arch archive published for $prev"
 mkdir "$work/prev"
-packaging/pack-linux.sh "$work/sacdfs-$pv-aarch64-linux.tar.gz" "$work/prev" || die "packing $prev failed"
+packaging/pack-linux.sh "$work/sacdfs-$pv-$arch-linux.tar.gz" "$work/prev" || die "packing $prev failed"
 cp "$work/prev/"* "$work/pk/"
 ls -l "$work/pk"
+
+# Unpacks IMAGE (skopeo picks this processor's from the index) into the new directory ROOT.
+fetch_root() { # IMAGE ROOT
+    local image=$1 root=$2 oci=$2.image layers layer
+    skopeo copy -q "docker://$image" "dir:$oci" || return 1
+    layers=$(python3 -I -c 'import json,sys
+for l in json.load(open(sys.argv[1]))["layers"]: print(l["digest"].split(":")[1])' "$oci/manifest.json") || return 1
+    [[ -n $layers ]] || return 1
+    mkdir "$root"
+    for layer in $layers; do
+        tar -C "$root" --numeric-owner --exclude='dev/*' --exclude='./dev/*' -xpf "$oci/$layer" || return 1
+    done
+    rm -rf "$oci"
+    # A whiteout (a file one layer deletes from another) would need more than unpacking in order.
+    [[ -z $(find "$root" -name '.wh.*' -print -quit) ]] || { echo "whiteout files in $image"; return 1; }
+    mkdir -p "$root"/{proc,sys,dev,src,pk,tar,images} && rm -f "$root/etc/resolv.conf" &&
+        cp -L /etc/resolv.conf "$root/etc/resolv.conf"
+}
+
+# Runs the package test in ROOT. The mounts are in a private namespace and go away with it.
+run_in_root() { # ROOT
+    # shellcheck disable=SC2016 # expanded by the inner shell
+    unshare --mount --propagation private bash -euc '
+        root=$1
+        for d in proc sys dev; do mount --rbind "/$d" "$root/$d"; done
+        bindro() { mount --bind "$1" "$root/$2"; mount -o remount,bind,ro "$root/$2"; }
+        bindro "$2" src; bindro "$3" pk; bindro "$4" tar; bindro "$5" images
+        cd /
+        exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root container=chroot \
+            chroot "$root" bash /src/packaging/test-packages.sh /pk /tar /images
+    ' _ "$1" "$PWD" "$work/pk" "$work/tar/$pkg" "$corpus"
+}
 
 failed=0 ran=0
 for row in "${images_table[@]}"; do
@@ -97,15 +138,15 @@ for row in "${images_table[@]}"; do
     fi
     ran=$((ran + 1))
     log=$work/$name.log
-    if "$engine" run --rm --privileged --device /dev/fuse \
-        -v "$PWD:/src:ro" -v "$work/pk:/pk:ro" -v "$work/tar/$pkg:/tar:ro" -v "$corpus:/images:ro" \
-        "$image" bash /src/packaging/test-packages.sh /pk /tar /images >"$log" 2>&1; then
+    root=$work/root-$name
+    if { fetch_root "$image" "$root" && run_in_root "$root"; } >"$log" 2>&1; then
         echo "arm64-package-install: PASS $name ($(grep -m1 '^this build' "$log"))"
     else
         echo "arm64-package-install: FAIL $name (log tail follows)"
         tail -n 25 "$log" | sed 's/^/    /'
         failed=$((failed + 1))
     fi
+    rm -rf --one-file-system "$root" "$root.image"
 done
 ((ran)) || die "no image named: ${only[*]}"
 echo "arm64-package-install: $((ran - failed)) of $ran images passed"

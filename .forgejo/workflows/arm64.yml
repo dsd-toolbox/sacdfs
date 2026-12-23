@@ -15,6 +15,10 @@
 name: arm64
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Run only these jobs (space-separated job ids, e.g. "packages-arm64"); empty: all'
+        required: false
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -35,7 +39,7 @@ jobs:
   # as a normal user, with the mount tests required.
   tests-arm64:
     name: tests (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' tests-arm64 ')) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
@@ -82,7 +86,7 @@ jobs:
   # real root exists, .github/workflows/nfs.yml runs these tests on GitHub's arm64 runner.
   handles-arm64:
     name: file handles (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && vars.LAB_ARM64_ROOT == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' && vars.LAB_ARM64_ROOT == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' handles-arm64 ')) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30
     container:
@@ -115,7 +119,7 @@ jobs:
   # packages), one at a time because the runner has one slot. The kernel is the host's in every row.
   userlands-arm64:
     name: userland ${{ matrix.image }} (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' userlands-arm64 ')) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 120
     strategy:
@@ -167,7 +171,7 @@ jobs:
   # the aarch64 archive from GitHub). One at a time: the runner has one slot.
   installer-arm64:
     name: installer ${{ matrix.image }} (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' installer-arm64 ')) }}
     runs-on: lab-arm64-fuse
     timeout-minutes: 30 # per leg; check the first real run (a timeout is a failed leg)
     strategy:
@@ -206,7 +210,7 @@ jobs:
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
+    if: ${{ vars.LAB_ARM64 == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' image-arm64 ')) }}
     runs-on: lab-arm64
     timeout-minutes: 40
     container:
@@ -254,15 +258,15 @@ jobs:
   # userland containers (scripts/arm64-package-install.sh). Not release-blocking.
   packages-arm64:
     name: packages (arm64)
-    if: ${{ vars.LAB_ARM64 == '1' }}
-    runs-on: lab-arm64
+    if: ${{ vars.LAB_ARM64 == '1' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' packages-arm64 ')) }}
+    runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
       image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
-      options: --privileged --device /dev/fuse --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs podman curl tar && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs skopeo python3 util-linux tar && dnf clean all
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
       - name: Rust
@@ -271,7 +275,6 @@ jobs:
       - name: Install, upgrade and remove the packages in each userland (one result line per image)
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          export BUILDAH_ISOLATION=chroot
           cargo build --locked --release --bin sacdfs
           prev=$(sh .forgejo/gate/prev-release.sh)
           work=$(mktemp -d)

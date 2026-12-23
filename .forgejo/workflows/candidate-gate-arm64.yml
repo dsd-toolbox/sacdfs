@@ -175,14 +175,14 @@ jobs:
     needs: [pin, arm64-image]
     name: packages (arm64, install and remove in userlands)
     if: ${{ !cancelled() && vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-packages ')) }}
-    runs-on: lab-arm64
+    runs-on: lab-arm64-fuse
     timeout-minutes: 90
     container:
       image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
-      options: --privileged --device /dev/fuse --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs podman curl tar && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs skopeo python3 util-linux tar && dnf clean all
       - uses: actions/checkout@v4
         with: {ref: "${{ needs.pin.outputs.sha }}", fetch-depth: 0, persist-credentials: false}
       - name: Rust
@@ -191,7 +191,6 @@ jobs:
       - name: Install, upgrade and remove the packages in each userland (one result line per image)
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          export BUILDAH_ISOLATION=chroot
           cargo build --locked --release --bin sacdfs
           prev=$(sh .forgejo/gate/prev-release.sh)
           work=$(mktemp -d)
