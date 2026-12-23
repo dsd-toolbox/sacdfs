@@ -165,6 +165,8 @@ jobs:
   # install, a second run that changes nothing, the mounted files against a reference read with the published
   # aarch64 binary, uninstall. Needs the published release of install.sh's default version (it downloads
   # the aarch64 archive from GitHub). One at a time: the runner has one slot.
+  # A manual dispatch of this file runs userlands-arm64 first (up to about 8 hours) on the same slot; the
+  # timeout below starts when this job starts, not at the dispatch.
   installer-arm64:
     name: installer ${{ matrix.image }} (arm64)
     if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' }}
@@ -202,24 +204,26 @@ jobs:
           [ "$(uname -m)" = aarch64 ] || { echo "not aarch64"; exit 1; }
           deploy/ci-install-test.sh userland
 
-  # By hand, and in the ARM candidate gate (candidate-gate-arm64.yml, leg arm64-image): the container image builds on arm64 and starts (the share test stays on GitHub's arm64 runner).
+  # By hand, and in the ARM candidate gate (candidate-gate-arm64.yml, leg arm64-image, which builds and starts only): the container image builds on arm64, starts, and serves the corpus over SMB (the NFS share test stays on GitHub's arm64 runner).
   # Needs rootless podman for the lab's test account.
   image-arm64:
     name: container image (arm64)
     if: ${{ vars.LAB_ARM64 == '1' }}
-    runs-on: lab-arm64
+    # lab-arm64-fuse, not lab-arm64: the share test runs the image's entry point, which mounts sacdfs and
+    # dies without /dev/fuse and CAP_SYS_ADMIN (the plain lab-arm64 container has neither).
+    runs-on: lab-arm64-fuse
     timeout-minutes: 40
     container:
       # The runner does not hand its podman socket to jobs: podman runs inside the job (vfs storage, chroot
       # isolation), which needs /dev/fuse-free storage but a privileged-enough container.
       image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
-      options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
+      options: --privileged --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman cifs-utils python3 kmod && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: Build the image, then ask the binary for its version
+      - name: Build the image, ask the binary for its version, run the SMB share test
         run: |
           set -o pipefail
           export BUILDAH_ISOLATION=chroot
@@ -244,8 +248,12 @@ jobs:
           # limits), so the image is not run as a container: export its files and run the binary in a chroot.
           pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
           root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
-          trap 'rm -rf "$ctx" "$ctx.seccomp.json" "$root"' EXIT
+          # The image goes with the job's exit, red or green (a failed share step leaves nothing on the board).
+          # A mount left under $root (the share test binds the corpus there) keeps the directory: rm must not reach through it.
+          trap 'rm -rf "$ctx" "$ctx.seccomp.json"; if grep -qF " $root/" /proc/self/mounts; then echo "a mount is left under $root: not removed"; else rm -rf --one-file-system "$root"; fi; pod rm -f sacdfs-arm64-smoke-ctr >/dev/null 2>&1 || true; pod rmi -f sacdfs-arm64-smoke >/dev/null 2>&1 || true' EXIT
           pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
           pod rm sacdfs-arm64-smoke-ctr >/dev/null
           chroot "$root" /usr/local/bin/sacdfs --version
-          pod rmi sacdfs-arm64-smoke
+          # The share test (SMB; NFS stays with GitHub's job): the image's entry point in that chroot, the
+          # share mounted over the loopback with the kernel client, every track's hashes checked.
+          deploy/ci-chroot-share-test.sh "$root"
