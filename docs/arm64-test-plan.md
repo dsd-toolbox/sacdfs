@@ -33,7 +33,7 @@ The ARM files of a release may come out later than the others, but every release
 | Artifact | Built by | Tested on GitHub's arm64 runners | Tested on the board |
 |---|---|---|---|
 | `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | The suite, built from source on main, passed on 18 Dec 2026 (leg `tests (arm64)`); not yet on a release candidate |
-| `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: install and remove in a container userland (see below) |
+| `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: leg `packages-arm64` (install, upgrade and remove in container userlands) |
 | Container image, linux/arm64 | release workflow, native arm64 runner | Built, and the share test runs on that very image | Leg `image-arm64` builds it, starts the binary and runs the SMB share test in a chroot of the image (first run on the board to come; NFS stays with GitHub) |
 | Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Written, not yet run: leg `installer (arm64)`, in the four userland containers, after the tag |
 | macOS aarch64 | not Linux; out of scope here | | |
@@ -47,6 +47,7 @@ The ARM files of a release may come out later than the others, but every release
 | `userland (arm64)`: the suite on Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only | No | The board, `/dev/fuse` | Other glibc and FUSE packages than `tests (arm64)`; the kernel stays the host's 5.14 |
 | `installer (arm64)`: `deploy/ci-install-test.sh userland` in Debian 12, Ubuntu 24.04, Fedora 44, UBI 9, one at a time | By hand only, after the tag | No | The board, `/dev/fuse`, and the published aarch64 release of the installer's default version | The installer picks and installs the aarch64 files, a second run changes nothing, the mounted files match the published binary's, uninstall restores the start |
 | `container image (arm64)`: build the `Containerfile`, run `sacdfs --version`, SMB share test in a chroot of the image | By hand (the ARM candidate run's `arm64-image` copy builds and starts only, issue #839) | No (the GitHub share test blocks) | The board (label `lab-arm64-fuse`), rootless podman for the test account, the cifs kernel module (build and version green on 18 Dec 2026, 13.5 minutes; the share step not yet run) | The image builds natively on the board and serves the corpus over SMB |
+| `packages (arm64)`: install the candidate's `.rpm` and `.deb` (`scripts/arm64-package-install.sh`), `sacdfs --version`, upgrade from the previous release's package, remove; in Fedora 44, UBI 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04 | ARM candidate run (`arm64-packages`), by hand | No | The board, `/dev/fuse`, with `SYS_ADMIN`; each image is unpacked and entered with `chroot`, since no container can be started inside the job | The arm64 packages install, upgrade and remove on each userland; one result line per image |
 
 Queueing and budget of the two userland legs: `userland (arm64)` and `installer (arm64)` both run on the one
 board slot, so a manual dispatch of `arm64.yml` runs them one after another, `userland (arm64)` first (up to about
@@ -55,7 +56,12 @@ part of it. Each installer row installs packages, downloads the release, mounts 
 installs twice and uninstalls twice inside that 30 minutes. No measured run of this leg exists yet: record the
 first one here and adjust the timeout to it.
 
-The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
+The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak), `arm64-image` and `arm64-packages`, one after the other.
+Budget of `arm64-packages`: at most 90 minutes (its timeout) more on the one board slot for each candidate. A run is not
+cancelled by a newer one, so the next ARM run waits that much longer; the gate's verdict does not. No green run of it
+is measured yet: record the first one here and set the timeout to it.
+
+To run one leg of `arm64.yml` by hand, name its job in the input `only` (for example `packages-arm64`); empty runs them all.
 
 ## Planned, not yet written
 
@@ -72,7 +78,6 @@ when the guest is not what the leg asked for). Each is its own follow-up.
 | The same in a guest on the 5.14 to 6.x distributions' own kernels (RHEL 9.8 and 10.3, Alma, Rocky, CentOS Stream) | Candidate | No; a failure is an issue | Enterprise kernels, where the NAS and server users are |
 | NFS export mounted by a guest client (the front end, end to end) | Candidate | No | The NFS front end on arm64; the loopback NFS test is x86-64 only today |
 | Page size: the suite on a 64K-page kernel | When a guest offers one | No | 4K against 64K pages (the board and most guests are 4K; a 64K guest has not been seen) |
-| Install `.rpm` and `.deb`, upgrade and remove, in userland containers (Fedora, UBI 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04) | Candidate and after the tag | After the tag: nothing | The arm64 packages install |
 
 ## Not covered
 
