@@ -141,6 +141,9 @@ jobs:
     name: tests
     runs-on: lab-fuse
     timeout-minutes: 90
+    # No debug information in the test binaries: 0.4 GB instead of 10 GB for the 61 test binaries (measured 23 Dec); the whole suite passes without it.
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
