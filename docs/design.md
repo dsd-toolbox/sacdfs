@@ -2877,8 +2877,9 @@ MusicBrainz IDs on 26.
   the tree's names, sizes and first 64 KiB must stay the same; `--whole` hashes whole files, the tags at
   their end included.
 
-  Measured before the picture was shared, on 23 December 2026 (x86-64, glibc 2.43, release build of 0.12.0's code, 300 images with
-  2,400 files, half of them DSF, no memory limit; the first of two runs, which agree within 2 MiB):
+  Measured before the picture was shared, on 23 December 2026 (x86-64, glibc 2.43, release build of
+  0.12.0's code, 300 images with 2,400 files, half of them DSF, no memory limit; the first of two
+  runs, which agree within 2 MiB):
 
   | Tags files | Resident | Anonymous | Peak |
   |---|---|---|---|
@@ -2886,11 +2887,20 @@ MusicBrainz IDs on 26.
   | genre only | 55.6 MiB | 48.3 MiB | 55.6 MiB |
   | genre and picture | 3,233.6 MiB | 3,226.2 MiB | 3,235.0 MiB |
 
-  The picture's share is 3,178 MiB resident, 98 % of the total: 3,600 copies of 899 KiB, about
-  10.6 MiB per image. *Why three copies for two files:* `TrackFile` keeps a DSF file's tag as its
-  trailer, and scarletbook's layout of the file keeps it again. It is memory in use, not freed blocks
-  left in the heap: with `MALLOC_MMAP_THRESHOLD_=131072` the share is the same. One picture held per
-  image would be about 263 MiB here, so #798 has to remove the copy in the layout as well.
+  The picture's share was 3,178 MiB resident, 98 % of the total: 3,600 copies of 899 KiB, about
+  10.6 MiB per image. *Why three copies for two files:* `TrackFile` kept a DSF file's tag as its
+  trailer, and scarletbook's layout of the file kept it again. It was memory in use, not freed blocks
+  left in the heap: with `MALLOC_MMAP_THRESHOLD_=131072` the share is the same.
+
+  Measured with the picture shared, the same day and with the same arguments:
+
+  | Tags files | Resident | Anonymous | Peak |
+  |---|---|---|---|
+  | none | 57.0 MiB | 49.6 MiB | 57.0 MiB |
+  | genre only | 57.5 MiB | 49.9 MiB | 57.5 MiB |
+  | genre and picture | 321.6 MiB | 313.9 MiB | 321.6 MiB |
+
+  The picture's share is 264 MiB, one copy of 899 KiB per image: a twelfth of what it was.
 - **Byte identity.** Without `--tags`, nothing is looked up. With it, a file whose tag comes
   out equal to the TOC's (no tags file, or nothing set for that track) keeps its bytes, mtime
   and generation. *Why not bump `DSF_VERSION`/`WAV_VERSION`:* those move every file; only the
