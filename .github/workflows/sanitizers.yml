@@ -97,7 +97,7 @@ jobs:
           RUSTFLAGS: -Zsanitizer=${{ matrix.sanitizer }}
           ASAN_OPTIONS: detect_leaks=1:symbolize=1:print_stacktrace=1
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/lsan.supp
-          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:suppressions=${{ github.workspace }}/scripts/tsan.supp
         run: |
           # shellcheck disable=SC2086 # intentional word splitting of test selector args
           cargo +"$TC" test --locked -Zbuild-std --target "$TARGET" $TEST_ARGS
