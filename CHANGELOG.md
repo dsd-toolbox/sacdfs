@@ -6,14 +6,9 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- When the helper process that unmounts for sacdfs cannot take over the mount, so that sacdfs keeps `CAP_SYS_ADMIN`, the log now says why: `no answer in 5 s` instead of `Resource temporarily unavailable`, what the helper was doing, and how long each step took. A slow start of the helper is logged too. See [Capabilities](docs/deployment.md#capabilities). (#1038)
-
 ### Fixed
 
-- **NFS clients see a replaced single image without a restart.** With a single image as `SOURCE`, sacdfs now looks at the file itself, as it does for the images in a folder, so another disc put in its place also reaches clients that only check whether a folder changed. (#1045)
-- **A replaced image is picked up in the cases that still needed a restart.** With a single image as `SOURCE`, another disc put in its place now appears when a file is next opened; before, every read failed until a restart. Names of the old disc no longer stay reachable for up to a day, and network clients that go by a folder's time see the change also when the image was overwritten in place. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
+- **NFS clients see a replaced single image without a restart.** With a single image as `SOURCE`, sacdfs now looks at the file itself, as it does for the images in a folder, so another disc put in its place also reaches clients that only check whether a folder changed. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
 
 ## [0.12.0] - 2026-12-24
 
@@ -29,11 +24,17 @@ All notable changes to sacdfs are recorded here. The format follows
 
 - **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
 - The decoding library is scarletbook 1.3.4 (was 1.3.2). Both releases fix `AreaIndex::absorb` for an index the caller holds; sacdfs uses only the disc's own index, so its behaviour is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+- When the helper process that unmounts for sacdfs cannot take over the mount, so that sacdfs keeps `CAP_SYS_ADMIN`, the log now says why: `no answer in 5 s` instead of `Resource temporarily unavailable`, what the helper was doing, and how long each step took. A slow start of the helper is logged too. (#1038) <!-- release-note: skip -- a clearer log line; nothing to set or to do -->
 
 ### Fixed
 
 - Images on a drive or share that hangs no longer keep other folders from opening: before, eight such images were enough to make every later folder listing wait and then fail.
-- **An image that is copied over an old one while sacdfs runs appears when the copy is complete.** With `--flatten`, looking at the folder during the copy left it empty until a restart. An image that could be recognised but not opened yet was not looked at again either, with or without `--flatten`. (#1037)
+- **An image that is replaced while sacdfs runs is picked up, however it was replaced.** The new disc appears by itself about a second later on a local mount, and within a minute for NFS clients, which keep folders in a cache. (#1037)
+  - An image copied over an old one appears when the copy is complete. With `--flatten`, looking at the folder during the copy left it empty until a restart. An image that could be recognised but not opened yet was not looked at again either.
+  - With a single image as `SOURCE`, another disc put in its place appears when a file is next opened on a local mount. Before, every read failed until a restart. For NFS clients of such a mount, restart sacdfs after you replace the image.
+  - Names of the old disc no longer stay reachable for up to a day.
+
+  See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
 - An image file that is a symbolic link into the mount point is skipped, with a warning that names it. Listing it made sacdfs wait for itself. (#796)
 - Giving cache memory back to the system, or taking a new block of it, no longer makes other reads wait. (#712)
 

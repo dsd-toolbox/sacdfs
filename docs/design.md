@@ -2880,7 +2880,7 @@ MusicBrainz IDs on 26.
   the tree's names, sizes and first 64 KiB must stay the same; it does not cover the tags at the end
   of the files, so compare whole files too.
 
-  Measured on 23 December 2026 (x86-64, glibc 2.43, release build of 0.12.0's code, 300 images with
+  Measured on 2026-12-23 (x86-64, glibc 2.43, release build of 0.12.0's code, 300 images with
   2,400 files, half of them DSF, no memory limit; the first of two runs, which agree within 2 MiB):
 
   | Tags files | Resident | Anonymous | Peak |

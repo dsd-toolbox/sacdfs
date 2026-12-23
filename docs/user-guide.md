@@ -658,12 +658,12 @@ deletes, moves or changes a file. The statuses and the report are in
   disc, as after an `rsync` or a sync tool copies the image over itself, reads on without a
   break. Another disc, another size or a file that is no longer a disc gives errors on the files
   open on the old one. The new disc shows by itself within about 2 seconds, with its own names,
-  sizes and times, whether it was renamed into place or copied over the old file. While a copy
+  sizes and times, whether it was renamed into place or copied over the old file. An NFS
+  client can take up to a minute, because it keeps folders in a cache. While a copy
   over the old file is in progress, the disc can be missing or show fewer folders; it is complete
   within about 2 seconds of the end of the copy. To avoid the gap, copy the new image under a name
   that does not end in `.iso`, then rename it. A single image as `SOURCE` is
-  looked at in the same way. An NFS client can take up to a minute to show the new disc, because it
-  keeps folders in a cache.
+  looked at in the same way.
 - **A damaged image** shows up as missing directories or files, filled audio (missing frames
   as 0x69, invalid DST frames as 0x55, with a warning in the log) or an I/O error on one
   file. It never stops the mount: every image is treated as untrusted input.
