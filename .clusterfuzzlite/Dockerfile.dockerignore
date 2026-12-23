@@ -1,0 +1,5 @@
+# Read instead of the root .dockerignore for this Dockerfile (BuildKit). That one is for the product
+# image and leaves out fuzz/, which is all this build is about (#978).
+target
+fuzz/target
+winfsp/target
