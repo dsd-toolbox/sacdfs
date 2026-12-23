@@ -163,8 +163,9 @@ the server with `SMB_LOG_LEVEL=3` so that its log shows the client's reopen and 
 Each of `ROUNDS` (default 20) restarts waits from the VM until port 445 answers and then reads one
 DSF file at once, with the size the client shows before and after and `smbutil statshares`. A
 round is ok, an error, or a drop of the mount (the known one, mounted again for the next round);
-it fails on a read of no data, or of other data, with no error. Run it in the macOS run of each
-release, on macOS 27.2 and macOS 15.
+it fails on a read of no data, or of other data, with no error, and when port 445 does not answer
+within 60 seconds or the probe gives no result. Run it in the macOS run of each release, on
+macOS 27.2 and macOS 15.
 
 ## Behaviour: every client
 

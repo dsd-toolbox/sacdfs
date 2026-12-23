@@ -27,10 +27,12 @@
 #   dropped  the mount went away (the known macOS drop, docs/deployment.md "SMB and
 #            restarts"); the share is mounted again for the next round;
 #   EMPTY    the hash of no data with exit status 0 (the bug);
-#   WRONG    any other hash with exit status 0.
+#   WRONG    any other hash with exit status 0;
+#   DOWN     port 445 did not answer within 60 s, so nothing was read;
+#   NORESULT the probe ended without a shasum exit status (for example ssh failed).
 # Writes OUT/report.txt (one line per round, then the counts) and, per round, what the VM saw
 # (round-N.vm.txt) and the server's log since the restart (round-N.server.log). Exits 1 if any
-# round was EMPTY or WRONG.
+# round was EMPTY, WRONG, DOWN or NORESULT, or if the share cannot be mounted again.
 # shellcheck disable=SC2029,SC2329  # remote commands expand here on purpose; cleanup runs from the trap
 set -euo pipefail
 
@@ -96,7 +98,7 @@ smbutil statshares -m "$mnt" 2>&1 || true
 PROBE
 )
 
-declare -A count=([ok]=0 [error]=0 [dropped]=0 [EMPTY]=0 [WRONG]=0)
+declare -A count=([ok]=0 [error]=0 [dropped]=0 [EMPTY]=0 [WRONG]=0 [DOWN]=0 [NORESULT]=0)
 for round in $(seq "$ROUNDS"); do
     lines=0
     if [ -n "${SERVER_LOG:-}" ]; then
@@ -110,7 +112,11 @@ for round in $(seq "$ROUNDS"); do
     fi
     rc=$(sed -n 's/^shasum_rc=//p' "$seen")
     got=$(sed -n 's/^shasum=//p' "$seen" | cut -d' ' -f1)
-    if grep -qx 'mounted=no' "$seen"; then
+    if grep -qx 'port=never' "$seen"; then
+        verdict=DOWN
+    elif [ -z "$rc" ]; then
+        verdict=NORESULT
+    elif grep -qx 'mounted=no' "$seen"; then
         verdict=dropped
     elif [ "$rc" != 0 ]; then
         verdict=error
@@ -124,9 +130,13 @@ for round in $(seq "$ROUNDS"); do
     count[$verdict]=$((count[$verdict] + 1))
     echo "round $round: $verdict ($(grep -E '^(port_after|port|size_before|size_after)=' "$seen" | tr '\n' ' '))" >> "$report"
     [ "$verdict" != dropped ] || ssh "$VM" "umount '$mnt' 2> /dev/null" || true
-    mount_share
+    if ! mount_share; then
+        echo "stopped after round $round: the share could not be mounted again" >> "$report"
+        cat "$report"
+        exit 1
+    fi
 done
 
-echo "ok ${count[ok]}, error ${count[error]}, dropped ${count[dropped]}, EMPTY ${count[EMPTY]}, WRONG ${count[WRONG]}" >> "$report"
+echo "ok ${count[ok]}, error ${count[error]}, dropped ${count[dropped]}, EMPTY ${count[EMPTY]}, WRONG ${count[WRONG]}, DOWN ${count[DOWN]}, NORESULT ${count[NORESULT]}" >> "$report"
 cat "$report"
-[ $((count[EMPTY] + count[WRONG])) -eq 0 ]
+[ $((count[EMPTY] + count[WRONG] + count[DOWN] + count[NORESULT])) -eq 0 ]
