@@ -25,6 +25,8 @@ A change of 0.01 dB or more, or a null that is no longer identical, is flagged, 
 regression blocks the release unless it is accepted and recorded in that version's page and its
 CHANGELOG entry.
 
+> **Status, 23 Dec 2026:** the Python dsd-measure is retired and nothing in this repository installs or starts it. `scripts/quality-upsample.sh` and `scripts/quality-dsd-input.py` are switched off or removed until the same measurement runs with the Rust dsd-measure and is compared with the stored figures. The figures of the released pages below stay as measured with 0.1.2. A release that changes the converter needs a measurement page, so the quality figures are missing until then and a release waits for them.
+
 ## The upsampled view
 
 The DSD128, DSD256 and DSD512 files of `--upsample` are made by a separate converter, the `dsd-upsample`
