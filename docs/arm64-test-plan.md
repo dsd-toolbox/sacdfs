@@ -50,23 +50,30 @@ part of it. Each installer row installs packages, downloads the release, mounts 
 installs twice and uninstalls twice inside that 30 minutes. No measured run of this leg exists yet: record the
 first one here and adjust the timeout to it.
 
-The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak) and `arm64-image`.
+The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak), `arm64-image` and `arm64-guests`.
+
+## Guests with other kernels
+
+The leg `KVM guests (arm64)` (`arm64-guests`, last in the ARM run of a candidate) builds the tests once and runs
+them in virtual machines on the board, one at a time, 3 GiB and 4 cores each, under KVM and never emulated.
+`scripts/vm-legs.sh` holds the legs and the pinned cloud images; `scripts/vm-fuse-test.sh` boots one guest, and
+fails the leg when the guest's kernel or page size is not what the leg asked for. The results are reported only:
+no guest leg holds a release.
+
+**Not run yet:** the leg is skipped until the repository variable `LAB_ARM64_KVM` is `1`. The board's kernel has KVM,
+but its runner does not pass `/dev/kvm` to job containers. Record the first run here, with its times.
+
+| Guest | Runs | What it proves |
+|---|---|---|
+| `new`: Fedora 44, kernel 6.12 or later | The suite as a normal user, FUSE mount tests required | The mount on a newer kernel than the host's 5.14 |
+| `el9`, `el10`: AlmaLinux 9 and 10, the distribution's own kernel | The same | Enterprise kernels, where the NAS and server users are |
+| `64k`: AlmaLinux 9 with `kernel-64k` | The same | 64K pages against the 4K of the board and the other guests |
+| `nfs`: Fedora 44 | The file handle tests as real root (the board's containers have none), then `tests/nfs-loopback.sh` | An NFS export of the mount, read by the kernel's NFS client across a restart. Server and client are the same guest |
 
 ## Planned, not yet written
 
-These run in guests of the project's own virtual-machine harness, `scripts/vm-fuse-test.sh` (the guests boot
-under KVM, one at a time, 2 GiB each). The harness is written and its option handling is tested; no guest
-image is registered with it yet, so none of the legs below has run. Each leg is a call of the harness with
-its own image and checks: `--min-kernel 6.12` for the newer-kernel leg, the distribution's own kernel for the
-enterprise leg, and `--page-size 65536` with `--kernel`/`--initrd` for the 64K-page leg (the harness exits 4
-when the guest is not what the leg asked for). Each is its own follow-up.
-
 | Leg | Runs | Release-blocking | What it will prove |
 |---|---|---|---|
-| FUSE mount tests inside a KVM guest with kernel 6.12 or later (Fedora, Debian or Ubuntu) | Nightly, candidate | Candidate: yes | The mount on a newer kernel than the host's 5.14 |
-| The same in a guest on the 5.14 to 6.x distributions' own kernels (RHEL 9.8 and 10.3, Alma, Rocky, CentOS Stream) | Candidate | No; a failure is an issue | Enterprise kernels, where the NAS and server users are |
-| NFS export mounted by a guest client (the front end, end to end) | Candidate | No | The NFS front end on arm64; the loopback NFS test is x86-64 only today |
-| Page size: the suite on a 64K-page kernel | When a guest offers one | No | 4K against 64K pages (the board and most guests are 4K; a 64K guest has not been seen) |
 | Install `.rpm` and `.deb`, upgrade and remove, in userland containers (Fedora, UBI 9 and 10, Debian 12 and 13, Ubuntu 22.04 and 24.04) | Candidate and after the tag | After the tag: nothing | The arm64 packages install |
 
 ## Not covered

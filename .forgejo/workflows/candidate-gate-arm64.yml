@@ -169,3 +169,47 @@ jobs:
           chroot "$root" /usr/local/bin/sacdfs --version
           pod rmi sacdfs-arm64-smoke
 
+  # The suite in guests with other kernels, and an NFS export mounted by a client (#810; docs/arm64-test-plan.md): built once on the oldest
+  # userland, then one guest at a time under KVM (3 GiB, 4 cores). Last, because it is the longest. Each guest is a step of its own: a red one
+  # does not stop the next. Never emulated: without /dev/kvm the steps exit 5.
+  # Skipped until the repository variable LAB_ARM64_KVM is "1": the board's kernel has KVM, but its runner passes only /dev/fuse to a job container.
+  arm64-guests:
+    needs: [pin, arm64-image]
+    name: KVM guests (arm64, other kernels, NFS client)
+    runs-on: lab-arm64-fuse
+    if: ${{ vars.LAB_ARM64 == '1' && vars.LAB_ARM64_KVM == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-guests ')) }}
+    timeout-minutes: 340
+    container:
+      image: docker.io/library/almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+      options: --device /dev/kvm --security-opt apparmor=unconfined
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - name: Packages
+        working-directory: ${{ github.workspace }}
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc python3 tar qemu-kvm-core qemu-img edk2-aarch64 xorriso && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, persist-credentials: false}
+      - name: Rust and the build user
+        run: |
+          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+          chown -R ci "$GITHUB_WORKSPACE" "$HOME"
+      - name: Build the tests
+        id: build
+        run: runuser -u ci -- env PATH="$HOME/.cargo/bin:$PATH" scripts/vm-legs.sh build
+      - name: Kernel 6.12 or later (Fedora 44)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run new
+      - name: Enterprise kernel (AlmaLinux 9)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run el9
+      - name: Enterprise kernel (AlmaLinux 10)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run el10
+      - name: 64K pages (AlmaLinux 9, kernel-64k)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run 64k
+      - name: File handles as root and an NFS client (Fedora 44)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run nfs
