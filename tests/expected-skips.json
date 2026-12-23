@@ -30,6 +30,16 @@
       ]
     },
     {
+      "why": "Needs the reference reader, another program (.github/requirements/reference-reader.txt). The lab's `tests` job runs these tests in a step of their own, right after this run; there a missing reader fails.",
+      "reason": "needs the reference reader: set SACDFS_REFERENCE_READER",
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": [
+        "differential::corpus_agrees_with_the_reference",
+        "differential::cut_images_agree_with_the_reference",
+        "differential::planted_differences_are_found"
+      ]
+    },
+    {
       "why": "getfattr (package attr) is in GitHub's UBI jobs and in the candidate gate's ci-sacdfs:3 image, but the lab-fuse runner image still lacks it. Only the getfattr checks of the test are skipped; the getxattr(2) checks run. Optional because one job name runs in both: the skip is allowed, not required. Once the lab-fuse image carries attr, remove this entry, so that a skip is a regression again.",
       "reason": "no getfattr: install attr (the getfattr checks did not run)",
       "optional": true,
