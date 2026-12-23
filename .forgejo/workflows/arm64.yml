@@ -175,7 +175,7 @@ jobs:
     name: installer ${{ matrix.image }} (arm64)
     if: ${{ vars.LAB_ARM64 == '1' && github.event_name == 'workflow_dispatch' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' installer-arm64 ')) }}
     runs-on: lab-arm64-fuse
-    timeout-minutes: 30 # per leg; check the first real run (a timeout is a failed leg)
+    timeout-minutes: 15 # per row; the longest row of the first run took 3 min 38 s (docs/arm64-test-plan.md)
     strategy:
       fail-fast: false
       max-parallel: 1
