@@ -17,3 +17,10 @@ here and its sentence in the source file.
 | [arm64-test-plan.md](arm64-test-plan.md) | What is published for aarch64 | A share test on the container image built on the board | #813 |
 | [arm64-test-plan.md](arm64-test-plan.md) | Planned, not yet written | Register guest images and run FUSE mount tests in KVM guests with `scripts/vm-fuse-test.sh`: kernel 6.12 or later, enterprise kernels, a 64K-page kernel | #810 |
 | [arm64-test-plan.md](arm64-test-plan.md) | Planned, not yet written | NFS export mounted by a guest client, end to end | #811 |
+
+## See also
+
+- [Design](design.md)
+- [Documentation](README.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

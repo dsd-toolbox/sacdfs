@@ -4,7 +4,9 @@
 
 Research for issue #895: sacdfs stays read-only, and corrections to the tags it serves come
 from a metadata file next to the image. This page lists the sidecar formats that SACD tools
-already use, recommends one, and drafts the schema and the plan. Written 20 Dec 2026. The read side is built (#899): see [Tags](../tags.md#tag-corrections-from-a-sidecar-file).
+already use, recommends one, and drafts the schema and the plan. The read side is built (#899): see [Tags](../tags.md#tag-corrections-from-a-sidecar-file).
+
+Written 20 Dec 2026.
 
 ## What exists
 
@@ -21,7 +23,7 @@ already use, recommends one, and drafts the schema and the plan. Written 20 Dec 
 | XMP sidecars | `<file>.xmp` | Photo metadata | Photo tools; not used for audio |
 | Kodi `vfs.sacd` / `audiodecoder.sacd`, Audirvana | none | | No sidecar for SACD images |
 
-Tools that keep tags inside the image instead (the SACD ISO patcher announced on
+Tools that keep tags inside the image instead (the SACD image patcher announced on
 Hydrogenaudio) are the guarded text rewrite of the issue, not a sidecar, and are out of scope.
 
 ### The foobar2000 schema in detail
@@ -191,10 +193,12 @@ that sizes differ only by the tag chunk's length.
 - `fooyin-sacdiso` (github.com/husubtw/fooyin-sacdiso): README "XML Metabase Storage" and
   `tools/test_metabase.cpp`.
 - dsd-nexus (github.com/wichers/dsd-nexus): `docs/SACD_OVERLAY_VFS_DESIGN.md`, section 3.2.
-- JRiver Interact forum threads on SACD ISO sidecars (topics 115354, 115466, 115938) and the
-  Hydrogenaudio thread "Can't change tags of SACD ISO if XML is deleted" (106849).
+- JRiver Interact forum threads on SACD image sidecars (topics 115354, 115466, 115938) and the
+  Hydrogenaudio thread 106849 on changing tags of a SACD image when the XML is deleted.
 
 ## See also
 
 - [Tags and MusicBrainz lookup](../tags.md)
 - [Layout](../layout.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

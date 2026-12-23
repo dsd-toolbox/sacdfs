@@ -1,4 +1,4 @@
-[sacdfs](../README.md) › [Documentation](README.md) › CI layout
+[sacdfs](../README.md) › [Documentation](README.md) › Continuous integration layout
 
 # Continuous integration layout
 
@@ -180,3 +180,10 @@ Measured across the last 50 pre-merge workflow runs:
    more (justify it inline), add caching and `timeout-minutes`, and keep `zizmor --offline`
    clean.
 5. Update this page when moving, adding, or removing a CI job.
+
+## See also
+
+- [Development](development.md)
+- [Release process](release.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
