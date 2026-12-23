@@ -23,3 +23,5 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# Until dsd2pcm 0.3.0 is on crates.io (the [patch] in Cargo.toml); remove the two together.
+allow-git = ["https://github.com/dsd-toolbox/dsd2pcm-rs.git"]
