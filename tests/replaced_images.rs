@@ -138,7 +138,9 @@ fn an_image_resynced_through_a_rename_reads_on() {
 /// into a temporary file and renames it over the one listed.
 #[test]
 fn an_image_resynced_by_rsync_reads_on() {
-    if std::process::Command::new("rsync").arg("--version").output().is_err() {
+    // By its exit status: under valgrind a missing program starts all the same and ends with 127 (#536).
+    let there = std::process::Command::new("rsync").arg("--version").output();
+    if !there.is_ok_and(|o| o.status.success()) {
         common::report_skip("an_image_resynced_by_rsync_reads_on", "no rsync");
         return;
     }

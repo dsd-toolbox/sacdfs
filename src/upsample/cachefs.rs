@@ -159,13 +159,23 @@ fn drain(
 #[cfg(unix)]
 mod imp {
     use super::*;
+    use nix::dir::Dir;
+    use nix::errno::Errno;
+    use nix::fcntl::{AtFlags, OFlag, open, openat, renameat};
+    use nix::sys::stat::{FileStat, Mode, SFlag, fstat, fstatat, mkdirat};
+    use nix::sys::statvfs::fstatvfs;
+    use nix::unistd::{UnlinkatFlags, fsync, geteuid, unlinkat};
     use std::ffi::CString;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::fd::OwnedFd;
 
     /// The cache folder, open.
     #[derive(Debug)]
     pub struct CacheDir {
         fd: OwnedFd,
+    }
+
+    fn io_err(e: Errno) -> io::Error {
+        io::Error::from_raw_os_error(e as i32)
     }
 
     fn cname(name: &str) -> io::Result<CString> {
@@ -176,59 +186,36 @@ mod imp {
         CString::new(name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a file name"))
     }
 
-    /// The calling thread's `errno`.
-    fn errno_location() -> *mut libc::c_int {
-        #[cfg(any(target_os = "linux", target_os = "android", target_os = "emscripten"))]
-        // SAFETY: returns the address of this thread's errno; no preconditions.
-        #[allow(unsafe_code)]
-        unsafe {
-            libc::__errno_location()
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "emscripten")))]
-        // SAFETY: as above (the BSDs and macOS name it `__error`).
-        #[allow(unsafe_code)]
-        unsafe {
-            libc::__error()
-        }
+    fn euid() -> u32 {
+        geteuid().as_raw()
     }
 
-    #[allow(unsafe_code)]
-    fn euid() -> u32 {
-        // SAFETY: geteuid has no preconditions and cannot fail.
-        unsafe { libc::geteuid() }
+    /// Whether `st` describes a regular file.
+    fn is_reg(st: &FileStat) -> bool {
+        SFlag::from_bits_truncate(st.st_mode) & SFlag::S_IFMT == SFlag::S_IFREG
     }
 
     impl CacheDir {
         /// Opens (creating, with mode 0700, if `create`) the folder `path`, and refuses it unless it
         /// is a directory owned by this process's user that nobody else can enter. A symlink as
         /// `path` itself is refused: the caller canonicalizes the configured path first.
-        #[allow(unsafe_code)]
         pub fn open(path: &Path, create: bool) -> io::Result<CacheDir> {
-            use std::os::unix::ffi::OsStrExt;
-            let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidInput, "the cache path holds a NUL byte")
-            })?;
-            let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-            // SAFETY: a NUL-terminated path; the result is checked.
-            let mut fd = unsafe { libc::open(c.as_ptr(), flags) };
-            if fd < 0 && create && io::Error::last_os_error().kind() == io::ErrorKind::NotFound {
-                // SAFETY: as above; mkdir with mode 0700 (the umask can only narrow it).
-                if unsafe { libc::mkdir(c.as_ptr(), 0o700) } != 0 {
-                    let e = io::Error::last_os_error();
-                    if e.kind() != io::ErrorKind::AlreadyExists {
-                        return Err(e);
-                    }
+            let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+            let mut res = open(path, flags, Mode::empty());
+            if create && matches!(res, Err(Errno::ENOENT)) {
+                // mode 0700 (the umask can only narrow it)
+                match mkdirat(nix::fcntl::AT_FDCWD, path, Mode::S_IRWXU) {
+                    Ok(()) | Err(Errno::EEXIST) => {}
+                    Err(e) => return Err(io_err(e)),
                 }
-                // SAFETY: as above.
-                fd = unsafe { libc::open(c.as_ptr(), flags) };
+                res = open(path, flags, Mode::empty());
             }
-            if fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: open returned a new descriptor that nothing else owns.
-            let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-            let st = fstat(fd.as_raw_fd())?;
-            if st.st_mode & libc::S_IFMT != libc::S_IFDIR || st.st_uid != euid() || st.st_mode & 0o077 != 0 {
+            let fd = res.map_err(io_err)?;
+            let st = fstat(&fd).map_err(io_err)?;
+            if SFlag::from_bits_truncate(st.st_mode) & SFlag::S_IFMT != SFlag::S_IFDIR
+                || st.st_uid != euid()
+                || st.st_mode & 0o077 != 0
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     format!(
@@ -244,52 +231,26 @@ mod imp {
         }
 
         /// Lists the folder: what the cache made, and what it did not (never touched).
-        #[allow(unsafe_code)]
         pub fn list(&self) -> io::Result<(Vec<Found>, Vec<Foreign>)> {
-            // SAFETY: dup of a descriptor we own; fdopendir takes ownership of the copy.
-            let dup = unsafe { libc::dup(self.fd.as_raw_fd()) };
-            if dup < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: a valid directory descriptor.
-            let dir = unsafe { libc::fdopendir(dup) };
-            if dir.is_null() {
-                let e = io::Error::last_os_error();
-                // SAFETY: fdopendir failed, so the descriptor is still ours to close.
-                unsafe { libc::close(dup) };
-                return Err(e);
-            }
-            // SAFETY: a valid DIR*; the copy shares its position with our descriptor, so start over.
-            unsafe { libc::rewinddir(dir) };
+            // A fresh descriptor on the folder (its own read position, at the start).
+            let mut dir = Dir::openat(
+                &self.fd,
+                c".",
+                OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(io_err)?;
             let mut names = Vec::new();
-            let mut failed = None;
-            loop {
-                // readdir returns null at the end AND on an error; only errno tells them apart,
-                // so clear it first (a short listing must never pass for a whole folder).
-                // SAFETY: errno is this thread's own.
-                unsafe { *errno_location() = 0 };
-                // SAFETY: a valid DIR*; readdir returns null at the end or on an error.
-                let ent = unsafe { libc::readdir(dir) };
-                // SAFETY: a null result is None; otherwise the entry stays valid until the next readdir.
-                let Some(ent) = (unsafe { ent.as_ref() }) else {
-                    // SAFETY: as above.
-                    let e = unsafe { *errno_location() };
-                    if e != 0 {
-                        failed = Some(io::Error::from_raw_os_error(e));
-                    }
-                    break;
-                };
-                // SAFETY: d_name is a NUL-terminated name inside the entry just returned.
-                let n = unsafe { std::ffi::CStr::from_ptr(ent.d_name.as_ptr()) }.to_bytes().to_vec();
+            // A read error is returned, never taken for the end of the folder: a short listing
+            // must not pass for a whole one.
+            for ent in dir.iter() {
+                let ent = ent.map_err(io_err)?;
+                let n = ent.file_name().to_bytes();
                 if n != b"." && n != b".." {
-                    names.push(n);
+                    names.push(n.to_vec());
                 }
             }
-            // SAFETY: closing the stream (and with it the duplicated descriptor).
-            unsafe { libc::closedir(dir) };
-            if let Some(e) = failed {
-                return Err(e);
-            }
+            drop(dir);
             let (mut found, mut foreign) = (Vec::new(), Vec::new());
             for raw in names {
                 let shown = String::from_utf8_lossy(&raw).into_owned();
@@ -303,7 +264,7 @@ mod imp {
                     continue;
                 };
                 match self.stat(&format!("{key}.{suffix}")) {
-                    Ok(st) if st.st_mode & libc::S_IFMT != libc::S_IFREG => {
+                    Ok(st) if !is_reg(&st) => {
                         foreign.push(Foreign {
                             name: shown,
                             why: "not a regular file (a link, folder or special file)",
@@ -322,8 +283,7 @@ mod imp {
                                 st.st_mtime_nsec.clamp(0, 999_999_999) as u32,
                             ),
                     }),
-                    Err(e) => {
-                        let _ = e;
+                    Err(_) => {
                         foreign.push(Foreign { name: shown, why: "cannot be examined" });
                     }
                 }
@@ -331,35 +291,24 @@ mod imp {
             Ok((found, foreign))
         }
 
-        #[allow(unsafe_code)]
-        fn stat(&self, name: &str) -> io::Result<libc::stat> {
+        /// Describes `name` in the folder; a symlink is described, not followed.
+        fn stat(&self, name: &str) -> io::Result<FileStat> {
             let c = cname(name)?;
-            // SAFETY: an all-zero `stat` is a valid value for fstatat to fill.
-            let mut st: libc::stat = unsafe { std::mem::zeroed() };
-            // SAFETY: a valid directory descriptor, a NUL-terminated name and a stat to fill; a symlink
-            // is described, not followed.
-            let r = unsafe {
-                libc::fstatat(self.fd.as_raw_fd(), c.as_ptr(), &raw mut st, libc::AT_SYMLINK_NOFOLLOW)
-            };
-            if r != 0 { Err(io::Error::last_os_error()) } else { Ok(st) }
+            fstatat(&self.fd, c.as_c_str(), AtFlags::AT_SYMLINK_NOFOLLOW).map_err(io_err)
         }
 
         /// Creates the unfinished file `name` (exclusively, never through a link, mode 0600), and
         /// opens a second descriptor on the same file for reading. Fails if the name exists.
-        #[allow(unsafe_code)]
         pub fn create(&self, name: &str) -> io::Result<(File, File)> {
             let c = cname(name)?;
-            let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-            // SAFETY: a valid directory descriptor and a NUL-terminated name; the result is checked.
-            let w = unsafe { libc::openat(self.fd.as_raw_fd(), c.as_ptr(), flags, 0o600 as libc::c_uint) };
-            if w < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: openat returned a new descriptor that nothing else owns.
-            let writer = unsafe { File::from_raw_fd(w) };
+            let flags =
+                OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+            let writer = File::from(
+                openat(&self.fd, c.as_c_str(), flags, Mode::from_bits_truncate(0o600)).map_err(io_err)?,
+            );
             let reader = self.open_read(name)?;
             // The same file: nothing was swapped in between (the folder is ours alone, but the check is cheap).
-            let (a, b) = (fstat(writer.as_raw_fd())?, fstat(reader.as_raw_fd())?);
+            let (a, b) = (fstat(&writer).map_err(io_err)?, fstat(&reader).map_err(io_err)?);
             if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino) {
                 return Err(io::Error::other("the cache file changed while it was created"));
             }
@@ -367,20 +316,13 @@ mod imp {
         }
 
         /// Opens `name` for reading: a regular file owned by this user, never through a link.
-        #[allow(unsafe_code)]
         pub fn open_read(&self, name: &str) -> io::Result<File> {
             let c = cname(name)?;
             // O_NONBLOCK: a planted FIFO must not hold the thread (it is refused below).
-            let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
-            // SAFETY: a valid directory descriptor and a NUL-terminated name; the result is checked.
-            let fd = unsafe { libc::openat(self.fd.as_raw_fd(), c.as_ptr(), flags) };
-            if fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: openat returned a new descriptor that nothing else owns.
-            let file = unsafe { File::from_raw_fd(fd) };
-            let st = fstat(file.as_raw_fd())?;
-            if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_uid != euid() {
+            let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+            let file = File::from(openat(&self.fd, c.as_c_str(), flags, Mode::empty()).map_err(io_err)?);
+            let st = fstat(&file).map_err(io_err)?;
+            if !is_reg(&st) || st.st_uid != euid() {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     format!("{name}: not a regular file of ours"),
@@ -390,35 +332,24 @@ mod imp {
         }
 
         /// Renames `from` to `to` inside the folder (replacing `to`).
-        #[allow(unsafe_code)]
         pub fn rename(&self, from: &str, to: &str) -> io::Result<()> {
             let (a, b) = (cname(from)?, cname(to)?);
-            let fd = self.fd.as_raw_fd();
-            // SAFETY: a valid directory descriptor and two NUL-terminated names.
-            if unsafe { libc::renameat(fd, a.as_ptr(), fd, b.as_ptr()) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
+            renameat(&self.fd, a.as_c_str(), &self.fd, b.as_c_str()).map_err(io_err)
         }
 
         /// Removes `name`, but only a regular file of ours: anything else is refused, not removed.
         /// (`unlinkat` removes a link itself and never what it points to; the check keeps even that
         /// from happening to a file that is not the cache's.)
-        #[allow(unsafe_code)]
         pub fn remove(&self, name: &str) -> io::Result<()> {
             let c = cname(name)?;
             let st = self.stat(name)?;
-            if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_uid != euid() {
+            if !is_reg(&st) || st.st_uid != euid() {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     format!("{name}: not a regular file of ours: not removed"),
                 ));
             }
-            // SAFETY: a valid directory descriptor and a NUL-terminated name.
-            if unsafe { libc::unlinkat(self.fd.as_raw_fd(), c.as_ptr(), 0) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
+            unlinkat(&self.fd, c.as_c_str(), UnlinkatFlags::NoRemoveDir).map_err(io_err)
         }
 
         /// Whether `name` may be replaced by a rename: it is absent, or a regular file of ours. A link,
@@ -428,7 +359,7 @@ mod imp {
             match self.stat(name) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(e),
-                Ok(st) if st.st_mode & libc::S_IFMT == libc::S_IFREG && st.st_uid == euid() => Ok(()),
+                Ok(st) if is_reg(&st) && st.st_uid == euid() => Ok(()),
                 Ok(_) => Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     format!("{name}: not a regular file of ours: not replaced"),
@@ -437,36 +368,17 @@ mod imp {
         }
 
         /// Makes the folder's entries durable (after a rename).
-        #[allow(unsafe_code)]
         pub fn sync(&self) -> io::Result<()> {
-            // SAFETY: fsync on a descriptor we own.
-            if unsafe { libc::fsync(self.fd.as_raw_fd()) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
+            fsync(&self.fd).map_err(io_err)
         }
 
         /// Bytes available to this user on the folder's file system.
-        #[allow(unsafe_code)]
         pub fn free_bytes(&self) -> io::Result<u64> {
-            // SAFETY: an all-zero `statvfs` is a valid value for fstatvfs to fill.
-            let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-            // SAFETY: a valid descriptor and a statvfs to fill.
-            if unsafe { libc::fstatvfs(self.fd.as_raw_fd(), &raw mut s) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
+            let s = fstatvfs(&self.fd).map_err(io_err)?;
             // The field types differ by platform (32-bit on some): the conversions are needed there.
             #[allow(clippy::useless_conversion)]
-            Ok(u64::from(s.f_bavail).saturating_mul(u64::from(s.f_frsize)))
+            Ok(u64::from(s.blocks_available()).saturating_mul(u64::from(s.fragment_size())))
         }
-    }
-
-    #[allow(unsafe_code)]
-    fn fstat(fd: i32) -> io::Result<libc::stat> {
-        // SAFETY: an all-zero `stat` is a valid value for fstat to fill.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: a valid descriptor and a stat to fill.
-        if unsafe { libc::fstat(fd, &raw mut st) } != 0 { Err(io::Error::last_os_error()) } else { Ok(st) }
     }
 }
 

@@ -52,6 +52,15 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    fails while any of them names another version. Leave the `@sha256:...` digest out of those
    three files here: the previous release's digest is stale, and the check fails on a digest
    for a version that is not published yet (step 7 adds the new one). Merge it once its checks pass.
+
+   **Between the merge and the published release,** the weekly `docs` jobs `facts`, `links` (external
+   links, `compare/vX.Y.Z`) and `commands` are red on `main`: they read the latest published release,
+   the release assets and the tag, none of which exist yet. This is expected and no gate is to be
+   loosened for it. The required `docs version drift` check needs the new version in the guides in
+   this pull request, so the docs cannot wait for the release. Keep the window short: tag straight
+   after the merge, and do not leave a merged release pull request untagged over a weekly run
+   (Monday). The jobs go green once the release is published; a red weekly run inside the window
+   needs no fix.
 5. **Tag** the merge commit on `main`: `git tag -a vX.Y.Z -m "sacdfs X.Y.Z" && git push origin vX.Y.Z`.
    The workflow stops before building anything if the tag isn't `v` plus Cargo.toml's
    version, if CHANGELOG.md has no section for it, or if the tagged commit is on neither `main`
