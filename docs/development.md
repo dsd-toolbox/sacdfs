@@ -25,7 +25,7 @@ Run `make check` before every push. CI's lint job (`fmt + clippy`) runs the same
 - the unit tests (`cargo test --locked --lib --bins`);
 - the Python tests (`scripts/test_*.py`).
 
-The heavier checks run in CI only: the FUSE tests, Miri (nightly on main), fuzzing with AddressSanitizer, valgrind, the soak, the benchmarks, cargo-deny and the other platforms. There is no ThreadSanitizer job yet. To run the mount tests and the dependency check yourself:
+The heavier checks run in CI only: the FUSE tests, Miri (nightly on main), fuzzing with AddressSanitizer, valgrind, the soak, the benchmarks, cargo-deny and the other platforms. The library and integration tests also run under the address and thread sanitizers, nightly on GitHub (`sanitizers.yml`). To run the mount tests and the dependency check yourself:
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
