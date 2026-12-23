@@ -32,8 +32,12 @@ const IMAGE: &str = "images/no-igl.iso";
 const SAME_SIZE: &str = "images/no-text.iso";
 const OTHER_SIZE: &str = "images/dsd-stereo-mch-2048.iso";
 
-/// The files a disc's folder shows, by path below it.
-type Shown = BTreeMap<PathBuf, Vec<u8>>;
+/// The files a disc's folder shows, by path below it: their size and hash (short in a message).
+type Shown = BTreeMap<PathBuf, (u64, String)>;
+
+fn file(bytes: &[u8]) -> (u64, String) {
+    (bytes.len() as u64, sha256(bytes))
+}
 
 struct Mount {
     child: Option<Child>,
@@ -78,21 +82,21 @@ fn image(name: &str) -> Vec<u8> {
     std::fs::read(corpus().join(name)).unwrap()
 }
 
-/// What the folder of a disc whose image is `name` must show.
+/// What the folder of a disc whose image is `name` must show, in a library laid out as the
+/// tests' (a disc without text gets some from its file's name).
 fn expected(name: &str) -> Shown {
-    let tree = Tree::with_options(
-        SourceDir::scan(&corpus().join(name)).unwrap(),
-        Tuning::default(),
-        Output::dsf_only(),
-    )
-    .watching(&Sidecars::none());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("disc.iso");
+    std::fs::write(&path, image(name)).unwrap();
+    let tree = Tree::with_options(SourceDir::scan(&path).unwrap(), Tuning::default(), Output::dsf_only())
+        .watching(&Sidecars::none());
     let engine = Engine::new(1, 8 << 20).unwrap();
     tree.all_files()
         .into_iter()
         .map(|(p, f)| {
             // Below the image's own folder.
             let below: PathBuf = p.components().skip(1).collect();
-            (below, Reader::new(f.clone()).read(&engine, 0, f.size).unwrap().0)
+            (below, file(&Reader::new(f.clone()).read(&engine, 0, f.size).unwrap().0))
         })
         .collect()
 }
@@ -114,7 +118,7 @@ fn scan(dir: &Path) -> Option<Shown> {
             if bytes.len() as u64 != meta.len() {
                 return None;
             }
-            out.insert(p.strip_prefix(dir).ok()?.to_owned(), bytes);
+            out.insert(p.strip_prefix(dir).ok()?.to_owned(), file(&bytes));
         }
     }
     Some(out)
@@ -123,10 +127,10 @@ fn scan(dir: &Path) -> Option<Shown> {
 /// Whether the files `want` are at their paths below `dir`, and those only `old` had are not,
 /// asked for by path: nothing is listed.
 fn at_paths(dir: &Path, want: &Shown, old: &Shown) -> bool {
-    want.iter().all(|(p, bytes)| {
+    want.iter().all(|(p, new)| {
         let p = dir.join(p);
-        std::fs::metadata(&p).is_ok_and(|m| m.len() == bytes.len() as u64)
-            && std::fs::read(&p).is_ok_and(|b| b == *bytes)
+        std::fs::metadata(&p).is_ok_and(|m| m.len() == new.0)
+            && std::fs::read(&p).is_ok_and(|b| file(&b) == *new)
     }) && old.keys().filter(|p| !want.contains_key(*p)).all(|p| std::fs::metadata(dir.join(p)).is_err())
 }
 
@@ -196,7 +200,7 @@ fn run_cases(flatten: bool, index: bool, listing: bool) -> Vec<String> {
     for (name, ..) in CASES {
         assert_eq!(scan(&shown(name)).as_ref(), Some(&old), "{name}: before the change");
         let first = shown(name).join(old.keys().next().unwrap());
-        open.push(std::fs::File::open(first).unwrap());
+        open.push((std::fs::File::open(&first).unwrap(), std::fs::read(&first).unwrap()));
     }
     settle_mtime();
     for (name, new, change) in CASES {
@@ -213,10 +217,9 @@ fn run_cases(flatten: bool, index: bool, listing: bool) -> Vec<String> {
         });
     }
     // A file open since before never gives bytes of the new disc.
-    let first = old.values().next().unwrap();
     let mut failed: Vec<String> =
         left.iter().map(|(n, ..)| format!("{n}: the new disc is not there")).collect();
-    for ((name, ..), f) in CASES.iter().zip(&open) {
+    for ((name, ..), (f, first)) in CASES.iter().zip(&open) {
         let mut buf = vec![0; first.len()];
         if let Ok(n) = f.read_at(&mut buf, 0) {
             if buf[..n] != first[..n] {
