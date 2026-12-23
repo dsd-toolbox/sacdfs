@@ -221,8 +221,8 @@ so in a warning.
   sacdfs dies, so a crash does not leave a "Transport endpoint is not connected" mount. It
   refuses, and logs why, if the path is no longer the mount it recorded.
 - **It keeps `SYS_ADMIN`,** and says why in the log (`keeping CAP_SYS_ADMIN: ...`), where no helper
-  is armed to unmount for it (a kernel before 4.11, or a helper that could not start), on ARM (not
-  yet run on ARM hardware of our own), and when `SACDFS_KEEP_SYS_ADMIN=1` is set. That variable is
+  is armed to unmount for it (a kernel before 4.11, or a helper that could not start), on ARM (the
+  helper has not yet been run as root on ARM hardware of our own), and when `SACDFS_KEEP_SYS_ADMIN=1` is set. That variable is
   an escape hatch: if the drop breaks something on your system, set it and
   [tell us](https://github.com/dsd-toolbox/sacdfs/issues).
 - **If the helper is gone** (the log says `the unmount helper ended without being asked to`),
