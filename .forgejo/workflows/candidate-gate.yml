@@ -233,6 +233,9 @@ jobs:
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' memcheck ') }}
     # The server ends a task after 3 hours whatever this says, and keeps nothing of it: each part
     # runs a shard of the tests of its binaries (SHARD=K/N, by test), and each binary has its own timeout inside leak-check.sh.
+    # Worst case: the per-test limit is 4800 s (memcheck.sh) and the longest shard takes 83 minutes, so one hung test (+80 minutes)
+    # still ends inside the 170; two hung tests in one shard can pass it, and the runner then cuts the job off: the verdict
+    # job runs on always(), so that is a red gate, not a stall. The limit cannot go up (the server's 3 hours).
     timeout-minutes: 170
     strategy:
       fail-fast: false
