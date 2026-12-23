@@ -368,3 +368,31 @@ fn an_image_rewritten_in_place_with_the_same_disc_reads_on() {
     assert!(!file.disc.is_replaced());
     assert!(Arc::ptr_eq(&listed_disc(&tree), &file.disc), "the disc was opened again");
 }
+
+/// A client that holds an area's folder itself (an NFS client, a program in it) and asks nothing
+/// of the folders above gets the new disc's files there, and the folders above show a new time,
+/// though the rewrite in place moved none in SOURCE (#1037).
+#[test]
+fn an_area_asked_directly_shows_the_new_disc() {
+    sacdfs::handles::global().set_revalidate_every(Duration::ZERO);
+    let other = std::fs::read(common::corpus().join(OTHER)).unwrap();
+    for flatten in [false, true] {
+        let (_dir, lib) = library(IMAGE);
+        let path = lib.join("artist/album/disc.iso");
+        let tree = watching(&lib, flatten);
+        let area = if flatten { "artist/album/Stereo" } else { "artist/album/disc/Stereo" };
+        let ino = tree.resolve(Path::new(area)).unwrap();
+        let names =
+            |t: &Tree| -> Vec<_> { t.children(ino).unwrap().iter().map(|e| e.name.clone()).collect() };
+        let old = names(&tree);
+        let above: Vec<u64> = ["artist", "artist/album"].map(|p| tree.resolve(Path::new(p)).unwrap()).into();
+        let times =
+            |t: &Tree| -> Vec<SystemTime> { above.iter().map(|&i| t.mtime(&t.get(i).unwrap())).collect() };
+        let before = times(&tree);
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        rewrite_in_place(&path, &other, mtime);
+        until(&tree, "the new disc's names", |t| names(t) != old);
+        assert!(times(&tree).iter().zip(&before).all(|(now, was)| now > was), "flatten {flatten}");
+    }
+}

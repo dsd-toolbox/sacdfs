@@ -756,6 +756,14 @@ impl Dir {
         }
     }
 
+    /// The disc it shows, for an image's directory, an area or a view folder.
+    fn disc(&self) -> Option<&Arc<Disc>> {
+        match &self.kind {
+            DirKind::Image(disc) | DirKind::Area(disc, _) | DirKind::Up(disc, ..) => Some(disc),
+            _ => None,
+        }
+    }
+
     fn with_art(mut self, art: Option<Arc<Art>>) -> Dir {
         self.art = art;
         self
@@ -1023,7 +1031,7 @@ static NEXT_DISC: AtomicU32 = AtomicU32::new(1);
 /// 2. `held`, the images kept under the bound. `Tree::keep_to_budget` takes it only if it is
 ///    free, and with it lets go of images (`Tree::let_go`), which takes `nodes`.
 /// 3. `tagged`, then `bumps` (`Tree::sweep_tags`).
-/// 4. `nodes`, `bumps`, `eio_failures`, `art_told` and an [`Art`]'s state: nothing else is
+/// 4. `nodes`, `bumps`, `eio_failures`, `art_told`, `first_layouts` and an [`Art`]'s state: nothing else is
 ///    taken while one of them is held. An art's state is held while its folder is read again.
 ///
 /// `sweep` is taken only if it is free, with no listing lock held, and then `tagged` and `bumps`.
@@ -1058,6 +1066,10 @@ pub struct Tree {
     sel: Sidecars,
     /// How often a directory's source is looked at for changes.
     refresh: Duration,
+    /// The layout ([`Disc::layout_id`]) of the disc first listed under each image number in this
+    /// mount: another one there gets a salt ([`Disc::salt`], #1037). Kept when the image goes:
+    /// the kernel may remember its names for a day.
+    first_layouts: Mutex<HashMap<u64, u64>>,
     /// What changed below each source directory since it was read (#123), by path.
     bumps: RwLock<HashMap<PathBuf, Stamp>>,
     /// Every source directory and sidecar folder, looked at for changes (#123).
@@ -1179,6 +1191,7 @@ impl Tree {
             wav_mtime_offset: 0,
             root_fd: OnceLock::new(),
             exclude: None,
+            first_layouts: Mutex::default(),
             watching: false,
             sel: Sidecars::none(),
             refresh: REFRESH,
@@ -1731,7 +1744,8 @@ impl Tree {
                 Some(l) => (true, l.retry.is_some()),
                 None => (false, false),
             };
-            if !listed || retry || (self.watching && live(dir)) {
+            let replaced = dir.disc().is_some_and(|d| d.is_replaced());
+            if !listed || retry || replaced || (self.watching && live(dir)) {
                 return None;
             }
         } else if self.children(ino).is_none() {
@@ -1767,7 +1781,27 @@ impl Tree {
 
     /// The entries of directory `ino`, made on first use, and again when its source changed
     /// since (on a [watching](Tree::watching) tree). `None` if it is not a directory.
+    ///
+    /// A directory of a disc whose image file holds another one now is taken anew first (#1037):
+    /// a client that holds the directory itself (an NFS client, a program in it) never asks
+    /// its parent, whose listing would show the change.
     pub fn children(&self, ino: u64) -> Option<Arc<Vec<Entry>>> {
+        let node = self.get(ino)?;
+        let Node::Dir(dir) = &*node else { return None };
+        if let Some(disc) = dir.disc() {
+            // Not watched: no look at the source here, only what an open or a read found.
+            let replaced = disc.is_replaced() || (self.watching && !disc.fresh());
+            if replaced {
+                self.renew_replaced(disc);
+                return self.list(ino);
+            }
+        }
+        drop(node);
+        self.list(ino)
+    }
+
+    /// [`Tree::children`], of the directory `ino` is now.
+    fn list(&self, ino: u64) -> Option<Arc<Vec<Entry>>> {
         let node = self.get(ino)?;
         let Node::Dir(dir) = &*node else { return None };
         let mut guard = dir.children.lock().unwrap_or_else(|p| p.into_inner());
@@ -1839,6 +1873,42 @@ impl Tree {
         drop(guard);
         self.keep_to_budget();
         Some(entries)
+    }
+
+    /// Notes that `disc`'s image file was found to hold another disc, once per disc (#1037): the
+    /// folders above show a new modification time, also when the image was rewritten in place
+    /// (which moves no folder's), so that they are listed again at the next request, whatever the
+    /// refresh interval, and so that clients that go by a folder's time look again. No I/O.
+    pub fn note_replaced(&self, disc: &Disc) {
+        if !disc.is_replaced() || !disc.mark_noted() {
+            return;
+        }
+        log::info!("{}: another disc is in the image file now: reading it again", disc.path.display());
+        self.bump(&disc.path, Stamp { own: None, other: None, image: Some(SystemTime::now()) });
+    }
+
+    /// Lists the folder of `disc`, found replaced, again, which opens its image as a new one.
+    /// Called with no listing locked.
+    pub fn renew_replaced(&self, disc: &Disc) {
+        self.note_replaced(disc);
+        let ino = self.ids.image(&disc.path);
+        let Some(node) = self.loaded(ino) else { return };
+        let Node::Dir(d) = &*node else { return };
+        // With `--flatten` the image's number is its folder's, which lists the areas itself.
+        let folder = if matches!(d.kind, DirKind::Flat(..)) { ino } else { d.parent };
+        drop(node);
+        let _ = self.list(folder);
+    }
+
+    /// Opens the image at `path` to show it.
+    fn open_disc(&self, path: &Path) -> Result<Disc, scarletbook::Error> {
+        let mut disc = Disc::open(path, self.disc_id(), self.tuning)?;
+        let id = disc.layout_id();
+        let mut first = self.first_layouts.lock().unwrap_or_else(|p| p.into_inner());
+        if *first.entry(self.ids.image(path)).or_insert(id) != id {
+            disc.salt = (id as u32).max(1);
+        }
+        Ok(disc)
     }
 
     /// Frees the nodes `inos`, entries that directory `dir` no longer lists, and every node
@@ -1946,7 +2016,11 @@ impl Tree {
     /// Whether `l`, the listing of `dir`, is out of date: its source changed. Looks at the
     /// source at most once per refresh interval.
     fn stale(&self, dir: &Dir, l: &mut Listing) -> bool {
-        if !self.watching || !live(dir) {
+        if !self.watching {
+            // A single image as SOURCE: only once an open or a read found it replaced (#1037).
+            return matches!(dir.kind, DirKind::Source(_)) && l.entries.iter().any(|e| self.replaced(e.ino));
+        }
+        if !live(dir) {
             return false;
         }
         if let DirKind::Area(..) = &dir.kind {
@@ -2033,13 +2107,19 @@ impl Tree {
     /// Whether node `ino`, if it is an image's or an area's directory, still has its image file
     /// hold its disc ([`Disc::current`]); `true` for any other node, or none.
     fn image_current(&self, ino: u64) -> bool {
-        let Some(node) = self.loaded(ino) else { return true };
-        match &*node {
-            Node::Dir(d) => match &d.kind {
-                DirKind::Image(disc) | DirKind::Area(disc, _) | DirKind::Up(disc, ..) => disc.current(),
-                _ => true,
-            },
-            _ => true,
+        self.disc_of(ino).is_none_or(|disc| disc.current())
+    }
+
+    /// Whether node `ino` is a directory of a disc found replaced already. No I/O.
+    fn replaced(&self, ino: u64) -> bool {
+        self.disc_of(ino).is_some_and(|disc| disc.is_replaced())
+    }
+
+    /// The disc of node `ino`, if it is an image's directory or one in it.
+    fn disc_of(&self, ino: u64) -> Option<Arc<Disc>> {
+        match &*self.loaded(ino)? {
+            Node::Dir(d) => d.disc().cloned(),
+            _ => None,
         }
     }
 
@@ -2093,10 +2173,19 @@ impl Tree {
     /// kernel marks an inode bad when its number returns with another generation (#641), and every reader
     /// holding it gets `EIO`. A changed tag changes the file's size or time, which makes the kernel drop its
     /// cached bytes. The real generation stays in NFS handles, which `ESTALE` on a change as they should.
+    ///
+    /// The files, areas and view folders of a disc that took the place of another in this mount have
+    /// one of their own (#1037). The kernel keeps a track file's name for a day, below its area,
+    /// and both keep their numbers: with the area's generation moved it takes the area, asked
+    /// about again every refresh interval, for a new directory, and forgets every name in it.
     pub fn kernel_generation(&self, node: &Node) -> u64 {
         match node {
             Node::Up(_) => 1,
-            Node::File(f) => ident::kernel_generation(f, self.wav_flavour),
+            Node::File(f) => (ident::kernel_generation(f, self.wav_flavour) ^ u64::from(f.disc.salt)).max(1),
+            Node::Dir(d) => match &d.kind {
+                DirKind::Area(disc, _) | DirKind::Up(disc, ..) => u64::from(disc.salt),
+                _ => 0,
+            },
             _ => self.generation(node),
         }
     }
@@ -2511,6 +2600,9 @@ impl Tree {
                 .map(|p| self.ids.image(p))
                 .filter(|&ino| !self.image_current(ino))
                 .collect();
+            for disc in replaced.iter().filter_map(|&ino| self.disc_of(ino)) {
+                self.note_replaced(&disc);
+            }
             self.forget(dir, replaced.into_iter());
         }
         // Opening an image reads its master and area TOCs: a few small reads,
@@ -2523,10 +2615,9 @@ impl Tree {
         let files = crate::handles::global().max_open();
         let batch = if self.bounded() { OPEN_BATCH } else { new.len().max(1) }.min(files);
         for images in new.chunks(batch) {
-            let opened: Vec<Result<(&PathBuf, Disc), Option<Watched>>> = crate::vfs::par_map(images, |&p| {
-                let id = self.disc_id();
+            let opened: Vec<Result<_, Option<(Watched, bool)>>> = crate::vfs::par_map(images, |&p| {
                 let before = mtime_of(p);
-                match Disc::open(p, id, self.tuning) {
+                match self.open_disc(p) {
                     Ok(d) => {
                         self.opened_ok(p);
                         Ok((p, d))
@@ -2536,14 +2627,17 @@ impl Tree {
                     // later writes move no folder's time (#1037).
                     Err(e) => {
                         log::info!("{}: not shown: {e}", p.display());
-                        Err(Some((p.clone(), before)))
+                        Err(Some(((p.clone(), before), crate::disc::transient(&e))))
                     }
                 }
             });
-            for failed in opened.iter().filter_map(|o| o.as_ref().err()) {
+            for failed in opened.iter().filter_map(|r| r.as_ref().err()) {
                 match failed {
-                    Some(w) if self.watching => cx.watch.push(w.clone()),
-                    Some(_) => {}
+                    // Half copied, maybe: the rest of it moves the image's time, not the folder's.
+                    Some((image, _)) if self.watching => cx.watch.push(image.clone()),
+                    // Not watched: a single image replaced by a file that is no disc (yet). One on
+                    // a failing disk, given up after EIO_TRIES opens, stays left out.
+                    Some((_, failing)) => cx.retry |= prev.is_some() && !failing,
                     None => cx.retry = true,
                 }
             }
@@ -2615,8 +2709,7 @@ impl Tree {
     /// is opened again and listed as its directory was.
     fn load_closed(&self, image: &Path, at: At<'_>, out: &mut Vec<Entry>, cx: &mut Cx) {
         let At { dir, parent, .. } = at;
-        let id = self.disc_id();
-        match Disc::open(image, id, self.tuning) {
+        match self.open_disc(image) {
             // Listed as when it was first opened; its areas hold the disc from here on.
             Ok(disc) => {
                 self.opened(&disc);
@@ -2768,6 +2861,9 @@ impl Tree {
             let head = &p.entries[..p.head];
             let current = head.iter().all(|e| self.image_current(e.ino));
             if !current {
+                if let Some(disc) = head.iter().find_map(|e| self.disc_of(e.ino)) {
+                    self.note_replaced(&disc);
+                }
                 self.forget(dir, head.iter().map(|e| e.ino));
             }
             current
@@ -2782,9 +2878,8 @@ impl Tree {
                 cx.head = p.head;
             }
             _ => {
-                let id = self.disc_id();
                 let before = mtime_of(image);
-                match Disc::open(image, id, self.tuning) {
+                match self.open_disc(image) {
                     // Listed exactly as the image's own directory would be, then the
                     // sidecars of the chain.
                     Ok(disc) => {

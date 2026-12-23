@@ -656,11 +656,13 @@ deletes, moves or changes a file. The statuses and the report are in
 - **An image file that changes while mounted** (another size, modification time or file) is
   opened again, at most a second after the change, and its disc layout read again. The same
   disc, as after an `rsync` or a sync tool copies the image over itself, reads on without a
-  break. Another disc, another size or a file that is no longer a disc gives I/O errors on the
-  files open on the old one, and is listed as a new image at the next look at its folder,
-  within about 2 seconds. While a copy over the old file is in progress, the disc can be missing
-  or show fewer folders; it is complete within about 2 seconds of the end of the copy. To avoid the gap, copy the
-  new image under a name that does not end in `.iso`, then rename it.
+  break. Another disc, another size or a file that is no longer a disc gives errors on the files
+  open on the old one. The new disc shows by itself within about 2 seconds, with its own names,
+  sizes and times, whether it was renamed into place or copied over the old file. While a copy
+  over the old file is in progress, the disc can be missing or show fewer folders; it is complete
+  within about 2 seconds of the end of the copy. To avoid the gap, copy the new image under a name
+  that does not end in `.iso`, then rename it. With a single image as `SOURCE`, the new disc shows
+  when a file of the old one is next opened or read.
 - **A damaged image** shows up as missing directories or files, filled audio (missing frames
   as 0x69, invalid DST frames as 0x55, with a warning in the log) or an I/O error on one
   file. It never stops the mount: every image is treated as untrusted input.

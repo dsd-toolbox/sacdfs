@@ -737,7 +737,10 @@ fails with `ESTALE` instead of serving other audio. The output versions (`DSF_VE
 the change reaches only some tracks and tells which, as a tags file and text filled in
 for a disc without it do ([discs without text](#discs-without-text)).
 Directories have generation 0: they are containers found by name, and a handle to one whose
-content changed should still work (a missing area or file is then not found).
+content changed should still work (a missing area or file is then not found). One exception, for
+the kernel only: the areas and view folders of a disc that took the place of another during
+this mount have a number made from its TOC's hash, and it is mixed into its files' generations
+([Open images](#open-images)).
 *Why not the image's file size:* the sector count is the image's size in sectors, already in
 the TOC; together with the mtime it catches any rewrite, without another `stat` per lookup.
 **Modification times.** A track file's bytes depend on more than its image: on the
@@ -2435,9 +2438,26 @@ open would. A disc that is dropped closes its handle.
   (the same disc with other audio: a re-encode with the same layout), and a rewrite that
   keeps size, times and TOC; the mount shows the old audio until the next rewrite that changes
   the TOC or a remount. *Not done:* the sweep for scanners looks at folders only, so
-  the folders above a rewritten image show a new modification time only when someone lists them.
+  the folders above a rewritten image show a new modification time only once someone lists them,
+  or opens or reads a file of the disc.
   *Cost:* none on a read (an atomic load and the process clock; one `stat` a second when
   reading, as before), 6 to 8 small reads every 30 s per image on a network filesystem.
+- *Taking the new disc:* whoever finds a disc replaced (a listing, an open, a read) notes it on the
+  folders above, which show the current time from then on and are listed again at the next request,
+  whatever the refresh interval. An open that finds it lists the folder again itself and answers
+  `ESTALE`, at which the kernel looks the path up afresh and opens the new file. An area asked
+  directly looks at its disc too. *Why:* an NFS client holds the area's handle and asks its parent
+  only when the parent's time moves, which an in-place rewrite does not do; and a single image as
+  SOURCE is not watched, so nothing else would ever list it again. *Kernel names:* a track file's
+  name is cached for 24 hours below its area, and the area keeps its number, so the old names stayed
+  valid. The area of a disc that replaced another gets another generation, which the
+  kernel sees when it asks about the area again (2 s): it drops the area and every name in it.
+  *Alternatives:* a short TTL for track files (every listing would look every name up
+  again), or `inval_entry` (a notifier thread, and only for FUSE). *Trade-off:* a program whose
+  working directory is the old disc's area gets `EIO` there, and a kernel NFS export's
+  handles to a replaced disc go stale once more at the next restart, when the number is 0 again.
+  *A file that does not open as a disc* is watched by its own modification time: an image half
+  copied in place changes nothing else when the copy ends.
 - *Why the cache drops handles instead of closing them:* a handle is shared (`Arc`), so a
   read in progress on an evicted handle finishes on it, and the file is closed when that
   read ends. No lock is held while opening a file, and the cache's lock never waits for a
