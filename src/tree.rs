@@ -2615,7 +2615,7 @@ impl Tree {
         let files = crate::handles::global().max_open();
         let batch = if self.bounded() { OPEN_BATCH } else { new.len().max(1) }.min(files);
         for images in new.chunks(batch) {
-            let opened: Vec<Result<(&PathBuf, Disc), Option<Watched>>> = crate::vfs::par_map(images, |&p| {
+            let opened: Vec<Result<_, Option<(Watched, bool)>>> = crate::vfs::par_map(images, |&p| {
                 let before = mtime_of(p);
                 match self.open_disc(p) {
                     Ok(d) => {
@@ -2627,16 +2627,17 @@ impl Tree {
                     // later writes move no folder's time (#1037).
                     Err(e) => {
                         log::info!("{}: not shown: {e}", p.display());
-                        Err(Some((p.clone(), before)))
+                        Err(Some(((p.clone(), before), crate::disc::transient(&e))))
                     }
                 }
             });
             for failed in opened.iter().filter_map(|r| r.as_ref().err()) {
                 match failed {
                     // Half copied, maybe: the rest of it moves the image's time, not the folder's.
-                    Some(image) if self.watching => cx.watch.push(image.clone()),
-                    // Not watched: a single image replaced by a file that does not open (yet).
-                    Some(_) => cx.retry |= prev.is_some(),
+                    Some((image, _)) if self.watching => cx.watch.push(image.clone()),
+                    // Not watched: a single image replaced by a file that is no disc (yet). One on
+                    // a failing disk, given up after EIO_TRIES opens, stays left out.
+                    Some((_, failing)) => cx.retry |= prev.is_some() && !failing,
                     None => cx.retry = true,
                 }
             }
