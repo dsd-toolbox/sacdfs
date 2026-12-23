@@ -44,13 +44,13 @@ Only the download is on [the shared NAS page](nas-binary.md); every other step i
    <!-- docs-run: skip="copies into QNAP's own volume path, which the docs-run container does not have" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz\ncp sacdfs-{version}-x86_64-linux/sacdfs sacdfs-{version}-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/'
-   tar -xzf sacdfs-0.11.2-x86_64-linux.tar.gz
-   cp sacdfs-0.11.2-x86_64-linux/sacdfs sacdfs-0.11.2-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/
+   tar -xzf sacdfs-0.12.0-x86_64-linux.tar.gz
+   cp sacdfs-0.12.0-x86_64-linux/sacdfs sacdfs-0.12.0-x86_64-linux/sacdfs-ctl /share/CACHEDEV1_DATA/.sacdfs/
    # /facts
    /share/CACHEDEV1_DATA/.sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.11.2`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.0`<!-- /facts -->.
 5. **Write the settings file.** Change the first line to your images folder. Keep each path in single quotes.
 
    <!-- docs-run: skip="writes into QNAP's own volume path, which the docs-run container does not have" -->

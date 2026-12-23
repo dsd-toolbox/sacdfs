@@ -6,27 +6,25 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
+**Before you update a container:** it no longer starts with its shares open to every client. Set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first entry under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.
+
 ### Added
 
 - **Tag corrections from a metadata sidecar.** A foobar2000 metabase file next to an image, `Album.xml` for `Album.iso`, corrects the tags sacdfs serves for that disc: a field it sets replaces the disc's text, an empty value removes the field, and what it leaves out stays as on the disc. Genre, album artist, track and disc numbers, MusicBrainz IDs, ReplayGain, comments, other named fields and the front cover can be set. sacdfs only reads the file, the audio is never touched, an edit is served at once, and the file is not shown in the mount. A file that does not read, or belongs to another disc, is ignored with a warning. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#899)
 - `sacdfs --help-json` prints every option (name, type, default, allowed values, description) as JSON for front ends, from the same definitions as `--help`. See [options](docs/options.md#for-front-ends---help-json). (#808)
-
-### Changed
-
-- **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
-
-## [0.11.2] - 2026-12-19
-
-### Added
-
 - **Licence notices of the bundled crates.** Every archive, the .rpm and .deb packages, the Windows installer and the container image now carry `THIRD-PARTY-LICENSES`, the copyright and permission notices of the Rust crates inside the binaries. The .deb also has a `/usr/share/doc/sacdfs/copyright` file, and the source RPM's `License:` names the licences of the bundled crates as well as GPL-3.0-or-later. See [the package details](docs/install/packages.md#details).
 
 ### Changed
 
+- **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
 - The decoding library is scarletbook 1.3.4 (was 1.3.2). Both releases fix `AreaIndex::absorb` for an index the caller holds; sacdfs uses only the disc's own index, so its behaviour is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 
 ### Fixed
 
+- Images on a drive or share that hangs no longer keep other folders from opening: before, eight such images were enough to make every later folder listing wait and then fail.
+- An image file that is a symbolic link into the mount point is skipped, with a warning that names it. Listing it made sacdfs wait for itself. (#796)
 - Giving cache memory back to the system, or taking a new block of it, no longer makes other reads wait. (#712)
 
 <!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
@@ -2435,8 +2433,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.2...HEAD
-[0.11.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.11.2
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...v0.10.4

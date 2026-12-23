@@ -335,7 +335,8 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     kind = "major" if (major_forced or owner_started) else classify(commits)
     prepared = None     # a prepared release: the manifest is ahead of the last tag and CHANGELOG names it (the commits since the tag may be docs/chore only)
     mm = STABLE.match("v%s" % manifest) if manifest else None
-    if mm and tuple(int(x) for x in mm.groups()) > last and changelog_names(changelog, manifest):
+    # A prepared version never starts a new major: a major is the owner's (a breaking change asks him; release-major.yml starts it).
+    if mm and tuple(int(x) for x in mm.groups()) > last and changelog_names(changelog, manifest) and (kind == "major" or int(mm.group(1)) == last[0]):
         prepared = manifest
     if kind is None and prepared is None:
         if freeze:      # an open freeze must not meet a silent "none": cmd_tag says it on the freeze item
@@ -344,6 +345,11 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     if kind == "breaking":
         return "issue-major", "breaking change since v%d.%d.%d: the owner starts the major release" % last
     version = prepared if kind is None else "%d.%d.%d" % bump(last, kind)
+    # A release prepared further ahead than the commits ask for (for example 0.3.0 after fix commits, which
+    # alone would give 0.2.2) is the version: otherwise the rule asks for 0.2.2 again on every run (21 Dec 2026, dsd2pcm).
+    # Not for a major: that one is the owner's (the candidate he started); a manifest prepared at a higher major does not replace it.
+    if prepared and kind not in (None, "major") and tuple(int(x) for x in prepared.split(".")) > bump(last, kind):
+        version = prepared
     if manifest != version or not changelog_names(changelog, version):
         return "issue-prep", "release v%s: the manifest says %s and CHANGELOG %s v%s" % (version, manifest, "names" if changelog_names(changelog, version) else "does not name", version)
     if verdict == "success":
@@ -663,11 +669,17 @@ def cmd_tag(env, major=False):
         return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used, silent), gh, allowed, used, evidence
 
     # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
+    # A red one is the reason for the commits after it: it opens its issue, and then the tip is judged, so that the repair gets a candidate of its own
+    # (23 Dec 2026, sacdfs: a red v0.11.2-rc1 held every later candidate back for two days). The budget still counts the red one.
     target = tip
+    red_cand = None
     cand = candidate_commit(api, repo, branch, tags, tip, last)
     if cand:
         (c_action, c_detail), c_gh, c_allowed, c_used, c_evidence = evaluate(cand, False)
-        if c_action in ("tag", "issue-failed", "issue-ghred"):
+        if c_action == "issue-failed":
+            red_cand = c_detail
+            print("candidate commit %s of an older tip is red for v%s: the tip is judged" % (cand[:8], c_detail))
+        elif c_action in ("tag", "issue-ghred"):
             action, detail, gh, allowed, used, evidence, target = c_action, c_detail, c_gh, c_allowed, c_used, c_evidence, cand
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
@@ -676,6 +688,12 @@ def cmd_tag(env, major=False):
     print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
         return
+    if red_cand:
+        # Said once, also when the item is closed by now, and not for a version that main has given up.
+        title = "Candidate gate failed for v%s on %s" % (red_cand, cand[:8])
+        now_at = manifest_version({f: api.file(repo, f, tip) for f in ("Cargo.toml", "pyproject.toml")})
+        if red_cand == now_at and not any(i.get("title") == title for i in (issues if issues is not None else api.pages("/repos/%s/issues?state=all&type=issues" % repo))):
+            issue_once(api, repo, title, "The candidate gate verdict is red for an older candidate of %s. Find the cause, fix it, merge; the next candidate follows from the tip." % branch, ["agent: go"])
     if action == "freeze-none":      # not silent: tell the release freeze item once per tip
         for i in issues or []:
             if i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])):
