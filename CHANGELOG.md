@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
-- **A replaced image is picked up in the cases that still needed a restart.** With a single image as `SOURCE`, another disc put in its place now appears when a file is next opened; before, every read failed until a restart. An image that was listed while it was only half copied shows once the copy is done. Names of the old disc no longer stay reachable for up to a day, and network clients that go by a folder's time see the change also when the image was overwritten in place. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
+- **A replaced image is picked up in the cases that still needed a restart.** With a single image as `SOURCE`, another disc put in its place now appears when a file is next opened; before, every read failed until a restart. Names of the old disc no longer stay reachable for up to a day, and network clients that go by a folder's time see the change also when the image was overwritten in place. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
 
 ## [0.12.0] - 2026-12-24
 
@@ -28,6 +28,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Fixed
 
 - Images on a drive or share that hangs no longer keep other folders from opening: before, eight such images were enough to make every later folder listing wait and then fail.
+- **An image that is copied over an old one while sacdfs runs appears when the copy is complete.** With `--flatten`, looking at the folder during the copy left it empty until a restart. An image that could be recognised but not opened yet was not looked at again either, with or without `--flatten`. (#1037)
 - An image file that is a symbolic link into the mount point is skipped, with a warning that names it. Listing it made sacdfs wait for itself. (#796)
 - Giving cache memory back to the system, or taking a new block of it, no longer makes other reads wait. (#712)
 

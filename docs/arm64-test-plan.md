@@ -35,7 +35,7 @@ The ARM files of a release may come out later than the others, but every release
 | `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | The suite, built from source on main, passed on 18 Dec 2026 (leg `tests (arm64)`); not yet on a release candidate |
 | `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: leg `packages-arm64` (install, upgrade and remove in container userlands) |
 | Container image, linux/arm64 | release workflow, native arm64 runner | Built, and the share test runs on that very image | Leg `image-arm64` builds it, starts the binary and runs the SMB share test in a chroot of the image (first run on the board to come; NFS stays with GitHub) |
-| Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Written, not yet run: leg `installer (arm64)`, in the four userland containers, after the tag |
+| Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Passed on 23 Dec 2026 with the published 0.6.0 binary: leg `installer (arm64)`, in the four userland containers |
 | macOS aarch64 | not Linux; out of scope here | | |
 
 ## Legs
@@ -51,10 +51,21 @@ The ARM files of a release may come out later than the others, but every release
 
 Queueing and budget of the two userland legs: `userland (arm64)` and `installer (arm64)` both run on the one
 board slot, so a manual dispatch of `arm64.yml` runs them one after another, `userland (arm64)` first (up to about
-8 hours). The installer leg's 30-minute timeout starts when its job starts, not at the dispatch, so the wait is not
+8 hours). The installer leg's 15-minute timeout starts when its job starts, not at the dispatch, so the wait is not
 part of it. Each installer row installs packages, downloads the release, mounts three images for the reference,
-installs twice and uninstalls twice inside that 30 minutes. No measured run of this leg exists yet: record the
-first one here and adjust the timeout to it.
+installs twice and uninstalls twice inside that time.
+
+**First measured run of the installer leg** (`arm64.yml` run 6126, 23 Dec 2026, started with `only` set to
+`installer-arm64`): all four rows green in 7 min 43 s together. Each time is the whole job, image pull and packages included.
+
+| Row | Time |
+|---|---|
+| Debian 12 | 1 min 18 s |
+| Ubuntu 24.04 | 1 min 17 s |
+| UBI 9 | 3 min 38 s (nearly 3 minutes of it before the installer starts) |
+| Fedora 44 | 1 min 19 s |
+
+The timeout is 15 minutes for each row, about four times the longest, to leave room for a slow package mirror or download.
 
 The ARM run of a candidate (`candidate-gate-arm64.yml`, separate from the gate) has `arm64-tests`, `arm64-soak` (30 minutes, induced stalls, the plan's short soak), `arm64-image` and `arm64-packages`, one after the other.
 Budget of `arm64-packages`: at most 90 minutes (its timeout) more on the one board slot for each candidate. A run is not
@@ -87,7 +98,8 @@ when the guest is not what the leg asked for). Each is its own follow-up.
   run against the x86-64 build only.
 - **The 2-hour soak, valgrind, the sanitizers, Miri, fuzzing and the performance record on arm64:** x86-64 only (arm64 runs a 30-minute soak).
   Performance on aarch64 is unmeasured; the converter takes its portable path there.
-- **The released binary itself** is not run on the board: the legs test a build from the same source.
+- **The released binary itself** runs on the board only in the installer leg (the installer's default version, three
+  images); the other legs test a build from the same source.
 - **Raspberry Pi and other boards** with other cores or kernels: only the one board's CPU.
 - **Bare-board operating systems other than RHEL 9.8:** the board has none.
 
