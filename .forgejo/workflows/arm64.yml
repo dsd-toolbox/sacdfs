@@ -274,17 +274,21 @@ jobs:
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs skopeo python3 util-linux tar && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs skopeo python3 util-linux tar xz && dnf clean all
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
-      - name: Rust
+      - name: Rust, zig and cargo-zigbuild
         run: |
           .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+          PATH="$HOME/.cargo/bin:$PATH" .github/scripts/zig-setup.sh
       - name: Install, upgrade and remove the packages in each userland (one result line per image)
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          cargo build --locked --release --bin sacdfs
+          # Linked against glibc 2.17, as release.yml does: a plain build needs this image's glibc 2.39 and does not
+          # start on UBI 9, Debian 12 and Ubuntu 22.04.
+          target=aarch64-unknown-linux-gnu
+          CARGO_PROFILE_RELEASE_STRIP=symbols cargo zigbuild --locked --release --bin sacdfs --target "$target.2.17"
           prev=$(sh .forgejo/gate/prev-release.sh)
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
-          scripts/arm64-package-install.sh --bin target/release/sacdfs --prev-tag "$prev" --work "$work"
+          scripts/arm64-package-install.sh --bin "target/$target/release/sacdfs" --prev-tag "$prev" --work "$work"

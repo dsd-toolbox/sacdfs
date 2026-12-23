@@ -2,7 +2,8 @@
 # Installs, upgrades and removes the arm64 .rpm and .deb in userland containers on the aarch64 board
 # (docs/arm64-test-plan.md, "Packages"). One result line per image; exit 1 if any image failed.
 #   scripts/arm64-package-install.sh --bin PATH --prev-tag vX.Y.Z --work DIR [--images DIR] [IMAGE-NAME...]
-# --bin       the candidate's native release binary (cargo build --release --locked)
+# --bin       the candidate's native release binary, linked against glibc 2.17 as release.yml does (cargo zigbuild
+#             --release --locked --target ARCH-unknown-linux-gnu.2.17): a plain build fails on the older userlands
 # --prev-tag  the previous final release, whose published aarch64 archive is packed for the upgrade step
 # --work      an empty scratch directory (kept; the caller removes it)
 # --images    the test corpus (default tests/corpus/images)
