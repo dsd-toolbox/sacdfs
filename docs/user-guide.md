@@ -7,6 +7,9 @@ you are likely to change, how other devices reach the tracks, and how to start s
 To install it, see the [install guide](install/README.md). Every option is in
 [options.md](options.md).
 
+To mount means to make the tracks appear in a folder. That folder is the mount folder, and
+"the mount" is what it shows while sacdfs runs.
+
 ## Mount and unmount
 
 If the installer or a package set sacdfs up, it is mounted already and you can skip this
@@ -32,7 +35,7 @@ Things to know:
 - Add `-f` to keep sacdfs in the foreground and see its log. Add `-v` for more detail.
 - A background mount writes no log unless you give `--log-file FILE`, or run it under systemd.
 - The images must not be inside the mount folder. sacdfs refuses such a mount and says why.
-- If files are still open when you unmount, the mount disappears at once and sacdfs stops when
+- If a file is still open when you unmount, the mount disappears at once and sacdfs stops when
   the last file is closed, or after 10 seconds (`--stop-grace`).
 - Other users of the computer can read the mount when sacdfs runs as root. As a normal user,
   add `--allow-other`, which needs the line `user_allow_other` in `/etc/fuse.conf`. A music
@@ -76,8 +79,8 @@ directly in the source (usually the artists) always stay.
 
 Standard DSF files: DSD64 (2.8224 MHz, 1 bit), with an ID3v2.4 tag at the end.
 
-- The audio is the disc's own DSD. sacdfs does not convert it. For a disc stored with DST
-  compression, sacdfs decodes the DST, which is lossless.
+- The audio is the disc's own DSD. sacdfs does not convert it. Some discs store it
+  compressed with DST (Direct Stream Transfer), which is lossless. sacdfs decodes it.
 - The tests compare the audio with checksums made by an independent extractor
   ([quality](quality/README.md#dsf-files-the-discs-own-audio)).
 - The pauses between tracks are left out. `--pauses kept` gives each track with its pause, as
@@ -97,7 +100,8 @@ The same tracks converted to 24-bit PCM, for players and DACs that do not take D
 
 - The files are gapless: played one after the other, the tracks of an area are one continuous
   stream.
-- A file over 4 GiB is written as RF64, which FFmpeg and most current software read. Stereo at
+- A file over 4 GiB is written as RF64, the WAV format for large files, which FFmpeg and
+  most current software read. Stereo at
   176.4 kHz reaches that after about 67 minutes, six channels after about 22.
 - The same release, options and image always give the same bytes. A new release can change
   them when the conversion improves; the changelog says so. The DSF bytes do not change.
@@ -279,7 +283,8 @@ Measured speeds, with the machines named: [quality](quality/README.md#speed).
 
 ## Limits
 
-- Output is DSF and WAV. No DFF, no FLAC, no DoP, no 44.1 kHz or 16-bit PCM.
+- Output is DSF and WAV. No DFF, no FLAC, no DoP (DSD packed into PCM frames for a DAC), no
+  44.1 kHz or 16-bit PCM.
 - Tags cannot be edited in the mount ([tags](tags.md) shows the other way).
 - The upsampled files are stereo DSF only.
 - With `--flatten`, a second image added to a folder that was collapsed shows after a remount.

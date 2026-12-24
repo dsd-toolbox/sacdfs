@@ -3,8 +3,10 @@
 # Windows: install sacdfs
 
 This shows your SACD images as a drive of DSF and WAV files on a Windows PC. Any player on
-the PC can open them, and it takes about 10 minutes. If your images are on a NAS, you can also
-install sacdfs on the NAS ([install guide](README.md)) and open its share from Windows.
+the PC can open them, and it takes about 10 minutes. If your images are on a NAS, you have two
+ways. Install sacdfs on the NAS ([install guide](README.md)) and open its share from Windows
+([how](../deployment.md#windows)). Or install it on the PC as below and give it the share
+that holds the images ([images on a NAS](#images-on-a-nas)).
 
 **Tested:** 0.10.2, on Windows 11 with WinFsp 2.2 in a virtual machine: the steps with the zip, the launcher, the drive for every user, and Remove.
 
@@ -36,7 +38,7 @@ administrator prompt.
    *You should see* `True`. If you see `False`, delete both files and download them again.
 2. **Open the `.exe`** in your Downloads folder, accept the administrator prompt and follow
    the pages. The setup program is not code-signed yet, so Windows warns that the publisher
-   is unknown. That is why you checked the file in step 1.
+   is unknown. The check in step 1 showed that the file is the one we published.
 3. **Mount your images.** Open a new, normal PowerShell window, not "Run as administrator":
    a drive mounted from an administrator window is hidden from Explorer. Pick a free drive
    letter and write it with its colon. This page uses `S:`.
@@ -120,7 +122,9 @@ WinFsp has a service, the launcher, that starts sacdfs-win in the background und
 account and stops it cleanly.
 
 1. **Register sacdfs-win with the launcher.** The setup program has done this: go to
-   step 2. After the zip, do it once in PowerShell as administrator:
+   step 2. After the zip, do it once in PowerShell as administrator (right-click the Start
+   button, then "Terminal (Admin)"). The lines tell the launcher where the program is and
+   let normal users start and stop it:
 
    <!-- docs-run: skip="Windows PowerShell commands; the docs-run container is Linux" -->
    ```powershell
@@ -173,9 +177,9 @@ Register-ScheduledTask -TaskName sacdfs -Action $action -Trigger $trigger
 
 ## For every user of the PC
 
-The launcher can run sacdfs-win as the SYSTEM account, so that every user of the PC sees
-one drive. The images must then be on a local disk: SYSTEM cannot open a mapped network
-drive or a share that needs a password. In PowerShell as administrator:
+To give every user of the PC the same drive, run sacdfs-win as the SYSTEM account. The
+images must then be on a local disk: SYSTEM cannot open a mapped network drive or a share
+that needs a password. In PowerShell as administrator:
 
 <!-- docs-run: skip="Windows PowerShell commands; the docs-run container is Linux" -->
 ```powershell
@@ -202,11 +206,15 @@ named `nas` with a share `isos`:
 sacdfs-win \\nas\isos S:
 ```
 
-After the zip, write the full path of `sacdfs-win.exe` as in step 5. A drive letter mapped to the share works too (`sacdfs-win N:\ S:`), and so does the
-launcher, except as SYSTEM. For the logon task, save the password of the share once with
-`cmdkey /add:nas /user:music /pass:secret`, with your own user name and password, and use
-the path of the share in the task. If the NAS restarts while you play, playback can stop.
-The drive works again when the NAS is back.
+- After the zip, write the full path of `sacdfs-win.exe` as in step 5.
+- A drive letter mapped to the share works too: `sacdfs-win N:\ S:`.
+- The launcher works too, except as SYSTEM.
+- For the logon task, save the password of the share once with
+  `cmdkey /add:nas /user:music /pass:secret`. Type the name of your NAS, your user name and
+  your password in place of `nas`, `music` and `secret`. Use the path of the share in the
+  task.
+- If the NAS restarts while you play, playback can stop. The drive works again when the NAS
+  is back.
 
 ## Options
 

@@ -22,13 +22,16 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
   | sudo sh -s -- --iso-dir /volume1/music
 ```
 
-On Windows and macOS, sacdfs runs on the computer that holds the images:
-[Windows](docs/install/windows.md), [macOS](docs/install/macos.md).
+If your NAS has Docker or Podman and you play with Roon, or want a drive letter in Windows,
+read [program or container](docs/install/README.md#program-or-container) first.
+
+If the images are on a Windows PC or a Mac, or on a network share that it opens, sacdfs
+runs on that computer: [Windows](docs/install/windows.md), [macOS](docs/install/macos.md).
 
 ## What you get
 
-- **Each track twice.** A DSF file with the disc's own DSD audio, and a 24-bit WAV file for
-  players that cannot play DSD. Stereo and multichannel areas are in separate folders
+- **Each track twice.** A DSF file with the disc's own audio (DSD, the one-bit audio of an
+  SACD), and a 24-bit WAV file for players that cannot play DSD. Stereo and multichannel areas are in separate folders
   ([what the mount shows](docs/user-guide.md#what-the-mount-shows)).
 - **Tags and cover art.** Tags come from the disc's text. You can correct them with your own
   files, or look them up on MusicBrainz ([tags](docs/tags.md)). Cover art, scans and playlists
@@ -57,8 +60,8 @@ sacdfs ([players](docs/clients.md)). What is tested on which system is in
 
 ## Quick start
 
-For a NAS or a Linux computer. You need an administrator login over SSH and the folder that
-holds your `.iso` files.
+For a NAS or a Linux computer. You need an administrator login over SSH (a way to type
+commands on the NAS from another computer) and the folder that holds your `.iso` files.
 
 1. Run the install command at the top of this page with your own folder.
 
@@ -66,7 +69,7 @@ holds your `.iso` files.
    folder (for example `/volume1/sacd`), or, where Docker or Podman runs sacdfs, an SMB and an
    NFS address with a user name and a password. Write the password down: it is shown once.
 
-2. If it named a folder, look into it:
+2. If it named a folder, look into it. Type the folder that the installer printed:
 
    <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
    ```sh
@@ -77,12 +80,15 @@ holds your `.iso` files.
    numbered `.dsf` and `.wav` tracks.
 
 3. Point your player at the tracks. If it runs on another device, share the folder with the
-   file sharing of your NAS, or use the addresses from step 1. The [players](docs/clients.md)
-   page has the settings for Roon, Plex, Jellyfin and others.
+   file sharing of your NAS (SMB or NFS, the two common ways to open folders over a network),
+   or use the addresses from step 1. Those addresses are on port 10445, which Roon cannot
+   use ([program or container](docs/install/README.md#program-or-container)). The
+   [players](docs/clients.md) page has the settings for Roon, Plex, Jellyfin and others.
 
 Add `--dry-run` to the install command to see what it would change, and `--uninstall` to
-remove sacdfs again. Your images stay. If something does not work, see
-[troubleshooting](docs/troubleshooting.md).
+remove sacdfs again. Your images stay. To change an option later, see
+[after the installer](docs/install/README.md#after-the-installer). If something does not
+work, see [troubleshooting](docs/troubleshooting.md).
 
 ## Documentation
 

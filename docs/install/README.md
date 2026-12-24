@@ -15,8 +15,25 @@ The installer finds out what system it runs on and sets sacdfs up to match. It t
 
 - A NAS or computer that runs Linux, with a 64-bit Intel, AMD or ARM processor.
 - An administrator login over SSH. SSH is a way to type commands on the NAS from another
-  computer.
+  computer. You switch it on in the settings of the NAS (on Synology DSM: Control Panel,
+  Terminal & SNMP, "Enable SSH service").
 - The folder that holds your images. This page uses `/volume1/music`; type your own.
+
+### Program or container
+
+The installer can run sacdfs in two ways. It chooses by itself:
+
+- **Docker or Podman is on the system:** it sets up the sacdfs container. The container
+  shares the tracks itself, over SMB on port 10445 and NFS on port 12049.
+- **Otherwise:** it installs sacdfs as a program. The tracks are then a folder on the NAS,
+  and you share that folder with the NAS's own file sharing, on the usual port 445.
+
+Roon and the SMB storage of TrueNAS apps cannot name a port: they need port 445. Windows
+opens `\\nas\sacd` on port 445 too. If you use one of these and your NAS has Docker or
+Podman, tell the installer to install the program: add `--method ctl` on Synology, QNAP
+and ASUSTOR, and `--method systemd` on other systems with systemd, at the end of the lines
+in steps 2 and 3. The dry run in step 2 prints a line starting `Route:` that says which way
+you get.
 
 ### Steps
 
@@ -32,7 +49,7 @@ The installer finds out what system it runs on and sets sacdfs up to match. It t
    ```
 
    *You should see* a line that names your system and ends `(dry run: nothing is changed)`,
-   then the changes it would make. Leave out `sudo` if you are root already (`id -u` prints
+   a line starting `Route:`, then the changes it would make. Leave out `sudo` if you are root already (`id -u` prints
    `0`).
 3. **Install.** The same line without `--dry-run`:
 
@@ -52,12 +69,40 @@ On TrueNAS SCALE and Unraid the installer changes nothing and names the guide to
 
 ### Check it worked
 
-- **It named a folder:** type `ls /volume1/sacd`. *You should see* one folder per disc.
-  Share that folder with the file sharing of your NAS (SMB or NFS), as you share any folder.
+- **It named a folder:** type `ls` and the folder that the installer printed, for example
+  `ls /volume1/sacd`. *You should see* one folder per disc. Share that folder read-only
+  with the file sharing of your NAS (SMB or NFS). sacdfs runs as root there, so every user
+  and the NAS's file services can read the folder. We have not tried the sharing screens of
+  each NAS: [NAS by hand](nas-binary.md) says for each system what we ran.
 - **It named addresses:** mount one from another computer
   ([how](../deployment.md#mounting-the-shares-on-clients)).
 
 Then set up your player: [players](../clients.md).
+
+### After the installer
+
+The line starting `Route:` in the installer's output says how sacdfs runs. That decides
+where its settings and its log are.
+
+| Route | Settings | Log | After a change |
+|---|---|---|---|
+| `container` | `compose.yaml` in sacdfs's folder (for example `/volume1/sacdfs/compose.yaml`), the lines under `environment:` ([all settings](../deployment.md#settings)) | `docker logs sacdfs` or `sudo podman logs sacdfs` | `sudo docker compose -p sacdfs -f /volume1/sacdfs/compose.yaml up -d`, with the Compose command that the `Route:` line names in place of `docker compose` |
+| `release binary with sacdfs-ctl` (Synology, QNAP, ASUSTOR, Linux without systemd) | `sacdfs.conf` in sacdfs's folder (for example `/volume1/sacdfs/sacdfs.conf`) | `/var/log/sacdfs.log` | `sudo SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl restart` |
+| `release binary under systemd` | `/etc/default/sacdfs` | `journalctl -u sacdfs` | `sudo systemctl restart sacdfs` |
+
+For the two program routes, [options](../options.md) go into one line of the settings
+file, separated by spaces. This line shows DSF files only, puts both areas of a disc under
+one album folder, and logs more:
+
+```text
+SACDFS_OPTIONS='--format dsf --flatten -v'
+```
+
+The players page writes settings as container variables. `SACDFS_FORMATS=dsf` there is
+`--format dsf` here, and `SACDFS_FLATTEN=1` is `--flatten`.
+
+The installer writes these files again when you run it, for an update too. It keeps the
+folders and the logins of the shares, and nothing else. Make your change again afterwards.
 
 ### Update and remove
 
@@ -80,11 +125,13 @@ Then set up your player: [players](../clients.md).
 
 - It never writes into your images folder.
 - It checks the download against a checksum that is built into the installer.
-- It puts sacdfs only where nobody but root can change the files, because root runs them
-  at every start. If a folder on the way can be written by other users, it stops, changes
-  nothing and names the folder and the fix.
-- `--mount`, `--prefix` and `--method` choose other folders or the other way to run it.
-  `--help` lists every option.
+- Only root can change the sacdfs files, because root runs them at every start. If another
+  user can write to a folder on the path, the installer stops, changes nothing, and names
+  the folder and the fix.
+- `--mount` and `--prefix` choose other folders. `--method compose`, `--method systemd` and
+  `--method ctl` choose the way to run it
+  ([program or container](#program-or-container)). `sh install.sh --help` lists every
+  option, once you have the file ([read it before you run it](#read-it-before-you-run-it)).
 - With the container, `--smb-user`, `--smb-guest` and `--nfs-clients` choose who can reach
   the shares ([who can reach the shares](../deployment.md#who-can-reach-the-shares)).
 
@@ -140,10 +187,12 @@ workflow of this repository built the file.
 | A Windows PC that holds the images | [Windows](windows.md) |
 | A Mac that holds the images | [macOS](macos.md) |
 
-**Port 445.** Windows drive mapping, Roon and Plex cannot name a port for an SMB share:
-they always use port 445. The container's SMB share is on port 10445, so they cannot reach
-it. Where sacdfs runs as a program on the NAS, the tracks are a folder of the NAS, and the
-NAS's own SMB service shares it on port 445.
+**Port 445.** Roon and the SMB storage of TrueNAS apps always use port 445 for SMB, and so
+does `\\nas\sacd` in Windows. The installer's container is on port 10445, so they cannot
+reach it. Windows 11 (build 26200) can map a drive on another port with
+`net use S: \\nas\sacd /TCPPORT:10445`; older builds may not. Where sacdfs runs as a
+program on the NAS, the NAS's own SMB service shares the folder on port 445
+([program or container](#program-or-container)).
 
 The earlier pages for one NAS each now point into [NAS by hand](nas-binary.md):
 [Synology](synology.md), [QNAP](qnap.md), [ASUSTOR](asustor.md),

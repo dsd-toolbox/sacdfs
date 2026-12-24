@@ -6,8 +6,24 @@ How to add a sacdfs library to each player and music server, the settings that m
 whether we ran it.
 
 Settings are given as container variables (`SACDFS_FORMATS=dsf`). Each one has an option of
-the same meaning for a mount without the container (`--format dsf`): see
-[the container's settings](deployment.md#settings) and [options](options.md).
+the same meaning for sacdfs as a program (`--format dsf`): see
+[the container's settings](deployment.md#settings) and [options](options.md). Where to write
+them after the installer is in
+[after the installer](install/README.md#after-the-installer).
+
+## A streamer or player that reads a network share
+
+Give it the share: the folder that your NAS shares, or the container's address.
+
+- DSF files hold DSD. A player must be able to play DSD to play them.
+- WAV files are 24-bit PCM. Use them where the player cannot play DSD.
+- sacdfs shows both by default. If your player plays DSD, show DSF only
+  (`SACDFS_FORMATS=dsf`), so that every track is listed once. If it does not, show WAV only
+  (`SACDFS_FORMATS=wav`).
+- If the player cannot name a port for the share, sacdfs must run as a program on the NAS
+  ([program or container](install/README.md#program-or-container)).
+
+We ran only the players that have a section on this page.
 
 ## What applies to every music server
 
@@ -20,9 +36,9 @@ the same meaning for a mount without the container (`--format dsf`): see
 - **Cover art:** a cover next to the image shows in each area folder, also under the name
   `cover.jpg` (or `.png`, `.webp`).
 - **Give the server the tracks as a folder.** A server on another computer mounts the share
-  ([how](deployment.md#mounting-the-shares-on-clients)). A server in a container on the same
-  computer binds the folder above the mount with `ro,rslave`
-  ([how](deployment.md#players-on-the-same-host-no-smb-hop)); the examples below then use
+  ([how](deployment.md#mounting-the-shares-on-clients)). If your server runs in a container
+  on the same computer, bind the folder above sacdfs's mount into it with `ro,rslave`
+  ([how](deployment.md#players-on-the-same-host-no-smb-hop)). The examples below then use
   `/music/sacd`.
 - **A scan with nothing changed** reads nothing from the images. New images and new cover
   art show within a few seconds, without a restart.
@@ -33,9 +49,13 @@ What we check before each release is at the [end of this page](#what-we-ran).
 
 Roon reads the library over SMB on port 445, as a network share.
 
-1. Start sacdfs with `SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`, and an SMB user.
+1. Start sacdfs with `SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`. The share needs a user
+   name and a password: the container's SMB user, or a user of your NAS where the NAS
+   shares the folder.
 2. Make the share reachable on port 445. Roon's "Add network share" cannot name a port. On
-   TrueNAS, [share through TrueNAS's own SMB](install/truenas-scale.md#share-through-truenass-own-smb-port-445);
+   a NAS where sacdfs runs as a program, the NAS's own file sharing is on port 445
+   ([program or container](install/README.md#program-or-container)). On TrueNAS,
+   [share through TrueNAS's own SMB](install/truenas-scale.md#share-through-truenass-own-smb-port-445);
    the share is then `\\nas\sacd\sacd`.
 3. If Roon Server runs in a container, give that container `cap_add: [SYS_ADMIN,
    DAC_READ_SEARCH]` and `security_opt: [apparmor=unconfined]`. Roon mounts network shares
@@ -106,8 +126,8 @@ on a NAS over SMB. Not since: Plex needs an account, which our automatic checks 
 - Lyrion passes DSF to the player unchanged, so the player must play DSD. A stereo-only
   player, such as squeezelite, stops on multichannel files.
 - Lyrion shows the bitrate of DSF files as 0, also for files on a normal disk.
-- With a sacdfs mount made by your own user (no container, no `--allow-other`), the Lyrion
-  image's own user cannot read it. In a rootless container, add `-e PUID=0 -e PGID=0 -e
+- If you started sacdfs as a normal user, without `--allow-other`, the Lyrion container
+  cannot read the mount. In a rootless container, add `-e PUID=0 -e PGID=0 -e
   EXTRA_ARGS="--user root"`.
 
 **Ran:** on every release candidate, for the library. Playback to a player: by hand on
@@ -172,7 +192,9 @@ checked.
 
 Open `\\nas\sacd` or map a drive ([how](deployment.md#windows)).
 
-- Set an SMB user: Windows 11 (24H2 and later) refuses shares without a login.
+- The share needs a user name and a password: Windows 11 (24H2 and later) refuses shares
+  without a login. With the container that is its SMB user. Where the NAS shares the
+  folder, it is a user of the NAS.
 - Explorer shows artist, album and title for WAV files. For DSF it shows only size and date,
   because Windows has no reader for DSF tags.
 - Text that Windows-1252 cannot hold (Japanese, Cyrillic, Greek) is not shown by Explorer

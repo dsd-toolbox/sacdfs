@@ -11,6 +11,10 @@ For the sacdfs drive on Windows, see the
 
 ## Make a log
 
+If the installer set sacdfs up, its output named the way sacdfs runs in a line starting
+`Route:`. [After the installer](install/README.md#after-the-installer) says where the
+settings are for each way, and how to add `-v`.
+
 | How sacdfs runs | Where the log is |
 |---|---|
 | Container | `docker logs sacdfs` or `sudo podman logs sacdfs`, or the Logs view of the NAS's app screen |
@@ -18,8 +22,10 @@ For the sacdfs drive on Windows, see the
 | `sacdfs-ctl` on a NAS | `/var/log/sacdfs.log` |
 | Started by hand | nowhere, once sacdfs is in the background. Add `--log-file /var/log/sacdfs.log`, or run it in the foreground as below |
 
-To see a problem as it happens, run sacdfs in the foreground with more detail. `/srv/images`
-stands for the folder of your images, `/mnt/sacd` for an empty folder:
+To see a problem as it happens, run sacdfs in the foreground with more detail. Stop the
+running sacdfs first, or use another empty folder. `/srv/images` stands for the folder of
+your images, `/mnt/sacd` for an empty folder. Where the installer put sacdfs into its own
+folder, type the full path of the program, for example `/volume1/sacdfs/sacdfs`:
 
 <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
 ```sh
@@ -53,7 +59,8 @@ In the container, set `SACDFS_VERBOSE=2` for the same detail, and `SMB_LOG_LEVEL
   are hidden while sacdfs runs, not deleted.
 - **`Illegal instruction`.** You have the build for newer CPUs (`x86_64-v3`) on a CPU without
   AVX2. Use the plain `x86_64` download.
-- **A disc is missing.** Run with `-v`: the log names each file it leaves out, and why. A
+- **A disc is missing.** Only files whose name ends in `.iso` are looked at. Run with `-v`:
+  the log names each file it leaves out, and why. A
   file that is not an SACD image, or a damaged one, is not shown. An image that is still
   being copied appears within seconds after the copy ends.
 - **A track is missing.** The log says why, with the image and the track.

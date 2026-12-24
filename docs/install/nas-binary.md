@@ -15,7 +15,9 @@ your system, then do the steps:
 
 ## What you need
 
-- **An SSH login with administrator rights.** Turn SSH on in the settings of your NAS, then
+- **An SSH login with administrator rights.** SSH is a way to type commands on the NAS from
+  another computer. Turn it on in the settings of your NAS (the section for your system says
+  where, if we know it), then
   type `ssh admin@192.0.2.20` in a terminal (Windows: PowerShell; macOS: Terminal), with
   your administrator's name and the address of your NAS.
 - **Root.** `id -u` must print `0`. If it prints another number, type `sudo -i`.
@@ -183,6 +185,7 @@ systems.
 ## Synology DSM
 
 - **Paths:** `/volume1`, as in the steps.
+- **SSH:** in DSM, Control Panel, Terminal & SNMP, tick "Enable SSH service".
 - **FUSE:** DSM does not load it. In step 1 type `modprobe fuse` first. `sacdfs-ctl` loads
   it at every later start.
 - **Start and stop with the NAS (step 8):** two tasks in DSM's Task Scheduler. The
@@ -205,7 +208,17 @@ systems.
 - **Remove:** `esynoscheduler --delete task_name=sacdfs-start` and the same for
   `sacdfs-stop`.
 
-Run by us on DSM 7.4.1 in a virtual machine, not on Synology hardware, with sacdfs 0.6.0.
+- **Share the folder (step 9):** share `/volume1/sacd` with DSM's own file sharing (SMB or
+  NFS). We have not tried this step: DSM's web screens and its SMB service were not part of
+  our run, so we cannot give the clicks. sacdfs runs as root, so other users and services
+  of the NAS can read the folder. If you get it to work, or not, please tell us in the
+  [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml).
+- **Permission denied when a share or an app opens the folder:** sacdfs was started
+  without being root. Type `id -u` (it must print `0`), stop sacdfs and start it again.
+
+Run by us on DSM 7.4.1 in a virtual machine, not on Synology hardware, with sacdfs 0.6.0:
+the steps above, and the boot task after a restart. Not run: the shut-down task on its own,
+DSM's web screens, SMB, and Container Manager. Later releases were not run on DSM.
 
 ## QNAP
 
