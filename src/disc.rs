@@ -476,7 +476,7 @@ fn areas_missing<R: ReadAt>(lib: &scarletbook::Disc<ReadAtReader<R>>) -> Vec<Slo
 /// The slots of [`areas_missing`] for which the library says that a table could not be read
 /// ([`unreadable_table`]). *Why the warning too:* the area is lost to a read, not to damage. A table
 /// whose both copies were read and neither has a signature (`area-signature-invalid` alone) is a damaged
-/// disc, and is shown as it was in 0.12.2; so is a file that is too short for the table, with no read error.
+/// disc, and is shown as it was in 0.12.1; so is a file that is too short for the table, with no read error.
 fn areas_lost<R: ReadAt>(lib: &scarletbook::Disc<ReadAtReader<R>>, missing: &[Slot]) -> Vec<Slot> {
     missing
         .iter()

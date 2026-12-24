@@ -312,7 +312,7 @@ fn a_lasting_read_error_in_all_master_copies_is_given_up_after_the_tries() {
 
 /// An error that is not a passing one (a share that went away for good: `ESTALE`) on both tables of an
 /// area: the disc is refused, not shown without the area, and not tried again until its file changes,
-/// as 0.12.2 treated every such error.
+/// as 0.12.1 treated every such error.
 #[test]
 fn a_stale_handle_on_an_area_table_refuses_the_disc_for_good() {
     common::skip_without_fuse!();
