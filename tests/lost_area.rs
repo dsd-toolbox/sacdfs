@@ -234,7 +234,8 @@ fn a_lasting_read_error_in_an_area_table_hides_the_disc_and_the_log_names_the_ca
         all_lines()
     );
     let last = lines_in(s.base.path(), "not tried again until it changes");
-    assert!(!last.is_empty() && last[0].contains("Input/output error"), "{last:?}");
+    // The number, not the words: musl's text for it is "I/O error", glibc's "Input/output error".
+    assert!(!last.is_empty() && last[0].contains("(os error 5)"), "{last:?}");
 }
 
 /// A read error that ends: the next try shows the whole disc, both areas.
