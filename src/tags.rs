@@ -551,6 +551,12 @@ pub fn picture_mime(b: &[u8]) -> Option<&'static str> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many disc keys this thread has made.
+    static KEYS_MADE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// The identity of a disc, from its TOC only: 32 hex digits of a SHA-256 of the master and
 /// area TOCs' numbers (catalogue numbers, set position, date, flags, area and track
 /// positions and lengths). *Why the TOC and not the path:* edits must survive renaming and
@@ -558,6 +564,8 @@ pub fn picture_mime(b: &[u8]) -> Option<&'static str> {
 /// the TOC sectors' bytes:* the library hands over the parsed TOC; these fields are read
 /// from fixed offsets of the specification, so a newer library gives the same key.
 pub fn disc_key(toc: &Toc) -> String {
+    #[cfg(test)]
+    KEYS_MADE.with(|c| c.set(c.get() + 1));
     let m = &toc.master;
     let mut h = Sha256::new();
     h.update(b"sacdfs disc v1\0");
@@ -623,14 +631,21 @@ impl Store {
     /// (#899). A file that does not parse is logged and ignored: the disc's files are then as
     /// without it.
     pub fn get(&self, toc: &Toc, image: Option<&Path>) -> Option<Arc<DiscTags>> {
-        let key = disc_key(toc);
-        let path = self.path(&key);
-        let tmeta =
-            if self.has_dir { fs::symlink_metadata(&path).ok().filter(fs::Metadata::is_file) } else { None };
+        // The sidecar is looked for first, and without either the key is not made. *Why:* this is
+        // asked for every track, and the key is a hash over all of the disc's tracks. Without
+        // tags of any kind, the usual case, it was made for nothing, and the work grew with the
+        // square of the number of tracks (#1034).
         let image = image.filter(|_| crate::sidecar_tags::enabled());
         let smeta = image.and_then(|i| {
             fs::symlink_metadata(crate::sidecar_tags::path_for(i)).ok().filter(fs::Metadata::is_file)
         });
+        if !self.has_dir && smeta.is_none() {
+            return None;
+        }
+        let key = disc_key(toc);
+        let path = self.path(&key);
+        let tmeta =
+            if self.has_dir { fs::symlink_metadata(&path).ok().filter(fs::Metadata::is_file) } else { None };
         if tmeta.is_none() && smeta.is_none() {
             return None;
         }
@@ -1076,6 +1091,32 @@ TIT2 = "Three (stereo)"
         assert_eq!(f.fields_for(Slot::TwoChannel, 1).len(), 2);
         // Written and read again: the same.
         assert_eq!(TagsFile::parse(&f.to_text()).unwrap(), f);
+    }
+
+    #[test]
+    fn no_key_is_made_without_tags() {
+        // 1034: asked for every track, and the key is a hash over all of the disc's tracks.
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("disc.iso");
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/full-text.iso");
+        std::fs::copy(corpus, &image).unwrap();
+        let disc = crate::disc::Disc::open(&image, 1, crate::disc::Tuning::default()).unwrap();
+        let keys = |store: &Store| {
+            let before = KEYS_MADE.with(std::cell::Cell::get);
+            let found = store.get(disc.toc(), Some(&image)).is_some();
+            (KEYS_MADE.with(std::cell::Cell::get) - before, found)
+        };
+        let alone = Store::sidecars_only();
+        assert_eq!(keys(&alone), (0, false), "neither a tags directory nor a sidecar");
+        // With a tags directory the key names the file that is looked for.
+        let tags = tempfile::tempdir().unwrap();
+        let with_dir = Store::new(tags.path());
+        assert_eq!(keys(&with_dir), (1, false), "a tags directory without a file for the disc");
+        std::fs::write(with_dir.path(&disc_key(disc.toc())), "[album]\ngenre = \"Jazz\"\n").unwrap();
+        assert_eq!(keys(&with_dir), (1, true), "a tags file");
+        // The first sidecar is noticed by the store that has found none before.
+        std::fs::write(crate::sidecar_tags::path_for(&image), "<not a store>").unwrap();
+        assert_eq!(keys(&alone).0, 1, "a file that may be a sidecar");
     }
 
     #[test]
