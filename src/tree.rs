@@ -1064,7 +1064,8 @@ pub struct Tree {
     /// mount: another one there gets a salt ([`Disc::salt`], #1037). Kept when the image goes,
     /// for [`LAYOUT_MEMORY`] (the kernel may remember its names for a day), with the time it
     /// went; then it is dropped, so that a library whose albums come and go does not grow it
-    /// for ever (#1127).
+    /// for ever (#1127). Dropped only when some image goes: with none going, nothing is added
+    /// either (an entry is made when an image opens), so nothing grows meanwhile.
     first_layouts: Mutex<HashMap<u64, (u64, Option<Instant>)>>,
     /// How long a gone image's first layout is kept.
     layout_memory: Duration,
