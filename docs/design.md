@@ -3117,14 +3117,18 @@ schedules it, or turns on `--musicbrainz`.
   including on the older systems the release supports (it isn't static, but links only glibc).
   *Alternatives:* running `curl` (a run-time dependency, and an argument and exit-code interface);
   native-tls (an OpenSSL dependency that the glibc-baseline build would then pin). *Trade-off:* about
-  3 MB of binary and 15 crates for one optional command, and root certificates that age with the
+  5 MB of binary and 20 crates for one optional command, and root certificates that age with the
   release; `deny.toml` now allows ISC (rustls's and aws-lc's parts) and CDLA-Permissive-2.0
   (webpki-roots's data), both compatible with GPL-3.0-or-later. *Why aws-lc-rs as rustls's
   provider:* it is ureq's default since 3.6.0, it is maintained and it adds a post-quantum key exchange; rustls
   marks its ring provider deprecated since 0.23.48, and ring has had no release since March 2025. *Trade-off:* a
-  far larger C library to build for every platform; it needs a C compiler, as ring did, and no cmake on the platforms
-  released here. `.cargo/config.toml` sets `AWS_LC_SYS_USE_SYSTEM=0`: left alone, aws-lc-sys links an AWS-LC it
-  finds on the build machine, and the binary would then depend on that library. In a mount it runs only with `--musicbrainz`.
+  far larger C library to build for every platform, and 2.1 MB more binary (x86_64, stripped: 12.4 MB, 10.2 MB with
+  ring). It needs a C compiler, as ring did, and no cmake on the platforms released here.
+  *Two build settings*, in `.cargo/config.toml`: `AWS_LC_SYS_USE_SYSTEM=0`, because aws-lc-sys otherwise links
+  an AWS-LC it finds on the build machine, and the binary would depend on that library; and
+  `AWS_LC_SYS_NO_JITTER_ENTROPY=1`, because aws-lc's own entropy source (CPU timing jitter) calls `abort()` when it
+  fails, as reported from virtual machines, and a tag lookup must not end a mount. Random numbers are then
+  seeded from the operating system, as with ring. In a mount it runs only with `--musicbrainz`.
 
 ### Looking tags up in the background
 
