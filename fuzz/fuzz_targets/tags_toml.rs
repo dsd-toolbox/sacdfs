@@ -16,7 +16,6 @@ use sacdfs::dsf;
 use sacdfs::tags::{self, DiscTags, Key, Store, TagsFile, append_frames, disc_key};
 use sacdfs_fuzz::{check_tag, scratch_dir, valid_toc};
 use scarletbook::Slot;
-use scarletbook::output::RegionKind;
 
 /// The tags directory, with a picture and a file that is no picture, for `art`.
 fn dir() -> &'static PathBuf {
@@ -76,8 +75,8 @@ fuzz_target!(|data: &[u8]| {
     for area in &toc.areas {
         for track in &area.tracks {
             if let Some(t) = dsf::tagged(toc, area, track, None) {
-                check_tag(&dsf::region(&t.layout, RegionKind::Trailer));
-                assert!(!dsf::region(&t.layout, RegionKind::Header).is_empty());
+                check_tag(&t.tag.to_vec());
+                assert!(!t.header.is_empty());
             }
         }
     }

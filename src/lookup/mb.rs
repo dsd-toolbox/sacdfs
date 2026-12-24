@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -109,7 +110,15 @@ pub struct Http {
 impl Http {
     /// A new client. No connection is made until a request is.
     pub fn new() -> Http {
+        // Named here because ureq is built without a provider of its own (Cargo.toml).
+        // rustls 0.23.48 deprecated ring's provider only for having no post-quantum key exchange; that is
+        // accepted here (docs/design.md), and the exception covers this one call.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let tls =
+            ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(Arc::new(provider)).build();
         let config = ureq::Agent::config_builder()
+            .tls_config(tls)
             // Plain HTTP only reaches the loopback stand-in of a `mock-endpoints` build ([`endpoint`]).
             .https_only(!cfg!(feature = "mock-endpoints"))
             .http_status_as_error(false)
@@ -624,6 +633,24 @@ mod tests {
         let mut c = client(vec![reply(403, "{}")], 0);
         assert!(matches!(c.by_barcode("1"), Err(Error::Stop(_))));
         assert_eq!(c.requests(), 1);
+    }
+
+    /// The client's TLS has a cryptographic provider (ureq panics at the first request without one):
+    /// what reaches a server is a TLS handshake record, and its closing the connection is an error.
+    #[test]
+    #[cfg_attr(miri, ignore = "opens a socket and calls ring's C code")]
+    fn a_request_starts_a_tls_handshake() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/", server.local_addr().unwrap());
+        let first = thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut b = [0u8; 2];
+            s.read_exact(&mut b).unwrap();
+            b
+        });
+        assert!(Http::new().get(&url).is_err());
+        assert_eq!(first.join().unwrap(), [0x16, 0x03], "a TLS handshake record");
     }
 
     #[test]

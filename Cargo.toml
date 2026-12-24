@@ -23,10 +23,10 @@ include = [
 [dependencies]
 # The engine: SACD parsing, demultiplexing and DST decoding, from crates.io, pinned exactly
 # (published from the release tag).
-scarletbook = "=1.3.4"
+scarletbook = "=1.4.0"
 # The DSD-to-PCM converter behind the WAV files, from crates.io, pinned exactly. Without its FLAC
 # reader (default feature `flac`), which sacdfs does not use.
-dsd2pcm = { version = "=0.2.1", default-features = false }
+dsd2pcm = { version = "=0.3.1", default-features = false }
 clap = { version = "4.5", features = ["derive"] }
 clap_mangen = { version = "0.3", optional = true }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
@@ -41,7 +41,10 @@ serde = { version = "1", features = ["derive"] }
 toml = { version = "1.1", default-features = false, features = ["parse", "display", "serde"] }
 # `sacdfs tags fetch` (#185) only: HTTPS to MusicBrainz and its JSON. rustls with its bundled
 # roots, so that the release's binary depends on no system TLS library or CA store.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# *Why not ureq's `rustls` feature:* since 3.6.0 it brings aws-lc-rs in place of ring, a far larger C library
+# to build for every platform. The provider stays ring, named in src/lookup/mb.rs.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 serde_json = "1"
 # The NFS front end (#420, feature `nfs`): the protocol layer vendored from nfsserve 0.11.0 in
 # src/nfs/proto (BSD-3-Clause) needs these.
@@ -74,7 +77,7 @@ windows-sys = { version = "0.101", features = ["Wdk_Foundation", "Wdk_Storage_Fi
 
 # The upsampled view (docs: docs/design.md): the engine, from crates.io, pinned exactly. It
 # brings dsd2pcm 0.1.2, so two dsd2pcm versions are in the binary on purpose: this one, used only
-# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.2.1` above, used for the WAV
+# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.3.1` above, used for the WAV
 # files; deny.toml allows exactly that pair. That copy has its default `flac` feature (the claxon FLAC
 # reader) on, because the engine asks for it: sacdfs never gives the engine a file from SOURCE; the
 # only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`

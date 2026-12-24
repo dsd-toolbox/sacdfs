@@ -10,6 +10,7 @@ of that release against the previous one.
 - [0.10.1](0.10.1.md): converter unchanged; not measured
 - [0.11.0](0.11.0.md): the upsampled view measured for the first time; both builds equal
 - [0.11.1](0.11.1.md): dsd-upsample 0.1.0 to 0.2.0; the upsampled view measured, both builds equal
+- [0.12.0](0.12.0.md): converters unchanged; the upsampled view measured with the Rust dsd-measure, both builds equal
 
 The WAV view is measured with [dsd-measure](https://github.com/dsd-toolbox/dsd-measure) 0.1.2
 (commit 3eaec2d, pinned in [suites/sacdfs.toml](../../suites/sacdfs.toml)): the same synthetic

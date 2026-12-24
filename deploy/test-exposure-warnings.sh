@@ -4,6 +4,7 @@
 # Test of the exposure warnings of deploy/entrypoint.sh (warn_exposure): which settings say
 # "every client may connect". The function is cut out of the entry point and run on its own,
 # with the same `on` and `warn_setting`, so no container, mount or capability is needed.
+# At the end: the Unraid and TrueNAS forms ask for the settings the entry point needs.
 #
 #   bash deploy/test-exposure-warnings.sh
 set -uo pipefail
@@ -58,4 +59,23 @@ expect "NFS=0: no NFS warning" NONE NFS=0 SMB_GUEST=1
 expect "SMB=0 NFS=0: nothing" NONE SMB=0 NFS=0
 # the second run of the entry point (fewer capabilities) must not repeat the warnings
 expect "second run is silent" NONE SACDFS_CAPS_SET=1 SMB_GUEST=1 NFS_CLIENTS=198.51.100.7
+
+# The forms of Unraid and TrueNAS ask what the entry point needs: an install that fills in only
+# what the form insists on must start.
+form() { # form "name" COMMAND...
+    if "${@:2}"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi
+}
+# shellcheck disable=SC2317,SC2329 # run by form()
+unraid() { grep "Target=\"$1\"" "$here/unraid/sacdfs.xml" | grep -q "$2"; }
+# question NAME: that question of the TrueNAS form, up to the next one on its level
+# shellcheck disable=SC2317,SC2329 # run by form()
+question() { awk -v n="    - variable: $1" '$0 == n { f = 1; print; next } /^    - variable: / { f = 0 } f' "$here/truenas/sacdfs/questions.yaml"; }
+# shellcheck disable=SC2317,SC2329 # run by form()
+asks() { question "$1" | grep -qx "        required: true"; }
+form "Unraid insists on an SMB password" unraid SMB_PASSWORD 'Required="true"'
+form "Unraid fills in an SMB user" unraid SMB_USER 'Default="sacdfs"'
+form "Unraid offers an open share as a choice" unraid SMB_GUEST 'Default="0|1"'
+form "Unraid insists on the NFS clients" unraid NFS_CLIENTS 'Required="true"'
+for q in smb_access smb_user smb_password nfs_clients; do form "TrueNAS insists on $q" asks "$q"; done
+form "TrueNAS: guests set SMB_GUEST" grep -q 'add_env("SMB_GUEST", "1")' "$here/truenas/sacdfs/templates/docker-compose.yaml"
 exit $fail

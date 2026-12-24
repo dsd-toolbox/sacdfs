@@ -129,9 +129,9 @@ fn check_case(case: &Value, rate: PcmRate, tuning: Tuning, cache: usize) -> usiz
         assert_eq!(w.mask.count_ones(), u32::from(w.channels));
         assert_eq!(w.samples, u64::from(f.layout.frames) * spf);
         // The same ID3v2.4 tag as the DSF file, and INFO fields that agree with it.
-        assert_eq!(w.id3.as_deref().unwrap_or(&[]), d.tag(), "{id} {path:?}");
+        assert_eq!(w.id3.as_deref().unwrap_or(&[]), &d.tag()[..], "{id} {path:?}");
         assert_eq!(f.tag(), d.tag());
-        let id3 = String::from_utf8_lossy(d.tag()).into_owned();
+        let id3 = String::from_utf8_lossy(&d.tag()).into_owned();
         for (field, text) in &w.info {
             assert!(["INAM", "IART", "IPRD", "ITRK", "ICRD", "IGNR"].contains(&field.as_str()));
             assert!(id3.contains(text.as_str()), "{id} {path:?}: {field} {text:?} not in the ID3 tag");
@@ -356,7 +356,7 @@ fn listing_and_tags_never_decode() {
         assert!(ahead.is_none(), "{path:?}: read-ahead after a tag read");
         assert_eq!(t.len() as u64, tail, "{path:?}");
         if !f.tag().is_empty() {
-            assert!(t.windows(f.tag().len()).any(|w| w == f.tag()), "{path:?}: tag in the trailer");
+            assert!(t.windows(f.tag().len()).any(|w| w == &f.tag()[..]), "{path:?}: tag in the trailer");
         }
     }
     for (_, f) in &files {

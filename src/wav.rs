@@ -27,9 +27,12 @@
 
 use std::ops::Range;
 
-use scarletbook::{LoudspeakerLayout, Speaker};
+use dsd2pcm::channels::{Layout as Speakers, count_mask};
+use scarletbook::LoudspeakerLayout;
 
 use scarletbook::output::{TagItem, TagSet};
+
+use crate::tag_bytes::TagBytes;
 
 /// Bits per sample of the PCM output.
 pub const BITS: u16 = 24;
@@ -65,77 +68,27 @@ const FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 const SUBTYPE_PCM: [u8; 16] =
     [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71];
 
-/// Speaker positions of the channel mask (`SPEAKER_*` of `WAVEFORMATEXTENSIBLE`).
-pub mod speaker {
-    /// Front left.
-    pub const FL: u32 = 0x1;
-    /// Front right.
-    pub const FR: u32 = 0x2;
-    /// Front centre.
-    pub const FC: u32 = 0x4;
-    /// Low-frequency effects.
-    pub const LFE: u32 = 0x8;
-    /// Back left.
-    pub const BL: u32 = 0x10;
-    /// Back right.
-    pub const BR: u32 = 0x20;
-}
-
-/// The channel mask of an area with loudspeaker layout `layout`.
+/// The channel mask of an area with loudspeaker layout `layout`, from dsd2pcm's table of channel
+/// layouts ([`dsd2pcm::channels`]).
 ///
-/// For the three layouts the specification defines, the mask holds the speakers that
-/// scarletbook's [`LoudspeakerLayout::speakers`] gives for the channels: stereo FL FR
-/// (0x3), 5-channel 3/2 FL FR FC BL BR (0x37) and 5.1 FL FR FC LFE BL BR (0x3F). The
-/// surround channels take the back bits, as most players expect of 5.0 and 5.1. The
-/// speakers come in decoded-frame order, which is also the order of their bits, so the
-/// samples need no reordering (a WAV file's channels must follow the mask bits).
+/// The three layouts the specification defines: stereo FL FR (0x3), 5-channel 3/2 FL FR FC BL BR
+/// (0x37) and 5.1 FL FR FC LFE BL BR (0x3F). The surround channels take the back bits, as most
+/// players expect of 5.0 and 5.1. scarletbook's [`LoudspeakerLayout::speakers`] come in
+/// decoded-frame order, which is also the order of their bits, so the samples need no reordering
+/// (a WAV file's channels must follow the mask bits).
 ///
 /// Any other combination of channel count and configuration ([`Unspecified`]) has no
-/// defined layout and keeps the mask of its channel count ([`count_mask`]). So does a layout
-/// with a speaker this code doesn't know (scarletbook's `Speaker` may gain variants): a mask
-/// without that speaker's bit would hold fewer bits than the file has channels.
+/// defined layout and keeps the mask of its channel count ([`count_mask`]). So does a layout this
+/// code doesn't know (scarletbook's `LoudspeakerLayout` may gain variants).
 ///
 /// [`Unspecified`]: LoudspeakerLayout::Unspecified
 pub fn channel_mask(layout: LoudspeakerLayout) -> u32 {
     match layout {
-        LoudspeakerLayout::Unspecified { channels, .. } => count_mask(channels),
-        defined => {
-            let speakers = defined.speakers().unwrap_or(&[]);
-            speakers
-                .iter()
-                .try_fold(0, |m, s| speaker_bit(*s).map(|b| m | b))
-                .unwrap_or_else(|| count_mask(u8::try_from(speakers.len()).unwrap_or(0)))
-        }
-    }
-}
-
-/// The mask bit of a speaker, or `None` for one this code doesn't know.
-fn speaker_bit(s: Speaker) -> Option<u32> {
-    use speaker::*;
-    Some(match s {
-        Speaker::FrontLeft => FL,
-        Speaker::FrontRight => FR,
-        Speaker::Centre => FC,
-        Speaker::LowFrequencyEffects => LFE,
-        Speaker::SurroundLeft => BL,
-        Speaker::SurroundRight => BR,
-        _ => return None,
-    })
-}
-
-/// The channel mask for a channel count, for areas without a defined loudspeaker layout:
-/// 1 FC; 2 FL FR; 3 FL FR FC; 4 FL FR BL BR; 5 FL FR FC BL BR; 6 FL FR FC LFE BL BR, in
-/// the order of sacdfs's DSF channel types for the same counts.
-pub fn count_mask(channels: u8) -> u32 {
-    use speaker::*;
-    match channels {
-        1 => FC,
-        2 => FL | FR,
-        3 => FL | FR | FC,
-        4 => FL | FR | BL | BR,
-        5 => FL | FR | FC | BL | BR,
-        6 => FL | FR | FC | LFE | BL | BR,
-        _ => 0,
+        LoudspeakerLayout::Stereo => Speakers::Stereo.wav_mask(),
+        LoudspeakerLayout::ThreeTwo => Speakers::Five.wav_mask(),
+        LoudspeakerLayout::FivePointOne => Speakers::FivePointOne.wav_mask(),
+        LoudspeakerLayout::Unspecified { channels, .. } => count_mask(u16::from(channels)),
+        other => count_mask(u16::try_from(other.speakers().map_or(0, <[_]>::len)).unwrap_or(0)),
     }
 }
 
@@ -270,6 +223,13 @@ fn cp1252(text: &str) -> Option<Vec<u8>> {
 /// field is better than mojibake, and the `id3 ` chunk still has the full text. ASCII fields
 /// are the same bytes as before.
 pub fn trailer(set: &TagSet, id3: &[u8]) -> Trailer {
+    let (bytes, tag) = shared_trailer(set, &TagBytes::from(id3.to_vec()));
+    Trailer { bytes: bytes.to_vec(), tag }
+}
+
+/// [`trailer`], with the tag's picture shared, not copied (#798): the bytes, and where in them the
+/// tag lies.
+pub fn shared_trailer(set: &TagSet, id3: &TagBytes) -> (TagBytes, Range<usize>) {
     let mut info = b"INFO".to_vec();
     for (field, item) in INFO {
         let Some(text) = set.get(item).first() else { continue };
@@ -291,13 +251,15 @@ pub fn trailer(set: &TagSet, id3: &[u8]) -> Trailer {
     if info.len() > 4 {
         chunk(&mut bytes, b"LIST", &info);
     }
-    let mut tag = 0..0;
-    if !id3.is_empty() {
-        let at = bytes.len() + 8;
-        tag = at..at + id3.len();
-        chunk(&mut bytes, b"id3 ", id3);
+    if id3.is_empty() {
+        return (bytes.into(), 0..0);
     }
-    Trailer { bytes, tag }
+    // The chunk as `chunk` writes it, around the tag.
+    bytes.extend_from_slice(b"id3 ");
+    bytes.extend_from_slice(&(id3.len() as u32).to_le_bytes());
+    let tag = bytes.len()..bytes.len() + id3.len();
+    let pad: &[u8] = if id3.len() % 2 == 1 { &[0] } else { &[] };
+    (id3.wrapped(bytes, pad), tag)
 }
 
 /// Whether a file with `layout` and a trailer of `trailer_len` bytes needs RF64: its RIFF
@@ -419,6 +381,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+    use scarletbook::Speaker;
 
     fn u16_at(b: &[u8], at: usize) -> u16 {
         u16::from_le_bytes(b[at..at + 2].try_into().unwrap())
@@ -523,10 +486,20 @@ mod tests {
 
     #[test]
     fn channel_masks() {
+        // The bit of a speaker (`SPEAKER_*` of `WAVEFORMATEXTENSIBLE`), independent of dsd2pcm's table.
+        let speaker_bit = |s: Speaker| match s {
+            Speaker::FrontLeft => 0x1,
+            Speaker::FrontRight => 0x2,
+            Speaker::Centre => 0x4,
+            Speaker::LowFrequencyEffects => 0x8,
+            Speaker::SurroundLeft => 0x10,
+            Speaker::SurroundRight => 0x20,
+            other => panic!("unknown speaker {other:?}"),
+        };
         let m: Vec<u32> = (1..=6).map(count_mask).collect();
         assert_eq!(m, [0x4, 0x3, 0x7, 0x33, 0x37, 0x3F]);
         // As many speakers as channels.
-        for c in 1..=6u8 {
+        for c in 1..=6u16 {
             assert_eq!(count_mask(c).count_ones(), u32::from(c));
         }
         // The defined layouts: stereo, 5.0 (back) and 5.1.
@@ -536,7 +509,8 @@ mod tests {
         for l in [LoudspeakerLayout::Stereo, LoudspeakerLayout::ThreeTwo, LoudspeakerLayout::FivePointOne] {
             // The decoded-frame order of the speakers is the order of their mask bits, which
             // is the order a WAV file's channels must have: no reordering needed.
-            let bits: Vec<u32> = l.speakers().unwrap().iter().map(|s| speaker_bit(*s).unwrap()).collect();
+            let bits: Vec<u32> = l.speakers().unwrap().iter().map(|s| speaker_bit(*s)).collect();
+            assert_eq!(channel_mask(l), bits.iter().sum::<u32>(), "{l:?}");
             assert!(bits.windows(2).all(|w| w[0] < w[1]), "{l:?}: {bits:x?}");
         }
         // Without a defined layout, the mask of the channel count, whatever the
@@ -545,7 +519,7 @@ mod tests {
             for config in [0, 1, 2, 3, 4, 7, 0x83, 0xFF] {
                 let l = LoudspeakerLayout::new(channels, config);
                 if let LoudspeakerLayout::Unspecified { .. } = l {
-                    assert_eq!(channel_mask(l), count_mask(channels), "{l:?}");
+                    assert_eq!(channel_mask(l), count_mask(u16::from(channels)), "{l:?}");
                 }
             }
         }

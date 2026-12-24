@@ -11,6 +11,8 @@
 # Performance: a command that starts with `perf:` runs on the quiet performance runner (runner label lab-perf-fuse, a homogeneous
 # AMD CPU, one slot, so it waits for the candidate gate's perf job), with the same container and FUSE handling. Example:
 #   forge try REPO REF -- "perf: bash scripts/cpu_ab.sh v0.10.1 5"
+# The job first asks the host to stop its other runners and waits for it, at most 30 of its 60 minutes; when that is not enough, or the host takes no request, it says so
+# and runs the command beside other jobs, so read the drain line of the log before a figure is used. A `soak:` command does not ask.
 # Check `forge runs REPO candidate-gate.yml` first: the gate's perf job needs this same single-slot runner and waits behind a soak (#473).
 # Container engine (#507): a command that starts with `container:` runs on a `lab-fuse` runner (FUSE device and SYS_ADMIN for the mount, podman for the player traces of
 # .forgejo/gate/player-trace.sh), with the same checkout; up to 60 minutes (the script stops itself after 45). It shares the `lab-fuse` queue
@@ -42,6 +44,8 @@ jobs:
     name: try
     runs-on: ${{ inputs.os == 'macos' && 'lab-macos' || (startsWith(inputs.cmd, 'windows:') && 'lab-windows-vm' || ((startsWith(inputs.cmd, 'perf:') || startsWith(inputs.cmd, 'soak:')) && 'lab-perf-fuse' || 'lab-fuse')) }}
     timeout-minutes: ${{ inputs.os == 'macos' && 40 || (startsWith(inputs.cmd, 'windows:') && 40 || (startsWith(inputs.cmd, 'perf:') && 60 || (startsWith(inputs.cmd, 'soak:') && 480 || (startsWith(inputs.cmd, 'container:') && 60 || 20)))) }}
+    env:
+      PERF_REQUEST_ID: ${{ github.run_id }}-try   # names a `perf:` command's request to the host; "wait" and "done" need the same one
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,6 +88,18 @@ jobs:
         run: |
           echo "the Mac did not answer or is busy: nothing ran on a Mac"
           exit 3
+      - name: Ask the host to stop its other runners and wait until it has (perf only, bounded, 30 min)
+        if: ${{ inputs.os != 'macos' && startsWith(inputs.cmd, 'perf:') }}
+        shell: bash
+        run: |
+          # The script is the host's own copy, mounted read-only.
+          # A host that does not work on request never drains for a try (it looks for the gate's container name): do not wait there.
+          if [ -f /perf-drain/perf-drain.sh ] && [ -d /perf-drain-request ]; then
+            export PERF_REQUEST_DIR=/perf-drain-request
+            PERF_WAIT_MAX=1800 PERF_DRAIN_STATE=/perf-drain/state bash /perf-drain/perf-drain.sh wait || echo "::warning::host not fully drained, the command runs beside other jobs"
+          else
+            echo "::warning::this host takes no request to drain, the command runs beside other jobs"
+          fi
       - name: Run the command (FUSE tests enabled)
         if: ${{ inputs.os != 'macos' && !startsWith(inputs.cmd, 'windows:') }}
         env:
@@ -98,6 +114,14 @@ jobs:
             container:*) bash -c "${TRY_CMD#container:}" 2>&1 ;;
             *) $NOCAP bash -c "$TRY_CMD" 2>&1 ;;
           esac
+      - name: Give the host its other runners back
+        if: ${{ always() && inputs.os != 'macos' && startsWith(inputs.cmd, 'perf:') }}
+        shell: bash
+        run: |
+          if [ -f /perf-drain/perf-drain.sh ]; then
+            if [ -d /perf-drain-request ]; then export PERF_REQUEST_DIR=/perf-drain-request; fi
+            PERF_DRAIN_STATE=/perf-drain/state bash /perf-drain/perf-drain.sh done || true
+          fi
       - name: Run the command on Windows (PowerShell)
         if: ${{ inputs.os != 'macos' && startsWith(inputs.cmd, 'windows:') }}
         shell: powershell

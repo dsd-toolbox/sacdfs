@@ -12,6 +12,7 @@
 
 mod common;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -20,7 +21,7 @@ use sacdfs::disc::{Disc, Tuning};
 use sacdfs::engine::Engine;
 use sacdfs::sidecar::Sidecars;
 use sacdfs::track::Reader;
-use sacdfs::tree::{Output, SourceDir, Tree};
+use sacdfs::tree::{Entry, Node, Output, ROOT, SourceDir, Tree};
 
 /// A disc, and another disc whose image has exactly the same length.
 const IMAGE: &str = "images/no-igl.iso";
@@ -367,4 +368,179 @@ fn an_image_rewritten_in_place_with_the_same_disc_reads_on() {
     tree.sweep();
     assert!(!file.disc.is_replaced());
     assert!(Arc::ptr_eq(&listed_disc(&tree), &file.disc), "the disc was opened again");
+}
+
+/// A client that holds an area's folder itself (an NFS client, a program in it) and asks nothing
+/// of the folders above gets the new disc's files there, and the folders above show a new time,
+/// though the rewrite in place moved none in SOURCE (#1037).
+#[test]
+fn an_area_asked_directly_shows_the_new_disc() {
+    sacdfs::handles::global().set_revalidate_every(Duration::ZERO);
+    let other = std::fs::read(common::corpus().join(OTHER)).unwrap();
+    for flatten in [false, true] {
+        let (_dir, lib) = library(IMAGE);
+        let path = lib.join("artist/album/disc.iso");
+        let tree = watching(&lib, flatten);
+        let area = if flatten { "artist/album/Stereo" } else { "artist/album/disc/Stereo" };
+        let ino = tree.resolve(Path::new(area)).unwrap();
+        let names =
+            |t: &Tree| -> Vec<_> { t.children(ino).unwrap().iter().map(|e| e.name.clone()).collect() };
+        let old = names(&tree);
+        let above: Vec<u64> = ["artist", "artist/album"].map(|p| tree.resolve(Path::new(p)).unwrap()).into();
+        let times =
+            |t: &Tree| -> Vec<SystemTime> { above.iter().map(|&i| t.mtime(&t.get(i).unwrap())).collect() };
+        let before = times(&tree);
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        rewrite_in_place(&path, &other, mtime);
+        until(&tree, "the new disc's names", |t| names(t) != old);
+        assert!(times(&tree).iter().zip(&before).all(|(now, was)| now > was), "flatten {flatten}");
+    }
+}
+
+/// A client that keeps each folder's listing until the folder's time moves, as an NFS client does
+/// (#1045): the time and the listing it holds, by inode number.
+#[derive(Default)]
+struct Holding(HashMap<u64, (SystemTime, Arc<Vec<Entry>>)>);
+
+impl Holding {
+    /// The files it shows, with their sizes, after asking for the root's attributes.
+    fn files(&mut self, tree: &Tree) -> Vec<(PathBuf, u64)> {
+        tree.sweep();
+        let mut out = Vec::new();
+        self.walk(tree, ROOT, Path::new(""), &mut out);
+        out.sort();
+        out
+    }
+
+    fn walk(&mut self, tree: &Tree, dir: u64, at: &Path, out: &mut Vec<(PathBuf, u64)>) {
+        let Some(node) = tree.get(dir) else { return };
+        let time = tree.mtime(&node);
+        let held = self.0.get(&dir).filter(|(t, _)| *t == time).map(|(_, l)| l.clone());
+        let Some(list) = held.or_else(|| tree.children(dir)) else { return };
+        self.0.insert(dir, (time, list.clone()));
+        for e in list.iter() {
+            let path = at.join(&e.name);
+            if e.is_dir {
+                self.walk(tree, e.ino, &path, out);
+            } else if let Some(Node::File(f)) = tree.get(e.ino).as_deref() {
+                out.push((path, f.size));
+            }
+        }
+    }
+
+    /// Asks again until it shows `files`.
+    fn wait_for(&mut self, tree: &Tree, files: &[(PathBuf, u64)], what: &str) {
+        let start = std::time::Instant::now();
+        loop {
+            let now = self.files(tree);
+            if now == files {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "{what}: still {now:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// What a new client sees of a new tree of `lib`.
+fn as_mounted_now(lib: &Path, flatten: bool) -> Vec<(PathBuf, u64)> {
+    Holding::default().files(&watching(lib, flatten))
+}
+
+/// An image overwritten in place reaches a client that goes by the folders' times alone (#1045):
+/// with its time put back, and in a copy that stops half way first.
+#[test]
+fn an_image_overwritten_in_place_reaches_a_client_that_holds_listings() {
+    sacdfs::handles::global().set_revalidate_every(Duration::ZERO);
+    let other = std::fs::read(common::corpus().join(OTHER)).unwrap();
+    for flatten in [false, true] {
+        for slow in [false, true] {
+            let what = format!("flatten {flatten}, slow {slow}");
+            let (_dir, lib) = library(IMAGE);
+            let path = lib.join("artist/album/disc.iso");
+            let tree = watching(&lib, flatten);
+            let mut client = Holding::default();
+            let old = client.files(&tree);
+            assert!(!old.is_empty(), "{what}");
+            // The disc's files were read, too.
+            first_file(&tree);
+            assert_eq!(client.files(&tree), old, "{what}: nothing changed yet");
+            let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            if slow {
+                std::fs::write(&path, &other[..511 * 2048]).unwrap();
+                client.wait_for(&tree, &[], &format!("{what}: the half copy"));
+                std::thread::sleep(Duration::from_millis(20));
+                std::fs::write(&path, &other).unwrap();
+            } else {
+                rewrite_in_place(&path, &other, mtime);
+            }
+            let new = as_mounted_now(&lib, flatten);
+            assert!(!new.is_empty() && new != old, "{what}");
+            client.wait_for(&tree, &new, &what);
+        }
+    }
+}
+
+/// The same for an image let go of to keep within the bound on listed images (#237): the client
+/// still holds its names.
+#[test]
+fn an_image_let_go_of_and_overwritten_reaches_a_client_that_holds_listings() {
+    sacdfs::handles::global().set_revalidate_every(Duration::ZERO);
+    let (_dir, lib) = library(IMAGE);
+    for i in 0..20 {
+        std::fs::copy(common::corpus().join(IMAGE), lib.join(format!("artist/album/more{i:02}.iso")))
+            .unwrap();
+    }
+    let tree = watching(&lib, false).with_listing_budget(Some(1));
+    let mut client = Holding::default();
+    let old = client.files(&tree);
+    assert!(tree.held_images() < 21, "none was let go of");
+    let other = std::fs::read(common::corpus().join(OTHER)).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    for i in 0..20 {
+        let path = lib.join(format!("artist/album/more{i:02}.iso"));
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        rewrite_in_place(&path, &other, mtime);
+    }
+    let new = as_mounted_now(&lib, false);
+    assert_ne!(new, old);
+    client.wait_for(&tree, &new, "the new discs");
+}
+
+/// A single image as SOURCE, asked only for the root's attributes ([`Tree::sweep`]), as behind an
+/// NFS server (#1045): the root shows a new time once another disc is there, and once more when
+/// a copy that did not open at first is whole. The rest of the image's folder stays out of it.
+#[test]
+fn a_single_image_is_looked_at_with_the_root() {
+    sacdfs::handles::global().set_revalidate_every(Duration::ZERO);
+    let (_dir, lib) = library(IMAGE);
+    let path = lib.join("artist/album/disc.iso");
+    let tree = Tree::with_options(SourceDir::scan(&path).unwrap(), Tuning::default(), Output::dsf_only())
+        .watching_image();
+    let names = |t: &Tree| -> Vec<_> { t.all_files().into_iter().map(|(p, _)| p).collect() };
+    let time = |t: &Tree| t.mtime(&t.get(sacdfs::tree::ROOT).unwrap());
+    let (old, first) = (names(&tree), time(&tree));
+    assert!(!old.is_empty());
+
+    // Another file in the folder is nothing to this mount.
+    std::fs::copy(common::corpus().join(OTHER), path.with_file_name("beside.iso")).unwrap();
+    tree.sweep();
+    assert_eq!((names(&tree), time(&tree)), (old.clone(), first));
+
+    // Half copied over it: the old disc goes.
+    let other = std::fs::read(common::corpus().join(OTHER)).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&path, &other[..511 * 2048]).unwrap();
+    until(&tree, "a new time for the lost disc", |t| time(t) > first);
+    assert!(names(&tree).is_empty());
+
+    // The rest of it: found with nothing but the root asked for.
+    let lost = time(&tree);
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&path, &other).unwrap();
+    until(&tree, "a new time for the new disc", |t| time(t) > lost);
+    let new = names(&tree);
+    assert!(!new.is_empty() && new != old, "{new:?}");
 }

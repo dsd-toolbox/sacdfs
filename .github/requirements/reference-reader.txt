@@ -1,0 +1,9 @@
+# The independent reader that tests/differential.rs compares sacdfs with, installed with
+# `pip install --no-deps --require-hashes` (its one dependency writes tags, which the test does not use).
+# Never bump it: 0.2.2 is the last pysacd with its own SACD reader. From 0.3.0 it reads with
+# scarletbook, as sacdfs does. .github/dependabot.yml ignores it for that reason.
+# Licence: GPL-2.0-or-later; run as a separate program, in no image and no release.
+# The hashes are the glibc wheels for x86_64 and aarch64: https://pypi.org/project/pysacd/0.2.2/#files
+pysacd==0.2.2 \
+    --hash=sha256:806c20b7afdf585f14b65a5adceea0a10f8b1c247909f1d19710ee29e2f95d06 \
+    --hash=sha256:5e3383d76be9096c2a80b326f147c0e2020e6bb2821c2be3739473f4e333a22d

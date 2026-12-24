@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::safe_file;
+use crate::tag_bytes::TagBytes;
 use crate::verify::id3;
 
 /// The names of the TagSet items a tags file can set, with the ID3 frame each is written as.
@@ -514,10 +515,10 @@ impl DiscTags {
     }
 }
 
-/// Pictures read last, the only ones kept (#237). *Why not all:* a tag copies its picture, so the
-/// picture is needed only while a disc's files are being made, one after another, and each disc's
-/// own cover kept for good would add a few GiB to a large library, outside the bound on listings.
-/// A disc listed again reads its picture again.
+/// Pictures read last, the only ones kept here (#237); the listed files that embed a picture share
+/// it and keep it for as long as they are listed (#798). *Why not all:* each disc's own cover kept
+/// for good would add a few GiB to a large library, outside the bound on listings. A disc listed
+/// again after its files went reads its picture again.
 static RECENT_PICTURES: Mutex<VecDeque<Arc<Vec<u8>>>> = Mutex::new(VecDeque::new());
 
 /// How many pictures [`RECENT_PICTURES`] keeps: more than the discs listed at once, in practice.
@@ -948,15 +949,25 @@ impl Watch {
 
 /// An ID3v2.4 frame: `id`, a body of `body`.
 fn frame(out: &mut Vec<u8>, id: [u8; 4], body: &[u8]) {
-    out.extend_from_slice(&id);
-    out.extend_from_slice(&id3::to_syncsafe(body.len() as u32));
-    out.extend_from_slice(&[0, 0]);
+    frame_header(out, id, body.len());
     out.extend_from_slice(body);
+}
+
+/// The header of a frame `id` with a body of `len` bytes.
+fn frame_header(out: &mut Vec<u8>, id: [u8; 4], len: usize) {
+    out.extend_from_slice(&id);
+    out.extend_from_slice(&id3::to_syncsafe(len as u32));
+    out.extend_from_slice(&[0, 0]);
 }
 
 /// `tag` (an ID3v2.4 tag without footer, or empty) with the frames and the picture of `o`
 /// appended; `None` if the result would pass scarletbook's limit.
 pub fn append_frames(tag: &[u8], o: &Overrides) -> Option<Vec<u8>> {
+    append_shared(tag, o).map(|t| t.to_vec())
+}
+
+/// [`append_frames`], with the picture shared, not copied (#798).
+pub fn append_shared(tag: &[u8], o: &Overrides) -> Option<TagBytes> {
     let mut out = if tag.len() >= 10 && tag.starts_with(b"ID3\x04") {
         tag.to_vec()
     } else {
@@ -991,16 +1002,22 @@ pub fn append_frames(tag: &[u8], o: &Overrides) -> Option<Vec<u8>> {
         let mut body = vec![3];
         body.extend_from_slice(mime.as_bytes());
         body.extend_from_slice(&[0, 3, 0]); // front cover, empty description
-        body.extend_from_slice(data);
-        frame(&mut out, *b"APIC", &body);
+        // The frame's last bytes are the picture: only what comes before them is written here.
+        frame_header(&mut out, *b"APIC", body.len() + data.len());
+        out.extend_from_slice(&body);
     }
-    if out.len() > MAX_TAG_BYTES {
+    let picture = o.art.as_ref().map(|(_, data)| data);
+    let len = out.len() + picture.map_or(0, |p| p.len());
+    if len > MAX_TAG_BYTES {
         return None;
     }
-    let size = id3::to_syncsafe((out.len() - 10) as u32);
+    let size = id3::to_syncsafe((len - 10) as u32);
     out[6..10].copy_from_slice(&size);
     out[5] &= !id3::TAG_FOOTER; // no footer
-    Some(out)
+    Some(match picture {
+        Some(p) => TagBytes::with_picture(out, p.clone()),
+        None => out.into(),
+    })
 }
 
 /// What the tag layer changed in a file: shown in its mtime and generation (#64).
@@ -1014,8 +1031,12 @@ pub struct Stamp {
 
 impl Stamp {
     /// The stamp of a tag `tag` from a tags file modified at `mtime`.
-    pub fn new(mtime: SystemTime, tag: &[u8]) -> Stamp {
-        let d = Sha256::digest(tag);
+    pub fn new(mtime: SystemTime, tag: &TagBytes) -> Stamp {
+        let mut h = Sha256::new();
+        for part in tag.parts() {
+            h.update(part);
+        }
+        let d = h.finalize();
         let mut b = [0u8; 8];
         b.copy_from_slice(&d[..8]);
         Stamp { mtime, hash: u64::from_be_bytes(b) }

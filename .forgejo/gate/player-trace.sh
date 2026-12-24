@@ -49,7 +49,11 @@ command -v podman >/dev/null 2>&1 || { echo "NOT RUN $player: no container engin
 LMS_IMG=docker.io/lmscommunity/lyrionmusicserver:9.1.1@sha256:f7bb1d01d54c7eae0f382414491a5b98290014f0e9877b2cbb7484e0538ce1a4
 DEB_IMG=docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
-"$bin" -vv --log-file "$out/sacdfs.log" --index-cache off --format dsf "$imgs" "$mnt" 2> "$out/sacdfs.stderr" || { echo "FAIL: the mount did not start"; exit 1; }
+# The corpus, and one disc whose first track lasts a minute: the corpus's tracks end after a second or two, before a player
+# shows how it reads. Stereo, because squeezelite plays no more than two channels.
+lib=$work/lib; mkdir -p "$lib"; ln -s "$imgs"/*.iso "$lib/"
+python3 -I "$root/scripts/play-disc.py" --stereo "$lib/play.iso" || { echo "FAIL: the long disc could not be made"; exit 1; }
+"$bin" -vv --log-file "$out/sacdfs.log" --index-cache off --format dsf "$lib" "$mnt" 2> "$out/sacdfs.stderr" || { echo "FAIL: the mount did not start"; exit 1; }
 for ((i = 0; i < 100; i++)); do [ -n "$(ls "$mnt" 2>/dev/null)" ] && break; sleep 0.2; done
 [ -n "$(ls "$mnt")" ] || { echo "FAIL: the mount is empty"; exit 1; }
 # the track to play: the longest file the mount shows
@@ -60,20 +64,25 @@ rpc_lms() { # PORT JSON
     python3 -I -c 'import sys, urllib.request as u; print(u.urlopen(u.Request("http://127.0.0.1:%s/jsonrpc.js" % sys.argv[1], sys.argv[2].encode(), {"Content-Type": "application/json"}), timeout=60).read().decode())' "$@"
 }
 hostport() { podman port "$1" "$2" | head -1 | sed 's/.*://'; }
-wait_port() { for ((i = 0; i < 120; i++)); do (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return 0; sleep 2; done; return 1; }
+# an HTTP answer, not an open port: podman's port forwarder accepts a connection before the program in the container listens
+wait_port() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import player_check; player_check.wait_ready("http://127.0.0.1:" + sys.argv[2], limit=float(sys.argv[3]))' "$root/scripts" "$1" "${2:-600}" 2>/dev/null; } # PORT [SECONDS]
 
 case $player in
 lms)
     net=ptrace-$$; podman network create "$net" >/dev/null || { echo "NOT RUN lms: no container network"; exit 3; }
     names+=(ptrace-lms-$$ ptrace-sq-$$)
-    podman run -d --name ptrace-lms-$$ --network "$net" --network-alias lms -p 127.0.0.1::9000 --security-opt label=disable --user 0 \
-        -v "$mnt:/music:ro,rslave" "$LMS_IMG" >/dev/null || { echo "NOT RUN lms: the container did not start"; exit 3; }
+    # the user and the music folder: see players.sh
+    mkdir -p "$work/lms/prefs"; printf -- '---\nmediadirs:\n  - /music\nwizardDone: 1\n' > "$work/lms/prefs/server.prefs"
+    podman run -d --name ptrace-lms-$$ --network "$net" --network-alias lms -p 127.0.0.1::9000 --security-opt label=disable \
+        -e PUID=0 -e PGID=0 -e EXTRA_ARGS="--user root" -v "$mnt:/music:ro,rslave" -v "$work/lms:/config" "$LMS_IMG" >/dev/null || { echo "NOT RUN lms: the container did not start"; exit 3; }
     p=$(hostport ptrace-lms-$$ 9000); wait_port "$p" || { echo "FAIL: LMS did not answer"; exit 1; }
+    # the sound server gives the player a clock: writing to a pipe, squeezelite took a minute of audio in two seconds
     podman run -d --name ptrace-sq-$$ --network "$net" --security-opt label=disable "$DEB_IMG" sh -c \
-        'apt-get update -qq && apt-get install -y -qq squeezelite >/dev/null && exec squeezelite -s lms -n trace -o - > /dev/null' >/dev/null || { echo "NOT RUN lms: squeezelite did not start"; exit 3; }
+        'echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/throw-away; apt-get update -qq && apt-get install -y -qq --no-install-recommends squeezelite-pulseaudio pulseaudio >/dev/null \
+        && pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=n" -L module-native-protocol-unix && exec squeezelite-pulseaudio -s lms -n trace' >/dev/null || { echo "NOT RUN lms: squeezelite did not start"; exit 3; }
     rpc() { rpc_lms "$p" "{\"id\":1,\"method\":\"slim.request\",\"params\":[\"$1\",$2]}"; }
     rpc "" '["rescan"]' >/dev/null; sleep 5
-    for ((i = 0; i < 240; i++)); do rpc "" '["rescanprogress"]' | grep -q '"rescan"' || break; sleep 5; done
+    for ((i = 0; i < 240; i++)); do rpc "" '["rescanprogress"]' | grep -q '"rescan": *"\?1' || break; sleep 5; done
     mac=""
     for ((i = 0; i < 60; i++)); do mac=$(rpc "" '["players",0,10]' | python3 -I -c 'import json, sys; l = json.load(sys.stdin)["result"].get("players_loop", []); print(l[0]["playerid"] if l else "")'); [ -n "$mac" ] && break; sleep 5; done
     [ -n "$mac" ] || { echo "FAIL: squeezelite did not connect to LMS"; exit 1; }
@@ -90,7 +99,8 @@ kodi)
     cat > "$sh" <<'KODI'
 set -e
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq kodi xvfb xauth >/dev/null
+echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/throw-away # no wait for the disk after each file
+apt-get update -qq && apt-get install -y -qq --no-install-recommends kodi xvfb xauth pulseaudio >/dev/null
 d=$HOME/.kodi/userdata; mkdir -p "$d"
 cat > "$d/guisettings.xml" <<'X'
 <settings version="2"><setting id="services.webserver">true</setting><setting id="services.webserverport">8080</setting><setting id="services.webserverauthentication">false</setting><setting id="services.esenabled">false</setting></settings>
@@ -98,12 +108,16 @@ X
 cat > "$d/sources.xml" <<'X'
 <sources><music><default pathversion="1"/><source><name>sacdfs</name><path pathversion="1">/music/</path><allowsharing>true</allowsharing></source></music></sources>
 X
-export LIBGL_ALWAYS_SOFTWARE=1
-exec xvfb-run -a -s "-screen 0 1280x720x24" kodi --standalone -p
+export LIBGL_ALWAYS_SOFTWARE=1 KODI_AE_SINK=PULSE
+# a sound server whose output goes nowhere, but at the right speed: without one Kodi reads a second of audio and stops
+pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=n" -L module-native-protocol-unix
+# no exec: as process 1 xvfb-run waits for ever for the signal that its display is up; no -p: it moves the settings out of $HOME
+xvfb-run -a -s "-screen 0 1280x720x24" kodi --standalone
 KODI
     podman run -d --name ptrace-kodi-$$ -p 127.0.0.1::8080 --security-opt label=disable -v "$mnt:/music:ro,rslave" -v "$sh:/kodi.sh:ro" "$DEB_IMG" bash /kodi.sh >/dev/null \
         || { echo "NOT RUN kodi: the container did not start"; exit 3; }
-    p=$(hostport ptrace-kodi-$$ 8080); wait_port "$p" || { podman logs ptrace-kodi-$$ 2>&1 | tail -20; echo "FAIL: Kodi did not answer"; exit 1; }
+    # half an hour: about 300 packages are installed first, which took over ten minutes on a busy host
+    p=$(hostport ptrace-kodi-$$ 8080); wait_port "$p" 1800 || { podman logs ptrace-kodi-$$ 2>&1 | tail -20; echo "FAIL: Kodi did not answer"; exit 1; }
     sleep 10
     rpc() { python3 -I -c 'import sys, urllib.request as u; print(u.urlopen(u.Request("http://127.0.0.1:%s/jsonrpc" % sys.argv[1], sys.argv[3].encode(), {"Content-Type": "application/json"}), timeout=120).read().decode()[:400])' "$p" x "$1"; }
     rpc '{"jsonrpc":"2.0","id":1,"method":"AudioLibrary.Scan","params":{"directory":"/music/"}}'
@@ -112,17 +126,17 @@ KODI
     rpc '{"jsonrpc":"2.0","id":3,"method":"AudioLibrary.GetSongs","params":{"limits":{"end":3},"properties":["file","duration"]}}'
     rpc "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"Player.Open\",\"params\":{\"item\":{\"file\":\"/music/$track\"}}}"
     sleep "$secs"
-    rpc '{"jsonrpc":"2.0","id":5,"method":"Player.GetActivePlayers"}'
+    rpc '{"jsonrpc":"2.0","id":5,"method":"Player.GetProperties","params":{"playerid":0,"properties":["time","totaltime","speed"]}}'
+    podman exec ptrace-kodi-$$ sh -c 'cat /root/.kodi/temp/kodi.log' > "$out/kodi.log" 2>&1
     rpc '{"jsonrpc":"2.0","id":6,"method":"Application.Quit"}' || true
     sleep 3
     podman logs ptrace-kodi-$$ > "$out/kodi.container.log" 2>&1
-    podman exec ptrace-kodi-$$ sh -c 'cat /root/.kodi/temp/kodi.log' > "$out/kodi.log" 2>&1
     ;;
 *) echo "no driver for $player"; exit 2 ;;
 esac
 tail -5 "$out/sacdfs.stderr"
 fusermount3 -u "$mnt" 2>/dev/null; sleep 1
-python3 -I "$root/scripts/trace-replay.py" "$out/sacdfs.log" --list-only 2>&1 | tail -5
-python3 -I "$root/scripts/trace-replay.py" "$out/sacdfs.log" --anonymise "$out/$player.trace.gz" || { echo "FAIL: the trace could not be anonymised"; exit 1; }
+# --round 0: the corpus is synthetic, so its exact sizes give nothing away, and its files are too short to round
+python3 -I "$root/scripts/trace-replay.py" "$out/sacdfs.log" --round 0 --anonymise "$out/$player.trace.gz" || { echo "FAIL: the trace could not be anonymised"; exit 1; }
 ls -l "$out/$player.trace.gz"
 echo "-----BEGIN TRACE $player-----"; base64 -w 100 "$out/$player.trace.gz"; echo "-----END TRACE $player-----"

@@ -1,4 +1,4 @@
-[sacdfs](../README.md) › [Documentation](README.md) › CI layout
+[sacdfs](../README.md) › [Documentation](README.md) › Continuous integration layout
 
 # Continuous integration layout
 
@@ -18,18 +18,22 @@ The organisation's GitHub-hosted runners are one pool (about 20 jobs at once, 5 
 macOS). Public `main` moves often. A push of `main` used to start the full set of workflows,
 and that set filled the pool.
 
-A push of `main` now starts only short checks:
+A push of `main` now starts only short checks, and one longer one when it is needed:
 
 - `ci` (Linux: lint, tests, i686, readme options, private names)
 - `cargo-deny`
 - `docs-check`
 - `zizmor`, when workflow files change
 - `msrv` job `msrv (1.85)` only
+- `installer`, when `deploy/` or `Containerfile` change: a fresh install with the image of that
+  commit, so that a release candidate with such a change has one behind it (0.12.0-rc3 had none, and
+  its installer made a container that could not start)
 
 These do not run on a push of `main`. They run on a pull request where they already did,
 and on a nightly or weekly schedule, and by hand:
 
-- macOS and Windows: `core-portable`, `sacdfs-nfs`, `windows`, `windows-installer`, `installer`
+- macOS and Windows: `core-portable`, `sacdfs-nfs`, `windows`, `windows-installer`, and `installer`
+  when nothing it covers changed
 - `arm` (native arm64 FUSE tests)
 - `coverage`, `codeql`, `scorecard`
 - `fuzz`, `nfs`, `container`, `benchmark`, `stall-gate`
@@ -63,12 +67,13 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 |---|---|---|---|
 | `fmt + clippy` (required) | Pre-merge | PR (code); `main` runs on GitHub, except job `clippy (mock-endpoints)` on the lab | Fast feedback via `make check`, ShellCheck, ruff, systemd verify, clippy, and rustdoc. Skipped on docs-only PRs. |
 | `tests` with FUSE (required) | Pre-merge | PR (code), `main` (a lab job on a push of `main`: the nfs-feature run and the pipeline self-tests; GitHub runs a FUSE `tests` too) | Linux FUSE mount tests need `/dev/fuse` and `fusermount3`; pre-merge is the authoritative FUSE gate. Skipped on docs-only PRs. |
+| `tests`, step "Differential tests" | Pre-merge | PR (code), `main` (lab `ci.yml`) | `tests/differential.rs`: every corpus image, cut images and planted differences, read by sacdfs and by an independent reader (pysacd 0.2.2, pinned by hash, run as a separate program). Fails without the reader. Not on GitHub. |
 | `cargo-deny` (required) | Pre-merge | PR; `main` runs on GitHub | Fast offline checks for licenses, bans, and sources on the core and fuzz lock files. |
 | `readme options and man pages` | Pre-merge | PR; `main` runs on GitHub | Keeps `docs/options.md`, `man/`, equal copies, hash lists, and container hardening in sync. |
 | `docs` | Pre-merge | PR; `main` runs on GitHub, except job `docs (apt key)` on the lab | Fast offline link, version-drift, release-page, and APT-key checks. |
-| `no private names` | Pre-merge | PR, `main` | Scans commit identities and tracked files before merge. |
+| `no private names` | Pre-merge | PR, `main` | Scans commit identities, tracked files and the lines each commit adds before merge. |
 | `miri (short, engine)` | Pre-merge (non-required) | PR (Rust/Miri paths, lab `ci.yml`) | Short smoke check on `engine::` (hand-written `unsafe` slab pool). Time-boxed to 15 min. |
-| `fuzz (short, headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths, lab `ci.yml`) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |
+| `fuzz-smoke (headers + names)` | Pre-merge (non-required) | PR (Rust/fuzz paths, lab `ci.yml`) | Short 10 s smoke run per target on two core parsers. Time-boxed to 10 min. |
 | `miri` (6 shards) | GitHub Actions (`miri.yml`) | nightly, hand | Full library unit test suite under Miri (`scripts/miri.sh --shard K/6`, round-robin). Too slow for a push of `main`; 6 shards keep each job around 10–15 min. |
 | `sanitizers` (5 shards) | GitHub Actions (`sanitizers.yml`) | nightly, hand | ASan+LSan (`lib`, `integration 1/2`, `integration 2/2`) and TSan (`lib`, `integration`) across unit tests and non-FUSE integration tests. |
 | `msrv (1.85)` | GitHub Actions (`msrv.yml`) | PR, `main`, nightly | `cargo check` on Rust 1.85. Stays on a push of `main`: it is short, and the name is a required check. |
@@ -78,7 +83,7 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 | `core-portable` (`core-portable.yml`) | GitHub Actions | PR (paths), nightly, hand | Core non-FUSE tests on Windows and macOS runners. |
 | `arm` (`tests (arm64)`) | GitHub Actions (`arm.yml`) | PR, nightly, hand | Native arm64 FUSE tests. Not on a push of `main`. |
 | `ci` (`test`, `test-i686`, `lint`, `readme-options`) | GitHub Actions | PR, `main` | Linux checks, including 32-bit i686. See the note below on FUSE. |
-| `clusterfuzzlite` | GitHub Actions (`clusterfuzzlite.yml`) | nightly, hand | ClusterFuzzLite over the fuzz targets in `batch` mode (1200 s) with a cached corpus and SARIF upload. |
+| `clusterfuzzlite` | GitHub Actions (`clusterfuzzlite.yml`) | nightly, hand | ClusterFuzzLite builds the fuzz targets; `scripts/fuzz-built-targets.sh` runs each for the same time (1200 s on all CPUs) with a cached corpus, and fails unless every one ran. |
 | `fuzz` (`fuzz.yml`) | GitHub Actions | PR (paths), weekly, hand | `cargo-fuzz` on x86-64 and i686 (without ASan) with weekly 20 min runs and corpus cache. |
 | `coverage` (`coverage.yml`) | GitHub Actions | PR, nightly, hand | Full test suite under `cargo-llvm-cov` with Codecov OIDC upload. |
 | `nfs` (`nfs.yml`) | GitHub Actions | PR, nightly, hand | Root `open_by_handle_at` file-handle tests (x86-64 and ARM64) and loopback kernel NFS export. |
@@ -107,6 +112,7 @@ directories. Shared scripts that both tiers need live in `scripts/`:
 - `scripts/miri-tree-borrows.tsv` — tests run under `-Zmiri-tree-borrows` for upstream
   `crossbeam-epoch` Stacked Borrows incompatibility.
 - `scripts/lsan.supp` — LeakSanitizer suppressions paired with `scripts/leak-check.supp`.
+- `scripts/tsan.supp` — the ThreadSanitizer suppression of `sanitizers.yml`: one report inside tokio, with its proof beside it.
 
 `sanitizers.yml` excludes integration tests that replace the global allocator
 (`acoustid_memory`, `upsample_memory`) or manipulate process capabilities and signal handlers
@@ -121,8 +127,8 @@ directories. Shared scripts that both tiers need live in `scripts/`:
   by a push of `main`.
 - `release.yml` is never cancelled.
 - Docs-only pull requests (files strictly under `docs/`, excluding `docs/quality/` and
-  `docs/options.md`) skip `lint`, `tests`, `miri-short`, and `fuzz-short`.
-- `miri-short` and `fuzz-short` run only on pull requests that touch `src/`, `Cargo.toml`,
+  `docs/options.md`) skip `lint`, `tests`, `miri-short`, and `fuzz-smoke`.
+- `miri-short` and `fuzz-smoke` run only on pull requests that touch `src/`, `Cargo.toml`,
   `Cargo.lock`, `fuzz/`, or the Miri helper scripts.
 - `miri.yml`, `sanitizers.yml` and `clusterfuzzlite.yml` have no `pull_request` trigger.
   They run nightly and by hand.
@@ -130,9 +136,8 @@ directories. Shared scripts that both tiers need live in `scripts/`:
 ## Security rules for GitHub Actions workflows
 
 - Every `uses:` action is pinned to a full 40-character commit SHA with a version comment.
-- Top-level permissions are `contents: read`. Only `clusterfuzzlite.yml` grants job-level
-  `security-events: write`, solely so `output-sarif: true` can upload findings to GitHub Code
-  Scanning (matching `codeql.yml`).
+- Top-level permissions are `contents: read`. Only `codeql.yml` and `scorecard.yml` grant job-level
+  `security-events: write`.
 - No repository secrets are required by the new workflows.
 - Every workflow uses caching (`Swatinem/rust-cache` or `actions/cache`).
 - Every job sets an explicit `timeout-minutes` well under 6 hours (45 minutes or less for the
@@ -151,7 +156,7 @@ Measured across the last 50 pre-merge workflow runs:
 - After: `check-i686`, `cross-windows`, `cross-macos`, and `msrv` are removed from pre-merge
   `ci.yml`, cutting the baseline `ci.yml` run from 11 to **7 jobs** (or **9 jobs** when Rust
   or fuzz paths trigger the two short non-required smoke checks). Documentation-only PRs skip
-  `lint`, `tests`, `miri-short`, and `fuzz-short`.
+  `lint`, `tests`, `miri-short`, and `fuzz-smoke`.
 
 ### Post-merge GitHub Actions estimates (parallel shards)
 
@@ -180,3 +185,10 @@ Measured across the last 50 pre-merge workflow runs:
    more (justify it inline), add caching and `timeout-minutes`, and keep `zizmor --offline`
    clean.
 5. Update this page when moving, adding, or removing a CI job.
+
+## See also
+
+- [Development](development.md)
+- [Release process](release.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

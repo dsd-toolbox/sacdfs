@@ -4,6 +4,7 @@
 //! in 4096-byte blocks per channel, and an ID3v2.4 tag from the TOC (`TagSet::from_toc`), with
 //! sacdfs's choices of the writer's options. The same tag is the WAV files' `id3 ` chunk.
 
+use dsd2pcm::channels::count_dsf_type;
 use scarletbook::output::{
     AlbumArtistFrame, DateFrame, Format, Id3Options, Layout as LibLayout, OutputOptions, PositionSource,
     RegionKind, SourceTrack, TagItem, TagSet, Tags, TextSource,
@@ -11,6 +12,7 @@ use scarletbook::output::{
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::tag_bytes::TagBytes;
 use crate::tags::Stamp;
 
 use scarletbook::toc::TrackTextItem;
@@ -70,11 +72,11 @@ pub const FRAME_ORDER: [&[u8; 4]; 12] = [
 /// - Control characters removed, not replaced (W9, the default), from items sacdfs has already
 ///   filtered ([`crate::tags::without_controls`]).
 /// - The channel type of an area without a defined loudspeaker layout: that of its channel
-///   count ([`count_channel_type`]); the library leaves the choice to the writer.
+///   count ([`count_dsf_type`]); the library leaves the choice to the writer.
 pub fn options(area: &Area, track: &Track) -> OutputOptions {
     OutputOptions::new()
         .with_source_track(SourceTrack::Track(track.number))
-        .with_dsf_unspecified_channel_type(Some(count_channel_type(area.channel_count)))
+        .with_dsf_unspecified_channel_type(Some(count_dsf_type(u16::from(area.channel_count))))
         .with_id3(
             Id3Options::new()
                 .with_footer(false)
@@ -210,8 +212,15 @@ fn base_tag_set(toc: &Toc, area: &Area, track: &Track, options: &OutputOptions) 
 /// A track's DSF layout with its tag items, and what the tag layer (#81) changed.
 #[derive(Debug)]
 pub struct Tagged {
-    /// The DSF layout, with the tag.
+    /// The DSF layout, for the audio. Its own header and tag lack the frames and the picture that
+    /// a tags file adds (`header` and `tag` have them), so that it holds no copy of the picture.
     pub layout: LibLayout,
+    /// The file's header.
+    pub header: Vec<u8>,
+    /// The file's tag, its picture shared between the files that embed it (#798).
+    pub tag: TagBytes,
+    /// The file's size.
+    pub size: u64,
     /// The tag items (for a WAV file's INFO chunk).
     pub set: TagSet,
     /// Set when a tags file changed the tag: then the file's mtime and generation change.
@@ -258,16 +267,20 @@ pub fn tagged(toc: &Toc, area: &Area, track: &Track, image: Option<&Path>) -> Op
         }
         if set != default || !o.only_items() {
             match make(of_set(&set)) {
-                Ok(l) => {
-                    let mut l = l;
-                    let mut tag = region(&l, RegionKind::Trailer);
+                Ok(layout) => {
+                    let mut size = layout.size();
+                    let mut header = region(&layout, RegionKind::Header);
+                    let mut tag = TagBytes::from(region(&layout, RegionKind::Trailer));
                     if !o.only_items() {
-                        match crate::tags::append_frames(&tag, &o)
-                            .map(|raw| (make(Tags::Raw(raw.clone())), raw))
+                        // The library checks the whole tag and makes the header; its layout, with
+                        // a copy of the picture, is dropped at once.
+                        match crate::tags::append_shared(&tag.to_vec(), &o)
+                            .map(|t| (make(Tags::Raw(t.to_vec())), t))
                         {
-                            Some((Ok(raw_layout), raw)) => {
-                                l = raw_layout;
-                                tag = raw;
+                            Some((Ok(full), t)) => {
+                                size = full.size();
+                                header = region(&full, RegionKind::Header);
+                                tag = t;
                             }
                             _ => log::warn!(
                                 "{}: the tags file's frames and art do not fit in the tag; left out",
@@ -275,7 +288,8 @@ pub fn tagged(toc: &Toc, area: &Area, track: &Track, image: Option<&Path>) -> Op
                             ),
                         }
                     }
-                    return Some(Tagged { layout: l, set, stamp: Some(Stamp::new(mtime, &tag)), filled });
+                    let stamp = Some(Stamp::new(mtime, &tag));
+                    return Some(Tagged { layout, header, tag, size, set, stamp, filled });
                 }
                 Err(e) => {
                     log::warn!("{}: tags file not applied: {e}", whose())
@@ -284,14 +298,17 @@ pub fn tagged(toc: &Toc, area: &Area, track: &Track, image: Option<&Path>) -> Op
         }
     }
     let layout = make(of_set(&default)).inspect_err(|e| log::debug!("{}: no DSF file: {e}", whose())).ok()?;
-    Some(Tagged { layout, set: default, stamp: None, filled })
+    let size = layout.size();
+    let header = region(&layout, RegionKind::Header);
+    let tag = region(&layout, RegionKind::Trailer).into();
+    Some(Tagged { layout, header, tag, size, set: default, stamp: None, filled })
 }
 
 /// The tag of `track` of `area` with only what the disc itself holds, nothing from its path:
 /// what `verify` and `tags import` compare an extract with. *Why:* a value the path happens to
 /// give is not safe from deleting the extract, as renaming the folder would lose it.
 pub fn stored_tag(toc: &Toc, area: &Area, track: &Track) -> Vec<u8> {
-    tagged(toc, area, track, None).map_or_else(Vec::new, |t| region(&t.layout, RegionKind::Trailer))
+    tagged(toc, area, track, None).map_or_else(Vec::new, |t| t.tag.to_vec())
 }
 
 /// The tag items of `track` of `area` from the disc alone: no path, no tags file, and no layout, so
@@ -300,7 +317,7 @@ pub fn disc_tag_set(toc: &Toc, area: &Area, track: &Track) -> TagSet {
     tag_set(toc, area, track, &options(area, track), None).0
 }
 
-/// The DSF layout of `track` of `area`, with its tag from the disc alone; `None` if the library
+/// The DSF layout of `track` of `area` for its audio ([`Tagged::layout`]); `None` if the library
 /// refuses the track (then no file is shown for it).
 pub fn layout(toc: &Toc, area: &Area, track: &Track) -> Option<LibLayout> {
     tagged(toc, area, track, None).map(|t| t.layout)
@@ -326,19 +343,6 @@ pub(crate) struct NoAudio;
 impl PositionSource for NoAudio {
     fn content(&mut self, _t: u32) -> Result<std::borrow::Cow<'_, [u8]>, scarletbook::Error> {
         Err(scarletbook::Error::InvalidArgument("no audio here"))
-    }
-}
-
-/// The DSF channel type for a channel count, for areas without a defined loudspeaker
-/// layout.
-pub fn count_channel_type(channels: u8) -> u32 {
-    match channels {
-        1 => 1, // mono
-        2 => 2, // stereo
-        3 => 3, // 3 channels
-        4 => 4, // quad
-        5 => 6, // 5 channels
-        _ => 7, // 5.1 channels
     }
 }
 
@@ -518,6 +522,6 @@ mod tests {
 
     #[test]
     fn channel_types() {
-        assert_eq!((1..=6).map(count_channel_type).collect::<Vec<_>>(), [1, 2, 3, 4, 6, 7]);
+        assert_eq!((1..=6).map(count_dsf_type).collect::<Vec<_>>(), [1, 2, 3, 4, 6, 7]);
     }
 }

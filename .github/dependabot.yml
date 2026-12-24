@@ -67,6 +67,9 @@ updates:
       interval: weekly
     cooldown:
       default-days: 14
+    # The reference reader of tests/differential.rs: later versions read with scarletbook, as sacdfs does.
+    ignore:
+      - dependency-name: pysacd
     groups:
       ci-tools:
         patterns: ["*"]

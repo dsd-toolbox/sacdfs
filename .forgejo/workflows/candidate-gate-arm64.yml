@@ -169,3 +169,82 @@ jobs:
           pod rm sacdfs-arm64-smoke-ctr >/dev/null
           chroot "$root" /usr/local/bin/sacdfs --version
 
+  # Install, upgrade and remove the arm64 .rpm and .deb in userland containers (docs/arm64-test-plan.md). Non-blocking
+  # like the other ARM legs: the verdict does not read it. Runs after the image leg on the one slot.
+  arm64-packages:
+    needs: [pin, arm64-image]
+    name: packages (arm64, install and remove in userlands)
+    if: ${{ !cancelled() && vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-packages ')) }}
+    runs-on: lab-arm64-fuse
+    timeout-minutes: 90
+    container:
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
+    steps:
+      - name: Packages
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc nodejs skopeo python3 util-linux tar xz && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", fetch-depth: 0, persist-credentials: false}
+      - name: Rust, zig and cargo-zigbuild
+        run: |
+          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+          PATH="$HOME/.cargo/bin:$PATH" .github/scripts/zig-setup.sh
+      - name: Install, upgrade and remove the packages in each userland (one result line per image)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          # Linked against glibc 2.17, as release.yml does: a plain build needs this image's glibc 2.39 and does not
+          # start on UBI 9, Debian 12 and Ubuntu 22.04.
+          target=aarch64-unknown-linux-gnu
+          CARGO_PROFILE_RELEASE_STRIP=symbols cargo zigbuild --locked --release --bin sacdfs --target "$target.2.17"
+          prev=$(sh .forgejo/gate/prev-release.sh)
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          scripts/arm64-package-install.sh --bin "target/$target/release/sacdfs" --prev-tag "$prev" --work "$work"
+
+  # The suite in guests with other kernels, and an NFS export mounted by a client (#810; docs/arm64-test-plan.md): built once on the oldest
+  # userland, then one guest at a time under KVM (3 GiB, 4 cores). Last, because it is the longest; a red leg before it does not skip it.
+  # Each guest is a step of its own: a red one does not stop the next. Never emulated: without /dev/kvm the container does not start (`--device`), and vm-legs.sh refuses too.
+  # Time: five guests of at most 45 minutes each (VM_LEG_TIMEOUT) leave 115 minutes of the job for the packages, the build and the downloads.
+  # Skipped until the repository variable LAB_ARM64_KVM is "1": the board's kernel has KVM, but its runner passes only /dev/fuse to a job container.
+  arm64-guests:
+    needs: [pin, arm64-packages]
+    name: KVM guests (arm64, other kernels, NFS client)
+    runs-on: lab-arm64-fuse
+    if: ${{ !cancelled() && vars.LAB_ARM64 == '1' && vars.LAB_ARM64_KVM == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-guests ')) }}
+    timeout-minutes: 340
+    env:
+      VM_LEG_TIMEOUT: "2700"
+    container:
+      image: docker.io/library/almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+      options: --device /dev/kvm --security-opt apparmor=unconfined
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - name: Packages
+        working-directory: ${{ github.workspace }}
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs gcc python3 tar qemu-kvm-core qemu-img edk2-aarch64 xorriso && dnf clean all
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, persist-credentials: false}
+      - name: Rust and the build user
+        run: |
+          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
+          chown -R ci "$GITHUB_WORKSPACE" "$HOME"
+      - name: Build the tests
+        id: build
+        run: runuser -u ci -- env PATH="$HOME/.cargo/bin:$PATH" scripts/vm-legs.sh build
+      - name: Kernel 6.12 or later (Fedora 44)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run new
+      - name: Enterprise kernel (AlmaLinux 9)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run el9
+      - name: Enterprise kernel (AlmaLinux 10)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run el10
+      - name: 64K pages (AlmaLinux 9, kernel-64k)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run 64k
+      - name: File handles as root and an NFS client (Fedora 44)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/vm-legs.sh run nfs

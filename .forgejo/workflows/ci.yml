@@ -5,16 +5,23 @@
 # GitHub Actions (docs/ci.md has the full split and the reason for each job).
 # Label lab-fuse: image .forgejo/gate/Containerfile (the lab-gate image plus FUSE 3, the pinned
 # toolchains, zig and cargo-zigbuild, cargo-deny, cargo-llvm-cov, ShellCheck), /dev/fuse and CAP_SYS_ADMIN.
+# Only `tests` mounts, so only it needs such a seat; `miri-short` stays on one because it runs into its time limits elsewhere. The other jobs run on
+# general seats (lab-container) in the same image.
 # The test steps run under `setpriv` without the ambient capability podman gives a non-root user: with it
 # sacdfs arms its unmount helper (as it would on a NAS as root) and tests/mount.rs's dead-mount test, which
 # GitHub's docker (no ambient capability) runs without the helper, sees a detached mount instead of ENOTCONN.
+# Build cache: lint, lint-main, tests and readme-options call the lab image's `ci-cache` helper. Only a push of main fills the cache, one per host; pull requests
+# read it. The key holds the profile and every CARGO_* variable, so a job hits only what a job of main built with the same ones: `lint` reads what `lint-main`
+# built, `tests` what `tests` built, `readme-options` what the fill step of `lint-main` built. Miri and fuzz never turn it on.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # A new push to a pull request cancels the run it replaces. Runs of main are one group and are never cancelled by it: they queue, and the merge bot drops the older ones that
+  # have not started, so a wave of merges costs one or two runs and not one each.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: never
@@ -106,11 +113,14 @@ jobs:
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (always() && needs.changes.outputs.code != 'false') }}
     name: fmt + clippy
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache on (cold when the image or the host has none)
+        run: if command -v ci-cache; then ci-cache enable; timeout 120 ci-cache fetch || true; fi
       - run: cargo fmt --all --check
       - run: cargo fmt --manifest-path winfsp/Cargo.toml --check
       - name: ShellCheck on every shell script
@@ -129,17 +139,31 @@ jobs:
       - run: cargo doc --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      - name: Build cache statistics
+        if: ${{ always() }}
+        run: if command -v ci-cache; then ci-cache stats; fi
 
   lint-main:
     # A push of main only: the one clippy run that has no GitHub twin (the mock-endpoints feature). Everything else in `lint` runs on GitHub.
     if: ${{ github.event_name == 'push' }}
     name: clippy (mock-endpoints)
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache on (cold when the image or the host has none)
+        run: if command -v ci-cache; then ci-cache enable; timeout 120 ci-cache fetch || true; fi
       - run: cargo clippy --all-targets --locked --features mock-endpoints -- -D warnings
+      - name: Fill the build cache for readme-options (its builds never run on main; nothing to do when the cache is off)
+        run: |
+          if [ -n "${RUSTC_WRAPPER:-}" ]; then
+            { cargo build --locked --quiet && cargo build --locked --quiet --features man,nfs; } || echo "::warning::the cache fill did not finish"
+          fi
+      - name: Build cache statistics
+        if: ${{ always() }}
+        run: if command -v ci-cache; then ci-cache stats; fi
 
   tests:
     # Stays on a push of main: the nfs-feature run and the pipeline and perf self-tests have no GitHub twin (devsys#2410). `changes` is skipped on a push.
@@ -151,9 +175,12 @@ jobs:
     # No debug information in the test binaries: 0.4 GB instead of 10 GB for the 61 test binaries (measured 23 Dec); the whole suite passes without it.
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
+      SCCACHE_IDLE_TIMEOUT: "0"   # the cache server must outlive a long test run, or the statistics at the end start from zero
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache on (cold when the image or the host has none)
+        run: if command -v ci-cache; then ci-cache enable; timeout 120 ci-cache fetch || true; fi
       - name: Tests (FUSE tests required; one full run, with the nfs feature)
         env:
           SACDFS_FUSE_TESTS: "1"
@@ -161,6 +188,11 @@ jobs:
           set -o pipefail
           $NOCAP cargo test --locked --features nfs 2>&1 | tee "$HOME/test-output.txt"
           $NOCAP cargo test --locked --lib --features mock-endpoints lookup:: 2>&1 | tail -n 5
+      - name: Differential tests against the reference reader (tests/differential.rs)
+        run: |
+          python3 -m venv "$HOME/reference"
+          "$HOME/reference/bin/pip" install -q --no-deps --only-binary :all: --require-hashes -r .github/requirements/reference-reader.txt
+          SACDFS_REFERENCE_READER="$HOME/reference/bin" $NOCAP cargo test --locked --features nfs --test differential -- --ignored --nocapture
       - name: Only the expected tests skipped
         run: |
           python3 -I scripts/test_check_skips.py
@@ -177,6 +209,7 @@ jobs:
           python3 -I scripts/test_fuse_requests.py
           python3 -I scripts/test_massif_summary.py
           python3 -I scripts/test_tag_scan.py
+          python3 -I scripts/test_perf_drain_steps.py
           python3 -I .forgejo/gate/perf.py --selftest
           python3 -I scripts/check_skips.py --job tests-nfs "$HOME/test-output.txt"
       # Built in the test profile, so it reuses the dependencies the test step just compiled. `cargo bench --bench pcm -- --test`
@@ -185,6 +218,9 @@ jobs:
       # in the bench profile.
       - name: Converter benchmark (smoke test, each case once)
         run: cargo test --locked --bench pcm
+      - name: Build cache statistics
+        if: ${{ always() }}
+        run: if command -v ci-cache; then ci-cache stats; fi
 
   miri-short:
     # Non-required, path-filtered short Miri smoke check on the hand-written unsafe slab pool
@@ -206,13 +242,14 @@ jobs:
           MIRI_MAX_TIMEOUTS: "2"
         run: bash scripts/miri.sh --filter '^engine::' "$HOME/miri-short-out" 4
 
-  fuzz-short:
+  fuzz-smoke:
     # Non-required, path-filtered short fuzz smoke check (10 s each on headers and names).
     # Full fuzzing runs on GitHub (clusterfuzzlite.yml and fuzz.yml) and in candidate-gate.yml.
     needs: [changes]
     if: ${{ always() && needs.changes.outputs.miri_fuzz != 'false' && github.event_name == 'pull_request' }}
-    name: fuzz (short, headers + names)
-    runs-on: lab-fuse
+    name: fuzz-smoke (headers + names)
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -227,7 +264,8 @@ jobs:
     # The name is a required check of the main branch ("ci / cargo-deny (pull_request)"): renaming it makes the server
     # refuse every merge. Here: licenses, bans, sources; the advisories run nightly (nightly.yml).
     name: cargo-deny
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -244,11 +282,15 @@ jobs:
     # unreadable or failed `changes` means they run); the three checks of files (copies, hash lists, exposure warnings) run always.
     if: ${{ always() && github.event_name == 'pull_request' }}
     name: readme options and man pages
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Build cache on (cold when the image or the host has none)
+        if: ${{ needs.changes.outputs.cli != 'false' }}
+        run: if command -v ci-cache; then ci-cache enable; timeout 120 ci-cache fetch || true; fi
       - if: ${{ needs.changes.outputs.cli != 'false' }}
         run: cargo build --locked --quiet
       - if: ${{ needs.changes.outputs.cli != 'false' }}
@@ -262,12 +304,16 @@ jobs:
           sh .github/scripts/check-copies.sh
           bash tests/hash-tree.sh
           bash deploy/test-exposure-warnings.sh
+      - name: Build cache statistics
+        if: ${{ always() && needs.changes.outputs.cli != 'false' }}
+        run: if command -v ci-cache; then ci-cache stats; fi
 
   docs:
     # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.
     if: ${{ github.event_name == 'pull_request' }}
     name: docs
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -281,7 +327,8 @@ jobs:
     # A push of main only: the APT key check has no GitHub twin (GitHub runs only its unit test). The other `docs` steps run on GitHub.
     if: ${{ github.event_name == 'push' }}
     name: docs (apt key)
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

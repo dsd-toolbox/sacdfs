@@ -57,7 +57,7 @@ fn walk(tree: &Tree, ino: u64, depth: usize) {
             walk(tree, e.ino, depth + 1);
         } else if let Some(node) = tree.get(e.ino) {
             if let Node::File(f) = &*node {
-                let _ = id3::frames(f.tag());
+                let _ = id3::frames(&f.tag());
                 let head = f.assemble(0, f.header_len(), 0, &[]);
                 assert_eq!(head.len() as u64, f.header_len().min(f.size));
                 let tail = f.assemble(f.data_end(), f.size - f.data_end(), 0, &[]);

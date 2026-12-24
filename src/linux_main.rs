@@ -504,16 +504,27 @@ impl Unmounter {
         let mut slot = self.lock();
         let Some(h) = slot.as_mut() else { return };
         match h.mounted() {
-            Ok(level) => log::info!(
-                "unmount helper armed, identity proof level {level}: {}",
-                match level {
-                    3 => "unique mount ID",
-                    2 => "mount ID and device number",
-                    _ => "device number with the mount table's mount ID and type",
+            Ok(level) => {
+                log::info!(
+                    "unmount helper armed, identity proof level {level}: {}",
+                    match level {
+                        3 => "unique mount ID",
+                        2 => "mount ID and device number",
+                        _ => "device number with the mount table's mount ID and type",
+                    }
+                );
+                // Arming takes a few milliseconds. A slow one is on its way to the time limit (#1038).
+                let r = h.arm_report();
+                if r.total >= std::time::Duration::from_secs(1) {
+                    log::info!("unmount helper: arming was slow: {r}");
+                } else {
+                    log::debug!("unmount helper: arming: {r}");
                 }
-            ),
+            }
             Err(e) => {
-                log::warn!("unmount helper: cannot arm: {e}; unmounting from here");
+                let r = h.arm_report();
+                let at = r.last_step().map_or("before its first step".to_owned(), |s| format!("while {s}"));
+                log::warn!("unmount helper: cannot arm: {e}, {at} ({r}); unmounting from here");
                 if let Some(mut h) = slot.take() {
                     h.stand_down();
                 }

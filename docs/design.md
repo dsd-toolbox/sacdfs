@@ -77,7 +77,7 @@ API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), 
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
 (`DstDecoder`, `audio::decode_frame`).
 
-- **The pin is scarletbook 1.3.4, from crates.io (`=1.3.4`)**. *Why:* a release ships against the newest scarletbook that
+- **The pin is scarletbook 1.4.0, from crates.io (`=1.4.0`)**. *Why:* a release ships against the newest scarletbook that
   passes the correctness tests, and the pin is then frozen so that the performance measurements
   are of the code that ships. Each move of the pin is a change of its own, tested like a
   release: all 93 DSF files of the real discs byte-identical to the reference extractor's, and
@@ -649,8 +649,12 @@ relative path (`src/sidecar.rs`, listed by `tree.rs`):
   entries are remembered for the refresh interval only, and its `readdir` is not cached.
   An area is re-read too, for its folder art, but its track files keep the 24 hours
   (with `--tags` their size and time follow the tags file, so they don't).
-  Everything else (the audio, the images' own areas) keeps the 24 hours, and a mount that
-  does not watch (a single image as SOURCE) is as before. *Why not inotify or
+  Everything else (the audio, the images' own areas) keeps the 24 hours. *A single image as
+  SOURCE:* its folder is not read, since nothing else in it is shown, but the image file is looked
+  at when the root is asked about or a folder listed (at most one `stat` a second), and the mount's
+  folders are remembered for the refresh interval only. *Why:* the kernel kept the root's time for
+  24 hours, so an NFS server and its clients, which look again only when that time moves, showed the
+  old disc until a restart (#1045). *Why not inotify or
   `inval_entry` notifications:* inotify does not see changes made by other clients of a
   network source, and a short TTL needs no notifier thread. An image file replaced by another
   disc under the same name is opened again as a new image when its folder is re-read
@@ -737,7 +741,10 @@ fails with `ESTALE` instead of serving other audio. The output versions (`DSF_VE
 the change reaches only some tracks and tells which, as a tags file and text filled in
 for a disc without it do ([discs without text](#discs-without-text)).
 Directories have generation 0: they are containers found by name, and a handle to one whose
-content changed should still work (a missing area or file is then not found).
+content changed should still work (a missing area or file is then not found). One exception, for
+the kernel only: the areas and view folders of a disc that took the place of another during
+this mount have a number made from its TOC's hash, and it is mixed into its files' generations
+([Open images](#open-images)).
 *Why not the image's file size:* the sector count is the image's size in sectors, already in
 the TOC; together with the mtime it catches any rewrite, without another `stat` per lookup.
 **Modification times.** A track file's bytes depend on more than its image: on the
@@ -828,9 +835,11 @@ sidecar or image.
 - *Deterministic, no wall clock:* the time is a maximum of source mtimes and fixed offsets, so a
   fresh mount of the same source shows the same times (the NFS case). While mounted the
   times only move forward; if the newest thing below is deleted, its directory's mtime (when it
-  changed) is newer anyway, and a remount shows the new maximum. A file changed in place moves
-  no directory mtime on the source, so the sweep does not see it (nor does the re-read); its own
-  mtime moves, for a scanner that reads it.
+  changed) is newer anyway, and a remount shows the new maximum. A sidecar changed in place
+  moves no directory mtime on the source, so the sweep does not see it (nor does the re-read); its own
+  mtime moves, for a scanner that reads it. An image changed in place is seen: the sweep looks at
+  the images too ([open images](#open-images)), and the folders above one that holds another disc show
+  the current time until a remount.
 - *ctime moves with it, generations do not:* the kernel and NFS servers use ctime as the change
   attribute, so clients revalidate a directory's cached listing when it moves. A directory's
   inode number and generation (0) stay the same: its handle stays valid; only the time moves.
@@ -840,7 +849,8 @@ sidecar or image.
 - *Limits:* a folder gaining its first image is found by its parent's re-read, not the
   sweep (which knows only folders that held something). An area folder's copy of the folder art
   follows when the area is re-read; the album folder, where the art file is, moves at once.
-- *Cost:* one `stat` per image and sidecar at mount; one `stat` per source directory per sweep
+- *Cost:* one `stat` per image and sidecar at mount; one `stat` per source directory and, less often
+  on a slow source, per opened image per sweep
   (at most every 2 s, only while the root is looked at). Tests:
   `tree::tests::directory_mtimes_show_the_newest_below`,
   `tree::tests::a_change_deep_below_moves_every_ancestor_and_matches_a_remount`, and the mount
@@ -1187,9 +1197,11 @@ speaker of each channel in decoded-frame order (`Area::channel_speakers`):
   usable default, and a file is always shown. sacdfs logs it at Info once per disc, when the
   image is opened, naming the areas and their stored fields, so that a surprising mask can be
   traced to the disc.
-- **A speaker sacdfs doesn't know** (scarletbook's `Speaker` may gain variants from 0.6.0) gives
-  the WAV mask of the channel count too. *Why:* a mask without that speaker's bit would have
-  fewer bits than the file has channels.
+- **A layout sacdfs doesn't know** (scarletbook's `LoudspeakerLayout` may gain variants) gives
+  the WAV mask of the channel count too, so that the mask has as many bits as the file has
+  channels.
+- *The table is dsd2pcm's* (`dsd2pcm::channels`, 0.3.1): masks and DSF types come from there; the
+  tests here check them against the values above.
 
 ## Reading a range of a DSF file
 
@@ -2434,10 +2446,37 @@ open would. A disc that is dropped closes its handle.
   re-read of the TOC and no more. *Not covered:* an in-place rewrite that keeps the TOC bytes
   (the same disc with other audio: a re-encode with the same layout), and a rewrite that
   keeps size, times and TOC; the mount shows the old audio until the next rewrite that changes
-  the TOC or a remount. *Not done:* the sweep for scanners looks at folders only, so
-  the folders above a rewritten image show a new modification time only when someone lists them.
+  the TOC or a remount. *Noticed without a listing:* a rewrite in
+  place moves no folder's time, so the sweep that runs when the root is asked about
+  ([directory times](#directory-times)) also takes one `stat` of each image opened so far, and the
+  folders above one that changed show a new time (#1045). *Why:* an NFS client of `sacdfs-nfs`
+  that has read a disc asks for nothing but the folders' times, and kept the old names and bytes until
+  a restart. It lists nothing itself, and reads the TOC only of a file that changed. An image let go of
+  under the bound on listed images, or one that did not open, is looked at too. *Own thread:*
+  the look runs beside the request for the root's attributes, which waits 100 ms for it and else leaves
+  the result to the next one, so an image on a source that hangs holds up no other (#63); until it
+  answers, no other change is noticed this way. *Cost:* after each look comes a rest of 20 times what
+  it took (at least the refresh interval), so a slow share spends about a twentieth of the time on it.
+  *Not covered:* on a filesystem whose times can't be relied on, a rewrite that keeps size and
+  times is still found only by a listing or a read. So is a new disc behind a symbolic link to a file
+  outside SOURCE, if a look fell between the removal of the old file and the arrival of the new one.
   *Cost:* none on a read (an atomic load and the process clock; one `stat` a second when
   reading, as before), 6 to 8 small reads every 30 s per image on a network filesystem.
+- *Taking the new disc:* whoever finds a disc replaced (a listing, an open, a read) notes it on the
+  folders above, which show the current time from then on and are listed again at the next request,
+  whatever the refresh interval. An open that finds it lists the folder again itself and answers
+  `ESTALE`, at which the kernel looks the path up afresh and opens the new file. An area asked
+  directly looks at its disc too. *Why:* an NFS client holds the area's handle and asks its parent
+  only when the parent's time moves, which an in-place rewrite does not do. *Kernel names:* a track file's
+  name is cached for 24 hours below its area, and the area keeps its number, so the old names stayed
+  valid. The area of a disc that replaced another gets another generation, which the
+  kernel sees when it asks about the area again (2 s): it drops the area and every name in it.
+  *Alternatives:* a short TTL for track files (every listing would look every name up
+  again), or `inval_entry` (a notifier thread, and only for FUSE). *Trade-off:* a program whose
+  working directory is the old disc's area gets `EIO` there, and a kernel NFS export's
+  handles to a replaced disc go stale once more at the next restart, when the number is 0 again.
+  *A file that does not open as a disc* is watched by its own modification time: an image half
+  copied in place changes nothing else when the copy ends.
 - *Why the cache drops handles instead of closing them:* a handle is shared (`Arc`), so a
   read in progress on an evicted handle finishes on it, and the file is closed when that
   read ends. No lock is held while opening a file, and the cache's lock never waits for a
@@ -2518,7 +2557,7 @@ An opt-in view that shows each image's first stereo area as DSD128, DSD256 and D
   the old inode bad and fail every reader holding it with EIO. Every other node's kernel generation is
   its real one. A held view file then gives the old bytes or an error, and a new open the new file
   (`tests/upsample_mount.rs`, on a real mount).
-- **Two copies of `dsd2pcm` are in the binary on purpose** (0.2.1 converts the WAV files; the engine's
+- **Two copies of `dsd2pcm` are in the binary on purpose** (0.3.1 converts the WAV files; the engine's
   0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
@@ -2844,17 +2883,43 @@ MusicBrainz IDs on 26.
 - **Art only when named.** *Decision:* art is embedded only when a disc's tags file names an
   image, and with no tags file the output stays byte-identical. The picture is an `APIC` front cover
   appended to scarletbook's tag (as `Tags::Raw`), at most 960 KiB, since scarletbook caps a tag
-  at 1 MiB. *Trade-off:* the tag is held in memory per listed track file, so a picture costs
-  its size per track and format of the discs that embed one (33 of 1,066 files in the library
-  check); sharing it between files is a follow-up if it matters.
+  at 1 MiB. The disc's listed files share one copy of the picture (#798): a tag is held as its text
+  and a reference to the picture (`tag_bytes::TagBytes`). scarletbook's layout of a DSF file holds a
+  copy of its whole tag, so the layout kept is the one without the picture, used for the audio only;
+  the one of the whole tag is made to check the tag and take the header from, then dropped.
 - **Baseline of that memory (#935).** `scripts/cover-memory.py` mounts a library with `--tags` three
   times (no tags files; a genre only; the same plus a picture of 900 KiB per disc), lists and reads the
   start of every file, and prints the main process's resident, anonymous and peak memory. The
-  picture's share is the difference of the last two; the printed `sha256` of the tree's names, sizes
-  and first 64 KiB must be the same in both, and after sharing the picture (#798) too. Repeat it
-  with the same arguments: `cargo build --release --bin sacdfs`, then
-  `python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs`. Numbers (300 images, no
-  memory limit): not yet recorded; the first run of the script is pending.
+  picture's share is the difference of the last two. To compare two builds, run it with the same
+  arguments on both: `cargo build --release --bin sacdfs`, then
+  `python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs`. Each mode's printed `sha256` of
+  the tree's names, sizes and first 64 KiB must stay the same; `--whole` hashes whole files, the tags at
+  their end included.
+
+  Measured before the picture was shared, on 2026-12-23 (x86-64, glibc 2.43, release build of
+  0.12.0's code, 300 images with 2,400 files, half of them DSF, no memory limit; the first of two
+  runs, which agree within 2 MiB):
+
+  | Tags files | Resident | Anonymous | Peak |
+  |---|---|---|---|
+  | none | 55.2 MiB | 47.8 MiB | 55.6 MiB |
+  | genre only | 55.6 MiB | 48.3 MiB | 55.6 MiB |
+  | genre and picture | 3,233.6 MiB | 3,226.2 MiB | 3,235.0 MiB |
+
+  The picture's share was 3,178 MiB resident, 98 % of the total: 3,600 copies of 899 KiB, about
+  10.6 MiB per image. *Why three copies for two files:* `TrackFile` kept a DSF file's tag as its
+  trailer, and scarletbook's layout of the file kept it again. It was memory in use, not freed blocks
+  left in the heap: with `MALLOC_MMAP_THRESHOLD_=131072` the share is the same.
+
+  Measured with the picture shared, the same day and with the same arguments:
+
+  | Tags files | Resident | Anonymous | Peak |
+  |---|---|---|---|
+  | none | 57.0 MiB | 49.6 MiB | 57.0 MiB |
+  | genre only | 57.5 MiB | 49.9 MiB | 57.5 MiB |
+  | genre and picture | 321.6 MiB | 313.9 MiB | 321.6 MiB |
+
+  The picture's share is 264 MiB, one copy of 899 KiB per image: a twelfth of what it was.
 - **Byte identity.** Without `--tags`, nothing is looked up. With it, a file whose tag comes
   out equal to the TOC's (no tags file, or nothing set for that track) keeps its bytes, mtime
   and generation. *Why not bump `DSF_VERSION`/`WAV_VERSION`:* those move every file; only the
@@ -3070,7 +3135,11 @@ schedules it, or turns on `--musicbrainz`.
   native-tls (an OpenSSL dependency that the glibc-baseline build would then pin). *Trade-off:* about
   3 MB of binary and 15 crates for one optional command, and root certificates that age with the
   release; `deny.toml` now allows ISC (rustls's and ring's parts) and CDLA-Permissive-2.0
-  (webpki-roots's data), both compatible with GPL-3.0-or-later. In a mount it runs only with `--musicbrainz`.
+  (webpki-roots's data), both compatible with GPL-3.0-or-later. *Why ring is named as rustls's
+  provider:* since 3.6.0 ureq's own `rustls` feature brings aws-lc-rs instead, a far larger C library that every
+  platform's build would need; what it would add is a post-quantum key exchange.
+  rustls marks its ring provider deprecated since 0.23.48 for lacking just that; the one call that names it
+  carries the exception. In a mount it runs only with `--musicbrainz`.
 
 ### Looking tags up in the background
 
