@@ -27,6 +27,12 @@ What sacdfs does not do, and how it behaves at the edges.
   second or third copy, with a warning in the log. Damage behind an intact signature (area pointers,
   the version field) is not repaired; a disc with no usable copy is not shown
   ([damaged images](user-guide.md#images-that-change-and-damaged-images)).
+- A disc with a lasting read error in the table of one of its areas (a bad spot on the drive exactly
+  there) is not shown, even if its other area would play: sacdfs shows no disc without an area that
+  it has, and a read error does not end by itself. After three tries it stays out until its file
+  changes or the mount restarts. A file that is too short for an area's table has no read error: it is
+  shown at once with the area it can read, and a warning. Showing the readable areas of a disc whose
+  table keeps failing, marked as incomplete and looked at again later, is #1104.
 
 ## See also
 

@@ -1289,11 +1289,11 @@ mod lost_area_tests {
         v
     }
 
+    /// The slots of a disc's areas, and the slots of those it lacks, or the error.
+    type Opened = Result<(Vec<Slot>, Vec<Slot>), scarletbook::Error>;
+
     /// Opens `image` with `faults`, as `Disc::open_with` does: the disc and its lost areas, or the error.
-    fn open(
-        image: &Path,
-        faults: &[Range<u64>],
-    ) -> (Arc<FaultFile>, Result<(Vec<Slot>, Vec<Slot>), scarletbook::Error>) {
+    fn open(image: &Path, faults: &[Range<u64>]) -> (Arc<FaultFile>, Opened) {
         let f = FaultFile::open(image, faults.to_vec());
         let r = open_checked(image, ReadAtReader::new(Shared(f.clone())), || {
             Some(f.hit.load(Ordering::Relaxed)).filter(|&c| c != 0)

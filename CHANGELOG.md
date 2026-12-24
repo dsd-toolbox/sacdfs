@@ -15,6 +15,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Fixed
 
 - **A disc whose first master table of contents is damaged is listed and played from its backup copy.** Before, the image was missing from the mount unless you ran with `-v`. The log has one warning per image that names the copy used. A disc with no usable copy is still not shown. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#975)
+- **A disc whose area lost its table of contents is not shown as the whole disc.** With scarletbook 1.5.0 an area whose table cannot be read is skipped. If that came from a read error, sacdfs refuses the open as before and tries the image again later, so a share that was away for a moment does not leave a disc without its multichannel or stereo folder. A file that is too short for an area's table is shown at once, with a warning that names the missing area. An area whose first table is damaged is read from its second copy, with one warning per image and area ([#1104](https://github.com/dsd-toolbox/sacdfs/issues/1104) is the rest: showing a disc whose table keeps failing, marked incomplete). See [limits](docs/limits.md).
 
 <!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
 ### Install guides
