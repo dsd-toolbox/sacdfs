@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Mutex;
 
+use sacdfs::disc::Tuning;
 use sacdfs::dsf::FRAME_BYTES;
 use sacdfs::engine::Engine;
 use sacdfs::track::{Reader, TrackFile};
@@ -135,9 +136,9 @@ fn compare(ours: &Tracks, reference: &Tracks) -> BTreeSet<(Key, Difference)> {
     found
 }
 
-/// What sacdfs serves for `image`; no tracks if it rejects it.
+/// The DSF files that sacdfs serves for `image`; no tracks if it rejects it.
 fn sacdfs_tracks(image: &Path) -> Tracks {
-    let tree = Tree::new(SourceDir::scan(image).unwrap());
+    let tree = Tree::with_tuning(SourceDir::scan(image).unwrap(), Tuning::default());
     let engine = Engine::new(1, 16 << 20).unwrap();
     let whole = |file: &std::sync::Arc<TrackFile>| {
         let reader = Reader::new(file.clone());
