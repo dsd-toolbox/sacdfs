@@ -115,6 +115,17 @@ Each client has a tier, which says what a failure means:
 The version of each client is recorded with each run. Tier 1 clients are updated to their current
 version at each candidate; a result that changes after a client update is reported as such.
 
+## What no release job tests
+
+The release page names these after its test figures ("Not covered"; the text is `NOT_COVERED` in `release.yml`, job `tested`: change both
+together). Some are tested by hand on a candidate, as the tables here say.
+
+- Images of real discs: the jobs use synthetic test images.
+- NAS hardware.
+- Listening, and playback on a DAC.
+- Windows 10 and 11 as a desktop: the Windows jobs run on Windows Server.
+- The Finder and players on macOS: the macOS jobs mount and read only.
+
 ## Player check
 
 The candidate gate's `players` job (`.forgejo/gate/players.sh`, `scripts/player_check.py`) mounts the test corpus with the candidate (`--format dsf`), starts Jellyfin, Navidrome, Lyrion and MPD in containers with the mount bound `ro,rslave`, lets each import it, and compares what the player shows with the files' own tags: tracks found against expected, titles, artists, albums, art, and that a stereo and a multichannel area stay separate albums. A field a player cannot report (MPD gives no art and no album id) is "not checked", and so is a field the file leaves empty, where players show a placeholder. Discs with the same tags may be shown as one album. The job writes one result file per player and a generated page in its `players` artifact; a Developer copies that page into [compatibility.md](compatibility.md) by pull request (the job does not push). A player that could not run makes the job red (exit code 3, "not run" with the reason), and never counts as a pass. The job is not yet part of the verdict.
