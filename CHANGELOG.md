@@ -6,6 +6,8 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-24
+
 ### Added
 
 - **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the settings](docs/deployment.md#settings).
@@ -16,6 +18,17 @@ All notable changes to sacdfs are recorded here. The format follows
 - Started as an ordinary user, sacdfs no longer logs a warning that the seccomp deny-list is not installed (it cannot be there by design); it is information then, and still a warning for root. docs/troubleshooting.md also explains the `[Not Implemented] statx` line of the FUSE library.
 - `install.sh` keeps only the newest five saved copies of each file.
 - `install.sh` named a step of the QNAP guide that does not exist; it names step 8.
+- The README says that the soak runs for release candidates only, and the user guide no longer carries the steps for upgrading from 0.4.0 with beets-pysacd, a plug-in that is archived.
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
 
 ## [0.12.1] - 2026-12-24
 
@@ -2479,7 +2492,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1
