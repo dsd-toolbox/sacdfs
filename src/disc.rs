@@ -351,14 +351,15 @@ fn open_library_disc<R: ReadAt>(
 /// for a passing reason ([`transient`]). *Why the read error too:* without one, an area that is not
 /// there is damage, or a file that is too short, and the disc is shown as it was (#975).
 ///
-/// Returns the disc and the slots of the areas it lacks, for the log.
+/// Returns the disc and the slots of the areas it lacks ([`areas_missing`]), for the log.
 fn open_checked<R: ReadAt>(
     image: &Path,
     reader: ReadAtReader<R>,
     io_error: impl Fn() -> Option<i32>,
 ) -> Result<(scarletbook::Disc<ReadAtReader<R>>, Vec<Slot>), scarletbook::Error> {
     let lib = open_library_disc(reader)?;
-    let lost = areas_lost(&lib);
+    let missing = areas_missing(&lib);
+    let lost = areas_lost(&lib, &missing);
     if !lost.is_empty() {
         if let Some(code) = io_error() {
             let e = io::Error::from_raw_os_error(code);
@@ -375,7 +376,7 @@ fn open_checked<R: ReadAt>(
             return Err(scarletbook::Error::Io(e));
         }
     }
-    Ok((lib, lost))
+    Ok((lib, missing))
 }
 
 /// The images that were already named in a warning about a master TOC copy (once per image, not
@@ -445,22 +446,27 @@ fn unreadable_table(code: &str) -> bool {
     matches!(code, "area-toc-unreadable" | "area-toc1-unreadable" | "area-toc2-unreadable")
 }
 
-/// The slots of areas that the master TOC names, with no area in the library's disc, and for which the
-/// library says that their table could not be read ([`unreadable_table`]). *Why all three:* the
-/// pointer is used and there is no area is also what a file too short for the table looks like
-/// ([`Disc::open_with`] serves that at once, with a warning), and the warning alone does not say
-/// whether the disc names the area. It never fires on an intact disc: one with no multichannel area
-/// has no used pointer and no warning.
-fn areas_lost<R: ReadAt>(lib: &scarletbook::Disc<ReadAtReader<R>>) -> Vec<Slot> {
+/// The slots of areas that the master TOC names (a used pointer) and that the library's disc does not have:
+/// skipped, because their table is damaged or cannot be read, or the file is too short for it. Such a disc
+/// is shown without them, with a warning in the log. An intact disc has none: one with no multichannel area
+/// has no used pointer for it.
+fn areas_missing<R: ReadAt>(lib: &scarletbook::Disc<ReadAtReader<R>>) -> Vec<Slot> {
     [Slot::TwoChannel, Slot::Multichannel]
         .into_iter()
+        .filter(|&slot| lib.toc().master.pointer(slot).is_used() && lib.toc().area(slot).is_none())
+        .collect()
+}
+
+/// The slots of [`areas_missing`] for which the library says that a table could not be read
+/// ([`unreadable_table`]). *Why the warning too:* the area is lost to a read, not to damage. A table
+/// whose both copies were read and neither has a signature (`area-signature-invalid` alone) is a damaged
+/// disc, and is shown as it was in 0.12.2; so is a file that is too short for the table, with no read error.
+fn areas_lost<R: ReadAt>(lib: &scarletbook::Disc<ReadAtReader<R>>, missing: &[Slot]) -> Vec<Slot> {
+    missing
+        .iter()
+        .copied()
         .filter(|&slot| {
-            lib.toc().master.pointer(slot).is_used()
-                && lib.toc().area(slot).is_none()
-                && lib
-                    .warnings()
-                    .iter()
-                    .any(|w| w.slot == Some(slot) && unreadable_table(&w.code.to_string()))
+            lib.warnings().iter().any(|w| w.slot == Some(slot) && unreadable_table(&w.code.to_string()))
         })
         .collect()
 }
@@ -639,7 +645,7 @@ impl Disc {
         let unreliable = crate::platform::unreliable_times(&file);
         crate::handles::global().insert(handle, file, stamp);
         let source = Source::new(handle, path, meta.len(), stamp, unreliable);
-        let (mut lib, lost) =
+        let (mut lib, missing) =
             match open_checked(path, ReadAtReader::new(source.clone()), || source.io_error()) {
                 Ok(d) => d,
                 Err(e) => {
@@ -654,7 +660,7 @@ impl Disc {
                 log::debug!("{}: {w}", path.display());
             }
         }
-        for slot in lost {
+        for slot in missing {
             let (what, name) = match slot {
                 Slot::TwoChannel => ("area-lost stereo", "stereo"),
                 _ => ("area-lost multichannel", "multichannel"),
@@ -1367,16 +1373,33 @@ mod lost_area_tests {
     /// without an area that is there. After the fault ends, a second open shows every area.
     #[test]
     fn a_read_error_never_leaves_a_disc_without_an_area_that_is_there() {
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/manifest.json")).unwrap(),
+        )
+        .unwrap();
+        let valid: Vec<String> = manifest["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["category"] == "valid")
+            .map(|c| format!("{}.iso", c["id"].as_str().unwrap()))
+            .collect();
+        assert!(valid.len() > 20, "{} valid images", valid.len());
         let mut compared = 0;
-        let mut short = Vec::new();
+        let mut damaged = Vec::new();
         for image in images() {
             let Some(t) = tables(&image) else { continue };
             // An intact image is whole, and the trigger does not fire on it.
             let (_, intact) = open(&image, &[]);
             let (slots, lost) = intact.unwrap_or_else(|e| panic!("{}: {e}", image.display()));
             assert_eq!(slots, t.slots);
+            let name = image.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(
+                lost.is_empty() || !valid.contains(&name),
+                "{name}: the corpus says it is valid, and it lacks {lost:?}"
+            );
             if !lost.is_empty() {
-                short.push(image.file_name().unwrap().to_string_lossy().into_owned());
+                damaged.push(image.file_name().unwrap().to_string_lossy().into_owned());
                 continue;
             }
             for (name, faults) in cases(&t) {
@@ -1409,11 +1432,10 @@ mod lost_area_tests {
             }
         }
         assert!(compared > 100, "only {compared} cases ran");
-        // The trigger fires on no intact image: these three are cut short on purpose, and are shown at once.
-        assert_eq!(
-            short,
-            ["layout-2064-truncated.iso", "truncated-before-toc2.iso", "truncated-in-audio.iso"]
-        );
+        // The three images that are cut short on purpose lack an area, whichever library reads them.
+        for cut in ["layout-2064-truncated.iso", "truncated-before-toc2.iso", "truncated-in-audio.iso"] {
+            assert!(damaged.iter().any(|d| d == cut), "{cut} lacks no area: {damaged:?}");
+        }
     }
 
     /// One unreadable copy of a table, with the other one good, is served whole (scarletbook 1.5.0 reads
@@ -1474,5 +1496,54 @@ mod lost_area_tests {
         let (got, lost) = r.unwrap_or_else(|e| panic!("shown at once: {e:?}"));
         assert_eq!(got, vec![Slot::TwoChannel]);
         assert_eq!(lost, vec![Slot::Multichannel]);
+    }
+
+    /// A copy of the stereo-and-multichannel image with the signatures of both of the stereo area's tables
+    /// zeroed: both copies can be read, and neither is valid. A damaged disc, not a read error.
+    fn without_stereo_signatures() -> (PathBuf, PathBuf, Tables) {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/dsd-stereo-mch-2048.iso");
+        let t = tables(&image).unwrap();
+        let mut data = std::fs::read(&image).unwrap();
+        let (one, two) = t.stereo.clone().unwrap();
+        for at in [one.start, two.start] {
+            let at = usize::try_from(at).unwrap();
+            // The signature sits at the start of the sector's data; in this 2048-byte layout, the sector.
+            data[at..at + 8].fill(0);
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "sacdfs-nosig-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("nosig.iso");
+        std::fs::write(&path, data).unwrap();
+        (path, dir, t)
+    }
+
+    /// An area skipped with only `area-signature-invalid` (both tables read, neither valid) is damage, not a
+    /// passing read error: no retry, the disc is shown at once with its readable area.
+    #[test]
+    fn an_area_with_no_valid_table_and_no_read_error_is_shown_at_once() {
+        let (path, dir, _) = without_stereo_signatures();
+        let (_, r) = open(&path, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        let (got, missing) = r.unwrap_or_else(|e| panic!("shown at once: {e:?}"));
+        assert_eq!(got, vec![Slot::Multichannel]);
+        assert_eq!(missing, vec![Slot::TwoChannel]);
+    }
+
+    /// The same, when a read error happened elsewhere during the same open (the first master copy, which the
+    /// library replaces by its second): still damage. *Red with scarletbook 1.4.0,* which ends the open at
+    /// the first read error.
+    #[test]
+    fn a_read_error_elsewhere_does_not_make_a_damaged_area_a_passing_error() {
+        let (path, dir, t) = without_stereo_signatures();
+        let (f, r) = open(&path, std::slice::from_ref(&t.master[0]));
+        std::fs::remove_dir_all(dir).unwrap();
+        let (got, missing) = r.unwrap_or_else(|e| panic!("shown at once: {e:?}"));
+        assert_ne!(f.hit.load(Ordering::Relaxed), 0, "no read error happened");
+        assert_eq!(got, vec![Slot::Multichannel]);
+        assert_eq!(missing, vec![Slot::TwoChannel]);
     }
 }
