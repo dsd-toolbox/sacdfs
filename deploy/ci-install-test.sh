@@ -12,7 +12,8 @@
 #   deploy/ci-install-test.sh containers    # BusyBox, Fedora, UBI 7 containers
 #   deploy/ci-install-test.sh nas-sim       # simulated NAS layouts (github.com/aclater/nas-sim)
 #   deploy/ci-install-test.sh host-systemd  # this host, as root through sudo (systemd unit)
-#   deploy/ci-install-test.sh host-compose  # this host, as root through sudo (Compose)
+#   deploy/ci-install-test.sh host-compose  # this host, as root through sudo (Compose); IMAGE=NAME: with
+#                                           # this local image, as the one nas-compose.yaml names
 #   deploy/ci-install-test.sh userland      # the system this runs in (a userland container, as root,
 #                                           # no container runtime, no sudo; the aarch64 legs)
 #   deploy/ci-install-test.sh unsupported   # unsupported systems and --report (#382)
@@ -181,7 +182,21 @@ img_version=$(sed -n 's|^ *image: ghcr.io/[^/]*/sacdfs:\([0-9][^@ ]*\).*|\1|p' "
 # A version bump names the new image before its release is published (the release follows the
 # merge): then there is no release to take a reference from, and the step is skipped, loudly.
 refurl=https://github.com/dsd-toolbox/sacdfs/releases/download/v$img_version
-if [ -n "$img_version" ] && [ "$img_version" != "$version" ] &&
+if [ "$mode" = host-compose ] && [ -n "${IMAGE:-}" ]; then
+    # The image under test, under the name the installed file asks for: nothing is pulled. Its
+    # reference is what sacdfs in it shows, without the entry point and the installer.
+    img_name=$(sed -n 's|^ *image: \(ghcr.io/[^@ ]*\).*|\1|p' "$here/nas-compose.yaml")
+    "$rt" tag "$IMAGE" "$img_name"
+    selopt=()
+    [ -n "${LABEL_DISABLE:-}" ] && selopt=(--security-opt label=disable)
+    # shellcheck disable=SC2016 # expanded in the container
+    "$rt" run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined "${selopt[@]}" --entrypoint /bin/bash \
+        -v "$work/music:/images:ro" "$IMAGE" -c '
+        mkdir -p /srv/sacd && sacdfs --index-cache off /images /srv/sacd && cd /srv/sacd &&
+            find . -type f | LC_ALL=C sort | while read -r f; do sha256sum "$f"; done' >"$work/ref-image.sha"
+    [ -s "$work/ref-image.sha" ] || { echo "no reference from $IMAGE"; exit 1; }
+    echo "reference of the image under test ($IMAGE as $img_name): $(wc -l <"$work/ref-image.sha") files"
+elif [ -n "$img_version" ] && [ "$img_version" != "$version" ] &&
     ! ( # Assets are uploaded one by one: the release counts as published when all three are there.
         for ext in tar.gz tar.gz.sha256 tar.gz.intoto.jsonl; do
             curl -fsSLI -o /dev/null "$refurl/sacdfs-$img_version-$arch-linux.$ext" 2>/dev/null || exit 1
@@ -297,7 +312,8 @@ case $mode in
         method=${mode#host-}
         # A version bump names the new image before its release is published (the release
         # follows the merge): the Compose route cannot pull it yet, so it is skipped, loudly.
-        if [ "$method" = compose ] && [ -n "$img_version" ]; then
+        # Not with IMAGE: that one is here.
+        if [ "$method" = compose ] && [ -n "$img_version" ] && [ -z "${IMAGE:-}" ]; then
             tok=$(curl -fsSL "https://ghcr.io/token?scope=repository:dsd-toolbox/sacdfs:pull" 2>/dev/null |
                 sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
             if ! curl -fsSLI -o /dev/null -H "Authorization: Bearer $tok" \
@@ -311,6 +327,9 @@ case $mode in
         # Docker Compose. The compose route's images line takes the folder as it is on the host.
         sudo env PATH="$PATH" sh "$here/ci-install-steps.sh" "$url" "$work/music" "$work/ref.sha" install --method "$method" ||
             failed+=("$mode")
+        if [ "$method" = compose ]; then
+            sudo env PATH="$PATH" sh "$here/ci-install-access-steps.sh" "$url" "$work/music" || failed+=("$mode-access")
+        fi
         ;;
     *)
         echo "usage: $0 containers|nas-sim|userland|host-systemd|host-compose|unsupported|security" >&2

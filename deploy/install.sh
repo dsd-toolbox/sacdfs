@@ -51,6 +51,14 @@ the release binary with systemd or the NAS's own start-at-boot hook. Run it as r
   --share smb|nfs|both|none
                        container route: which servers to run (default both). Binary
                        routes: share the folder with your NAS's own file sharing
+  --smb-user NAME      container route: the SMB share asks for this user and a password
+                       this script makes (default: user sacdfs). An existing install
+                       keeps its user and password
+  --smb-guest          container route: the SMB share is open to everyone on your
+                       network, without a password
+  --nfs-clients LIST   container route: who may mount over NFS, hosts or networks
+                       (a.b.c.d/n) separated by commas, or * for every host (default:
+                       the private network this system is on)
   --share-name NAME    SMB share and NFS export name (container), or the name of the
                        folder the DSF and WAV files appear in (binary); default sacd
   --mount DIR          binary routes: the folder to mount on (default: VOLUME/NAME)
@@ -527,6 +535,9 @@ same() {
 # put SRC DEST MODE: install a file if it differs. Returns 0 if it was (or would be) changed.
 put() {
     if [ -f "$2" ] && same "$1" "$2"; then
+        if [ "$3" = 0600 ]; then
+            case $(ls -ld "$2") in -rw-------*) ;; *) run chmod 0600 "$2" || die "cannot chmod $2" ;; esac
+        fi
         say "  unchanged: $2"
         return 1
     fi
@@ -536,7 +547,7 @@ put() {
         return 0
     fi
     mkdir -p "$(dirname "$2")" || die "cannot make $(dirname "$2")"
-    if ! { cp "$1" "$2.install.$$" && chmod "$3" "$2.install.$$" && mv -f "$2.install.$$" "$2"; }; then
+    if ! { (umask 077 && cp "$1" "$2.install.$$") && chmod "$3" "$2.install.$$" && mv -f "$2.install.$$" "$2"; }; then
         rm -f "$2.install.$$"
         die "cannot write $2"
     fi
@@ -845,6 +856,128 @@ port_open() {
 # ---------------------------------------------------------------------------------------
 # Container route: deploy/nas-compose.yaml with the images folder and the shares filled in.
 
+# lan_network [FILE]: the private IPv4 network (a.b.c.d/n) of the interface the default route
+# uses, from the kernel's route table (/proc/net/route: addresses in hexadecimal, the last byte
+# first); nothing if there is none. No `ip` needed: BusyBox systems have different ones.
+lan_network() {
+    awk '
+        function hex(s,   i, v) {
+            v = 0
+            for (i = 1; i <= length(s); i++) v = v * 16 + index("0123456789ABCDEF", toupper(substr(s, i, 1))) - 1
+            return v
+        }
+        function part(s, n) { return hex(substr(s, 9 - 2 * n, 2)) }
+        function bits(s,   n, v, c) {
+            c = 0
+            for (n = 1; n <= 4; n++) for (v = part(s, n); v > 0; v = int(v / 2)) c += v % 2
+            return c
+        }
+        $2 == "00000000" && $8 == "00000000" && (best == "" || $7 + 0 < metric) { best = $1; metric = $7 + 0 }
+        $2 != "00000000" && $3 == "00000000" && $8 != "00000000" { n++; dev[n] = $1; net[n] = $2; mask[n] = $8 }
+        END {
+            for (i = 1; i <= n; i++) {
+                if (dev[i] != best) continue
+                a = part(net[i], 1); b = part(net[i], 2)
+                if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)) {
+                    print a "." b "." part(net[i], 3) "." part(net[i], 4) "/" bits(mask[i])
+                    exit
+                }
+            }
+        }' "${1:-/proc/net/route}" 2>/dev/null
+}
+
+# setting KEY FILE: what a Compose file made by this script (or edited since) sets KEY to, as it is
+# written there, quotes included; nothing if the line is not there or commented out.
+setting() { sed -n "s/^ \{1,\}$1:[ 	]*\([^ 	#].*\)\$/\1/p" "$2" | head -n 1; }
+
+# plain VALUE: a setting without its quotes and trailing comment, for tests and messages.
+plain() {
+    case $1 in
+        \"*) printf '%s' "$1" | sed 's/^"\([^"]*\)".*/\1/' ;;
+        \'*) printf '%s' "$1" | sed "s/^'\([^']*\)'.*/\1/" ;;
+        *) printf '%s' "$1" | sed 's/[ 	]#.*//; s/[ 	]*$//' ;;
+    esac
+}
+
+# new_password: 20 letters and digits, without the ones that look alike.
+new_password() {
+    pw=$(dd if=/dev/urandom bs=512 count=8 2>/dev/null | LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9' | cut -c1-20)
+    [ "${#pw}" = 20 ] || die "cannot make a password: /dev/urandom doesn't answer"
+    printf '%s' "$pw"
+}
+
+# compose_access: who may reach the container's shares. The container starts neither share without
+# an answer, so one is always written: the options, else what the Compose file has already, else
+# a user with a new password, and this system's own private network for NFS. Sets smb, nfs, and
+# writes the lines to $TMP/access. NEW_PASSWORD is set when one was made (never in a dry run).
+compose_access() {
+    NEW_PASSWORD='' ACCESS_NOTE='' user='' guest='' clients=''
+    had=0
+    if [ -f "$COMPOSE_FILE" ]; then
+        had=1
+        user=$(setting SMB_USER "$COMPOSE_FILE")
+        pass=$(setting SMB_PASSWORD "$COMPOSE_FILE")
+        passfile=$(setting SMB_PASSWORD_FILE "$COMPOSE_FILE")
+        guest=$(setting SMB_GUEST "$COMPOSE_FILE")
+        clients=$(setting NFS_CLIENTS "$COMPOSE_FILE")
+    fi
+    : >"$TMP/access"
+    if [ "$smb" = 1 ]; then
+        case $(plain "$guest") in 1 | yes | true | on) guest=1 ;; *) guest=0 ;; esac
+        old=$(plain "$user")
+        if [ "$SMB_GUEST" = 1 ]; then
+            old='' guest=1
+        elif [ -n "$SMB_USER" ] && [ "$SMB_USER" != "$old" ]; then
+            old='' guest=0
+        fi
+        if [ -n "$old" ] && [ -n "$(plain "$pass")$(plain "$passfile")" ]; then
+            SMB_ACCESS="user $old, with the password in $COMPOSE_FILE"
+            printf 'SMB_USER: %s\n' "$user" >>"$TMP/access"
+            [ -z "$pass" ] || printf 'SMB_PASSWORD: %s\n' "$pass" >>"$TMP/access"
+            [ -z "$passfile" ] || printf 'SMB_PASSWORD_FILE: %s\n' "$passfile" >>"$TMP/access"
+        elif [ "$guest" = 1 ]; then
+            SMB_ACCESS="open to everyone on your network (guest)"
+            printf 'SMB_GUEST: "1"\n' >>"$TMP/access"
+        else
+            user=${SMB_USER:-${old:-sacdfs}}
+            SMB_ACCESS="user $user, with a new password"
+            if [ "$DRY" = 1 ]; then
+                say "  would make a password for the SMB user $user, and show it once at the end"
+            else
+                NEW_PASSWORD=$(new_password) || exit 1
+            fi
+            printf 'SMB_USER: "%s"\nSMB_PASSWORD: "%s"\n' "$user" "$NEW_PASSWORD" >>"$TMP/access"
+            if [ "$had" = 1 ] && [ -z "$SMB_USER" ]; then
+                ACCESS_NOTE="The SMB share was open to everyone on your network until now. From this version on it asks for a user and a password: set them in your players. To keep it open, run this again with --smb-guest."
+            fi
+        fi
+    fi
+    if [ "$nfs" = 1 ]; then
+        [ -z "$NFS_CLIENTS" ] || clients="\"$NFS_CLIENTS\""
+        if [ -z "$(plain "$clients")" ]; then
+            net=$(lan_network)
+            if [ -n "$net" ]; then
+                clients="\"$net\""
+            elif [ "$SHARE" = nfs ]; then
+                die "--share nfs: this system is on no private IPv4 network, so say who may mount: --nfs-clients LIST (hosts or networks, or * for every host). Nothing was changed."
+            else
+                nfs=0
+                warn "NFS stays off: this system is on no private IPv4 network, so there is no safe default for who may mount. Run this again with --nfs-clients LIST to switch it on"
+            fi
+        fi
+        [ "$nfs" = 0 ] || printf 'NFS_CLIENTS: %s\n' "$clients" >>"$TMP/access"
+    fi
+}
+
+# compose_failed WHY: the container didn't come up. Its last messages, and it is stopped: with
+# `restart: unless-stopped` it would start and fail for ever.
+compose_failed() {
+    warn "$1. Its last messages:"
+    $ENGINE logs --tail 15 sacdfs 2>&1 | sed 's/^/    /' >&2
+    $COMPOSE -p sacdfs -f "$COMPOSE_FILE" stop >/dev/null 2>&1
+    die "the container is stopped, so that it does not restart for ever. The settings are in $COMPOSE_FILE; run this again after a change"
+}
+
 install_compose() {
     say "Route: container ($COMPOSE), $COMPOSE_FILE"
     case $ISO_DIR in *[:\\]*) die "--iso-dir can't contain ':' or '\\' for a container" ;; esac
@@ -858,12 +991,13 @@ install_compose() {
         nfs) smb=0 ;;
         none) die "--share none: the container only serves the shares; use --method systemd or ctl for a local mount" ;;
     esac
+    compose_access
     selinux=0
     if [ -r /sys/fs/selinux/enforce ] && [ "$(cat /sys/fs/selinux/enforce)" = 1 ]; then selinux=1; fi
-    # The images line and three settings, in deploy/nas-compose.yaml's own layout. The
+    # The images line and the settings, in deploy/nas-compose.yaml's own layout. The
     # images line is a YAML single-quoted string (' doubled), so that # and the like stay
     # part of the folder's name.
-    awk -v iso="$ISO_DIR" -v name="$SHARE_NAME" -v smb="$smb" -v nfs="$nfs" '
+    awk -v iso="$ISO_DIR" -v name="$SHARE_NAME" -v smb="$smb" -v nfs="$nfs" -v access="$TMP/access" '
         /^ *- \/volume1\/music:\/images:ro/ {
             ind = $0; sub(/-.*/, "", ind)
             v = iso ":/images:ro"; gsub(/\047/, "\047\047", v)
@@ -875,6 +1009,7 @@ install_compose() {
             print ind "SHARE_NAME: \"" name "\""
             print ind "SMB: \"" smb "\""
             print ind "NFS: \"" nfs "\""
+            while ((getline line <access) > 0) print ind line
             m++
         }
         END { if (n != 1 || m != 1) exit 1 }' "$src" >"$TMP/compose.yaml" ||
@@ -886,24 +1021,42 @@ install_compose() {
         sed 's|^\( *\)# - label=disable.*|\1- label=disable|' "$TMP/compose.yaml" >"$TMP/c2" && mv "$TMP/c2" "$TMP/compose.yaml"
     fi
     changed=0
-    put "$TMP/compose.yaml" "$COMPOSE_FILE" 0644 && changed=1
+    # Root's alone: it holds the SMB password.
+    put "$TMP/compose.yaml" "$COMPOSE_FILE" 0600 && changed=1
     # A Compose file of an earlier install in a folder other users may change: the container
     # is made again from this one (same project), and the old file removed.
     [ -n "$OLD_PREFIXES" ] && changed=1
     running=$($ENGINE inspect -f '{{.State.Running}}' sacdfs 2>/dev/null)
     if [ "$changed" = 1 ] || [ "$running" != true ]; then
         run $COMPOSE -p sacdfs -f "$COMPOSE_FILE" up -d || die "'$COMPOSE up' failed; see '$ENGINE logs sacdfs'"
-    else
+    elif [ "$DRY" = 1 ]; then
         say "  the container runs with this file already"
+    else
+        # The file may have been edited since the container was made: Compose compares the two,
+        # and makes the container again only if they differ.
+        cid=$($ENGINE inspect -f '{{.Id}}' sacdfs 2>/dev/null)
+        $COMPOSE -p sacdfs -f "$COMPOSE_FILE" up -d >"$TMP/up" 2>&1 || { cat "$TMP/up" >&2; die "'$COMPOSE up' failed; see '$ENGINE logs sacdfs'"; }
+        if [ "$cid" = "$($ENGINE inspect -f '{{.Id}}' sacdfs 2>/dev/null)" ]; then
+            say "  the container runs with this file already"
+        else
+            CHANGED=1
+            say "  made the container again: $COMPOSE_FILE had been changed"
+        fi
     fi
     remove_old
     [ "$DRY" = 1 ] && return 0
     say "  waiting for the container to be healthy (up to 5 minutes for a large library)"
     i=0
+    down=0 seen=
     while [ "$i" -lt 60 ]; do
         h=$($ENGINE inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' sacdfs 2>/dev/null)
         [ "$h" = healthy ] && break
-        [ "$h" = unhealthy ] && die "the container is unhealthy; see '$ENGINE logs sacdfs'"
+        [ "$h" = unhealthy ] && compose_failed "the container is unhealthy"
+        # Seen down, or restarted since the last look, three times: it stops at every start.
+        st=$($ENGINE inspect -f '{{.State.Status}} {{.RestartCount}}' sacdfs 2>/dev/null)
+        case $st in "running $seen") ;; "running "*) [ -z "$seen" ] || down=$((down + 1)) ;; *) down=$((down + 1)) ;; esac
+        seen=${st##* }
+        [ "$down" -lt 3 ] || compose_failed "the container stops again at every start"
         sleep 5
         i=$((i + 1))
     done
@@ -920,6 +1073,16 @@ install_compose() {
     say "Done. Give a player:"
     [ "$smb" = 1 ] && say "  SMB: //$a/$SHARE_NAME on port 10445 (smb://$a:10445/$SHARE_NAME)"
     [ "$nfs" = 1 ] && say "  NFS: $a:/$SHARE_NAME on port 12049 (Linux: mount -t nfs -o port=12049,mountport=12049,vers=3 ...)"
+    if [ "$smb" = 1 ]; then say "SMB: $SMB_ACCESS."; fi
+    if [ "$nfs" = 1 ]; then say "NFS: may be mounted from $(plain "$clients")."; fi
+    if [ -n "$NEW_PASSWORD" ]; then
+        say ""
+        say "  SMB user:     $user"
+        say "  SMB password: $NEW_PASSWORD"
+        say "It is shown only now. It is kept in $COMPOSE_FILE, which only root can read."
+        say ""
+    fi
+    [ -z "$ACCESS_NOTE" ] || say "$ACCESS_NOTE"
     say "Stop it with: $COMPOSE -p sacdfs -f $COMPOSE_FILE stop (never kill -9)."
     say "Guides: $DOCS/linux-client.md and $DOCS/README.md (players)."
 }
@@ -1392,7 +1555,7 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # what is missing is an error with the usage.
 parse_args() {
     ISO_DIR='' SHARE=both SHARE_NAME=sacd MOUNT='' PREFIX='' METHOD=auto PLATFORM='' VERSION=''
-    ARCHIVE='' DRY=0 UNINSTALL=0 REPORT=0
+    ARCHIVE='' DRY=0 UNINSTALL=0 REPORT=0 SMB_USER='' SMB_GUEST=0 NFS_CLIENTS=''
     # The arguments again, quoted for the shell, for the line to re-run with sudo.
     ARGS_Q=''
     for a in "$@"; do ARGS_Q="$ARGS_Q $(quote "$a")"; done
@@ -1402,6 +1565,11 @@ parse_args() {
             --iso-dir) need_arg "$@"; ISO_DIR=$2; shift ;;
             --share=*) SHARE=${1#*=} ;;
             --share) need_arg "$@"; SHARE=$2; shift ;;
+            --smb-user=*) SMB_USER=${1#*=} ;;
+            --smb-user) need_arg "$@"; SMB_USER=$2; shift ;;
+            --smb-guest) SMB_GUEST=1 ;;
+            --nfs-clients=*) NFS_CLIENTS=${1#*=} ;;
+            --nfs-clients) need_arg "$@"; NFS_CLIENTS=$2; shift ;;
             --share-name=*) SHARE_NAME=${1#*=} ;;
             --share-name) need_arg "$@"; SHARE_NAME=$2; shift ;;
             --mount=*) MOUNT=${1#*=} ;;
@@ -1433,6 +1601,14 @@ parse_args() {
     case $SHARE_NAME in
         '' | *[!A-Za-z0-9._-]*) die "--share-name: use letters, digits, '.', '_' and '-' only" ;;
     esac
+    # The same names and lists as the container takes (deploy/entrypoint.sh).
+    case $SMB_USER in
+        '') ;;
+        root | [!a-z_]* | *[!a-z0-9_-]*) die "--smb-user: a lower-case name (letters, digits, '_' and '-'), not root" ;;
+    esac
+    [ "${#SMB_USER}" -le 32 ] || die "--smb-user: 32 characters at most"
+    [ -z "$SMB_USER" ] || [ "$SMB_GUEST" = 0 ] || die "--smb-user and --smb-guest: choose one"
+    case $NFS_CLIENTS in *[!A-Za-z0-9.:/*,_-]*) die "--nfs-clients: hosts or networks (a.b.c.d/n) separated by commas, or *" ;; esac
     case $VERSION in *[!0-9A-Za-z.+-]*) die "--version: a version such as $DEFAULT_VERSION" ;; esac
     if [ -z "$ISO_DIR" ] && [ "$REPORT" = 0 ]; then
         usage | sed "s/DEFAULT)/$DEFAULT_VERSION)/" >&2
@@ -1584,6 +1760,8 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
     esac
     if [ "$METHOD" != compose ] && [ "$UNINSTALL" = 0 ]; then
         check_machine libc
+        [ -z "$SMB_USER$NFS_CLIENTS" ] && [ "$SMB_GUEST" = 0 ] ||
+            die "--smb-user, --smb-guest and --nfs-clients are for the container; here the folder is shared with your system's own file sharing. Nothing was changed."
     fi
 
     # The paths.

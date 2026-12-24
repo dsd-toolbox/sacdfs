@@ -74,7 +74,11 @@ One line typed on the NAS or Linux computer finds out what it runs on and sets s
 
    *You should see* a line starting `Done.` It names either the folder that holds the DSF and
    WAV files (for example `/volume1/sacd`) or, with Docker or Podman, the SMB and NFS addresses
-   to give a player. sacdfs then starts by itself whenever the NAS starts.
+   to give a player, and the SMB user and password. sacdfs then starts by itself whenever the NAS
+   starts.
+
+   **Write the password down:** the installer makes one and shows it only this once. It is also in
+   the Compose file the installer names, which only root can read.
 
    On TrueNAS or Unraid the installer changes nothing and names the guide to follow instead:
    [truenas-scale.md](truenas-scale.md) or [unraid.md](unraid.md).
