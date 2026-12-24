@@ -78,6 +78,19 @@ wait_port() { # PORT [SECONDS]: 1 when nothing answered in time; ends the script
         sleep 2
     done
 }
+# Installing is no fault of a player, and it can take ten minutes on a busy host: a wait of its own, which says so when it is too long or fails.
+wait_installed() { # CONTAINER WHAT [SECONDS]: returns when the container has made /installed, else ends the script
+    local end=$((SECONDS + ${3:-1500}))
+    until podman exec "$1" test -e /installed 2>/dev/null; do
+        if [ "$(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" != true ]; then
+            podman logs "$1" 2>&1 | tail -20; echo "NOT RUN $player: $2 could not be installed or stopped at once"; exit 3
+        fi
+        if [ "$SECONDS" -ge "$end" ]; then
+            podman logs "$1" 2>&1 | tail -20; echo "NOT RUN $player: installing $2 took longer than ${3:-1500} s"; exit 3
+        fi
+        sleep 5
+    done
+}
 
 case $player in
 lms)
@@ -91,13 +104,14 @@ lms)
     # the sound server gives the player a clock: writing to a pipe, squeezelite took a minute of audio in two seconds
     podman run -d --name ptrace-sq-$$ --network "$net" --security-opt label=disable "$DEB_IMG" sh -c \
         'echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/throw-away; apt-get update -qq && apt-get install -y -qq --no-install-recommends squeezelite-pulseaudio pulseaudio >/dev/null \
-        && pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=n" -L module-native-protocol-unix && exec squeezelite-pulseaudio -s lms -n trace' >/dev/null || { echo "NOT RUN lms: squeezelite did not start"; exit 3; }
+        && touch /installed && pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=n" -L module-native-protocol-unix && exec squeezelite-pulseaudio -s lms -n trace' >/dev/null || { echo "NOT RUN lms: squeezelite did not start"; exit 3; }
     rpc() { rpc_lms "$p" "{\"id\":1,\"method\":\"slim.request\",\"params\":[\"$1\",$2]}"; }
     rpc "" '["rescan"]' >/dev/null; sleep 5
     for ((i = 0; i < 240; i++)); do rpc "" '["rescanprogress"]' | grep -q '"rescan": *"\?1' || break; sleep 5; done
+    wait_installed ptrace-sq-$$ squeezelite
     mac=""
-    for ((i = 0; i < 60; i++)); do mac=$(rpc "" '["players",0,10]' | python3 -I -c 'import json, sys; l = json.load(sys.stdin)["result"].get("players_loop", []); print(l[0]["playerid"] if l else "")'); [ -n "$mac" ] && break; sleep 5; done
-    [ -n "$mac" ] || { echo "FAIL: squeezelite did not connect to LMS"; exit 1; }
+    for ((i = 0; i < 24; i++)); do mac=$(rpc "" '["players",0,10]' | python3 -I -c 'import json, sys; l = json.load(sys.stdin)["result"].get("players_loop", []); print(l[0]["playerid"] if l else "")'); [ -n "$mac" ] && break; sleep 5; done
+    [ -n "$mac" ] || { podman logs ptrace-sq-$$ 2>&1 | tail -20; echo "FAIL: squeezelite is installed, but did not connect to LMS in 2 minutes"; exit 1; }
     echo "== LMS player $mac"
     rpc "$mac" "[\"playlist\",\"play\",\"file:///music/$track\"]" | head -c 300; echo
     sleep "$secs"; rpc "$mac" '["status","-",1,"tags:u"]' | head -c 600; echo
