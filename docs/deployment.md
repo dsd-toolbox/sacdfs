@@ -349,7 +349,8 @@ Publishing the ports on one address only (`-p 192.0.2.10:445:445`) or a firewall
 can reach them.
 
 **Upgrading from 0.11 or earlier:** a container that ran with neither setting stops at start with
-the message above. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep today's behaviour, or set the
+the message above. The [installer](install/installer.md#who-can-reach-the-shares) sets both when you
+run it again. By hand, add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep today's behaviour, or set the
 user and the clients you want.
 
 ## Memory
