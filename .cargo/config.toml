@@ -1,0 +1,4 @@
+# aws-lc-sys (the TLS of `sacdfs tags fetch`) links an AWS-LC it finds on the build machine, by pkg-config or
+# the OPENSSL_* variables. Always build the version in Cargo.lock from its source instead (docs/design.md).
+[env]
+AWS_LC_SYS_USE_SYSTEM = "0"
