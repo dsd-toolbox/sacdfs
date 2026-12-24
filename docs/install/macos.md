@@ -7,7 +7,7 @@ else to install and no security setting to change: sacdfs uses the NFS client th
 already has, so it needs no macFUSE, no kernel extension and no restart. It takes about
 5 minutes.
 
-**Tested:** 0.10.2, on macOS 27.2 on Apple Silicon in a virtual machine: steps 1 to 6, the signature and notarisation checks, and a restart during a read.
+**Tested:** 0.10.2, on macOS 27.2 on Apple Silicon in a virtual machine: steps 1 to 6, the signature and notarisation checks, and a restart during a read. On 0.12.1, same system, 2026-12-24: macOS's own audio tools (`afinfo`, `afplay`) read all 455 WAV test files over the mount with the right channel count and sample rate; three were played. The Music app was not tested.
 
 ## What you need
 
@@ -52,7 +52,7 @@ already has, so it needs no macFUSE, no kernel extension and no restart. It take
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.12.0-aarch64-macos.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.12.2-aarch64-macos.tar.gz: OK`<!-- /facts -->.
 
 3. **Unpack it:**
 
@@ -64,7 +64,7 @@ already has, so it needs no macFUSE, no kernel extension and no restart. It take
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.12.0`<!-- /facts -->. The folder holds `sacdfs-nfs`, which mounts,
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.12.2`<!-- /facts -->. The folder holds `sacdfs-nfs`, which mounts,
    and `sacdfs`, for `sacdfs verify` and `sacdfs tags`.
 
 4. **Make an empty folder and mount your images on it.**
@@ -181,7 +181,6 @@ file. Then delete `~/sacdfs`, the empty `~/SACD` folder and
   you. The mount is read-only.
 - **Images that change:** a new image, a replaced one and one overwritten in place all show
   by themselves, without a restart.
-  <!-- TODO-RELEASE: true from 0.12.2. In 0.12.0 and earlier, restart sacdfs-nfs after an image was overwritten in place. -->
 - **Spotlight** does not index the mount.
 - **Signing:** `sacdfs-nfs` and `sacdfs` are signed with a Developer ID certificate and
   notarised by Apple, and the release workflow stops if they are not.

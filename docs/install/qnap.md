@@ -4,7 +4,7 @@
 
 This page moved. The steps for QNAP are in [Install on a NAS by hand](nas-binary.md#qnap). [The installer](README.md#the-installer-one-line) does the same in one line.
 
-The step that writes `autorun.sh` to the boot flash, which the installer calls "step 10" of this page, is under "Start with the NAS" in that section.
+The step that writes `autorun.sh` to the boot flash, which the installer calls "step 8" of this page (0.12.2; earlier releases said "step 10"), is under "Start with the NAS" in that section.
 
 ## Moving an earlier install out of the shared folder
 

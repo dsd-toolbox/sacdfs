@@ -44,8 +44,8 @@ runs on that computer: [Windows](docs/install/windows.md), [macOS](docs/install/
 | NAS (x86-64 or ARM 64-bit) with SSH | `install.sh`, which picks the right way for the system | [install guide](docs/install/README.md) |
 | TrueNAS SCALE | the sacdfs app from Apps, Discover Apps | [TrueNAS](docs/install/truenas-scale.md) |
 | Linux | a package, a release archive or a container | [packages or archive](docs/install/packages.md) · [container](docs/install/docker-podman.md) |
-| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.0-x86_64-windows-setup.exe`<!-- /facts -->, which also installs [WinFsp](https://winfsp.dev). Not code-signed | [Windows](docs/install/windows.md) |
-| macOS 11 or later, Apple silicon and Intel | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.0-aarch64-macos.tar.gz`<!-- /facts --> or `-x86_64-macos.tar.gz`. Signed and notarised. No macFUSE needed | [macOS](docs/install/macos.md) |
+| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.2-x86_64-windows-setup.exe`<!-- /facts -->, which also installs [WinFsp](https://winfsp.dev). Not code-signed | [Windows](docs/install/windows.md) |
+| macOS 11 or later, Apple silicon and Intel | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.2-aarch64-macos.tar.gz`<!-- /facts --> or `-x86_64-macos.tar.gz`. Signed and notarised. No macFUSE needed | [macOS](docs/install/macos.md) |
 
 Any other device plays the tracks over the network (SMB or NFS) from a computer that runs
 sacdfs ([players](docs/clients.md)). A 32-bit x86 NAS takes the
@@ -95,7 +95,7 @@ work, see [troubleshooting](docs/troubleshooting.md).
 - [Verify](docs/verify.md): check extracted files against the images before you delete them
 - [Options](docs/options.md): every option, and
   [the same list as JSON](docs/options.md#for-front-ends---help-json)
-- [The container](docs/deployment.md): its settings,
+- [The container](docs/deployment.md): [its settings](docs/deployment.md#settings),
   [who can reach the shares](docs/deployment.md#who-can-reach-the-shares), memory
 - [Troubleshooting](docs/troubleshooting.md)
 - [Quality](docs/quality/README.md): what is measured and tested, with the conditions

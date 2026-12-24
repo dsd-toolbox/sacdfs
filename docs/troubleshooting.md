@@ -36,10 +36,6 @@ sacdfs -f -v /srv/images /mnt/sacd
 read. Stop it with Ctrl+C. If you only unpacked the release archive, type `./sacdfs` in its
 folder.
 
-Started as a normal user, sacdfs also logs
-`WARN ... seccomp deny-list not installed: Permission denied`. That is harmless: an extra
-safety filter that needs root was not switched on, and the mount works without it.
-
 In the container, set `SACDFS_VERBOSE=2` for the same detail, and `SMB_LOG_LEVEL=3` or
 `NFS_LOG_LEVEL=DEBUG` for the two servers.
 
@@ -169,20 +165,16 @@ Open an [issue](https://github.com/dsd-toolbox/sacdfs/issues) with the log of a 
 version), and what you did. What else helps is in
 [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-a-bug).
 
-## Warnings in the log that are not faults
+## Log lines that are not faults
 
-- **`WARN fuser [Not Implemented] statx(ino: ..., mask: StatxMask(TYPE | MODE | ... | BTIME))`**, once near the
-  start of a mount: some program asked for a file's creation time (`stat -c %w`, a file manager, a backup or
-  scan tool). The FUSE library behind sacdfs does not offer that newer request, so the kernel falls back to
-  the older one, and the program gets everything except the creation time, which an image does not have
-  anyway. Nothing is lost and nothing needs doing.
-- **`seccomp deny-list not installed: Permission denied (os error 13) (needs CAP_SYS_ADMIN or no_new_privs)`**:
-  when sacdfs runs as root (the container, the systemd unit, the NAS scripts) this is a warning, because the
-  filter ([what it blocks](deployment.md#privileges)) is meant to be there: check that the container has the
-  capabilities of its guide. When sacdfs runs as an ordinary user, for example `sacdfs ~/sacd ~/mnt`
-  in a terminal, the line is only information (visible with `-v`) and the mount works the same: the filter
-  cannot be installed there by design, because it would need `no_new_privs`, which would break the
-  `fusermount3` helper that unmounts the mount.
+- **`WARN fuser [Not Implemented] statx(...)`**, once near the start of a mount. A program
+  asked for a file's creation time, which an image does not have. The program gets
+  everything else. Nothing needs doing.
+- **`seccomp deny-list not installed: Permission denied`** when you started sacdfs as a
+  normal user (shown with `-v`). The filter that blocks unneeded system calls needs root, so
+  it is not there, and the mount works the same. When sacdfs runs as root (the container,
+  the systemd unit, the NAS scripts) the same line is a warning: check that the container
+  has the capabilities of its guide ([privileges](deployment.md#privileges)).
 
 ## See also
 

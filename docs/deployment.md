@@ -71,7 +71,7 @@ option behind it ([options](options.md)).
 | `SACDFS_PCM_FILTER` | (precise) | `--pcm-filter`: `precise` or `fast` |
 | `SACDFS_PCM_GAIN` | (0) | `--pcm-gain` in dB, -60 to 24 |
 | `SACDFS_FLATTEN` | `0` | `1` for `--flatten` |
-| `SACDFS_AREAS` | (both) | `--areas`: `both`, `stereo` or `multichannel` |
+| `SACDFS_AREAS` | (both) | `--areas`: `both`, `stereo` or `multichannel`. Another value stops the container with the reason in the log |
 | `SACDFS_MC_ALBUM_SUFFIX` | `1` | `0` leaves ` (Multichannel)` off the album tag of multichannel files |
 | `SACDFS_SIDECARS` | (default) | `--sidecars`: which cover art and other files show next to the tracks |
 | `SACDFS_TAGS` | (none) | `--tags`: the folder of your tags files inside the container, for example `/tags` ([tags](tags.md)) |
@@ -100,8 +100,6 @@ option behind it ([options](options.md)).
 | `SMB_EXTRA_GLOBAL` | (none) | extra lines for the `[global]` section of Samba's settings |
 | `NFS_CLIENTS` | (none) | who may mount over NFS: hosts or networks with commas between them, or `*` |
 | `NFS_LOG_LEVEL` | `EVENT` | NFS-Ganesha's log level, for example `DEBUG` |
-
-<!-- TODO-RELEASE: SACDFS_AREAS is new in the container of 0.12.2; the 0.12.0 container ignores it -->
 
 The shares are always read-only.
 
@@ -155,14 +153,12 @@ Each program in the container keeps only its own part:
   The log says `dropped CAP_SYS_ADMIN`.
 - After mounting, sacdfs also blocks the system calls it never needs, such as mounting,
   tracing other processes and loading kernel modules.
-- On ARM, sacdfs keeps `SYS_ADMIN` and installs no such block, because the helper and the
-  block have not been run as root on ARM hardware by us. The log says
-  `keeping CAP_SYS_ADMIN` with the reason.
+- On ARM, sacdfs keeps `SYS_ADMIN`, because the helper has not been run as root on ARM
+  hardware by us. The log says `keeping CAP_SYS_ADMIN` with the reason. The block of system
+  calls is installed on ARM too.
 - If the drop causes a problem on your system, `SACDFS_KEEP_SYS_ADMIN=1` turns it off. Please
   [tell us](https://github.com/dsd-toolbox/sacdfs/issues) when you need it.
 - Without `SETPCAP` the container still runs, each program with all seven, and the log warns.
-
-<!-- TODO-RELEASE: 0.12.2 gives up CAP_SYS_ADMIN also on systems with audit rules (0.9.1 to 0.12.0 kept it there, with a 10-second wait at start); the text above is written for 0.12.2 -->
 
 More on what sacdfs may do: [SECURITY.md](../SECURITY.md).
 

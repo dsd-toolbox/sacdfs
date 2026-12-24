@@ -70,7 +70,7 @@ and ASUSTOR go on with step 5.
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.0-x86_64-linux.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.2-x86_64-linux.tar.gz: OK`<!-- /facts -->.
 5. **Unpack it and copy out the program and its start script.**
 
    <!-- docs-run: -->
@@ -121,17 +121,17 @@ systemd then starts sacdfs at boot and stops it cleanly.
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz'
-   tar -xzf sacdfs-0.12.0-x86_64-linux.tar.gz
+   tar -xzf sacdfs-0.12.2-x86_64-linux.tar.gz
    # /facts
    mkdir -p /usr/local/bin
    # facts:release repo=dsd-toolbox/sacdfs fmt='cp sacdfs-{version}-x86_64-linux/sacdfs /usr/local/bin/sacdfs\ncp sacdfs-{version}-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service'
-   cp sacdfs-0.12.0-x86_64-linux/sacdfs /usr/local/bin/sacdfs
-   cp sacdfs-0.12.0-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service
+   cp sacdfs-0.12.2-x86_64-linux/sacdfs /usr/local/bin/sacdfs
+   cp sacdfs-0.12.2-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service
    # /facts
    /usr/local/bin/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.0`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.2`<!-- /facts -->.
 2. **Write the settings file.** Change the two paths to yours.
 
    <!-- docs-run: -->

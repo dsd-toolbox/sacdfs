@@ -6,7 +6,7 @@ This page moved. What the installer does, how to read it before you run it, and 
 
 ## Where the files go
 
-The table of folders for each system, and the rule that only root may be able to change them, are in the install guide under [What it changes](README.md#what-it-changes).
+The table of folders for each system, and the rule that only root may be able to change them, are in the install guide under [What it changes](README.md#what-it-changes). The copies the installer saves of settings files it replaces are under [After the installer](README.md#after-the-installer).
 
 ## Who can reach the shares
 

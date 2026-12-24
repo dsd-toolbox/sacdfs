@@ -33,7 +33,6 @@ run by hand, because disc images cannot be part of the repository.
 ## WAV files: the conversion
 
 The WAV files are made by the crate `dsd2pcm` (0.3.1).
-<!-- TODO-RELEASE: 0.12.2 pins dsd2pcm 0.3.1 and scarletbook 1.4.0; check both versions on this page -->
 
 **Asserted on every change.** `tests/pcm.rs` measures the `fast` filter with a test signal
 from a fifth-order one-bit modulator, at every rate and cutoff, and fails if a limit is
@@ -52,31 +51,32 @@ missed:
 The same tests pin a checksum of the output for both filters (the first 8 bytes of its
 SHA-256), so a change of a single sample fails them.
 
-**Measured once, for both filters.** On 2026-11-24, for release 0.9.0 with dsd2pcm 0.2.0, on
-synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz cutoff. The tool
-was dsd-measure 0.1.2, the earlier form of
-[audioproof](https://github.com/dsd-toolbox/audioproof). Where a page says dsd-measure, it
-means that tool under its old name.
+**Measured for release 0.12.1, for both filters.** On 2026-12-24, when dsd2pcm went from
+0.2.1 to 0.3.1, on synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz
+cutoff. The tool was [audioproof](https://github.com/dsd-toolbox/audioproof) 0.2.0, which
+was called dsd-measure before.
 
 | Rate (kHz) | Filter | SINAD (dB) | Noise, 20 Hz to 20 kHz (dBFS) | Alias rejection (dB) |
 |---:|---|---:|---:|---:|
-| 88.2 | `fast` | 121.98 | -126.63 | -111.83 |
-| 88.2 | `precise` | 141.91 | -148.93 | -159.28 |
-| 176.4 | `fast` | 122.14 | -126.65 | -138.38 |
-| 176.4 | `precise` | 143.79 | -151.45 | -165.11 |
-| 352.8 | `fast` | 122.14 | -126.65 | not measurable |
-| 352.8 | `precise` | 144.89 | -153.53 | not measurable |
+| 88.2 | `fast` | 121.89 | -126.63 | -111.77 |
+| 88.2 | `precise` | 141.81 | -148.93 | -158.64 |
+| 176.4 | `fast` | 122.03 | -126.65 | -137.92 |
+| 176.4 | `precise` | 143.60 | -151.45 | -161.80 |
+| 352.8 | `fast` | 122.04 | -126.65 | not measurable |
+| 352.8 | `precise` | 144.81 | -153.53 | not measurable |
 
-These figures were not measured again for later releases. What is known since: the
-checksums pinned in `tests/pcm.rs` are those of 0.9.0, and the file has not changed since
-that release, while dsd2pcm went from 0.2.0 to the version named above. So the converter
-still gives the same bytes for the test signal. Each release candidate is also compared
-byte for byte with the release before it.
+The build of 0.12.0 gave the same figures and byte-identical WAV files in the same run. The
+whole table, with the wide cutoff and the upsampled files, is on the page of
+[0.12.1](0.12.1.md). Compare figures only within one page: an earlier measurement with the
+older tool read up to 0.2 dB (SINAD) and 3.5 dB (alias rejection) differently.
+
+### When the converter did not change
 
 When the converter or its version changes, the release gate (`.forgejo/gate/quality.sh` in
 this repository) refuses the release unless a page `docs/quality/<version>.md` with a table
-of results exists. The newest such page is [0.12.0](0.12.0.md). Neither converter changed
-in that release, so it compares the upsampled files only.
+of results exists. When neither changed, the page says so and shows that the code and the
+versions are the same. The pages: [0.12.2](0.12.2.md) (nothing changed, nothing measured),
+[0.12.1](0.12.1.md) (measured), [0.12.0](0.12.0.md) (the upsampled files measured).
 
 `precise` takes about 1.8 times the converter's CPU time of `fast`.
 

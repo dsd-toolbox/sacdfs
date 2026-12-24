@@ -30,9 +30,7 @@ subfolders included. The second is an existing folder, best an empty one. `sacdf
 when the mount is ready and keeps running in the background. The last line unmounts; as root
 use `umount ~/sacd`.
 
-*You should see* one folder per disc after `ls`. As a normal user you also see a line
-`WARN ... seccomp deny-list not installed`; it is harmless
-([troubleshooting](troubleshooting.md)).
+*You should see* one folder per disc after `ls`.
 
 Things to know:
 
@@ -272,8 +270,6 @@ files next to their image show twice; `-v` names these folders.
 - **A damaged image** never stops the mount. Depending on the damage, a folder or a file is
   missing, a file gives a read error, or the missing part plays as silence. The log has a
   warning for each.
-
-<!-- TODO-RELEASE: 0.12.2 fixes the sacdfs-nfs case of an image overwritten in place; the paragraph above is written for 0.12.2 -->
 
 ## Memory and speed
 

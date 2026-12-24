@@ -127,10 +127,11 @@ The [players](../clients.md) page writes settings as container variables: `SACDF
 there is `--format dsf` here, and `SACDFS_FLATTEN=1` is `--flatten`.
 
 When you run the installer again, also for an update, it writes these files again and
-keeps only the folders and the logins of the shares. It saves a copy of a settings file
-that you changed, with the date in its name, before it replaces it. Add your line again
-afterwards.
-<!-- TODO-RELEASE: the dated copy of a changed settings file is new in 0.12.2; 0.12.0 replaces the file without a copy -->
+keeps only the folders and the logins of the shares. Before it replaces `sacdfs.conf`,
+`/etc/default/sacdfs` or `compose.yaml`, it saves the old file beside it, for example
+`sacdfs.conf.saved-20261224-203000`, readable by root only, and names the copy in its
+output. Add your line again from that copy. The newest five copies of each file are kept.
+A run that changes nothing saves nothing. `--uninstall` removes the copies and names them.
 
 ### Update and remove
 
