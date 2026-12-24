@@ -51,6 +51,82 @@ jobs:
           else sha=$(node -e 'const r=process.env;fetch(`${r.API}/repos/${r.REPO}/commits?sha=${encodeURIComponent(r.REF)}&limit=1&stat=false&verification=false&files=false`,{headers:{Authorization:"token "+r.READ}}).then(x=>x.json()).then(j=>console.log(j[0].sha))'); fi
           printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$' || { echo "could not resolve $REF to a commit"; exit 1; }
           echo "tested commit: $sha"; echo "sha=$sha" >> "$GITHUB_OUTPUT"
+  soak:
+    needs: [pin]
+    name: soak, 2 hours, induced stalls
+    runs-on: lab-fuse
+    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' soak ') }}
+    timeout-minutes: 240
+    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
+    outputs:
+      stopped: ${{ steps.early.outputs.stopped }}
+    steps:
+      - name: Stop early when the gate is already red
+        id: early
+        working-directory: ${{ github.workspace }}
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          RUN_INDEX: ${{ github.run_id }}
+        run: |
+          # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
+          # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
+          command -v python3 >/dev/null || exit 0
+          rc=0
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT" || rc=$?
+          import json, os, sys, urllib.request
+          def get(path):
+              req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          try:
+              rid = None
+              for page in range(1, 5):
+                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
+                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
+                  if rid or len(runs) < 50:
+                      break
+              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
+              gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
+                        "stop checks", "audio and tree identity", "performance against", "WAV quality")
+              red = []
+              if rid:
+                  jobs = get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs")
+                  for j in (jobs.get("jobs") or jobs.get("workflow_jobs") or []) if isinstance(jobs, dict) else jobs:
+                      if (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out") and str(j.get("name", "")).startswith(gating):
+                          red.append(j["name"])
+              print(f"stop-early check: run index {os.environ['RUN_INDEX']} matched run id {rid}; red gating jobs: {red or 'none'}", file=sys.stderr)
+          except Exception as e:
+              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
+              red = []
+          if red:
+              print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
+              print("stopped=" + red[0].replace(" ", "_"))
+              sys.exit(3)
+          PY
+          [ "$rc" = 3 ] && exit 1
+          exit 0
+      - uses: actions/checkout@v4
+        with: {path: gate, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
+      - name: "The soak's verdict logic against built series (a step, a leak, a thread spike: the positive controls)"
+        run: python3 -I scripts/test_soak.py
+      - run: cargo build --locked --release --bins --example stallfs
+      - name: Soak, 2 hours (scripts/soak.py, the plan's size)
+        run: |
+          mkdir -p target/soak-images ../gate-out
+          for i in dsd-stereo-mch-2048 dst-features-2ch-6ch dst-features-4ch album-set-disc-2-of-3; do ln -sf "$PWD/tests/corpus/images/$i.iso" target/soak-images/; done
+          python3 -I scripts/soak.py --sacdfs target/release/sacdfs --images target/soak-images --work "$HOME/soak-work" \
+            --sample-paths --hours 2 --interval 30 --warmup 600 --out ../gate-out/soak.tsv 2>&1 | tee ../gate-out/soak.log
+      - name: Soak logs
+        if: always()
+        run: mkdir -p ../gate-out/soak-logs; cp "$HOME"/soak-work/*.stderr "$HOME"/soak-work/*.log ../gate-out/soak-logs/ 2>/dev/null || true; nproc; cat /proc/loadavg
+      - uses: actions/upload-artifact@v3
+        if: always()
+        with: {name: soak, path: gate-out, if-no-files-found: warn}
+
   tests:
     needs: [pin]
     name: tests (full suite, FUSE, nfs feature)
@@ -264,82 +340,6 @@ jobs:
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: 'memcheck-${{ matrix.part }}', path: gate-out, if-no-files-found: warn}
-
-  soak:
-    needs: [pin]
-    name: soak, 2 hours, induced stalls
-    runs-on: lab-fuse
-    if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' soak ') }}
-    timeout-minutes: 240
-    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
-    outputs:
-      stopped: ${{ steps.early.outputs.stopped }}
-    steps:
-      - name: Stop early when the gate is already red
-        id: early
-        working-directory: ${{ github.workspace }}
-        env:
-          TOKEN: ${{ github.token }}
-          API: ${{ github.server_url }}/api/v1
-          REPO: ${{ github.repository }}
-          RUN_INDEX: ${{ github.run_id }}
-        run: |
-          # Another job of this run has already failed: the gate is red whatever this job finds, so it does not start (devsys CI-time report).
-          # It is reported as failed, never as passed; the verdict lists it as stopped early. Any API problem: carry on and run.
-          command -v python3 >/dev/null || exit 0
-          rc=0
-          python3 -I - <<'PY' >> "$GITHUB_OUTPUT" || rc=$?
-          import json, os, sys, urllib.request
-          def get(path):
-              req = urllib.request.Request(os.environ["API"] + path, headers={"Authorization": "token " + os.environ["TOKEN"]})
-              return json.load(urllib.request.urlopen(req, timeout=30))
-          try:
-              rid = None
-              for page in range(1, 5):
-                  runs = get(f"/repos/{os.environ['REPO']}/actions/runs?limit=50&page={page}")["workflow_runs"]
-                  rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
-                  if rid or len(runs) < 50:
-                      break
-              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
-              # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
-              gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
-                        "stop checks", "audio and tree identity", "performance against", "WAV quality")
-              red = []
-              if rid:
-                  jobs = get(f"/repos/{os.environ['REPO']}/actions/runs/{rid}/jobs")
-                  for j in (jobs.get("jobs") or jobs.get("workflow_jobs") or []) if isinstance(jobs, dict) else jobs:
-                      if (j.get("conclusion") or j.get("status")) in ("failure", "cancelled", "timed_out") and str(j.get("name", "")).startswith(gating):
-                          red.append(j["name"])
-              print(f"stop-early check: run index {os.environ['RUN_INDEX']} matched run id {rid}; red gating jobs: {red or 'none'}", file=sys.stderr)
-          except Exception as e:
-              print(f"stop-early check failed ({e}); running the job", file=sys.stderr)
-              red = []
-          if red:
-              print(f"STOPPED EARLY: the gate is already red (first red job: {red[0]}). This job did not run and counts as failed, not passed.", file=sys.stderr)
-              print("stopped=" + red[0].replace(" ", "_"))
-              sys.exit(3)
-          PY
-          [ "$rc" = 3 ] && exit 1
-          exit 0
-      - uses: actions/checkout@v4
-        with: {path: gate, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
-      - name: "The soak's verdict logic against built series (a step, a leak, a thread spike: the positive controls)"
-        run: python3 -I scripts/test_soak.py
-      - run: cargo build --locked --release --bins --example stallfs
-      - name: Soak, 2 hours (scripts/soak.py, the plan's size)
-        run: |
-          mkdir -p target/soak-images ../gate-out
-          for i in dsd-stereo-mch-2048 dst-features-2ch-6ch dst-features-4ch album-set-disc-2-of-3; do ln -sf "$PWD/tests/corpus/images/$i.iso" target/soak-images/; done
-          python3 -I scripts/soak.py --sacdfs target/release/sacdfs --images target/soak-images --work "$HOME/soak-work" \
-            --sample-paths --hours 2 --interval 30 --warmup 600 --out ../gate-out/soak.tsv 2>&1 | tee ../gate-out/soak.log
-      - name: Soak logs
-        if: always()
-        run: mkdir -p ../gate-out/soak-logs; cp "$HOME"/soak-work/*.stderr "$HOME"/soak-work/*.log ../gate-out/soak-logs/ 2>/dev/null || true; nproc; cat /proc/loadavg
-      - uses: actions/upload-artifact@v3
-        if: always()
-        with: {name: soak, path: gate-out, if-no-files-found: warn}
 
   acoustid-soak:
     # #296 / public issue 296: the AcoustID fingerprinting soak against the loopback mock (scripts/mock-lookup.py), the step 1
