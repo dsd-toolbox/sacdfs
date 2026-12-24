@@ -25,7 +25,7 @@ Run `make check` before every push. CI's lint job (`fmt + clippy`) runs the same
 - the unit tests (`cargo test --locked --lib --bins`);
 - the Python tests (`scripts/test_*.py`).
 
-The heavier checks run in CI only: the FUSE tests, Miri (nightly on main), fuzzing with AddressSanitizer, valgrind, the soak, the benchmarks, cargo-deny and the other platforms. There is no ThreadSanitizer job yet. To run the mount tests and the dependency check yourself:
+The heavier checks run in CI only: the FUSE tests, Miri (nightly on main), fuzzing with AddressSanitizer, valgrind, the soak, the benchmarks, cargo-deny and the other platforms. The library and integration tests also run under the address and thread sanitizers, nightly on GitHub (`sanitizers.yml`). To run the mount tests and the dependency check yourself:
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
@@ -518,7 +518,7 @@ with its reason. `ONLY=REGEX` runs only the test binaries whose path matches, fo
 `BIN_TIMEOUT=SECONDS` (default 5400) ends a binary that runs longer, as a named FAIL line with the
 tail of its `.out` file (the last test started). `SHARD=K/N` runs in each binary only the tests at
 position K modulo N of its `--list`. Each test runs as a process of its own with
-`TEST_TIMEOUT=SECONDS` (default 2400): a test that runs longer is a FAIL line that names it, and the run
+`TEST_TIMEOUT=SECONDS` (default 2400; the memcheck gate, `.forgejo/gate/memcheck.sh`, sets 4800): a test that runs longer is a FAIL line that names it, and the run
 goes on with the next test (`readers_of_one_disc_on_several_threads` of `concurrent` needs about 25 minutes).
 A test that fails under valgrind is a FAIL too, with the end of its output, and so is a valgrind that ends
 on an error of its own: either stops before the end of the test, and the memory after that point was never

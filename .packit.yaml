@@ -71,4 +71,5 @@ jobs:
       - fedora-all-aarch64
       - epel-10
       - epel-10-aarch64
-    tmt_plan: /plans/main
+    # The plan in plans/main.fmf is called /plans: a file named main.fmf names its folder.
+    tmt_plan: ^/plans$

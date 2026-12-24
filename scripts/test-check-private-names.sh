@@ -2,6 +2,7 @@
 # Tests for scripts/check-private-names.sh: it must fail when it finds a private name and
 # when it cannot search (exit 2), never pass. Run from anywhere: bash scripts/test-check-private-names.sh
 set -uo pipefail
+unset BASE_SHA
 
 check=$(cd "$(dirname "$0")" && pwd)/check-private-names.sh
 work=$(mktemp -d)
@@ -69,6 +70,39 @@ new_repo emptyalt
 expect "a trailing | is refused" 2 'PRIVATE_NAMES=abc|'
 expect "a leading | is refused" 2 'PRIVATE_NAMES=|abc'
 expect "a blank value is refused" 2 'PRIVATE_NAMES=  '
+
+# Lines added by each commit of the range, also when a later commit removes them
+new_repo added-removed
+base=$(git rev-parse HEAD)
+printf 'one\ntwo zebrafish\n' > notes && git add -A && git commit -q -m add
+bad=$(git rev-parse --short HEAD)
+echo one > notes && git add -A && git commit -q -m remove
+expect "a line added and removed again in the range fails" 1 PRIVATE_NAMES=zebrafish BASE_SHA="$base"
+if ! grep -qxF "$bad notes:2" "$work/out" || grep -q zebrafish "$work/out"; then
+    echo "FAIL the place, and only the place, is printed"
+    sed 's/^/     /' "$work/out"
+    fails=$((fails + 1))
+fi
+expect "the same range passes with no match" 0 PRIVATE_NAMES=nomatchanywhere BASE_SHA="$base"
+expect "a commit before the range does not count" 0 PRIVATE_NAMES=zebrafish BASE_SHA="$(git rev-parse HEAD)"
+expect "a removed line does not count" 0 PRIVATE_NAMES=zebrafish BASE_SHA="$(git rev-parse HEAD~1)"
+expect "an invalid regex fails with a range too" 2 'PRIVATE_NAMES=(unbalanced' BASE_SHA="$base"
+
+new_repo added-plus
+base=$(git rev-parse HEAD)
+echo "++ zebrafish" > notes && git add -A && git commit -q -m add
+git rm -q notes && git commit -q -m remove
+expect "an added line that looks like a diff header fails" 1 PRIVATE_NAMES=zebrafish BASE_SHA="$base"
+
+# A line that only the merge commit adds
+new_repo added-in-merge
+base=$(git rev-parse HEAD)
+git switch -q -c side && echo side > notes && git add -A && git commit -q -m side
+git switch -q - && echo main > notes && git add -A && git commit -q -m main
+git merge -q side >/dev/null 2>&1
+echo zebrafish > notes && git add -A && git commit -q -m merge
+echo clean > notes && git add -A && git commit -q -m remove
+expect "a line added by a merge commit fails" 1 PRIVATE_NAMES=zebrafish BASE_SHA="$base"
 
 # Commit identities
 new_repo identity

@@ -1,6 +1,6 @@
 # ClusterFuzzLite over the existing cargo-fuzz targets (.clusterfuzzlite/).
 # Nightly and by hand. Not on a push of main, and not on a release tag (docs/ci.md, GitHub budget).
-# mode: batch, because code-change mode expects a pull-request diff against a base ref.
+# The action builds the targets; our own script runs them, each for the same time, and fails unless every one ran.
 # The corpus is kept in the GitHub Actions cache across runs.
 name: clusterfuzzlite
 
@@ -26,8 +26,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      # Required only so output-sarif: true can upload findings to GitHub Code Scanning.
-      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -46,14 +44,15 @@ jobs:
           sanitizer: address
           github-token: ${{ github.token }}
       - name: Run fuzzers
-        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1  # v1
-        with:
-          language: rust
-          sanitizer: address
-          mode: batch
-          fuzz-seconds: 1200
-          output-sarif: true
-          github-token: ${{ github.token }}
+        # Our own loop in place of the action's run step, which can hang for the whole job (scripts/fuzz-built-targets.sh says why, #978).
+        # In the image the targets are made for; 1200 s of all four CPUs.
+        env:
+          IMAGE: gcr.io/oss-fuzz-base/base-runner@sha256:084e5ba87f4aa5fded9e76f0f48d45f09ca5e5cc5ae9a332dbf83579ee8f1465
+        run: |
+          docker pull -q "$IMAGE"
+          sudo chown -R "$(id -u)" build-out
+          FUZZ_RUN="docker run --rm -u $(id -u) -v $PWD:$PWD -w $PWD $IMAGE" \
+            scripts/fuzz-built-targets.sh "$PWD/build-out" "$PWD/fuzz/corpus" 1200 "$PWD/fuzz/artifacts"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         if: always() && github.ref == 'refs/heads/main'
         with:

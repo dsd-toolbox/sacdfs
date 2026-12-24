@@ -885,15 +885,29 @@ mod tests {
         (0..n).map(|i| (i * 7 + i / 13) as u8).collect()
     }
 
-    #[test]
-    fn dsf_round_trips_any_block_and_channels() {
+    /// Every channel count from 1 to 6 for one block size, with and without a tag.
+    fn dsf_round_trips_all_channels(block: usize) {
         for ch in 1..=6 {
-            for block in [1usize, 7, 4096] {
-                let canon = sample(ch * 9001);
-                assert_eq!(canon_of(&dsf(&canon, ch, block, true, b"")), canon, "ch {ch} block {block}");
-                assert_eq!(canon_of(&dsf(&canon, ch, block, false, b"ID3")), canon);
-            }
+            let canon = sample(ch * 9001);
+            assert_eq!(canon_of(&dsf(&canon, ch, block, true, b"")), canon, "ch {ch} block {block}");
+            assert_eq!(canon_of(&dsf(&canon, ch, block, false, b"ID3")), canon);
         }
+    }
+
+    // One test per block size, so that each fits the per-test limit under Miri.
+    #[test]
+    fn dsf_round_trips_any_channels_block_1() {
+        dsf_round_trips_all_channels(1);
+    }
+
+    #[test]
+    fn dsf_round_trips_any_channels_block_7() {
+        dsf_round_trips_all_channels(7);
+    }
+
+    #[test]
+    fn dsf_round_trips_any_channels_block_4096() {
+        dsf_round_trips_all_channels(4096);
     }
 
     #[test]

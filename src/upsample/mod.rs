@@ -30,6 +30,7 @@ mod engine;
 ))]
 pub use engine::{EngineRenderer, options, render};
 
+use crate::tag_bytes::TagBytes;
 use crate::track::TrackFile;
 
 /// DSF sizes: the header, and a block (bytes per channel).
@@ -53,7 +54,7 @@ pub struct Plan {
     pub out_samples: u64,
     /// The output file's first 92 bytes, and its ID3 tag (the plain file's), and its size.
     pub header: [u8; 92],
-    pub tag: Vec<u8>,
+    pub tag: TagBytes,
     pub size: u64,
     /// Where the tag starts: the end of the audio (`size` if there is no tag).
     pub data_end: u64,
@@ -132,13 +133,13 @@ impl Plan {
     /// tag, which are served without decoding any audio.
     pub fn new(file: &TrackFile, mult: u32) -> Result<Plan, Error> {
         let plain = file.dsf_header().ok_or_else(|| Error::Source("not a DSF file".into()))?;
-        Plan::from_header(&plain, file.tag().to_vec(), mult)
+        Plan::from_header(&plain, file.trailer().clone(), mult)
     }
 
     /// The plan from a plain DSF's 92-byte header and its tag. Every size is computed with checked
     /// arithmetic: a header can claim any length (a hostile image), and a size that does not fit is an
     /// error here, never a wrapped number.
-    pub fn from_header(plain: &[u8; 92], tag: Vec<u8>, mult: u32) -> Result<Plan, Error> {
+    pub fn from_header(plain: &[u8; 92], tag: TagBytes, mult: u32) -> Result<Plan, Error> {
         let too_long = || Error::Source("the track is too long for a view file".into());
         if !MULTS.contains(&mult) {
             return Err(Error::Source(format!("rate DSD{mult} is not offered")));
@@ -253,7 +254,9 @@ pub fn key(plain: &TrackFile, plan: &Plan) -> String {
     h.update(plan.mult.to_be_bytes());
     h.update(plan.header);
     h.update((plan.tag.len() as u64).to_be_bytes());
-    h.update(&plan.tag);
+    for part in plan.tag.parts() {
+        h.update(part);
+    }
     h.update(plain.size.to_be_bytes());
     let mtime = plain.disc.mtime.duration_since(std::time::SystemTime::UNIX_EPOCH).unwrap_or_default();
     h.update(plain.disc.toc().sectors.to_be_bytes());
@@ -532,7 +535,7 @@ mod tests {
         let with = |samples: u64| {
             let mut x = h;
             x[64..72].copy_from_slice(&samples.to_le_bytes());
-            Plan::from_header(&x, vec![0; 100], 256)
+            Plan::from_header(&x, vec![0; 100].into(), 256)
         };
         // 1 second of DSD64 stereo: 4 times as many samples out, whole blocks of 4096 bytes per channel.
         let p = with(2_822_400).unwrap();
@@ -556,13 +559,16 @@ mod tests {
         // Other hostile headers: wrong magic, rate, channels, channel type, rate not offered.
         let mut bad = h;
         bad[0] = b'X';
-        assert!(Plan::from_header(&bad, vec![], 128).is_err());
+        assert!(Plan::from_header(&bad, TagBytes::default(), 128).is_err());
         for (at, v) in [(56, 5_644_800u32), (52, 0), (52, 7), (48, 0), (48, 8)] {
             let mut x = h;
             x[at..at + 4].copy_from_slice(&v.to_le_bytes());
-            assert!(Plan::from_header(&x, vec![], 128).is_err(), "{at} = {v}");
+            assert!(Plan::from_header(&x, TagBytes::default(), 128).is_err(), "{at} = {v}");
         }
-        assert!(Plan::from_header(&h, vec![], 64).is_err() && Plan::from_header(&h, vec![], 1024).is_err());
+        assert!(
+            Plan::from_header(&h, TagBytes::default(), 64).is_err()
+                && Plan::from_header(&h, TagBytes::default(), 1024).is_err()
+        );
     }
 
     #[test]

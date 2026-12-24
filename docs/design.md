@@ -737,7 +737,10 @@ fails with `ESTALE` instead of serving other audio. The output versions (`DSF_VE
 the change reaches only some tracks and tells which, as a tags file and text filled in
 for a disc without it do ([discs without text](#discs-without-text)).
 Directories have generation 0: they are containers found by name, and a handle to one whose
-content changed should still work (a missing area or file is then not found).
+content changed should still work (a missing area or file is then not found). One exception, for
+the kernel only: the areas and view folders of a disc that took the place of another during
+this mount have a number made from its TOC's hash, and it is mixed into its files' generations
+([Open images](#open-images)).
 *Why not the image's file size:* the sector count is the image's size in sectors, already in
 the TOC; together with the mtime it catches any rewrite, without another `stat` per lookup.
 **Modification times.** A track file's bytes depend on more than its image: on the
@@ -2437,9 +2440,26 @@ open would. A disc that is dropped closes its handle.
   (the same disc with other audio: a re-encode with the same layout), and a rewrite that
   keeps size, times and TOC; the mount shows the old audio until the next rewrite that changes
   the TOC or a remount. *Not done:* the sweep for scanners looks at folders only, so
-  the folders above a rewritten image show a new modification time only when someone lists them.
+  the folders above a rewritten image show a new modification time only once someone lists them,
+  or opens or reads a file of the disc.
   *Cost:* none on a read (an atomic load and the process clock; one `stat` a second when
   reading, as before), 6 to 8 small reads every 30 s per image on a network filesystem.
+- *Taking the new disc:* whoever finds a disc replaced (a listing, an open, a read) notes it on the
+  folders above, which show the current time from then on and are listed again at the next request,
+  whatever the refresh interval. An open that finds it lists the folder again itself and answers
+  `ESTALE`, at which the kernel looks the path up afresh and opens the new file. An area asked
+  directly looks at its disc too. *Why:* an NFS client holds the area's handle and asks its parent
+  only when the parent's time moves, which an in-place rewrite does not do; and a single image as
+  SOURCE is not watched, so nothing else would ever list it again. *Kernel names:* a track file's
+  name is cached for 24 hours below its area, and the area keeps its number, so the old names stayed
+  valid. The area of a disc that replaced another gets another generation, which the
+  kernel sees when it asks about the area again (2 s): it drops the area and every name in it.
+  *Alternatives:* a short TTL for track files (every listing would look every name up
+  again), or `inval_entry` (a notifier thread, and only for FUSE). *Trade-off:* a program whose
+  working directory is the old disc's area gets `EIO` there, and a kernel NFS export's
+  handles to a replaced disc go stale once more at the next restart, when the number is 0 again.
+  *A file that does not open as a disc* is watched by its own modification time: an image half
+  copied in place changes nothing else when the copy ends.
 - *Why the cache drops handles instead of closing them:* a handle is shared (`Arc`), so a
   read in progress on an evicted handle finishes on it, and the file is closed when that
   read ends. No lock is held while opening a file, and the cache's lock never waits for a
@@ -2846,9 +2866,43 @@ MusicBrainz IDs on 26.
 - **Art only when named.** *Decision:* art is embedded only when a disc's tags file names an
   image, and with no tags file the output stays byte-identical. The picture is an `APIC` front cover
   appended to scarletbook's tag (as `Tags::Raw`), at most 960 KiB, since scarletbook caps a tag
-  at 1 MiB. *Trade-off:* the tag is held in memory per listed track file, so a picture costs
-  its size per track and format of the discs that embed one (33 of 1,066 files in the library
-  check); sharing it between files is a follow-up if it matters.
+  at 1 MiB. The disc's listed files share one copy of the picture (#798): a tag is held as its text
+  and a reference to the picture (`tag_bytes::TagBytes`). scarletbook's layout of a DSF file holds a
+  copy of its whole tag, so the layout kept is the one without the picture, used for the audio only;
+  the one of the whole tag is made to check the tag and take the header from, then dropped.
+- **Baseline of that memory (#935).** `scripts/cover-memory.py` mounts a library with `--tags` three
+  times (no tags files; a genre only; the same plus a picture of 900 KiB per disc), lists and reads the
+  start of every file, and prints the main process's resident, anonymous and peak memory. The
+  picture's share is the difference of the last two. To compare two builds, run it with the same
+  arguments on both: `cargo build --release --bin sacdfs`, then
+  `python3 -I scripts/cover-memory.py --sacdfs target/release/sacdfs`. Each mode's printed `sha256` of
+  the tree's names, sizes and first 64 KiB must stay the same; `--whole` hashes whole files, the tags at
+  their end included.
+
+  Measured before the picture was shared, on 2026-12-23 (x86-64, glibc 2.43, release build of
+  0.12.0's code, 300 images with 2,400 files, half of them DSF, no memory limit; the first of two
+  runs, which agree within 2 MiB):
+
+  | Tags files | Resident | Anonymous | Peak |
+  |---|---|---|---|
+  | none | 55.2 MiB | 47.8 MiB | 55.6 MiB |
+  | genre only | 55.6 MiB | 48.3 MiB | 55.6 MiB |
+  | genre and picture | 3,233.6 MiB | 3,226.2 MiB | 3,235.0 MiB |
+
+  The picture's share was 3,178 MiB resident, 98 % of the total: 3,600 copies of 899 KiB, about
+  10.6 MiB per image. *Why three copies for two files:* `TrackFile` kept a DSF file's tag as its
+  trailer, and scarletbook's layout of the file kept it again. It was memory in use, not freed blocks
+  left in the heap: with `MALLOC_MMAP_THRESHOLD_=131072` the share is the same.
+
+  Measured with the picture shared, the same day and with the same arguments:
+
+  | Tags files | Resident | Anonymous | Peak |
+  |---|---|---|---|
+  | none | 57.0 MiB | 49.6 MiB | 57.0 MiB |
+  | genre only | 57.5 MiB | 49.9 MiB | 57.5 MiB |
+  | genre and picture | 321.6 MiB | 313.9 MiB | 321.6 MiB |
+
+  The picture's share is 264 MiB, one copy of 899 KiB per image: a twelfth of what it was.
 - **Byte identity.** Without `--tags`, nothing is looked up. With it, a file whose tag comes
   out equal to the TOC's (no tags file, or nothing set for that track) keeps its bytes, mtime
   and generation. *Why not bump `DSF_VERSION`/`WAV_VERSION`:* those move every file; only the

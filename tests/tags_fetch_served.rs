@@ -70,7 +70,7 @@ fn the_title_changes_and_the_name_stays() {
             continue;
         }
         seen += 1;
-        let frames = id3::frames(f.tag());
+        let frames = id3::frames(&f.tag());
         let value = |key: &str| frames.iter().find(|x| x.key == key).map(|x| x.value.as_str());
         assert_eq!(value("TIT2"), Some(format!("Looked-up {}", f.number).as_str()));
         assert_eq!(value("TALB"), Some("An Album"));

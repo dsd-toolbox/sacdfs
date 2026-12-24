@@ -221,10 +221,14 @@ so in a warning.
   sacdfs dies, so a crash does not leave a "Transport endpoint is not connected" mount. It
   refuses, and logs why, if the path is no longer the mount it recorded.
 - **It keeps `SYS_ADMIN`,** and says why in the log (`keeping CAP_SYS_ADMIN: ...`), where no helper
-  is armed to unmount for it (a kernel before 4.11, or a helper that could not start), on ARM (not
-  yet run on ARM hardware of our own), and when `SACDFS_KEEP_SYS_ADMIN=1` is set. That variable is
+  is armed to unmount for it (a kernel before 4.11, or a helper that could not start), on ARM (the
+  helper has not yet been run as root on ARM hardware of our own), and when `SACDFS_KEEP_SYS_ADMIN=1` is set. That variable is
   an escape hatch: if the drop breaks something on your system, set it and
   [tell us](https://github.com/dsd-toolbox/sacdfs/issues).
+- **If the helper could not be armed,** the line before that one says where it stopped and how long
+  each step took, for example `unmount helper: cannot arm: no answer in 5 s, while reading the mount
+  table (...)`. The mount works and sacdfs unmounts it by itself. Please send us that line. Arming
+  that worked but took a second or more is logged as `arming was slow`.
 - **If the helper is gone** (the log says `the unmount helper ended without being asked to`),
   sacdfs cannot unmount at a stop (`cannot unmount ... from here`), and the mount is left for the
   container's entry point, the unit's `ExecStopPost` or `umount -l`.

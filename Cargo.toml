@@ -59,7 +59,7 @@ nfs3_server = { version = "0.12.0", optional = true }
 [target.'cfg(unix)'.dependencies]
 # statvfs of SOURCE for statfs (#62), `openat` for sidecars, without `unsafe` in sacdfs.
 # Already in the graph through fuser, with the same feature.
-nix = { version = "0.32", default-features = false, features = ["fs", "resource"] }
+nix = { version = "0.32", default-features = false, features = ["dir", "fs", "resource", "user"] }
 signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
 
 # Linux: the FUSE front end (src/fuse.rs, src/linux_main.rs). fuser on macOS needs libfuse at
