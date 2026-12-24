@@ -51,9 +51,12 @@ def timed(binary: str, image: Path, mounts: int, base: str) -> tuple[float, int]
                 spent += time.perf_counter() - start
             finally:
                 for _ in range(200):
-                    if subprocess.run(["fusermount3", "-u", mp], capture_output=True, check=False).returncode == 0:
+                    left = subprocess.run(["fusermount3", "-u", mp], capture_output=True, text=True, check=False)
+                    if left.returncode == 0:
                         break
                     time.sleep(0.01)
+                else:
+                    raise SystemExit(f"cannot unmount {mp} within 2 s: {left.stderr.strip()}")
     return spent, size
 
 

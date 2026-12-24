@@ -698,7 +698,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: aarch64, runner: macos-latest}
+          - {name: aarch64, runner: macos-26}
           - {name: x86_64, runner: macos-15-intel}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -733,6 +733,7 @@ jobs:
           install -m 0644 man/sacdfs.1 man/sacdfs-nfs.1 "dist/$pkg/man/"
           lipo -archs "dist/$pkg/sacdfs-nfs"
           otool -L "dist/$pkg/sacdfs-nfs"
+          sh .github/scripts/check-macos-min.sh "$MACOSX_DEPLOYMENT_TARGET" "dist/$pkg/sacdfs-nfs" "dist/$pkg/sacdfs"
           .github/scripts/pack-macos.sh dist "$pkg"
           echo "PKG=$pkg" >> "$GITHUB_ENV"
       - name: The packaged sacdfs-nfs mounts the corpus as this user
@@ -775,7 +776,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: aarch64, runner: macos-latest}
+          - {name: aarch64, runner: macos-26}
           - {name: x86_64, runner: macos-15-intel}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}

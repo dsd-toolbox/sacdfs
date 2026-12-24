@@ -8,7 +8,7 @@ What speed to expect from sacdfs on which kind of machine, the targets it is hel
 
 Nothing is decoded until a file's audio is read, so mounting and listing cost almost nothing. What you feel is the first read of a track, and how fast a track can be read after that. Plain DSD needs no decoding; DST needs decoding, and WAV adds a conversion on top.
 
-Each row names the release it was measured on; most are from 0.1.0, and the record has the re-measurements of later releases, such as [the read speed of 0.12.0](notes/performance-measurements.md#read-speed-of-0120-against-0111). Against 0.11.1, 0.12.0 reads as fast, and takes about 45 µs longer for a fresh mount, most likely the price of noticing replaced images in more cases, and about 15 µs for each file, which is repaired after 0.12.0 ([the figures](notes/performance-measurements.md#what-0120-costs-more-per-mount-and-per-file)). The figures are a guide to the class of machine, not a promise.
+Each row names the release it was measured on; most are from 0.1.0, and the record has the re-measurements of later releases, such as [the read speed of 0.12.0](notes/performance-measurements.md#read-speed-of-0120-against-0111). Against 0.11.1, 0.12.0 reads as fast, and takes about 45 µs longer for a fresh mount, most likely the price of noticing replaced images in more cases, and about 15 µs for each file; the avoidable part of that is repaired after 0.12.0, and the time was not measured again ([the figures](notes/performance-measurements.md#what-0120-costs-more-per-mount-and-per-file)). The figures are a guide to the class of machine, not a promise.
 
 | Machine | Measured on | What it did |
 |---|---|---|
