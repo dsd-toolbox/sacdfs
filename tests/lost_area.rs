@@ -53,16 +53,18 @@ fn all_lines() -> Vec<String> {
     LINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
-fn lines_with(text: &str) -> Vec<String> {
-    all_lines().iter().filter(|l| l.contains(text)).cloned().collect()
+/// The captured lines that contain `text` and `scope` (a test's own temporary folder: the tests of this file
+/// run as threads of one process and share the log).
+fn lines_in(scope: &Path, text: &str) -> Vec<String> {
+    let scope = scope.to_string_lossy();
+    all_lines().iter().filter(|l| l.contains(text) && l.contains(scope.as_ref())).cloned().collect()
 }
 
 const IMAGE: &str = "images/dsd-stereo-mch-2048.iso";
 const SECTOR: u64 = 2048;
 
 /// One image file, served by an in-process FUSE file system: reads that touch `faults` fail with `errno`
-/// (`EIO` unless a test says otherwise)
-/// `EIO` until `cleared` is set.
+/// (`EIO` unless a test says otherwise) until `cleared` is set.
 struct FaultFs {
     data: Vec<u8>,
     faults: Vec<Range<u64>>,
@@ -151,7 +153,7 @@ fn multichannel_tables(data: &[u8]) -> Vec<Range<u64>> {
 }
 
 struct Setup {
-    _base: tempfile::TempDir,
+    base: tempfile::TempDir,
     tree: Tree,
     cleared: Arc<AtomicBool>,
     opens: Arc<AtomicUsize>,
@@ -193,7 +195,7 @@ fn setup_with(faults: impl Fn(&[u8]) -> Vec<Range<u64>>, errno: Errno) -> Setup 
         Tuning::default(),
         Output::default(),
     );
-    Setup { _base: base, tree, cleared, opens, _session: session }
+    Setup { base, tree, cleared, opens, _session: session }
 }
 
 /// The names below `Album/bad`, if the image is listed.
@@ -227,11 +229,11 @@ fn a_lasting_read_error_in_an_area_table_hides_the_disc_and_the_log_names_the_ca
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(areas_of(&s.tree), None);
     assert!(
-        !lines_with("the table of the multichannel area could not be read").is_empty(),
+        !lines_in(s.base.path(), "the table of the multichannel area could not be read").is_empty(),
         "{:?}",
         all_lines()
     );
-    let last = lines_with("not tried again until it changes");
+    let last = lines_in(s.base.path(), "not tried again until it changes");
     assert!(!last.is_empty() && last[0].contains("Input/output error"), "{last:?}");
 }
 
@@ -278,7 +280,7 @@ fn a_file_too_short_for_an_area_table_is_shown_at_once_with_a_warning() {
     let names: Vec<String> =
         tree.children(short).unwrap().iter().map(|e| e.name.to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["Stereo"]);
-    let warned = lines_with("the disc is shown without that area");
+    let warned = lines_in(base.path(), "the disc is shown without that area");
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert!(warned[0].contains("multichannel") && warned[0].contains("short.iso"), "{warned:?}");
 }
@@ -294,7 +296,7 @@ fn a_lasting_read_error_in_all_master_copies_is_given_up_after_the_tries() {
     let s = setup_with(master_copies, Errno::EIO);
     let tries = sacdfs::tree::EIO_TRIES as usize;
     let start = Instant::now();
-    while lines_with("not tried again until it changes").is_empty() {
+    while lines_in(s.base.path(), "not tried again until it changes").is_empty() {
         assert!(start.elapsed() < Duration::from_secs(30), "never given up: {:?}", all_lines());
         assert_eq!(areas_of(&s.tree), None);
         std::thread::sleep(Duration::from_millis(100));

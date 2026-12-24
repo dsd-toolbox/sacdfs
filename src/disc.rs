@@ -384,7 +384,7 @@ fn open_checked<R: ReadAt>(
             crate::errlog::failed(
                 &format!("image {}", image.display()),
                 format_args!(
-                    "{}: the table of the {} area could not be read: {e}: the disc is not shown for now, and is tried again later",
+                    "{}: the table of the {} area could not be read: {e} (the disc is not shown)",
                     image.display(),
                     names.join(" and the ")
                 ),
