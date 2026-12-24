@@ -18,18 +18,22 @@ The organisation's GitHub-hosted runners are one pool (about 20 jobs at once, 5 
 macOS). Public `main` moves often. A push of `main` used to start the full set of workflows,
 and that set filled the pool.
 
-A push of `main` now starts only short checks:
+A push of `main` now starts only short checks, and one longer one when it is needed:
 
 - `ci` (Linux: lint, tests, i686, readme options, private names)
 - `cargo-deny`
 - `docs-check`
 - `zizmor`, when workflow files change
 - `msrv` job `msrv (1.85)` only
+- `installer`, when `deploy/` or `Containerfile` change: a fresh install with the image of that
+  commit, so that a release candidate with such a change has one behind it (0.12.0-rc3 had none, and
+  its installer made a container that could not start)
 
 These do not run on a push of `main`. They run on a pull request where they already did,
 and on a nightly or weekly schedule, and by hand:
 
-- macOS and Windows: `core-portable`, `sacdfs-nfs`, `windows`, `windows-installer`, `installer`
+- macOS and Windows: `core-portable`, `sacdfs-nfs`, `windows`, `windows-installer`, and `installer`
+  when nothing it covers changed
 - `arm` (native arm64 FUSE tests)
 - `coverage`, `codeql`, `scorecard`
 - `fuzz`, `nfs`, `container`, `benchmark`, `stall-gate`

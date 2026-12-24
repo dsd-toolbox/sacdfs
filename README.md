@@ -29,6 +29,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
   ([user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
 - **One area of each disc.** `--areas stereo` (or `multichannel`) shows each disc once in
   players that scan both folders ([`--areas`](docs/user-guide.md#one-area-of-each-disc---areas)).
+- **Shares with a login.** With Docker or Podman, the installer makes a password for the SMB share
+  and shows it once ([who can reach the shares](docs/install/installer.md#who-can-reach-the-shares)).
 - **The whole library in one mount.** `--sidecars all` also shows the folders and files that
   are not images, read-only ([the whole library](docs/user-guide.md#the-whole-library---sidecars-all)).
 - **A Windows setup program.** One installer for WinFsp and sacdfs
