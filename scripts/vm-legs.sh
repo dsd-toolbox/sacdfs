@@ -14,8 +14,8 @@
 #      64k     AlmaLinux 9 with kernel-64k (aarch64 only), the same
 #      nfs     Fedora: the file handle tests as real root, then an export mounted by an NFS client
 #      audit   AlmaLinux 10 with an audit rule loaded: the unmount helper arms (tests/audit_arming_real.sh, #1038). It needs
-#              only the program, $SACDFS_BIN or target/debug/sacdfs, built for glibc 2.39 or older, and runs without KVM
-#              where VM_ALLOW_TCG=1 (slow; x86_64). The candidate gate runs it so.
+#              only the program, $SACDFS_BIN or target/debug/sacdfs, built for glibc 2.39 or older. GitHub's nfs workflow
+#              runs the same test on a machine of its own.
 #
 # Build on the oldest userland of the guests (AlmaLinux 9): a newer glibc's binaries do not start there.
 # The images are pinned: a new one is a new file name and checksum in image() below, from the CHECKSUM file
@@ -109,34 +109,20 @@ guest() {
     esac
 }
 
-# Where QEMU is not installed and nothing can be (no root): Fedora's packages, unpacked, first in PATH.
-tools() {
-    local dir=$PWD/target/vm-tools rpm
-    if ! command -v qemu-system-x86_64 >/dev/null; then
-        if [ ! -x "$dir/usr/bin/qemu-system-x86_64" ]; then
-            mkdir -p "$dir/rpms"
-            dnf -y -q --setopt=install_weak_deps=False download --resolve --arch x86_64 --arch noarch --destdir "$dir/rpms" \
-                qemu-system-x86-core qemu-img xorriso
-            for rpm in "$dir"/rpms/*.rpm; do rpm2archive - < "$rpm" | tar -xzf - --no-same-owner -C "$dir"; done
-        fi
-        export PATH=$dir/usr/bin:$PATH LD_LIBRARY_PATH=$dir/usr/lib64
-    fi
-}
-
 leg() {
-    local image part=suite share=. bin=${SACDFS_BIN:-target/debug/sacdfs} opts=() kvm=(--require-kvm)
+    local image part=suite share=. bin=${SACDFS_BIN:-target/debug/sacdfs} opts=()
     case $1 in
         new) image=fedora; opts=(--min-kernel 6.12) ;;
         el9|el10) image=$1 ;;
         64k) image=el9; opts=(--kernel-package kernel-64k --page-size 65536) ;;
         nfs) image=fedora part=root ;;
-        audit) image=el10 part=audit; [ "${VM_ALLOW_TCG:-}" != 1 ] || { kvm=(); tools; } ;;
+        audit) image=el10 part=audit ;;
         *) echo "vm-legs: unknown leg $1" >&2; return 2 ;;
     esac
     [ "$part" = audit ] || [ -s "$list" ] || { echo "vm-legs: run '$0 build' first" >&2; return 2; }
     [ "$part" != audit ] || [ -x "$bin" ] || { echo "vm-legs: no program $bin" >&2; return 2; }
     image=$(fetch "$image")
-    if [ "$part" = audit ]; then # only what it needs: an emulated guest is slow to unpack a build folder
+    if [ "$part" = audit ]; then # only what it needs
         share=target/vm-audit
         rm -rf "$share"
         mkdir -p "$share/scripts" "$share/target/debug" "$share/tests/corpus"
@@ -145,7 +131,7 @@ leg() {
         cp tests/audit_arming_real.sh "$share/tests/"
         cp -r tests/corpus/images "$share/tests/corpus/"
     fi
-    scripts/vm-fuse-test.sh --image "$image" --share "$share" ${kvm[@]+"${kvm[@]}"} --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
+    scripts/vm-fuse-test.sh --image "$image" --share "$share" --require-kvm --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
         --exclude ./.git --exclude ./target/vm-images --exclude ./target/release --exclude '*/incremental' \
         --exclude '*/.fingerprint' --exclude ./target/debug/build --exclude '*.rlib' --exclude '*.rmeta' --exclude '*.o' \
         ${opts[@]+"${opts[@]}"} -- scripts/vm-legs.sh guest "$part"

@@ -568,7 +568,13 @@ impl Unmounter {
     /// `SACDFS_KEEP_SYS_ADMIN` is not set (an escape hatch for one release). Says which, once.
     fn drop_caps(&self) {
         use std::sync::atomic::Ordering;
-        let Ok((has, _)) = privs::own_permitted() else { return };
+        let has = match privs::own_permitted() {
+            Ok((has, _)) => has,
+            Err(e) => {
+                log::error!("keeping CAP_SYS_ADMIN: cannot read this process's own capabilities: {e}");
+                return;
+            }
+        };
         if !has {
             log::debug!("no CAP_SYS_ADMIN to drop");
             return;

@@ -39,6 +39,7 @@ no_sys_admin() { # in any thread of the daemon
         if ((16#$v & (1 << 21))); then echo "   $t has $v"; return 1; fi
     done
 }
+outcomes() { grep -c 'dropped CAP_SYS_ADMIN\|keeping CAP_SYS_ADMIN\|could not drop CAP_SYS_ADMIN' "$log"; }
 start() {
     local t0=$EPOCHREALTIME
     : > "$log"
@@ -54,6 +55,8 @@ trap cleanup EXIT
 armed_and_dropped() { # NAME
     check "$1: the helper is armed" logged 'unmount helper armed, identity proof level [123]'
     check "$1: arming did not fail" not_logged 'cannot arm'
+    [[ $(uname -m) == aarch64 ]] || check "$1: the log says that the capability is dropped" logged 'dropped CAP_SYS_ADMIN'
+    check "$1: the log says once how that ended" test "$(outcomes)" = 1
     # On ARM sacdfs keeps the capability by its own choice.
     [[ $(uname -m) == aarch64 ]] || check "$1: no thread of the daemon holds CAP_SYS_ADMIN" no_sys_admin
     check "$1: the mount serves files" serves
@@ -81,6 +84,45 @@ check "rule: the helper did it" not_logged 'unmounting from here'
 start
 kill -KILL "$pid"
 check "rule: the helper detaches the mount of a killed daemon" wait_for unmounted 50
+
+# Files are read as soon as the mount exists, so threads start and work while the capability goes.
+kept=0 unsaid=0
+for _ in 1 2 3 4 5; do
+    : > "$log"
+    "$bin" -f -vv "$images" "$mnt" 2> "$log" &
+    pid=$!
+    wait_for mounted
+    find "$mnt" -type f 2> /dev/null | head -n 40 | xargs -r -P 8 -n 1 head -c 3000000 > /dev/null 2>&1 &
+    reader=$!
+    wait_for "logged ' mounted '" 200
+    wait "$reader"
+    [[ $(uname -m) == aarch64 ]] || no_sys_admin || kept=$((kept + 1))
+    [[ $(outcomes) == 1 ]] || unsaid=$((unsaid + 1))
+    kill -TERM "$pid"
+    wait_for unmounted
+    wait_for "dead $pid" 150
+done
+check "rule, under load: no thread holds CAP_SYS_ADMIN (5 starts)" test "$kept" = 0
+check "rule, under load: the log says once how it ended (5 starts)" test "$unsaid" = 0
+
+# A helper that never answers: the mount is served all the same, and the log says that the capability stays.
+: > "$log"
+"$bin" -f -vv "$images" "$mnt" 2> "$log" &
+pid=$!
+helper=
+for ((i = 0; i < 2000; i++)); do
+    helper=$(sed -n 's/.*unmount helper started (pid \([0-9]*\)).*/\1/p' "$log")
+    [[ -z $helper ]] || { kill -STOP "$helper"; break; }
+    sleep 0.005
+done
+wait_for "logged ' mounted '" 200
+grep -i 'unmount helper\|CAP_SYS_ADMIN' "$log" | sed 's/^/   /'
+check "stopped helper: the mount serves files" serves
+check "stopped helper: the log says that the capability is kept" logged 'keeping CAP_SYS_ADMIN'
+check "stopped helper: and says it once" test "$(outcomes)" = 1
+kill -TERM "$pid"
+check "stopped helper: sacdfs unmounts by itself" wait_for unmounted
+kill -KILL "$helper" 2> /dev/null
 
 echo "audit_arming_real: $pass passed, $fail failed"
 [[ $fail == 0 ]]
