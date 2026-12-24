@@ -10,11 +10,10 @@ sacdfs shows Super Audio CD images (`.iso` files) as folders of DSF and WAV trac
 Your player or music server reads those tracks like any other files. Nothing is extracted: the
 tracks are made while they are read, and the images are never changed.
 
-It is for people who keep their SACDs as ISO files on a NAS, a Linux computer, a Windows PC or
-a Mac. You keep one file per disc and still play every track, in stereo and multichannel.
-
-On a NAS or a Linux computer, one command installs it; type the folder that holds your
-images in place of `/volume1/music`:
+On a NAS or a Linux computer, one command installs it. Type the folder that holds your
+images in place of `/volume1/music`. If you play with Roon, or want a Windows drive letter
+on `\\nas\sacd`, add `--method ctl` (Synology, QNAP, ASUSTOR) or `--method systemd` (other
+systems) at the end of the line ([why](docs/install/README.md#program-or-container)):
 
 <!-- docs-run: skip="installs sacdfs for real, which needs /dev/fuse and a mount; the docs-run container has neither" -->
 ```sh
@@ -35,8 +34,6 @@ runs on that computer: [Windows](docs/install/windows.md), [macOS](docs/install/
   that lie next to an image show up next to its tracks.
 - **Higher DSD rates if you want them.** `--upsample` also shows each stereo disc as DSD128,
   DSD256 or DSD512 ([user guide](docs/user-guide.md#dsd128-dsd256-and-dsd512---upsample)).
-- **A check before you delete extracted copies.** `sacdfs verify` compares the DSF or DFF files
-  you extracted earlier with the images ([verify](docs/verify.md)).
 - **Read-only.** sacdfs cannot write to your images. A damaged image still plays: a frame that
   cannot be read becomes silence, and the log says so.
 
@@ -46,13 +43,13 @@ runs on that computer: [Windows](docs/install/windows.md), [macOS](docs/install/
 |---|---|---|
 | NAS (x86-64 or ARM 64-bit) with SSH | `install.sh`, which picks the right way for the system | [install guide](docs/install/README.md) |
 | TrueNAS SCALE | the sacdfs app from Apps, Discover Apps | [TrueNAS](docs/install/truenas-scale.md) |
-| Linux | `.rpm`, `.deb`, apt repository, COPR, a release archive, or a container | [packages or archive](docs/install/packages.md) · [container](docs/install/docker-podman.md) |
-| 32-bit x86 NAS | static release archive. Stereo discs play; multichannel DST discs can be too slow | [32-bit x86](docs/install/binary.md#32-bit-x86) |
+| Linux | a package, a release archive or a container | [packages or archive](docs/install/packages.md) · [container](docs/install/docker-podman.md) |
 | Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.0-x86_64-windows-setup.exe`<!-- /facts -->, which also installs [WinFsp](https://winfsp.dev). Not code-signed | [Windows](docs/install/windows.md) |
 | macOS 11 or later, Apple silicon and Intel | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.0-aarch64-macos.tar.gz`<!-- /facts --> or `-x86_64-macos.tar.gz`. Signed and notarised. No macFUSE needed | [macOS](docs/install/macos.md) |
 
 Any other device plays the tracks over the network (SMB or NFS) from a computer that runs
-sacdfs ([players](docs/clients.md)). What is tested on which system is in
+sacdfs ([players](docs/clients.md)). A 32-bit x86 NAS takes the
+[static archive](docs/install/binary.md#32-bit-x86). What is tested on which system is in
 [quality](docs/quality/README.md#what-is-tested).
 
 ## Quick start
@@ -60,9 +57,8 @@ sacdfs ([players](docs/clients.md)). What is tested on which system is in
 For a NAS or a Linux computer. You need an administrator login over SSH (a way to type
 commands on the NAS from another computer) and the folder that holds your `.iso` files.
 
-1. Run the install command at the top of this page with your own folder. If your NAS has
-   Docker or Podman and you play with Roon, or open the share from Windows, read
-   [program or container](docs/install/README.md#program-or-container) first.
+1. Run the install command at the top of this page with your own folder, and with
+   `--method` if you play with Roon or want a Windows drive letter.
 
    *You should see* `Done.` at the end, followed by where the tracks are. That is either a
    folder (for example `/volume1/sacd`), or, where Docker or Podman runs sacdfs, an SMB and an
@@ -80,9 +76,8 @@ commands on the NAS from another computer) and the folder that holds your `.iso`
 
 3. Point your player at the tracks. If it runs on another device, share the folder with the
    file sharing of your NAS (SMB or NFS, the two common ways to open folders over a network),
-   or use the addresses from step 1. Those addresses are on port 10445, which Roon cannot
-   use ([program or container](docs/install/README.md#program-or-container)). The
-   [players](docs/clients.md) page has the settings for Roon, Plex, Jellyfin and others.
+   or use the addresses from step 1. The [players](docs/clients.md) page has the settings
+   for Roon, Plex, Jellyfin and others.
 
 Add `--dry-run` to the install command to see what it would change, and `--uninstall` to
 remove sacdfs again. Your images stay. To change an option later, see

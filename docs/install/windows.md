@@ -51,7 +51,8 @@ administrator prompt.
    ```
 
    *You should see* log lines, the last ending `mounted D:\Music\SACD on S:`. Leave the
-   window open: the drive stays while sacdfs-win runs.
+   window open: the drive stays while sacdfs-win runs. To have the drive without a window,
+   go on to [Keep it running without a window](#keep-it-running-without-a-window) afterwards.
 4. **Open the drive.** In Explorer, open This PC, then drive S:. *You should see* one folder
    per disc, each with a `Stereo` folder and, on multichannel discs, a `Multichannel`
    folder. Point the library of your player at `S:\`.

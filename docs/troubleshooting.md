@@ -33,7 +33,12 @@ sacdfs -f -v /srv/images /mnt/sacd
 ```
 
 *You should see* the number of image files, then `mounted`. `-vv` in place of `-v` logs every
-read. Stop it with Ctrl+C.
+read. Stop it with Ctrl+C. If you only unpacked the release archive, type `./sacdfs` in its
+folder.
+
+Started as a normal user, sacdfs also logs
+`WARN ... seccomp deny-list not installed: Permission denied`. That is harmless: an extra
+safety filter that needs root was not switched on, and the mount works without it.
 
 In the container, set `SACDFS_VERBOSE=2` for the same detail, and `SMB_LOG_LEVEL=3` or
 `NFS_LOG_LEVEL=DEBUG` for the two servers.
@@ -59,10 +64,13 @@ In the container, set `SACDFS_VERBOSE=2` for the same detail, and `SMB_LOG_LEVEL
   are hidden while sacdfs runs, not deleted.
 - **`Illegal instruction`.** You have the build for newer CPUs (`x86_64-v3`) on a CPU without
   AVX2. Use the plain `x86_64` download.
-- **A disc is missing.** Only files whose name ends in `.iso` are looked at. Run with `-v`:
-  the log names each file it leaves out, and why. A
-  file that is not an SACD image, or a damaged one, is not shown. An image that is still
-  being copied appears within seconds after the copy ends.
+- **A disc is missing.** Only files whose name ends in `.iso` or `.ISO` are looked at. A
+  file with another ending (`.img`, `.zip`) is never looked at and is not in the log:
+  rename it. A `.iso` file that is not an SACD image, or a damaged one, is not shown, and
+  the log names it: `not an SACD image: not listed`. An image that is still being copied
+  appears within seconds after the copy ends. On an installed sacdfs, read the log named in
+  the table above; for more detail add `-v` to its options and restart
+  ([after the installer](install/README.md#after-the-installer)).
 - **A track is missing.** The log says why, with the image and the track.
 - **`--pcm-cutoff wide needs --pcm-rate 176400 or 352800`.** Choose one of these rates, or
   another cutoff.

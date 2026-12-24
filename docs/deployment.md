@@ -71,6 +71,7 @@ option behind it ([options](options.md)).
 | `SACDFS_PCM_FILTER` | (precise) | `--pcm-filter`: `precise` or `fast` |
 | `SACDFS_PCM_GAIN` | (0) | `--pcm-gain` in dB, -60 to 24 |
 | `SACDFS_FLATTEN` | `0` | `1` for `--flatten` |
+| `SACDFS_AREAS` | (both) | `--areas`: `both`, `stereo` or `multichannel` |
 | `SACDFS_MC_ALBUM_SUFFIX` | `1` | `0` leaves ` (Multichannel)` off the album tag of multichannel files |
 | `SACDFS_SIDECARS` | (default) | `--sidecars`: which cover art and other files show next to the tracks |
 | `SACDFS_TAGS` | (none) | `--tags`: the folder of your tags files inside the container, for example `/tags` ([tags](tags.md)) |
@@ -99,6 +100,8 @@ option behind it ([options](options.md)).
 | `SMB_EXTRA_GLOBAL` | (none) | extra lines for the `[global]` section of Samba's settings |
 | `NFS_CLIENTS` | (none) | who may mount over NFS: hosts or networks with commas between them, or `*` |
 | `NFS_LOG_LEVEL` | `EVENT` | NFS-Ganesha's log level, for example `DEBUG` |
+
+<!-- TODO-RELEASE: SACDFS_AREAS is new in the container of 0.12.2; the 0.12.0 container ignores it -->
 
 The shares are always read-only.
 

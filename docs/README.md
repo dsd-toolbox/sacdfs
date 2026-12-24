@@ -36,7 +36,11 @@ Every page of the sacdfs documentation.
   [store apps](install/store-apps.md), [release archive](install/binary.md),
   [Unraid](install/unraid.md), [Linux client](install/linux-client.md),
   [Roon](install/roon.md), [Plex](install/plex.md), [Jellyfin](install/jellyfin.md),
-  [Navidrome](install/navidrome.md), [Lyrion](install/lms.md), [MPD](install/mpd.md)
+  [Navidrome](install/navidrome.md), [Lyrion](install/lms.md), [MPD](install/mpd.md),
+  [installer](install/installer.md), [Synology](install/synology.md), [QNAP](install/qnap.md),
+  [ASUSTOR](install/asustor.md), [TerraMaster](install/terramaster.md),
+  [UGREEN](install/ugreen-ugos.md), [ReadyNAS](install/readynas.md),
+  [OpenMediaVault](install/openmediavault.md)
 
 ## Project
 

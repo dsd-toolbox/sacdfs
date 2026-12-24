@@ -13,7 +13,9 @@ To mount means to make the tracks appear in a folder. That folder is the mount f
 ## Mount and unmount
 
 If the installer or a package set sacdfs up, it is mounted already and you can skip this
-section. To mount by hand on Linux:
+section; [after the installer](install/README.md#after-the-installer) says how to stop it
+and change its options. To mount by hand on Linux (if you only unpacked the release archive,
+type `./sacdfs` in its folder):
 
 <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
 ```sh
@@ -35,8 +37,8 @@ Things to know:
 - Add `-f` to keep sacdfs in the foreground and see its log. Add `-v` for more detail.
 - A background mount writes no log unless you give `--log-file FILE`, or run it under systemd.
 - The images must not be inside the mount folder. sacdfs refuses such a mount and says why.
-- If a file is still open when you unmount, the mount disappears at once and sacdfs stops when
-  the last file is closed, or after 10 seconds (`--stop-grace`).
+- If a file is still open when you unmount, sacdfs stops when it is closed, or after
+  10 seconds (`--stop-grace`).
 - Other users of the computer can read the mount when sacdfs runs as root. As a normal user,
   add `--allow-other`, which needs the line `user_allow_other` in `/etc/fuse.conf`. A music
   server that runs under its own user needs this.
@@ -74,6 +76,71 @@ MOUNTPOINT/
 of such folders, `--flatten` puts `Stereo` and `Multichannel` directly into the outermost of
 them. `Artist/2001 - Album/rip/disc/Stereo` becomes `Artist/2001 - Album/Stereo`. The folders
 directly in the source (usually the artists) always stay.
+
+## Play from other devices
+
+sacdfs makes the tracks appear on the computer it runs on. Other devices reach them through
+file sharing.
+
+- **On a NAS, with sacdfs as a program:** share the mount folder (for example `/volume1/sacd`)
+  with the NAS's own SMB or NFS service, as you share any folder. Read-only is enough.
+- **With the container:** it shares the tracks itself, over SMB on port 10445 and NFS on port
+  12049 ([the container](deployment.md)). To mount these on a client, see
+  [mounting the shares on clients](deployment.md#mounting-the-shares-on-clients).
+- **On a Linux computer, over NFS:** export the mount with the kernel NFS server. The export
+  needs an `fsid`, because a FUSE mount has no device number:
+
+  ```text
+  /srv/sacd  192.0.2.0/24(ro,fsid=4242,no_subtree_check)
+  ```
+
+  sacdfs must allow other users (`--allow-other`, the default as root). To restart sacdfs,
+  stop the NFS server first and start it again afterwards; clients wait meanwhile.
+
+Files keep their identity across restarts of sacdfs, so NFS clients carry on. If an image or
+a WAV option changes, the old file handle becomes "stale"; the player must open the file
+again.
+
+## Start at boot
+
+The installer and the packages set this up for you. By hand, there are two ways.
+
+**systemd.** Save this as `/etc/systemd/system/sacdfs.service`, with your own folders:
+
+```ini
+[Unit]
+Description=SACD images as DSF and WAV files
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+CacheDirectory=sacdfs
+ExecStart=/usr/local/bin/sacdfs -f --index-cache %C/sacdfs /srv/sacd-images /srv/sacd
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then run `systemctl enable --now sacdfs`. The log is in `journalctl -u sacdfs`. systemd stops
+sacdfs with a signal and sacdfs unmounts by itself, so the unit needs no stop command. A
+service that reads the mount should say `After=sacdfs.service` and `Requires=sacdfs.service`.
+
+**fstab.** One line in `/etc/fstab`:
+
+```text
+/srv/sacd-images  /srv/sacd  fuse.sacdfs  ro,allow_other,format=dsf,_netdev,nofail  0 0
+```
+
+Options are written without the leading dashes and with underscores: `cache_mb=64`,
+`pcm_rate=88200`, `flatten`. A list uses `+` in place of the comma: `format=dsf+wav`. An
+option sacdfs does not know is an error. On Fedora, `mount` needs a helper named `mount.fuse`,
+which the package `fuse` brings.
+
+## More
+
+The rest of this page is reference. Read the part you need.
 
 ## DSF files
 
@@ -191,67 +258,6 @@ If your library mixes SACD images with FLAC or other files, `--sidecars all` mak
 show everything: every folder, and every file that is not an image, read-only, next to the
 tracks of the images. Your player then needs one library folder and not two. Extracted DSF
 files next to their image show twice; `-v` names these folders.
-
-## Play from other devices
-
-sacdfs makes the tracks appear on the computer it runs on. Other devices reach them through
-file sharing.
-
-- **On a NAS, with sacdfs as a program:** share the mount folder (for example `/volume1/sacd`)
-  with the NAS's own SMB or NFS service, as you share any folder. Read-only is enough.
-- **With the container:** it shares the tracks itself, over SMB on port 10445 and NFS on port
-  12049 ([the container](deployment.md)). To mount these on a client, see
-  [mounting the shares on clients](deployment.md#mounting-the-shares-on-clients).
-- **On a Linux computer, over NFS:** export the mount with the kernel NFS server. The export
-  needs an `fsid`, because a FUSE mount has no device number:
-
-  ```text
-  /srv/sacd  192.0.2.0/24(ro,fsid=4242,no_subtree_check)
-  ```
-
-  sacdfs must allow other users (`--allow-other`, the default as root). To restart sacdfs,
-  stop the NFS server first and start it again afterwards; clients wait meanwhile.
-
-Files keep their identity across restarts of sacdfs, so NFS clients carry on. If an image or
-a WAV option changes, the old file handle becomes "stale"; the player must open the file
-again.
-
-## Start at boot
-
-The installer and the packages set this up for you. By hand, there are two ways.
-
-**systemd.** Save this as `/etc/systemd/system/sacdfs.service`, with your own folders:
-
-```ini
-[Unit]
-Description=SACD images as DSF and WAV files
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=notify
-CacheDirectory=sacdfs
-ExecStart=/usr/local/bin/sacdfs -f --index-cache %C/sacdfs /srv/sacd-images /srv/sacd
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Then run `systemctl enable --now sacdfs`. The log is in `journalctl -u sacdfs`. systemd stops
-sacdfs with a signal and sacdfs unmounts by itself, so the unit needs no stop command. A
-service that reads the mount should say `After=sacdfs.service` and `Requires=sacdfs.service`.
-
-**fstab.** One line in `/etc/fstab`:
-
-```text
-/srv/sacd-images  /srv/sacd  fuse.sacdfs  ro,allow_other,format=dsf,_netdev,nofail  0 0
-```
-
-Options are written without the leading dashes and with underscores: `cache_mb=64`,
-`pcm_rate=88200`, `flatten`. A list uses `+` in place of the comma: `format=dsf+wav`. An
-option sacdfs does not know is an error. On Fedora, `mount` needs a helper named `mount.fuse`,
-which the package `fuse` brings.
 
 ## Images that change, and damaged images
 

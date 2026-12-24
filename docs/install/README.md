@@ -28,12 +28,11 @@ The installer can run sacdfs in two ways. It chooses by itself:
 - **Otherwise:** it installs sacdfs as a program. The tracks are then a folder on the NAS,
   and you share that folder with the NAS's own file sharing, on the usual port 445.
 
-Roon and the SMB storage of TrueNAS apps cannot name a port: they need port 445. Windows
-opens `\\nas\sacd` on port 445 too. If you use one of these and your NAS has Docker or
-Podman, tell the installer to install the program: add `--method ctl` on Synology, QNAP
-and ASUSTOR, and `--method systemd` on other systems with systemd, at the end of the lines
-in steps 2 and 3. The dry run in step 2 prints a line starting `Route:` that says which way
-you get.
+Roon, the SMB storage of TrueNAS apps and a Windows drive letter on `\\nas\sacd` need
+port 445, so they cannot use the container. **If you play with Roon, or want a Windows drive
+letter, add `--method ctl` (Synology, QNAP, ASUSTOR) or `--method systemd` (other systems
+with systemd) to both install lines** in steps 2 and 3. The dry run in step 2 prints a line
+starting `Route:` that says which way you get.
 
 ### Steps
 
@@ -48,9 +47,18 @@ you get.
      | sudo sh -s -- --iso-dir /volume1/music --dry-run
    ```
 
-   *You should see* a line that names your system and ends `(dry run: nothing is changed)`,
-   a line starting `Route:`, then the changes it would make. Leave out `sudo` if you are root already (`id -u` prints
-   `0`).
+   *You should see* lines like these. Here, on a Linux computer without Docker or Podman,
+   the program is the route:
+
+   ```text
+   sacdfs installer: Linux detected (dry run: nothing is changed)
+   Route: release binary with sacdfs-ctl, files in /opt/sacdfs
+     would write: /opt/sacdfs/sacdfs
+     would write: /opt/sacdfs/sacdfs.conf
+     would run: mkdir -p /srv/sacd
+   ```
+
+   Leave out `sudo` if you are root already (`id -u` prints `0`).
 3. **Install.** The same line without `--dry-run`:
 
    <!-- docs-run: skip="installs sacdfs for real, which needs /dev/fuse and a mount; the docs-run container has neither" -->
@@ -61,7 +69,8 @@ you get.
 
    *You should see* a line starting `Done.` It names either a folder with the tracks (for
    example `/volume1/sacd`), or an SMB and an NFS address with a user name and a password.
-   **Write the password down:** it is shown only this once.
+   **Write the password down:** it is shown only this once. The last line says how to stop
+   sacdfs.
 
 sacdfs now starts by itself whenever the NAS starts.
 
@@ -84,25 +93,39 @@ Then set up your player: [players](../clients.md).
 The line starting `Route:` in the installer's output says how sacdfs runs. That decides
 where its settings and its log are.
 
-| Route | Settings | Log | After a change |
-|---|---|---|---|
-| `container` | `compose.yaml` in sacdfs's folder (for example `/volume1/sacdfs/compose.yaml`), the lines under `environment:` ([all settings](../deployment.md#settings)) | `docker logs sacdfs` or `sudo podman logs sacdfs` | `sudo docker compose -p sacdfs -f /volume1/sacdfs/compose.yaml up -d`, with the Compose command that the `Route:` line names in place of `docker compose` |
-| `release binary with sacdfs-ctl` (Synology, QNAP, ASUSTOR, Linux without systemd) | `sacdfs.conf` in sacdfs's folder (for example `/volume1/sacdfs/sacdfs.conf`) | `/var/log/sacdfs.log` | `sudo SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl restart` |
-| `release binary under systemd` | `/etc/default/sacdfs` | `journalctl -u sacdfs` | `sudo systemctl restart sacdfs` |
+| Route | Settings | Log | Restart after a change | Stop |
+|---|---|---|---|---|
+| `container` | `compose.yaml` in sacdfs's folder (for example `/volume1/sacdfs/compose.yaml`), the lines under `environment:` ([all settings](../deployment.md#settings)) | `docker logs sacdfs` or `sudo podman logs sacdfs` | `sudo docker compose -p sacdfs -f /volume1/sacdfs/compose.yaml up -d`, with the Compose command that the `Route:` line names in place of `docker compose` | the same line with `down` in place of `up -d` |
+| `release binary with sacdfs-ctl` (Synology, QNAP, ASUSTOR, Linux without systemd) | `sacdfs.conf` in sacdfs's folder (for example `/volume1/sacdfs/sacdfs.conf`) | `/var/log/sacdfs.log` | `sudo SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl restart` | the same line with `stop` |
+| `release binary under systemd` | `/etc/default/sacdfs` | `journalctl -u sacdfs` | `sudo systemctl restart sacdfs` | `sudo systemctl stop sacdfs` |
 
-For the two program routes, [options](../options.md) go into one line of the settings
-file, separated by spaces. This line shows DSF files only, puts both areas of a disc under
-one album folder, and logs more:
+Never stop sacdfs with `kill -9`.
+
+**To change an option** on the two program routes, add one line to the end of the settings
+file and restart. The installer's file has no such line yet, and the lines that are there
+stay as they are. This line shows DSF files only:
 
 ```text
-SACDFS_OPTIONS='--format dsf --flatten -v'
+SACDFS_OPTIONS='--format dsf'
 ```
 
-The players page writes settings as container variables. `SACDFS_FORMATS=dsf` there is
-`--format dsf` here, and `SACDFS_FLATTEN=1` is `--flatten`.
+Several [options](../options.md) go into the same line, separated by spaces, for example
+`SACDFS_OPTIONS='--format dsf -v'`; `-v` makes the log say more. You can add the line
+without an editor. Type your own settings file in place of `/volume1/sacdfs/sacdfs.conf`:
 
-The installer writes these files again when you run it, for an update too. It keeps the
-folders and the logins of the shares, and nothing else. Make your change again afterwards.
+<!-- docs-run: skip="changes the settings file of an installed sacdfs, which the docs-run container does not have" -->
+```sh
+echo "SACDFS_OPTIONS='--format dsf'" | sudo tee -a /volume1/sacdfs/sacdfs.conf
+```
+
+The [players](../clients.md) page writes settings as container variables: `SACDFS_FORMATS=dsf`
+there is `--format dsf` here, and `SACDFS_FLATTEN=1` is `--flatten`.
+
+When you run the installer again, also for an update, it writes these files again and
+keeps only the folders and the logins of the shares. It saves a copy of a settings file
+that you changed, with the date in its name, before it replaces it. Add your line again
+afterwards.
+<!-- TODO-RELEASE: the dated copy of a changed settings file is new in 0.12.2; 0.12.0 replaces the file without a copy -->
 
 ### Update and remove
 
@@ -123,19 +146,15 @@ folders and the logins of the shares, and nothing else. Make your change again a
 | Other Linux with systemd | `/usr/local/bin/sacdfs` and a systemd service | `/srv/sacd` |
 | Other Linux without systemd | the program in `/opt/sacdfs`. Nothing starts it at boot: the installer prints the line to add to your own start-up script | `/srv/sacd` |
 
-- It never writes into your images folder.
-- It checks the download against a checksum that is built into the installer.
-- Only root can change the sacdfs files, because root runs them at every start. If another
-  user can write to a folder on the path, the installer stops, changes nothing, and names
-  the folder and the fix.
-- `--mount` and `--prefix` choose other folders. `--method compose`, `--method systemd` and
-  `--method ctl` choose the way to run it
-  ([program or container](#program-or-container)). `sh install.sh --help` lists every
-  option, once you have the file ([read it before you run it](#read-it-before-you-run-it)).
-- With the container, `--smb-user`, `--smb-guest` and `--nfs-clients` choose who can reach
-  the shares ([who can reach the shares](../deployment.md#who-can-reach-the-shares)).
+It never writes into your images folder, and it checks the download against a checksum
+that is built into the installer. With the container, `--smb-user`, `--smb-guest` and
+`--nfs-clients` choose who can reach the shares
+([who can reach the shares](../deployment.md#who-can-reach-the-shares)).
 
 ### Read it before you run it
+
+Download the installer and its checksum, check it, read it, and run the dry run from the
+file. `sh install.sh --help` lists every option.
 
 <!-- docs-run: setup="dnf -y -q install sudo tar iproute wget less && echo assumeyes=True >> /etc/dnf/dnf.conf && mkdir -p /volume1/music /etc/systemd/system" -->
 ```sh
@@ -146,9 +165,7 @@ less install.sh
 sudo sh install.sh --iso-dir /volume1/music --dry-run
 ```
 
-*You should see* `install.sh: OK` from the third line. With the GitHub CLI,
-`gh attestation verify install.sh -R dsd-toolbox/sacdfs` also shows that the release
-workflow of this repository built the file.
+*You should see* `install.sh: OK` from the third line.
 
 ### If something goes wrong
 
@@ -187,30 +204,8 @@ workflow of this repository built the file.
 | A Windows PC that holds the images | [Windows](windows.md) |
 | A Mac that holds the images | [macOS](macos.md) |
 
-**Port 445.** Roon and the SMB storage of TrueNAS apps always use port 445 for SMB, and so
-does `\\nas\sacd` in Windows. The installer's container is on port 10445, so they cannot
-reach it. Windows 11 (build 26200) can map a drive on another port with
-`net use S: \\nas\sacd /TCPPORT:10445`; older builds may not. Where sacdfs runs as a
-program on the NAS, the NAS's own SMB service shares the folder on port 445
-([program or container](#program-or-container)).
-
-The earlier pages for one NAS each now point into [NAS by hand](nas-binary.md):
-[Synology](synology.md), [QNAP](qnap.md), [ASUSTOR](asustor.md),
-[TerraMaster](terramaster.md), [UGREEN](ugreen-ugos.md), [ReadyNAS](readynas.md),
-[OpenMediaVault](openmediavault.md); and [the installer in detail](installer.md) points to
-this page.
-
-## Which player or music server
-
-Settings for Roon, Plex, Jellyfin, Navidrome, Lyrion, MPD and others are on the
-[players](../clients.md) page.
-
-## Tell us about your NAS
-
-We do not have every vendor's hardware: most NAS systems were tried in virtual machines
-only. If you run sacdfs on a NAS, please say how it went in the
-[NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml):
-the system's version, how sacdfs was started, and what worked.
+Windows 11 (build 26200) can also map a drive on the container's port with
+`net use S: \\nas\sacd /TCPPORT:10445`; older builds may not.
 
 ## See also
 

@@ -49,7 +49,9 @@ What we check before each release is at the [end of this page](#what-we-ran).
 
 Roon reads the library over SMB on port 445, as a network share.
 
-1. Start sacdfs with `SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`. The share needs a user
+1. Start sacdfs with `SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1` in the container, or with
+   `--format dsf --flatten` where it runs as a program
+   ([how](install/README.md#after-the-installer)). The share needs a user
    name and a password: the container's SMB user, or a user of your NAS where the NAS
    shares the folder.
 2. Make the share reachable on port 445. Roon's "Add network share" cannot name a port. On
@@ -69,9 +71,6 @@ Roon reads the library over SMB on port 445, as a network share.
   play either copy.
 - Write playlist entries as paths relative to the playlist.
 
-**Ran:** by hand, last on a release candidate of 0.4.1: Roon Server 2.74 as an app on the
-same TrueNAS as sacdfs, 4,902 DSF files. Not since, and not on Windows or macOS.
-
 ## Plex
 
 1. Give Plex the tracks as a folder, for example `/music/sacd`. For the Plex app on TrueNAS,
@@ -88,9 +87,6 @@ same TrueNAS as sacdfs, 4,902 DSF files. Not since, and not on Windows or macOS.
   in Plex, and in another Plex did not see 20 of 291 images. Please
   [report](#report-a-player) what you see.
 
-**Ran:** by hand, last on a release candidate of 0.4.1: Plex Media Server 1.43.5 as an app
-on a NAS over SMB. Not since: Plex needs an account, which our automatic checks do not have.
-
 ## Jellyfin
 
 1. Give Jellyfin the tracks as a folder, for example with
@@ -102,8 +98,6 @@ on a NAS over SMB. Not since: Plex needs an account, which our automatic checks 
 - Use `SACDFS_FORMATS=dsf`: Jellyfin reads 5 to 14 MB of every WAV file during a scan.
 - A library added while Jellyfin's own first scan runs can show 0 albums. Scan again.
 
-**Ran:** on every release candidate (see [What we ran](#what-we-ran)).
-
 ## Navidrome
 
 1. Give Navidrome the tracks as a folder, for example with
@@ -113,8 +107,6 @@ on a NAS over SMB. Not since: Plex needs an account, which our automatic checks 
 - `dsf` and `dsf,wav` both work.
 - Keep Navidrome's database on a volume (`-v navidrome-data:/data`).
 - Navidrome shows discs with the same album and artist tags as one album.
-
-**Ran:** on every release candidate.
 
 ## Lyrion / Logitech Media Server
 
@@ -129,9 +121,6 @@ on a NAS over SMB. Not since: Plex needs an account, which our automatic checks 
 - If you started sacdfs as a normal user, without `--allow-other`, the Lyrion container
   cannot read the mount. In a rootless container, add `-e PUID=0 -e PGID=0 -e
   EXTRA_ARGS="--user root"`.
-
-**Ran:** on every release candidate, for the library. Playback to a player: by hand on
-0.4.1, with squeezelite, stereo only.
 
 ## MPD, moOde, Volumio
 
@@ -157,17 +146,11 @@ on a NAS over SMB. Not since: Plex needs an account, which our automatic checks 
 - `mpc stats` shows 0 songs: the user `mpd` cannot read the folder. Check with
   `sudo -u mpd ls /mnt/sacd`.
 
-**Ran:** MPD on every release candidate, for the library, without a sound device. moOde and
-Volumio: never.
-
 ## MinimServer
 
 Give MinimServer the tracks as a folder and set it as the content directory. Use
 `SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`. MinimServer serves DSF as it is; a player that
 cannot play DSD needs MinimStreamer to convert, which we did not run.
-
-**Ran:** by hand, last on 0.7.2: MinimServer 2.2 (official image) listed and served the
-files. Not since.
 
 ## foobar2000
 
@@ -175,18 +158,10 @@ Add the share (`\\nas\sacd`), a mapped drive or the [sacdfs drive](install/windo
 the Media Library, or drop a folder on the playlist. foobar2000 plays WAV without more; for
 DSF it needs a component that reads DSD, such as foo_input_sacd. sacdfs needs no setting.
 
-**Ran:** by hand, last on 0.6.5: foobar2000 2.26 with foo_input_sacd 2.0.27 on Windows 11 in
-a virtual machine, over SMB and on the sacdfs drive. Not on a physical PC, and not with a
-DSD sound device.
-
 ## JRiver Media Center
 
 Import the share or the drive as a library folder. JRiver reads the tags and plays DSF and
 WAV. sacdfs needs no setting.
-
-**Ran:** by hand, last on 0.6.5: JRiver Media Center 36 (trial) on Windows 11 in a virtual
-machine: import and the start of playback. Seeking and multichannel were not
-checked.
 
 ## Windows Explorer
 
@@ -206,10 +181,6 @@ Open `\\nas\sacd` or map a drive ([how](deployment.md#windows)).
 To mount images on the Windows PC itself, without a server, see the
 [Windows guide](install/windows.md).
 
-**Ran:** the sacdfs drive: Windows jobs in CI on changes to the Windows code and every
-night. SMB from Windows 11 (build 26200) in a virtual machine: by hand, last on 0.7.2. Not
-on a physical PC.
-
 ## macOS
 
 Connect in Finder or mount over NFS ([how](deployment.md#macos)).
@@ -221,16 +192,11 @@ Connect in Finder or mount over NFS ([how](deployment.md#macos)).
 
 To mount images on the Mac itself, see the [macOS guide](install/macos.md).
 
-**Ran:** by hand from the command line, macOS 15.7 and 27.2 in virtual machines on Apple
-hardware, 0.4.0 to 0.8.0. Finder and player apps were not run.
-
 ## Command-line tools
 
 FFmpeg, ffprobe, MediaInfo and mpv read both formats, with tags and seeking. sox and
 ExifTool read the WAV files only: they have no DSF reader. VLC 3 plays the WAV files and
 cannot decode DSD. All of this is the same for a DSF file on a normal disk.
-
-**Ran:** by hand on a release candidate of 0.4.1, with the Debian 13 packages.
 
 ## Other players
 
@@ -255,8 +221,22 @@ titles, albums and areas each one shows with the files. Its result is the table 
 [compatibility.md](compatibility.md). The job reports; a failure in it does not yet stop a
 release. It plays nothing to a sound device.
 
-Everything else on this page was run by hand, on the release named in its section, and is
-not repeated for each release.
+Everything else was run by hand, on the release named here, and is not repeated for each
+release:
+
+| Player | Last run on | What |
+|---|---|---|
+| Roon Server 2.74 | 0.4.1 (release candidate) | as an app on the same TrueNAS as sacdfs, 4,902 DSF files. Not on Windows or macOS |
+| Plex Media Server 1.43.5 | 0.4.1 (release candidate) | as an app on a NAS, over SMB |
+| Lyrion, playback to squeezelite | 0.4.1 | stereo only |
+| MinimServer 2.2 | 0.7.2 | listed and served the files |
+| foobar2000 2.26 with foo_input_sacd 2.0.27 | 0.6.5 | Windows 11 in a virtual machine, over SMB and on the sacdfs drive. No DSD sound device |
+| JRiver Media Center 36 | 0.6.5 | Windows 11 in a virtual machine: import and the start of playback |
+| Windows Explorer over SMB | 0.7.2 | Windows 11 (build 26200) in a virtual machine |
+| macOS, command line | 0.4.0 to 0.8.0 | macOS 15.7 and 27.2 in virtual machines. Finder and player apps were not run |
+| Linux command-line tools | 0.4.1 (release candidate) | with the Debian 13 packages |
+
+moOde and Volumio were never run.
 
 ## Report a player
 
