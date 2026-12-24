@@ -101,7 +101,7 @@ guest() {
             ;;
         audit)
             # No fusermount3: the mount is root's.
-            command -v auditctl >/dev/null || dnf -y -q --setopt=install_weak_deps=False install audit
+            command -v auditctl >/dev/null || dnf -y -q --setopt=install_weak_deps=False install /usr/sbin/auditctl
             SACDFS_AUDIT_TEST=1 bash tests/audit_arming_real.sh target/debug/sacdfs tests/corpus/images
             ;;
         *) echo "vm-legs: unknown guest part $1" >&2; return 2 ;;
@@ -123,7 +123,7 @@ tools() {
 }
 
 leg() {
-    local image part=suite opts=() kvm=(--require-kvm)
+    local image part=suite share=. opts=() kvm=(--require-kvm)
     case $1 in
         new) image=fedora; opts=(--min-kernel 6.12) ;;
         el9|el10) image=$1 ;;
@@ -135,8 +135,17 @@ leg() {
     [ "$part" = audit ] || [ -s "$list" ] || { echo "vm-legs: run '$0 build' first" >&2; return 2; }
     [ -x target/debug/sacdfs ] || { echo "vm-legs: no target/debug/sacdfs" >&2; return 2; }
     image=$(fetch "$image")
-    scripts/vm-fuse-test.sh --image "$image" ${kvm[@]+"${kvm[@]}"} --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
-        --exclude ./.git --exclude ./target/vm-images --exclude ./target/vm-tools --exclude ./target/release --exclude '*/incremental' \
+    if [ "$part" = audit ]; then # only what it needs: an emulated guest is slow to unpack a build folder
+        share=target/vm-audit
+        rm -rf "$share"
+        mkdir -p "$share/scripts" "$share/target/debug" "$share/tests/corpus"
+        cp scripts/vm-legs.sh "$share/scripts/"
+        cp target/debug/sacdfs "$share/target/debug/"
+        cp tests/audit_arming_real.sh "$share/tests/"
+        cp -r tests/corpus/images "$share/tests/corpus/"
+    fi
+    scripts/vm-fuse-test.sh --image "$image" --share "$share" ${kvm[@]+"${kvm[@]}"} --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
+        --exclude ./.git --exclude ./target/vm-images --exclude ./target/release --exclude '*/incremental' \
         --exclude '*/.fingerprint' --exclude ./target/debug/build --exclude '*.rlib' --exclude '*.rmeta' --exclude '*.o' \
         ${opts[@]+"${opts[@]}"} -- scripts/vm-legs.sh guest "$part"
 }
