@@ -775,9 +775,10 @@ def verdict(rows, args):
         else:
             slope, hours, step = trend[0] / 1024, trend[2], trend[3] / 1024
         limit = max(args.max_slope, args.trend_floor_mb / hours if hours else args.max_slope)
-        # A long second half is long enough to see a slow climb: 0.11.1 rose 0.08 MiB/h over 6
-        # hours, 0.12.0 0.44 (#1127), and both passed the 4 MiB/h of a short run.
-        if hours >= args.long_hours:
+        # A long second half is long enough to see a slow climb: of two 12-hour soaks, 0.11.1 rose 0.15 MiB/h
+        # and 0.12.0-rc5 0.47 (#1127); both passed the 4 MiB/h of a short run. Windows of 2 to 4 hours swing
+        # more than that (0.11.1 up to 0.33), so a shorter second half keeps the wide limit.
+        if (late[-1]["t"] - late[0]["t"]) / 3600 >= args.long_hours:
             limit = args.long_max_slope
         good = peak - base <= allowed and slope <= limit
         ok &= good
@@ -873,10 +874,10 @@ def main():
     ap.add_argument("--remount-every", type=float, default=300)
     ap.add_argument("--noise-mb", type=float, default=32)
     ap.add_argument("--max-slope", type=float, default=4, help="MiB per hour")
-    ap.add_argument("--long-hours", type=float, default=3,
+    ap.add_argument("--long-hours", type=float, default=5,
                     help="a second half this long (a run of twice as many hours) is judged by --long-max-slope")
     ap.add_argument("--long-max-slope", type=float, default=0.25,
-                    help="MiB per hour for a long run (0.11.1: 0.08, 0.12.0: 0.44)")
+                    help="MiB per hour for a long run (12-hour soaks of 6 January: 0.11.1 +0.15, 0.12.0-rc5 +0.47)")
     ap.add_argument("--trend-floor-mb", type=float, default=3,
                     help="second-half growth (by the trend, a step set aside) that passes whatever the slope")
     ap.add_argument("--thread-spike", type=int, default=16,

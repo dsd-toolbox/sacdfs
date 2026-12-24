@@ -28,7 +28,7 @@ MIB = 1024  # KiB
 
 def args(**kw):
     a = argparse.Namespace(warmup=600, cache_mb=64, noise_mb=32, max_slope=4, trend_floor_mb=3,
-                           thread_spike=16, spike_hold=120)
+                           thread_spike=16, spike_hold=120, long_hours=5, long_max_slope=0.25)
     for k, v in kw.items():
         setattr(a, k, v)
     return a
@@ -97,6 +97,17 @@ class Classify(unittest.TestCase):
 class MemoryTrend(unittest.TestCase):
     def test_flat_run_passes(self):
         ok, out = run(series())
+        self.assertTrue(ok, out)
+
+    def test_slow_climb_of_a_long_run_fails_and_the_level_one_passes(self):
+        # The two 12-hour soaks of #1127: 0.12.0-rc5 rose 0.47 MiB/h, 0.11.1 0.15, the same
+        # rig. A planted leak of 0.47 must fail, the older rate must pass.
+        ok, out = run(series(hours=12, leak=0.47))
+        self.assertFalse(ok, out)
+        ok, out = run(series(hours=12, leak=0.15))
+        self.assertTrue(ok, out)
+        # A 4-hour run cannot tell them apart (11.1's windows swing to 0.33): the wide limit.
+        ok, out = run(series(hours=4, leak=0.47))
         self.assertTrue(ok, out)
 
     def test_single_step_passes_wherever_it_falls(self):
