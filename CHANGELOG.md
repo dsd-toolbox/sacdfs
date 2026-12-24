@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Added
 
-- **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the settings](docs/deployment.md#settings).
+- **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the container settings](docs/deployment.md).
 
 ### Fixed
 
