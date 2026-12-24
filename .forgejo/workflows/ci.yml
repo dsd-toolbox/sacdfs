@@ -250,7 +250,7 @@ jobs:
     name: fuzz-smoke (headers + names)
     runs-on: lab-container
     container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
-    timeout-minutes: 10
+    timeout-minutes: 20   # the fuzzing is 20 s, the rest compiles: 3.5 to 8.6 minutes on a shared host, over 10 on a busy one (24 Dec)
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
