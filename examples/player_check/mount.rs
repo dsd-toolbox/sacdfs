@@ -7,15 +7,18 @@ use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::PoisonError;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nix::fcntl::{PosixFadviseAdvice, posix_fadvise};
 
+use crate::check::Job;
 use crate::run::{Fail, NoEnd, must, run, unmount_later};
 use crate::tags::Files;
 
-/// Mounts `images` at `at`; the log of sacdfs goes to `log`.
-pub fn start(sacdfs: &Path, options: &[&str], images: &Path, at: &Path, log: &Path) -> Result<(), Fail> {
+/// Mounts the job's images at `at`; the log of sacdfs goes to the file `log` of the results.
+pub fn start(job: &Job, options: &[&str], at: &Path, log: &str) -> Result<(), Fail> {
+    let (sacdfs, log) = (&job.sacdfs, &job.out.join(log));
     let here = |e: String| Fail::NotChecked(format!("this machine cannot mount: {e}"));
     must("fusermount3", &["--version"], Duration::from_secs(60)).map_err(here)?;
     if !Path::new("/dev/fuse").exists() {
@@ -27,7 +30,7 @@ pub fn start(sacdfs: &Path, options: &[&str], images: &Path, at: &Path, log: &Pa
     let mut child = Command::new(sacdfs)
         .args(["--index-cache", "off"])
         .args(options)
-        .args([images, at])
+        .args([&job.images, at])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(err)
@@ -50,6 +53,7 @@ pub fn start(sacdfs: &Path, options: &[&str], images: &Path, at: &Path, log: &Pa
         let how = ended.map_or("no answer".into(), |s| s.to_string());
         return Err(Fail::Sacdfs(format!("the mount did not start: {how} {log}")));
     }
+    job.mounted.lock().unwrap_or_else(PoisonError::into_inner).push(at.to_owned());
     Ok(())
 }
 

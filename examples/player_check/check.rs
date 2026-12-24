@@ -3,7 +3,8 @@
 //! The command line, the containers, and the verdict.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -42,7 +43,7 @@ enum What {
     Probe { mount: PathBuf },
 }
 
-#[derive(Debug, clap::Args)]
+#[derive(Clone, Debug, clap::Args)]
 struct CheckArgs {
     /// The sacdfs program to check.
     sacdfs: PathBuf,
@@ -58,6 +59,9 @@ struct CheckArgs {
     /// Seconds for each player, its start included.
     #[arg(long, default_value_t = 1200)]
     limit: u64,
+    /// Seconds for everything together. Who has no result by then is not checked: out of time.
+    #[arg(long, default_value_t = 7200)]
+    all_limit: u64,
     /// mount-copy only: change one title or cover of the copy; the check must then fail.
     #[arg(long)]
     spoil: Option<Spoil>,
@@ -188,6 +192,8 @@ pub struct Job {
     pub out: PathBuf,
     /// For the mounts and the copy; goes at the end.
     pub work: PathBuf,
+    /// The mounts that have started: they are asked when the time for everything is up.
+    pub mounted: Mutex<Vec<PathBuf>>,
 }
 
 #[derive(Debug)]
@@ -329,26 +335,20 @@ fn verdict(results: &[Result<(), Fail>]) -> i32 {
     }
 }
 
-fn check_all(a: &CheckArgs, job: &Job) -> Vec<Result<(), Fail>> {
-    let all = Player::value_variants();
-    let players = if a.players.is_empty() { all } else { &a.players };
+type Outcome = Result<(), Fail>;
+
+/// Checks one player after the other and sends each result at once.
+fn check_all(a: &CheckArgs, players: &[Player], job: &Job, done: &mpsc::Sender<Outcome>) {
     let limit = Duration::from_secs(a.limit);
     // One mount for all players; made when the first one needs it.
     let mut share = None;
-    let mut results = Vec::new();
     for &p in players {
         println!("== {}", p.name());
         let result = if let Some(s) = p.setup() {
             let share = share.get_or_insert_with(|| {
                 let mnt = job.work.join("mnt");
                 std::fs::create_dir(&mnt).map_err(|e| Fail::NotChecked(e.to_string()))?;
-                mount::start(
-                    &job.sacdfs,
-                    &["--format", "dsf"],
-                    &job.images,
-                    &mnt,
-                    &job.out.join("sacdfs.log"),
-                )?;
+                mount::start(job, &["--format", "dsf"], &mnt, "sacdfs.log")?;
                 let want = mount::tags(&mnt)?;
                 Ok((mnt, want))
             });
@@ -361,14 +361,46 @@ fn check_all(a: &CheckArgs, job: &Job) -> Vec<Result<(), Fail>> {
         } else {
             get_image(JELLYFIN).and_then(|()| copy::check(job, JELLYFIN, Deadline::after(limit), a.spoil))
         };
+        if done.send(result).is_err() {
+            return; // out of time
+        }
+    }
+}
+
+/// Collects a result for each of `players` until `end`. Who has none by then is not checked, unless a mount no longer answers:
+/// then that is why it took so long.
+fn collect(
+    players: &[Player],
+    results: &mpsc::Receiver<Outcome>,
+    end: Instant,
+    answers: impl Fn() -> bool,
+    keep: impl Fn(Player, Fail) -> Outcome,
+) -> Vec<Outcome> {
+    let mut out = Vec::new();
+    let mut late = None;
+    for &p in players {
+        let next = match late {
+            Some(why) => Err((why, false)),
+            None => {
+                results.recv_timeout(end.saturating_duration_since(Instant::now())).map_err(|e| match e {
+                    mpsc::RecvTimeoutError::Timeout => ("out of time", !answers()),
+                    mpsc::RecvTimeoutError::Disconnected => ("the check itself broke down", false),
+                })
+            }
+        };
+        let result = next.unwrap_or_else(|(why, hangs)| {
+            late = Some(why);
+            let hanging = || Fail::Sacdfs(format!("the mount no longer answers ({why})"));
+            keep(p, if hangs { hanging() } else { Fail::NotChecked(why.into()) })
+        });
         match &result {
             Ok(()) => println!("PASSED {}", p.name()),
             Err(Fail::Sacdfs(e)) => println!("FAIL {}: {e}", p.name()),
             Err(Fail::NotChecked(e)) => println!("NOT CHECKED {}: {e}", p.name()),
         }
-        results.push(result);
+        out.push(result);
     }
-    results
+    out
 }
 
 /// Writes the result file; a player that shows something else than the files say is a failure.
@@ -394,10 +426,17 @@ fn record(out: &Path, p: Player, s: &Setup, release: &str, r: Result<Record, Fai
 }
 
 fn check(a: &CheckArgs) -> Result<i32, String> {
+    let begin = Instant::now();
     let full = |p: &Path| p.canonicalize().map_err(|e| format!("{}: {e}", p.display()));
     std::fs::create_dir_all(&a.out).map_err(|e| format!("{}: {e}", a.out.display()))?;
     let work = std::env::temp_dir().join(format!("player-check-{}", std::process::id()));
-    let job = Job { sacdfs: full(&a.sacdfs)?, images: full(&a.images)?, out: full(&a.out)?, work };
+    let job = Job {
+        sacdfs: full(&a.sacdfs)?,
+        images: full(&a.images)?,
+        out: full(&a.out)?,
+        work,
+        mounted: Mutex::default(),
+    };
     std::fs::create_dir(&job.work).map_err(|e| format!("{}: {e}", job.work.display()))?;
     remove_dir_later(job.work.clone());
     must("podman", &["--version"], MINUTE).map_err(|e| format!("no container engine: {e}"))?;
@@ -411,11 +450,22 @@ fn check(a: &CheckArgs) -> Result<i32, String> {
             std::process::exit(143);
         }
     });
-    // In a thread of its own, so that the clean-up also runs after a panic.
-    let results = std::thread::scope(|s| s.spawn(|| check_all(a, &job)).join());
-    Ok(verdict(
-        &results.unwrap_or_else(|_| vec![Err(Fail::NotChecked("the check itself broke down".into()))]),
-    ))
+    let all = Player::value_variants();
+    let players = if a.players.is_empty() { all.to_vec() } else { a.players.clone() };
+    // In a thread of its own, which is left behind when the time is up or it panics.
+    let (send, results) = mpsc::channel();
+    let job = Arc::new(job);
+    let (args, list, theirs) = (a.clone(), players.clone(), Arc::clone(&job));
+    std::thread::spawn(move || check_all(&args, &list, &theirs, &send));
+    let answers = || {
+        let mounted = job.mounted.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        mounted.iter().all(|m| mount::answers(m))
+    };
+    let keep = |p: Player, why: Fail| match p.setup() {
+        Some(s) => record(&job.out, p, &s, &a.release, Err(why)),
+        None => Err(why),
+    };
+    Ok(verdict(&collect(&players, &results, begin + Duration::from_secs(a.all_limit), answers, keep)))
 }
 
 fn make_page(results: &Path, release: &str, previous: Option<&Path>) -> Result<String, String> {
@@ -472,6 +522,26 @@ mod tests {
         assert_eq!(verdict(&[Ok(()), unknown()]), 3);
         assert_eq!(verdict(&[unknown(), bad(), Ok(())]), 1);
         assert_eq!(verdict(&[]), 3);
+    }
+
+    #[test]
+    fn when_the_time_is_up_the_rest_is_not_checked() {
+        let players = [Player::Jellyfin, Player::Mpd, Player::MountCopy];
+        let soon = || Instant::now() + Duration::from_millis(50);
+        let keep = |_, why| Err(why);
+        let late = || Err(Fail::NotChecked("out of time".into()));
+        let (send, results) = mpsc::channel();
+        send.send(Ok(())).unwrap();
+        assert_eq!(collect(&players, &results, soon(), || true, keep), [Ok(()), late(), late()]);
+        // The mount hangs, and that is why.
+        send.send(Ok(())).unwrap();
+        let r = collect(&players, &results, soon(), || false, keep);
+        assert!(matches!(&r[..], [Ok(()), Err(Fail::Sacdfs(_)), Err(Fail::NotChecked(_))]), "{r:?}");
+        // The thread is gone.
+        drop(send);
+        let r = collect(&players, &results, soon(), || false, keep);
+        assert!(r.iter().all(|r| matches!(r, Err(Fail::NotChecked(_)))), "{r:?}");
+        assert_eq!(r.len(), 3);
     }
 
     #[test]

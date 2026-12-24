@@ -283,7 +283,7 @@ pub fn check(job: &Job, image: &str, end: Deadline, change: Option<Spoil>) -> Re
     let discs = make_tags(job, &tags)?;
     let tags_dir = tags.to_string_lossy();
     let options = ["--format", "dsf,wav", "--tags", &tags_dir];
-    mount::start(&job.sacdfs, &options, &job.images, &mnt, &job.out.join("mount-copy.sacdfs.log"))?;
+    mount::start(job, &options, &mnt, "mount-copy.sacdfs.log")?;
     copy_and_compare(&mnt, &copy)?;
     let blame = |why: String| mount::blame(&mnt, why);
     must("chmod", &["-R", "u+w", &copy.to_string_lossy()], Duration::from_secs(60)).map_err(blame)?;
