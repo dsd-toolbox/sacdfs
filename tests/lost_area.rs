@@ -40,7 +40,7 @@ impl log::Log for Capture {
     }
     fn log(&self, r: &log::Record<'_>) {
         if self.enabled(r.metadata()) {
-            LINES.lock().unwrap().push(format!("{}", r.args()));
+            LINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("{}", r.args()));
         }
     }
     fn flush(&self) {}
@@ -48,8 +48,13 @@ impl log::Log for Capture {
 
 static CAPTURE: Capture = Capture;
 
+/// A copy of the captured lines (a failed assertion that formats them must not poison the logger).
+fn all_lines() -> Vec<String> {
+    LINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
 fn lines_with(text: &str) -> Vec<String> {
-    LINES.lock().unwrap().iter().filter(|l| l.contains(text)).cloned().collect()
+    all_lines().iter().filter(|l| l.contains(text)).cloned().collect()
 }
 
 const IMAGE: &str = "images/dsd-stereo-mch-2048.iso";
@@ -224,7 +229,7 @@ fn a_lasting_read_error_in_an_area_table_hides_the_disc_and_the_log_names_the_ca
     assert!(
         !lines_with("the table of the multichannel area could not be read").is_empty(),
         "{:?}",
-        LINES.lock()
+        all_lines()
     );
     let last = lines_with("not tried again until it changes");
     assert!(!last.is_empty() && last[0].contains("Input/output error"), "{last:?}");
@@ -290,7 +295,7 @@ fn a_lasting_read_error_in_all_master_copies_is_given_up_after_the_tries() {
     let tries = sacdfs::tree::EIO_TRIES as usize;
     let start = Instant::now();
     while lines_with("not tried again until it changes").is_empty() {
-        assert!(start.elapsed() < Duration::from_secs(30), "never given up: {:?}", LINES.lock());
+        assert!(start.elapsed() < Duration::from_secs(30), "never given up: {:?}", all_lines());
         assert_eq!(areas_of(&s.tree), None);
         std::thread::sleep(Duration::from_millis(100));
     }
