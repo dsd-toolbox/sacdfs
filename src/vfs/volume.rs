@@ -121,16 +121,18 @@ pub struct Opened {
 /// What the kernel does with the pages of a file it has read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Caching {
-    /// Keeps them at the next open (`FOPEN_KEEP_CACHE`): a track file's bytes never change under
-    /// its number and generation.
+    /// Keeps them at the next open (`FOPEN_KEEP_CACHE`): a track file's bytes change under its number
+    /// only with its tag, and then it is opened in one of the other two ways.
     Keep,
     /// Drops them at each open. *Why:* folder art keeps its number and generation (#631) when
     /// replaced, so a same-size replacement is told by nothing but its time, which the kernel
-    /// does not compare; it used to be told by the new inode.
+    /// does not compare; it used to be told by the new inode. Also the first opens of a track file
+    /// after its tag changed (#1115).
     Drop,
     /// Reads past what it knows and keeps nothing (`FOPEN_DIRECT_IO`): folder art whose source
     /// file changed since it was listed (#628) is served as the file is now, and the size the
-    /// kernel holds would cut it.
+    /// kernel holds would cut it. Also a track file whose tag changed while a handle from before
+    /// still reads through the kernel's pages (#1115).
     Direct,
 }
 
@@ -231,12 +233,80 @@ impl Drop for Volume {
     }
 }
 
+/// Makes the client forget the size and times it holds of a file number, so that it asks again;
+/// `false` if it could not be told.
+type ForgetAttrs = Box<dyn Fn(u64) -> bool + Send + Sync>;
+
+/// Where the front end says how the kernel is told to ask for a file's size again (#1115), once it can
+/// be told something: after the mount, when the [`Volume`] is the session's already.
+#[derive(Clone, Default)]
+pub struct Notices(Arc<OnceLock<ForgetAttrs>>);
+
+impl Notices {
+    /// Sets how the client is told; the first call counts.
+    pub fn connect(&self, forget: impl Fn(u64) -> bool + Send + Sync + 'static) {
+        let _ = self.0.set(Box::new(forget));
+    }
+
+    fn forget_attrs(&self, ino: u64) -> bool {
+        self.0.get().is_some_and(|forget| forget(ino))
+    }
+}
+
+impl std::fmt::Debug for Notices {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Notices").field(&self.0.get().is_some()).finish()
+    }
+}
+
+/// Which bytes of a track file the kernel's cached pages hold (#1115).
+///
+/// The kernel keeps pages and size per file number, and a file whose tag changes keeps its number
+/// (another one would fail its readers, #641). So a handle that reads through the cache and is
+/// open from before a change, and one opened after it, must not both fill the cache.
+#[derive(Debug)]
+struct Pages {
+    /// The file they are of: its [`crate::track::TrackFile::changes`] and generation. The generation
+    /// too, as a file let go of for memory starts to count again.
+    of: (u32, u64),
+    /// The open handles that read through them.
+    readers: u32,
+    /// Whether the pages from before the last change are known to be gone; until then each open
+    /// drops them ([`Caching::Drop`]). *Why not only the first:* the kernel may finish a second
+    /// open before it has acted on the reply to the first.
+    clean: bool,
+}
+
+/// An open file, its number, and what it is to the kernel's cached pages.
+#[derive(Debug)]
+struct Handle {
+    ino: u64,
+    open: Open,
+    via: Via,
+}
+
+/// How the reads of a handle come here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Via {
+    /// From a network file server, which looks after its own clients, or not a track file.
+    Other,
+    /// Past the kernel's pages.
+    Direct,
+    /// Through them: counted in [`Pages::readers`].
+    Cache,
+    /// The same, opened with [`Caching::Drop`]: its first read shows that they were dropped.
+    CleanCache,
+}
+
 /// What the request threads share with the filesystem.
 #[derive(Debug)]
 struct Shared {
     tree: Arc<Tree>,
-    /// The open files, by file handle, with their inode numbers.
-    handles: Mutex<HashMap<u64, (u64, Open)>>,
+    /// The open files, by file handle.
+    handles: Mutex<HashMap<u64, Handle>>,
+    /// The track files opened through the kernel, by number: at most one entry per file of the tree.
+    pages: Mutex<HashMap<u64, Pages>>,
+    notices: Notices,
     next_fh: AtomicU64,
     uid: u32,
     gid: u32,
@@ -470,6 +540,8 @@ impl Volume {
             shared: Arc::new(Shared {
                 tree,
                 handles: Mutex::new(HashMap::new()),
+                pages: Mutex::new(HashMap::new()),
+                notices: Notices::default(),
                 next_fh: AtomicU64::new(1),
                 uid,
                 gid,
@@ -496,6 +568,12 @@ impl Volume {
     /// The watchdog.
     pub fn watchdog(&self) -> &Watchdog {
         &self.watchdog
+    }
+
+    /// Where the front end says how the kernel is told of a change (#1115). Without it, a file
+    /// whose tag changed is read past the kernel's cache.
+    pub fn notices(&self) -> Notices {
+        self.shared.notices.clone()
     }
 
     /// The tree shown.
@@ -551,7 +629,7 @@ impl Volume {
         // yet is looked for along its path: both read the source.
         if ino != ROOT {
             if let Some(node) = self.shared.tree.loaded(ino) {
-                reply.reply(self.shared.getattr(ino, Some(node)));
+                reply.reply(self.shared.getattr(ino, fh, Some(node)));
                 return;
             }
         }
@@ -566,7 +644,7 @@ impl Volume {
                 // A file open from before its image was removed (#153) is answered from its
                 // handle.
                 let node = sh.tree.get(ino).or_else(|| sh.opened_node(ino, fh));
-                sh.getattr(ino, node)
+                sh.getattr(ino, fh, node)
             },
             |reply, r| {
                 if let Some(reply) = reply {
@@ -607,7 +685,7 @@ impl Volume {
                 // Too late: the client never learns of the handle, so it is closed here.
                 None => {
                     if let Ok(Opened { fh, .. }) = r {
-                        sh.handles.lock().unwrap_or_else(|p| p.into_inner()).remove(&fh);
+                        sh.close(fh);
                     }
                 }
             },
@@ -782,8 +860,7 @@ impl Volume {
 
     /// Closes the file open as `fh`.
     pub fn release(&self, fh: u64) {
-        let open = self.shared.handles.lock().unwrap_or_else(|p| p.into_inner()).remove(&fh);
-        if let Some((_, Open::Track(reader))) = open {
+        if let Some(Open::Track(reader)) = self.shared.close(fh) {
             crate::trace_line!("close fh={fh} r={}", reader.id());
             reader.close();
         } else {
@@ -962,7 +1039,96 @@ impl Shared {
     }
 
     fn handle(&self, fh: u64) -> Option<Open> {
-        self.handles.lock().unwrap_or_else(|p| p.into_inner()).get(&fh).map(|(_, o)| o.clone())
+        let mut handles = self.handles.lock().unwrap_or_else(|p| p.into_inner());
+        let h = handles.get_mut(&fh)?;
+        if h.via == Via::CleanCache {
+            // The kernel drops the pages before the open returns to the reader, so before this.
+            h.via = Via::Cache;
+            if let Some(p) = self.pages().get_mut(&h.ino) {
+                p.clean = true;
+            }
+        }
+        Some(h.open.clone())
+    }
+
+    fn pages(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Pages>> {
+        self.pages.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Forgets handle `fh`; what was open.
+    fn close(&self, fh: u64) -> Option<Open> {
+        let h = self.handles.lock().unwrap_or_else(|p| p.into_inner()).remove(&fh)?;
+        if matches!(h.via, Via::Cache | Via::CleanCache) {
+            if let Some(p) = self.pages().get_mut(&h.ino) {
+                p.readers = p.readers.saturating_sub(1);
+            }
+        }
+        Some(h.open)
+    }
+
+    /// How the kernel is to read `file`, numbered `ino`, through a new handle (#1115): through its
+    /// cache, unless that may hold bytes of the file from before its tag changed.
+    ///
+    /// While a handle from before the change reads through the cache, new ones read past it. Once
+    /// there is none, the first open drops the pages, and the kernel is told to ask for the size
+    /// again: one from before the change would cut the new file.
+    fn cache_track(&self, ino: u64, file: &crate::track::TrackFile) -> (Caching, Via) {
+        let of = (file.changes, self.tree.generation_of(file));
+        let mut told = false;
+        loop {
+            let mut pages = self.pages();
+            match pages.get_mut(&ino) {
+                None if file.changes == 0 => {
+                    pages.insert(ino, Pages { of, readers: 1, clean: true });
+                    return (Caching::Keep, Via::Cache);
+                }
+                Some(p) if p.of == of => {
+                    p.readers += 1;
+                    return if p.clean {
+                        (Caching::Keep, Via::Cache)
+                    } else {
+                        (Caching::Drop, Via::CleanCache)
+                    };
+                }
+                Some(p) if told && p.readers > 0 => return (Caching::Direct, Via::Direct),
+                _ if told => {
+                    pages.insert(ino, Pages { of, readers: 1, clean: false });
+                    return (Caching::Drop, Via::CleanCache);
+                }
+                _ => {}
+            }
+            // Not under the lock: it is a call into the kernel.
+            drop(pages);
+            if !self.notices.forget_attrs(ino) {
+                return (Caching::Direct, Via::Direct);
+            }
+            told = true;
+        }
+    }
+
+    /// Whether a handle from before the last change of `node`'s tag still reads through the
+    /// kernel's cache. The kernel then may not keep the size it is told, so that it asks again on
+    /// behalf of each handle that reads up to its end ([`Shared::getattr`]).
+    fn read_as_it_was(&self, ino: u64, node: &Node) -> bool {
+        let Node::File(f) = node else { return false };
+        f.changes > 0 && self.pages().get(&ino).is_some_and(|p| p.readers > 0 && p.of.0 != f.changes)
+    }
+
+    /// The track file that the kernel's handle `fh` was opened on, if its tag has changed since.
+    fn as_opened(&self, ino: u64, fh: u64, now: &Node) -> Option<Node> {
+        let Node::File(now) = now else { return None };
+        if now.changes == 0 {
+            return None;
+        }
+        let handles = self.handles.lock().unwrap_or_else(|p| p.into_inner());
+        match handles.get(&fh) {
+            Some(Handle { ino: i, open: Open::Track(r), via })
+                if *i == ino && *via != Via::Other && !Arc::ptr_eq(&r.file, now) =>
+            {
+                Some(Node::File(r.file.clone()))
+            }
+            _ => None,
+        }
     }
 
     /// The node of a file open as `ino`, once the tree has freed it (#153): its handle
@@ -970,8 +1136,8 @@ impl Shared {
     /// it is released.
     fn opened_node(&self, ino: u64, fh: Option<u64>) -> Option<Arc<Node>> {
         let handles = self.handles.lock().unwrap_or_else(|p| p.into_inner());
-        let by_fh = fh.and_then(|fh| handles.get(&fh)).filter(|(i, _)| *i == ino);
-        by_fh.or_else(|| handles.values().find(|(i, _)| *i == ino)).map(|(_, o)| Arc::new(o.node()))
+        let by_fh = fh.and_then(|fh| handles.get(&fh)).filter(|h| h.ino == ino);
+        by_fh.or_else(|| handles.values().find(|h| h.ino == ino)).map(|h| Arc::new(h.open.node()))
     }
 
     /// The error for a number the tree doesn't find: [`Error::NoMemory`] if it isn't looking,
@@ -1037,6 +1203,7 @@ impl Shared {
         let ttl = match node {
             // Art in an area is asked about again each time (#235), in a listing too.
             Node::Sidecar(_) if self.tree.is_area_art(parent, node) => Duration::ZERO,
+            _ if self.read_as_it_was(ino, node) => Duration::ZERO,
             Node::File(_) if !(crate::tags::installed() || crate::sidecar_tags::seen()) => TTL,
             // Fixed: a view file's size, time and number follow nothing that changes under a mount.
             Node::Up(_) => TTL,
@@ -1090,11 +1257,16 @@ impl Shared {
         Some(out)
     }
 
-    fn getattr(&self, ino: u64, node: Option<Arc<Node>>) -> Result<(Duration, Attr), Error> {
-        match node {
-            Some(node) => Ok((self.ttl(ino, ino), self.attr(ino, &node))),
-            None => Err(self.not_found()),
+    /// The attributes of `node`, numbered `ino`. A handle `fh` of the kernel's from before the
+    /// file's tag changed gets those of the file it was opened on, for this one time (#1115): the
+    /// kernel asks with a handle when it reads up to the end it knows, and ends the read there.
+    fn getattr(&self, ino: u64, fh: Option<u64>, node: Option<Arc<Node>>) -> Result<(Duration, Attr), Error> {
+        let Some(node) = node else { return Err(self.not_found()) };
+        if let Some(old) = fh.and_then(|fh| self.as_opened(ino, fh, &node)) {
+            return Ok((Duration::ZERO, self.attr(ino, &old)));
         }
+        let ttl = if self.read_as_it_was(ino, &node) { Duration::ZERO } else { self.ttl(ino, ino) };
+        Ok((ttl, self.attr(ino, &node)))
     }
 
     /// Opens `node`: a new file handle.
@@ -1117,8 +1289,14 @@ impl Shared {
             return Err(Error::Stale);
         }
         let mut caching = Caching::Keep;
+        let mut via = Via::Other;
         let open = match &*node {
-            Node::File(file) => Open::Track(Arc::new(Reader::opened_by(file.clone(), pid, network_server))),
+            Node::File(file) => {
+                if !strict {
+                    (caching, via) = self.cache_track(ino, file);
+                }
+                Open::Track(Arc::new(Reader::opened_by(file.clone(), pid, network_server)))
+            }
             Node::Sidecar(s) => {
                 // Bounded, so that sidecars held open never take the descriptors images need:
                 // past the bound, this client's open fails, and no other request.
@@ -1184,7 +1362,7 @@ impl Shared {
                 Open::Up(u) => crate::trace_line!("open fh={fh} pid={pid} upsampled {u:?}"),
             }
         }
-        self.handles.lock().unwrap_or_else(|p| p.into_inner()).insert(fh, (ino, open));
+        self.handles.lock().unwrap_or_else(|p| p.into_inner()).insert(fh, Handle { ino, open, via });
         Ok(Opened { fh, caching })
     }
 

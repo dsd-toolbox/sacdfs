@@ -2181,10 +2181,15 @@ impl Tree {
     pub fn generation(&self, node: &Node) -> u64 {
         match node {
             Node::Dir(_) => 0,
-            Node::File(f) => ident::generation(f, self.wav_flavour),
+            Node::File(f) => self.generation_of(f),
             Node::Up(u) => ident::up_generation(u.key()),
             Node::Sidecar(s) => s.generation,
         }
+    }
+
+    /// [`Tree::generation`] of a track file.
+    pub(crate) fn generation_of(&self, file: &TrackFile) -> u64 {
+        ident::generation(file, self.wav_flavour)
     }
 
     /// The generation the kernel is told for `node` (FUSE entries): the real one ([`Tree::generation`]), except
@@ -3125,7 +3130,7 @@ impl Tree {
     /// Makes `file` the track file `ino` when listing its area again: the node there is kept
     /// if its tag is the same (open files and caches stay as they are), else replaced;
     /// `false` if that number is taken by something else.
-    fn renew(&self, ino: u64, file: TrackFile) -> bool {
+    fn renew(&self, ino: u64, mut file: TrackFile) -> bool {
         let mut nodes = self.nodes.write().unwrap_or_else(|p| p.into_inner());
         match nodes.get(&ino).map(|n| &**n) {
             None => {}
@@ -3133,6 +3138,7 @@ impl Tree {
                 if old.tags == file.tags && old.size == file.size {
                     return true;
                 }
+                file.changes = old.changes.saturating_add(1);
             }
             Some(_) => return false,
         }
