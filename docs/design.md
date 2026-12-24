@@ -3177,7 +3177,7 @@ through the mount's images and calls the same code as `tags fetch` for each disc
   they already matched 19 of the 21 discs without text in the real-disc sample, by number.
   Fingerprinting costs seconds of CPU per track and needs the user's own AcoustID application key
   and `fpcalc`. The switch was tested against a mock service (`scripts/soak.py --acoustid-every`).
-  The lookup itself also ran against the real service on real discs (24 December 2026, 0.12.0): the
+  The lookup itself also ran against the real service on real discs (2026-12-24, 0.12.0): the
   [tags page](tags.md) has the results. *Not measured:* how often it finds a disc.
 - **Never in the FUSE path.** The worker shares no lock with the serving side. It reads TOCs with
   its own disc handles, without the seek index cache, and writes only the tags file, through the
@@ -3275,7 +3275,7 @@ hand or from cron. The mount's worker runs the same code with `--musicbrainz=aco
 - **Hostile input:** the AcoustID JSON response parser and error handler (`acoustid_response`),
   the `.acoustid-state` reader (`acoustid_state`), and the `fpcalc -json` output reader
   (`fpcalc_output`) are fuzzed with synthetic seeds ([fuzz/README.md](../fuzz/README.md)).
-- **Tested against the real service** on 24 December 2026 (0.12.0, an application key, real discs):
+- **Tested against the real service** on 2026-12-24 (0.12.0, an application key, real discs):
   one disc was identified by sound alone and two were refused because no release had matching
   durations ([tags page](tags.md)). It needs an application key: AcoustID refuses a user key for
   lookups (error code 4). The soak over hundreds of discs while serving reads runs against the mock

@@ -372,7 +372,7 @@ sacdfs --tags ~/music/sacd-tags --musicbrainz=name,durations ~/music/sacd-images
   what `tags fetch` writes for it. After a restart nothing was read or asked. Listings and reads
   took as long as on a mount without the option while the lookups ran.
 - **`--acoustid` and `--musicbrainz=acoustid`:** tested with synthetic discs, a stand-in for
-  `fpcalc` and recorded answers, and the real `fpcalc` on synthetic audio. On 24 December 2026
+  `fpcalc` and recorded answers, and the real `fpcalc` on synthetic audio. On 2026-12-24
   version 0.12.0 also ran against the real AcoustID and MusicBrainz services, with an application
   key and real discs. One disc without a usable barcode was identified by its sound alone: all 12
   tracks were known, and their durations differed by 0.3 s at most. Because sound cannot tell which
