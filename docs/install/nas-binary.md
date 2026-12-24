@@ -211,7 +211,8 @@ systems.
 - **Share the folder (step 9):** share `/volume1/sacd` with DSM's own file sharing (SMB or
   NFS). We have not tried this step: DSM's web screens and its SMB service were not part of
   our run, so we cannot give the clicks. sacdfs runs as root, so other users and services
-  of the NAS can read the folder. If you get it to work, or not, please tell us in the
+  of the NAS can read the folder. The way of sharing that is tested is the
+  [container](docker-podman.md), with its own shares on ports 10445 and 12049. If you get it to work, or not, please tell us in the
   [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml).
 - **Permission denied when a share or an app opens the folder:** sacdfs was started
   without being root. Type `id -u` (it must print `0`), stop sacdfs and start it again.

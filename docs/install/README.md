@@ -81,8 +81,12 @@ On TrueNAS SCALE and Unraid the installer changes nothing and names the guide to
 - **It named a folder:** type `ls` and the folder that the installer printed, for example
   `ls /volume1/sacd`. *You should see* one folder per disc. Share that folder read-only
   with the file sharing of your NAS (SMB or NFS). sacdfs runs as root there, so every user
-  and the NAS's file services can read the folder. We have not tried the sharing screens of
-  each NAS: [NAS by hand](nas-binary.md) says for each system what we ran.
+  and the NAS's file services can read the folder. We have not tried sharing this folder through the
+  file sharing of a NAS (DSM, QTS and the others), so we cannot give those steps. The way of
+  sharing that is tested is the container: its own SMB share on port 10445 and NFS share on
+  port 12049 are tested by CI on every release. Use it when your player or computer can name a
+  port ([mounting the shares](../deployment.md#mounting-the-shares-on-clients)); Roon and a
+  Windows drive letter on `\\nas\sacd` cannot.
 - **It named addresses:** mount one from another computer
   ([how](../deployment.md#mounting-the-shares-on-clients)).
 
