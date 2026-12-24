@@ -257,9 +257,9 @@ which the package `fuse` brings.
 
 - **A new or removed image** shows or goes within a few seconds.
 - **An image that is replaced** while sacdfs runs is opened again. The new disc appears
-  within about 2 seconds on a local mount. NFS clients, and so a Mac, can take up to a minute,
-  because they keep folders in a cache. To avoid a gap while you copy, copy the new image
-  under a name that does not end in `.iso`, then rename it.
+  within about 2 seconds on a local mount. NFS clients, a Mac among them, can
+  need up to a minute, because they keep folders in a cache. To avoid a gap, copy the new
+  image to a name that does not end in `.iso`, then rename it.
 - **A damaged image** never stops the mount. Depending on the damage, a folder or a file is
   missing, a file gives a read error, or the missing part plays as silence. The log has a
   warning for each.

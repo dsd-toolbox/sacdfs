@@ -131,9 +131,8 @@ Each of these is a line in the container's log.
   is at its memory limit. Raise it
   ([under a memory limit](deployment.md#under-a-memory-limit)).
 - **Clients get I/O errors, and the log says `failing it with EIO after the 30 s request
-  timeout`.** The disk or network share that holds the images did not answer for 30
-  seconds. sacdfs gives up on that read, so that the player does not hang, and goes on with
-  the other images. Nothing needs a restart. If your disks need longer to wake, raise
+  timeout`.** The disk or share with your images did not answer for 30 seconds. sacdfs
+  stops that read, so that the player does not freeze, and goes on with the other images. Nothing needs a restart. If your disks need longer to wake, raise
   `--request-timeout` (`SACDFS_REQUEST_TIMEOUT`).
 
 ## Tracing reads
