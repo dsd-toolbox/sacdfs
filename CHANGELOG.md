@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Memory no longer rises with every album that is added and removed.** Since 0.12.0 sacdfs kept the tags of each album it had shown (about 2 KB for an album with a tags file or a metadata sidecar) after the album had gone or was renamed, until a restart. Smaller notes per image, and since 0.12.1 per track opened, stayed as well. They now go with the album. A library that rarely changes was hardly affected. (#1127)
+
 ## [0.12.3] - 2026-12-24
 
 0.12.2 was not published; its changes are in this release.

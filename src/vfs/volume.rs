@@ -248,6 +248,11 @@ impl Notices {
         let _ = self.0.set(Box::new(forget));
     }
 
+    /// Whether the client can be told of a change.
+    fn connected(&self) -> bool {
+        self.0.get().is_some()
+    }
+
     fn forget_attrs(&self, ino: u64) -> bool {
         self.0.get().is_some_and(|forget| forget(ino))
     }
@@ -277,6 +282,43 @@ struct Pages {
     clean: bool,
 }
 
+/// The least number of files in [`KnownPages`] at which those of the tree are looked for.
+const PAGES_LOOK: usize = 1024;
+
+/// [`Pages`] of the track files opened through the kernel, by number.
+///
+/// *Bounded (#1127):* the entries of files the tree no longer has are dropped each time the table has
+/// doubled, so that it does not grow with every album that comes and goes. The kernel may still hold
+/// pages of such a file, and its number comes back with its path. So from the first drop on, a number
+/// not in the table is taken for a file that changed: its first open drops the pages. That takes a
+/// kernel that can be told of a change ([`Notices`]); without one, nothing is dropped.
+#[derive(Debug)]
+struct KnownPages {
+    files: HashMap<u64, Pages>,
+    /// Entries at which the next look for files that went is due.
+    look_at: usize,
+    /// Whether an entry was ever dropped.
+    dropped: bool,
+}
+
+impl KnownPages {
+    fn new() -> KnownPages {
+        KnownPages { files: HashMap::new(), look_at: PAGES_LOOK, dropped: false }
+    }
+
+    /// Notes that the kernel holds `pages` of file `ino`. `keep` says whether the entry of
+    /// a file that nobody reads stays.
+    fn insert(&mut self, ino: u64, pages: Pages, keep: impl Fn(u64) -> bool) {
+        if self.files.len() >= self.look_at {
+            let before = self.files.len();
+            self.files.retain(|&i, p| p.readers > 0 || keep(i));
+            self.dropped |= self.files.len() < before;
+            self.look_at = (2 * self.files.len()).max(PAGES_LOOK);
+        }
+        self.files.insert(ino, pages);
+    }
+}
+
 /// An open file, its number, and what it is to the kernel's cached pages.
 #[derive(Debug)]
 struct Handle {
@@ -304,8 +346,8 @@ struct Shared {
     tree: Arc<Tree>,
     /// The open files, by file handle.
     handles: Mutex<HashMap<u64, Handle>>,
-    /// The track files opened through the kernel, by number: at most one entry per file of the tree.
-    pages: Mutex<HashMap<u64, Pages>>,
+    /// The track files opened through the kernel.
+    pages: Mutex<KnownPages>,
     notices: Notices,
     next_fh: AtomicU64,
     uid: u32,
@@ -540,7 +582,7 @@ impl Volume {
             shared: Arc::new(Shared {
                 tree,
                 handles: Mutex::new(HashMap::new()),
-                pages: Mutex::new(HashMap::new()),
+                pages: Mutex::new(KnownPages::new()),
                 notices: Notices::default(),
                 next_fh: AtomicU64::new(1),
                 uid,
@@ -1044,14 +1086,14 @@ impl Shared {
         if h.via == Via::CleanCache {
             // The kernel drops the pages before the open returns to the reader, so before this.
             h.via = Via::Cache;
-            if let Some(p) = self.pages().get_mut(&h.ino) {
+            if let Some(p) = self.pages().files.get_mut(&h.ino) {
                 p.clean = true;
             }
         }
         Some(h.open.clone())
     }
 
-    fn pages(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Pages>> {
+    fn pages(&self) -> std::sync::MutexGuard<'_, KnownPages> {
         self.pages.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -1059,11 +1101,16 @@ impl Shared {
     fn close(&self, fh: u64) -> Option<Open> {
         let h = self.handles.lock().unwrap_or_else(|p| p.into_inner()).remove(&fh)?;
         if matches!(h.via, Via::Cache | Via::CleanCache) {
-            if let Some(p) = self.pages().get_mut(&h.ino) {
+            if let Some(p) = self.pages().files.get_mut(&h.ino) {
                 p.readers = p.readers.saturating_sub(1);
             }
         }
         Some(h.open)
+    }
+
+    /// Whether what is known of the kernel's pages of file `ino` is kept while nobody reads it.
+    fn keeps_pages(&self, ino: u64) -> bool {
+        self.tree.exists(ino) || !self.notices.connected()
     }
 
     /// How the kernel is to read `file`, numbered `ino`, through a new handle (#1115): through its
@@ -1077,9 +1124,10 @@ impl Shared {
         let mut told = false;
         loop {
             let mut pages = self.pages();
-            match pages.get_mut(&ino) {
-                None if file.changes == 0 => {
-                    pages.insert(ino, Pages { of, readers: 1, clean: true });
+            let dropped = pages.dropped;
+            match pages.files.get_mut(&ino) {
+                None if file.changes == 0 && !dropped => {
+                    pages.insert(ino, Pages { of, readers: 1, clean: true }, |i| self.keeps_pages(i));
                     return (Caching::Keep, Via::Cache);
                 }
                 Some(p) if p.of == of => {
@@ -1092,7 +1140,7 @@ impl Shared {
                 }
                 Some(p) if told && p.readers > 0 => return (Caching::Direct, Via::Direct),
                 _ if told => {
-                    pages.insert(ino, Pages { of, readers: 1, clean: false });
+                    pages.insert(ino, Pages { of, readers: 1, clean: false }, |i| self.keeps_pages(i));
                     return (Caching::Drop, Via::CleanCache);
                 }
                 _ => {}
@@ -1111,7 +1159,7 @@ impl Shared {
     /// behalf of each handle that reads up to its end ([`Shared::getattr`]).
     fn read_as_it_was(&self, ino: u64, node: &Node) -> bool {
         let Node::File(f) = node else { return false };
-        f.changes > 0 && self.pages().get(&ino).is_some_and(|p| p.readers > 0 && p.of.0 != f.changes)
+        f.changes > 0 && self.pages().files.get(&ino).is_some_and(|p| p.readers > 0 && p.of.0 != f.changes)
     }
 
     /// The track file that the kernel's handle `fh` was opened on, if its tag has changed since.
@@ -1503,6 +1551,71 @@ mod network_tests {
         child.wait().unwrap();
         assert!(seen, "a process named smbd");
         assert!(!network_server(pid), "gone");
+    }
+}
+
+#[cfg(test)]
+mod known_pages_tests {
+    use super::*;
+    use crate::tree::{Output, SourceDir};
+
+    /// #1127: the table had an entry for every file ever opened.
+    #[test]
+    fn the_files_that_went_are_dropped() {
+        let pages = |readers| Pages { of: (0, 1), readers, clean: true };
+        let mut known = KnownPages::new();
+        // One file in ten is still there; file 5 went while it is read.
+        let there = |i: u64| i % 10 == 0;
+        let n = 20 * PAGES_LOOK as u64;
+        for i in 0..n {
+            known.insert(i, pages(u32::from(i == 5)), there);
+            assert!(
+                known.files.len() <= 2 * (i as usize / 10 + 1) + PAGES_LOOK,
+                "{i}: {}",
+                known.files.len()
+            );
+        }
+        assert!(known.dropped);
+        assert!(known.files.contains_key(&5), "a file being read");
+        assert!((0..n).filter(|&i| there(i)).all(|i| known.files.contains_key(&i)), "a file of the tree");
+    }
+
+    /// The number of a file whose entry was dropped may come back while the kernel holds its old
+    /// pages: they go at the first open.
+    #[test]
+    fn once_an_entry_was_dropped_an_unknown_file_is_opened_as_a_changed_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+        std::fs::copy(corpus.join("dsd-stereo-mch-2048.iso"), dir.path().join("disc.iso")).unwrap();
+        let tree = Tree::with_options(
+            SourceDir::scan(dir.path()).unwrap(),
+            crate::disc::Tuning::default(),
+            Output::dsf_only(),
+        );
+        let files: Vec<_> =
+            tree.all_files().into_iter().map(|(p, f)| (tree.resolve(&p).unwrap(), f)).collect();
+        let [(a, file_a), (b, file_b), ..] = &files[..] else { panic!("two files") };
+        let engine = Arc::new(Engine::new(1, 1 << 20).unwrap());
+        let v = Volume::new(Arc::new(tree), engine, 1, 0, 0).unwrap();
+        let s = &v.shared;
+        // A file the tree does not have, and a look at the next new entry.
+        let gone = 3;
+        let look = || {
+            let mut p = s.pages();
+            p.files.insert(gone, Pages { of: (0, 1), readers: 0, clean: true });
+            p.look_at = 1;
+        };
+        look();
+        assert_eq!(s.cache_track(*a, file_a), (Caching::Keep, Via::Cache));
+        assert!(s.pages().files.contains_key(&gone), "dropped with no way to tell the kernel");
+
+        s.pages().files.remove(a);
+        s.notices.connect(|_| true);
+        look();
+        assert_eq!(s.cache_track(*a, file_a), (Caching::Keep, Via::Cache));
+        assert!(!s.pages().files.contains_key(&gone));
+        assert_eq!(s.cache_track(*b, file_b), (Caching::Drop, Via::CleanCache), "an unknown file");
+        assert_eq!(s.cache_track(*a, file_a), (Caching::Keep, Via::Cache), "a known one");
     }
 }
 

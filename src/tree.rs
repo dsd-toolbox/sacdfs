@@ -1984,6 +1984,12 @@ impl Tree {
                     h.bytes -= i.bytes;
                 }
             }
+            // The queue drops an image that went when its turn comes, which it does only over the
+            // bound: under it, the queue would grow with every album that comes and goes (#1127).
+            let Held { images, queue, .. } = &mut *h;
+            if queue.len() > 2 * images.len() + MIN_HELD {
+                queue.retain(|i| images.contains_key(i));
+            }
         }
         // What the tree notes by source path for them goes too, for the paths that are gone:
         // the mtimes passed up (#123) and the tags files watched (#81).
@@ -2023,6 +2029,11 @@ impl Tree {
             let mut w = self.tagged.lock().unwrap_or_else(|p| p.into_inner());
             for i in &images {
                 w.forget(i);
+            }
+            drop(w);
+            // Not under the lock: the store may be reading a tags file.
+            for i in &images {
+                crate::tags::forget(i);
             }
         }
         // The discs are dropped here, outside the lock (each closes its image handle).
@@ -2144,7 +2155,7 @@ impl Tree {
     }
 
     /// Whether node `ino` exists already.
-    fn exists(&self, ino: u64) -> bool {
+    pub(crate) fn exists(&self, ino: u64) -> bool {
         self.nodes.read().unwrap_or_else(|p| p.into_inner()).contains_key(&ino)
     }
 
@@ -2450,6 +2461,8 @@ impl Tree {
         while let Some((path, folder)) = changed.pop() {
             let Some(now) = mtime_of(&path) else {
                 st.dirs.retain(|p, _| !p.starts_with(&path));
+                // What was kept for its images goes below, as for a folder read again (#1127).
+                reread.insert(path);
                 continue;
             };
             // Its subdirectories already looked at are not read again: their own changes
@@ -2530,7 +2543,7 @@ impl Tree {
                 Err(e) => log::warn!("{}: {e}: not looked at", path.display()),
             }
         }
-        // What was kept for images that are gone from the directories read again.
+        // What was kept for images that are gone from the directories read again, or with them.
         forget_looks(&reread);
         let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
         m.retain(|p, _| !gone_from(&reread, p));
@@ -4023,6 +4036,34 @@ mod tests {
         fs::remove_file(&path).unwrap();
         forget_looks(&dirs);
         assert!(!kept(&path), "the look at a removed image was kept");
+    }
+
+    #[test]
+    fn nothing_is_kept_for_an_album_whose_folder_went() {
+        // #1127: each album that came and went left its tags and the look at its image behind.
+        let dir = source(&["Artist/Other/y.iso"]);
+        let root = dir.path().canonicalize().unwrap();
+        let (artist, album) = (root.join("Artist"), root.join("Artist/Album"));
+        let image = album.join("x.iso");
+        let t = watching(&root, "default", false);
+        let at = |s| std::time::SystemTime::now() + Duration::from_secs(s);
+        t.sweep();
+        for round in 0..3 {
+            fs::create_dir(&album).unwrap();
+            fs::copy(corpus_image(), &image).unwrap();
+            fs::write(crate::sidecar_tags::path_for(&image), "<not a store>").unwrap();
+            crate::platform::set_modified(&artist, at(10 + 20 * round)).unwrap();
+            t.sweep();
+            paths(&t);
+            let looked = |p: &Path| LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(p));
+            assert!(looked(&image) && crate::tags::keeps(&image), "round {round}: nothing to forget");
+            fs::remove_dir_all(&album).unwrap();
+            crate::platform::set_modified(&artist, at(20 + 20 * round)).unwrap();
+            t.sweep();
+            paths(&t);
+            assert!(!crate::tags::keeps(&image), "round {round}: the tags were kept");
+            assert!(!looked(&image), "round {round}: the look was kept");
+        }
     }
 
     #[test]
