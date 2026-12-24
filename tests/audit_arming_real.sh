@@ -31,11 +31,11 @@ wait_for() { local i; for ((i = 0; i < ${2:-100}; i++)); do eval "$1" && return 
 dead() { [[ ! -d /proc/$1 ]] || grep -q '^State:.Z' "/proc/$1/status" 2>/dev/null; }
 logged() { grep -q "$1" "$log"; }
 not_logged() { ! logged "$1"; }
-serves() { timeout 60 find "$mnt" -name '*.dsf' | grep -q .; }
+serves() { [[ -n $(timeout 60 find "$mnt" -name '*.dsf' -print -quit) ]]; }
 no_sys_admin() { # in any thread of the daemon
     local t v
     for t in /proc/"$pid"/task/*; do
-        v=$(awk '/^CapEff:/ { print $2 }' "$t/status") || continue
+        v=$(awk '/^CapEff:/ { print $2 }' "$t/status" 2>/dev/null) || continue # it ended
         if ((16#$v & (1 << 21))); then echo "   $t has $v"; return 1; fi
     done
 }
@@ -69,7 +69,7 @@ check "no rule: SIGTERM unmounts" wait_for unmounted
 check "no rule: sacdfs exits" wait_for "dead $pid" 150
 
 # A rule that has nothing to do with sacdfs: any system call rule makes the kernel audit every open.
-auditctl -a always,exit -S sethostname >/dev/null || { echo "FAIL: cannot load an audit rule"; exit 1; }
+auditctl -a always,exit -F "arch=b$(getconf LONG_BIT)" -S sethostname >/dev/null || { echo "FAIL: cannot load an audit rule"; exit 1; }
 start
 check "rule: the helper had to wait for the daemon (else this tests nothing)" logged 'serving the mount before it is armed'
 armed_and_dropped "rule"

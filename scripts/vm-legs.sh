@@ -14,7 +14,8 @@
 #      64k     AlmaLinux 9 with kernel-64k (aarch64 only), the same
 #      nfs     Fedora: the file handle tests as real root, then an export mounted by an NFS client
 #      audit   AlmaLinux 10 with an audit rule loaded: the unmount helper arms (tests/audit_arming_real.sh, #1038). It needs
-#              only target/debug/sacdfs, built for glibc 2.39 or older, and runs without KVM where VM_ALLOW_TCG=1 (slow; x86_64)
+#              only the program, $SACDFS_BIN or target/debug/sacdfs, built for glibc 2.39 or older, and runs without KVM
+#              where VM_ALLOW_TCG=1 (slow; x86_64). The candidate gate runs it so.
 #
 # Build on the oldest userland of the guests (AlmaLinux 9): a newer glibc's binaries do not start there.
 # The images are pinned: a new one is a new file name and checksum in image() below, from the CHECKSUM file
@@ -116,14 +117,14 @@ tools() {
             mkdir -p "$dir/rpms"
             dnf -y -q --setopt=install_weak_deps=False download --resolve --arch x86_64 --arch noarch --destdir "$dir/rpms" \
                 qemu-system-x86-core qemu-img xorriso
-            for rpm in "$dir"/rpms/*.rpm; do rpm2archive - < "$rpm" | tar -xzf - -C "$dir"; done
+            for rpm in "$dir"/rpms/*.rpm; do rpm2archive - < "$rpm" | tar -xzf - --no-same-owner -C "$dir"; done
         fi
         export PATH=$dir/usr/bin:$PATH LD_LIBRARY_PATH=$dir/usr/lib64
     fi
 }
 
 leg() {
-    local image part=suite share=. opts=() kvm=(--require-kvm)
+    local image part=suite share=. bin=${SACDFS_BIN:-target/debug/sacdfs} opts=() kvm=(--require-kvm)
     case $1 in
         new) image=fedora; opts=(--min-kernel 6.12) ;;
         el9|el10) image=$1 ;;
@@ -133,14 +134,14 @@ leg() {
         *) echo "vm-legs: unknown leg $1" >&2; return 2 ;;
     esac
     [ "$part" = audit ] || [ -s "$list" ] || { echo "vm-legs: run '$0 build' first" >&2; return 2; }
-    [ -x target/debug/sacdfs ] || { echo "vm-legs: no target/debug/sacdfs" >&2; return 2; }
+    [ "$part" != audit ] || [ -x "$bin" ] || { echo "vm-legs: no program $bin" >&2; return 2; }
     image=$(fetch "$image")
     if [ "$part" = audit ]; then # only what it needs: an emulated guest is slow to unpack a build folder
         share=target/vm-audit
         rm -rf "$share"
         mkdir -p "$share/scripts" "$share/target/debug" "$share/tests/corpus"
         cp scripts/vm-legs.sh "$share/scripts/"
-        cp target/debug/sacdfs "$share/target/debug/"
+        cp "$bin" "$share/target/debug/sacdfs"
         cp tests/audit_arming_real.sh "$share/tests/"
         cp -r tests/corpus/images "$share/tests/corpus/"
     fi
@@ -155,5 +156,5 @@ case ${1:-} in
     run) leg "${2:?LEG}" ;;
     guest) guest "${2:?suite or root}" ;;
     tests) shift; run_tests "$@" ;;
-    *) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

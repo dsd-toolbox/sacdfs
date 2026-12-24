@@ -157,6 +157,12 @@ jobs:
           [ "$(printf '%s\n' "$max" 2.17 | sort -V | tail -n 1)" = 2.17 ]
           ! readelf -S "$bin" | grep -q '\.symtab'
           sha256sum "$bin" | tee -a ../gate-out/glibc.txt
+      - name: The unmount helper on a kernel that audits system calls (#1038), the release recipe's binary in an emulated guest
+        env: {VM_ALLOW_TCG: "1", VM_LEG_TIMEOUT: "900"}
+        run: |
+          mkdir -p ../gate-out
+          SACDFS_BIN="target/$TARGET/release/sacdfs" scripts/vm-legs.sh run audit 2>&1 | tee ../gate-out/audit-arming.log
+          grep -E '^audit_arming_real: [1-9][0-9]* passed, 0 failed' ../gate-out/audit-arming.log
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: glibc217, path: gate-out, if-no-files-found: warn}
