@@ -69,7 +69,7 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    there.
 
    **Signing:** the signing jobs read their secrets from the environment `release` (only `v*`
-   tags may use it, and its reviewer approves each run): `macos-sign` signs and notarises both
+   tags may use it, 10 minutes after the job is ready): `macos-sign` signs and notarises both
    macOS archives (`MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`,
    `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER`, `MACOS_NOTARY_KEY_P8_BASE64`), and, when the
    repository variable `WINDOWS_SIGNING` is `required`, `windows-sign` signs `sacdfs-win.exe`
@@ -78,7 +78,9 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    `sacdfs.msi`, the bundle's engine and the bundle the same way; the signed setup is
    published in place of the unsigned one. The setup's signing has not run yet: its first
    run is the first tag with `WINDOWS_SIGNING` set to `required`, so make that tag a release
-   candidate. The run waits for that approval; nothing else does. A missing secret
+   candidate. Nobody has to approve the run: after the tag it signs and publishes by itself.
+   Read the checks of the tagged commit before the tag, or in those 10 minutes, and cancel the run
+   if one is red. A missing secret
    stops the release before anything is published. `WINDOWS_SIGNING` is `off` (the zip and the setup are
    published unsigned) until the certificate is in place; any value other than `off` or
    `required` stops the run in preflight. Dry runs never sign: their macOS archives are named
