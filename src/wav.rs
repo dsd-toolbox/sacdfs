@@ -31,6 +31,8 @@ use scarletbook::{LoudspeakerLayout, Speaker};
 
 use scarletbook::output::{TagItem, TagSet};
 
+use crate::tag_bytes::TagBytes;
+
 /// Bits per sample of the PCM output.
 pub const BITS: u16 = 24;
 
@@ -270,6 +272,13 @@ fn cp1252(text: &str) -> Option<Vec<u8>> {
 /// field is better than mojibake, and the `id3 ` chunk still has the full text. ASCII fields
 /// are the same bytes as before.
 pub fn trailer(set: &TagSet, id3: &[u8]) -> Trailer {
+    let (bytes, tag) = shared_trailer(set, &TagBytes::from(id3.to_vec()));
+    Trailer { bytes: bytes.to_vec(), tag }
+}
+
+/// [`trailer`], with the tag's picture shared, not copied (#798): the bytes, and where in them the
+/// tag lies.
+pub fn shared_trailer(set: &TagSet, id3: &TagBytes) -> (TagBytes, Range<usize>) {
     let mut info = b"INFO".to_vec();
     for (field, item) in INFO {
         let Some(text) = set.get(item).first() else { continue };
@@ -291,13 +300,15 @@ pub fn trailer(set: &TagSet, id3: &[u8]) -> Trailer {
     if info.len() > 4 {
         chunk(&mut bytes, b"LIST", &info);
     }
-    let mut tag = 0..0;
-    if !id3.is_empty() {
-        let at = bytes.len() + 8;
-        tag = at..at + id3.len();
-        chunk(&mut bytes, b"id3 ", id3);
+    if id3.is_empty() {
+        return (bytes.into(), 0..0);
     }
-    Trailer { bytes, tag }
+    // The chunk as `chunk` writes it, around the tag.
+    bytes.extend_from_slice(b"id3 ");
+    bytes.extend_from_slice(&(id3.len() as u32).to_le_bytes());
+    let tag = bytes.len()..bytes.len() + id3.len();
+    let pad: &[u8] = if id3.len() % 2 == 1 { &[0] } else { &[] };
+    (id3.wrapped(bytes, pad), tag)
 }
 
 /// Whether a file with `layout` and a trailer of `trailer_len` bytes needs RF64: its RIFF

@@ -74,7 +74,7 @@ fn the_render_equals_the_engine_on_the_plain_dsf() {
                 let plan = Plan::new(&file, mult).unwrap();
                 assert_eq!(plan.size, oracle.len() as u64, "{what}: size");
                 assert_eq!(plan.header[..], oracle[..92], "{what}: header");
-                assert_eq!(plan.tag[..], oracle[plan.data_end as usize..], "{what}: tag");
+                assert_eq!(plan.tag.to_vec()[..], oracle[plan.data_end as usize..], "{what}: tag");
 
                 let mut sink = Cursor::new(Vec::new());
                 let mut last = (0, 0);
@@ -446,7 +446,7 @@ fn a_scan_that_reads_headers_and_tags_renders_nothing() {
                         assert!(u.plan.size > 92);
                         assert_eq!(u.read(0, 92).unwrap().len(), 92);
                         let tag = u.read(u.plan.data_end, u.plan.tag.len() as u64 + 10).unwrap();
-                        assert_eq!(tag, u.plan.tag);
+                        assert_eq!(tag, u.plan.tag.to_vec());
                         seen += 1;
                     }
                     _ => {}

@@ -182,7 +182,7 @@ fn serving_never_waits_for_the_worker() {
     let t = Instant::now();
     let mut files = 0;
     for (_, f) in tree.all_files() {
-        assert!(id3::frames(f.tag()).iter().all(|x| !x.value.starts_with("Looked-up")));
+        assert!(id3::frames(&f.tag()).iter().all(|x| !x.value.starts_with("Looked-up")));
         files += 1;
     }
     let listing = t.elapsed();
@@ -204,7 +204,7 @@ fn serving_never_waits_for_the_worker() {
         if f.format() != Format::Dsf {
             continue;
         }
-        let frames = id3::frames(f.tag());
+        let frames = id3::frames(&f.tag());
         let title = frames.iter().find(|x| x.key == "TIT2").map(|x| x.value.clone());
         assert_eq!(title, Some(format!("Looked-up {}", f.number)));
         assert!(f.tags.is_some(), "a new generation and mtime");

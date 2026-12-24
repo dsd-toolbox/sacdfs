@@ -224,7 +224,7 @@ jobs:
       options: --privileged --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
     steps:
       - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman cifs-utils python3 kmod && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman samba-client python3 util-linux && dnf clean all
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Build the image, ask the binary for its version, run the SMB share test
@@ -253,13 +253,14 @@ jobs:
           pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
           root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
           # The image goes with the job's exit, red or green (a failed share step leaves nothing on the board).
-          # A mount left under $root (the share test binds the corpus there) keeps the directory: rm must not reach through it.
+          # The share test's mounts live in a mount namespace of their own; should one show under $root all the same, the
+          # directory stays: rm must not reach through it.
           trap 'rm -rf "$ctx" "$ctx.seccomp.json"; if grep -qF " $root/" /proc/self/mounts; then echo "a mount is left under $root: not removed"; else rm -rf --one-file-system "$root"; fi; pod rm -f sacdfs-arm64-smoke-ctr >/dev/null 2>&1 || true; pod rmi -f sacdfs-arm64-smoke >/dev/null 2>&1 || true' EXIT
           pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
           pod rm sacdfs-arm64-smoke-ctr >/dev/null
           chroot "$root" /usr/local/bin/sacdfs --version
           # The share test (SMB; NFS stays with GitHub's job): the image's entry point in that chroot, the
-          # share mounted over the loopback with the kernel client, every track's hashes checked.
+          # share copied over the loopback with smbclient (a rootless job cannot mount cifs), every track's hashes checked.
           deploy/ci-chroot-share-test.sh "$root"
 
   # By hand, and in the candidate gate (leg arm64-packages): the arm64 .rpm and .deb install, upgrade and remove in

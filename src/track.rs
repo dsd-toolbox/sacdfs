@@ -7,6 +7,7 @@
 //! of the area (`start_frame + k`); `d0`, `d1` are the timeline positions of the DSD frames a PCM
 //! conversion needs (one more on each side). Each pair is a half-open range.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
@@ -15,6 +16,7 @@ use scarletbook::Track;
 use crate::disc::{Disc, ReadError};
 use crate::dsf::{self, Layout};
 use crate::engine::{Engine, Fill, Frame, Stream};
+use crate::tag_bytes::{self, TagBytes};
 use crate::wav;
 
 /// Frames decoded ahead of a sequential reader of a DSF file, and the fewest for a WAV file:
@@ -549,11 +551,11 @@ pub struct TrackFile {
     pub area_end: u32,
     /// The audio layout of the file.
     pub audio: Audio,
-    /// A DSF file's layout, scarletbook's (`output::Layout`): its header, its tag and where
-    /// each audio byte comes from.
+    /// A DSF file's layout, scarletbook's (`output::Layout`): where each audio byte comes from.
+    /// The header and the tag served are `header` and `trailer` ([`dsf::Tagged::layout`]).
     dsf: Option<scarletbook::output::Layout>,
     header: wav::Header,
-    trailer: Vec<u8>,
+    trailer: TagBytes,
     tag: std::ops::Range<usize>,
     /// File size in bytes.
     pub size: u64,
@@ -615,26 +617,20 @@ impl TrackFile {
         let mut filled = tagged.as_ref().is_some_and(|t| t.filled);
         let (audio, header, trailer, tag) = match format {
             Format::Dsf => {
-                let l = tagged?.layout;
-                let header =
-                    wav::Header::from_bytes(dsf::region(&l, scarletbook::output::RegionKind::Header));
-                let tag = dsf::region(&l, scarletbook::output::RegionKind::Trailer);
-                let range = 0..tag.len();
-                lib = Some(l);
-                (Audio::Dsf(layout), header, tag, range)
+                let t = tagged?;
+                let range = 0..t.tag.len();
+                lib = Some((t.layout, t.size));
+                (Audio::Dsf(layout), wav::Header::from_bytes(t.header), t.tag, range)
             }
             Format::Wav => {
                 // The DSF file's tag as the `id3 ` chunk, and the INFO chunk from its items.
                 let (set, id3) = match tagged {
-                    Some(t) => {
-                        let id3 = dsf::region(&t.layout, scarletbook::output::RegionKind::Trailer);
-                        (t.set, id3)
-                    }
+                    Some(t) => (t.set, t.tag),
                     None => {
                         let options = dsf::options(a, track);
                         let (set, f) = dsf::tag_set(disc.toc(), a, track, &options, Some(&disc.path));
                         filled = f;
-                        (set, Vec::new())
+                        (set, TagBytes::default())
                     }
                 };
                 let spf = u64::from(samples_per_frame);
@@ -644,13 +640,13 @@ impl TrackFile {
                 let rate = (u64::from(dsf::SAMPLE_RATE) * spf / (dsf::FRAME_BYTES * 8)) as u32;
                 let wl =
                     wav::Layout { channels: layout.channels, frames: layout.frames, samples_per_frame, rate };
-                let t = wav::trailer(&set, &id3);
-                let header = wav::header_parts(&wl, a.loudspeaker_layout(), t.bytes.len() as u64);
-                (Audio::Wav(wl), header, t.bytes, t.tag)
+                let (trailer, tag) = wav::shared_trailer(&set, &id3);
+                let header = wav::header_parts(&wl, a.loudspeaker_layout(), trailer.len() as u64);
+                (Audio::Wav(wl), header, trailer, tag)
             }
         };
         let size = match (&lib, audio) {
-            (Some(l), _) => l.size(),
+            (Some((_, size)), _) => *size,
             (None, Audio::Wav(l)) => header.len() + l.data_len() + trailer.len() as u64,
             (None, Audio::Dsf(_)) => return None,
         };
@@ -664,7 +660,7 @@ impl TrackFile {
             layout,
             area_end,
             audio,
-            dsf: lib,
+            dsf: lib.map(|(l, _)| l),
             header,
             trailer,
             tag,
@@ -677,9 +673,20 @@ impl TrackFile {
     }
 
     /// About what this file's node holds on the heap, for the bound on listed images (#237):
-    /// its tag and trailer, which a tags file can make large, and the rest as measured.
+    /// its tag and trailer, which a tags file can make large, and the rest as measured. Without the
+    /// picture, which files share ([`TrackFile::picture`]).
     pub(crate) fn held_bytes(&self) -> usize {
-        FILE_HELD + self.trailer.capacity() * if self.dsf.is_some() { 2 } else { 1 }
+        FILE_HELD + self.trailer.own_bytes() * if self.dsf.is_some() { 2 } else { 1 }
+    }
+
+    /// The picture embedded in the file, shared with the disc's other files (#798).
+    pub fn picture(&self) -> Option<&Arc<Vec<u8>>> {
+        self.trailer.picture()
+    }
+
+    /// What follows the file's audio.
+    pub(crate) fn trailer(&self) -> &TagBytes {
+        &self.trailer
     }
 
     /// Frames read ahead of a fast sequential reader. For a WAV file, about 8 MiB of PCM: a
@@ -755,15 +762,13 @@ impl TrackFile {
     /// A DSF file's first 92 bytes (its header), built from its layout alone: no audio is read
     /// or decoded. `None` for a WAV file.
     pub fn dsf_header(&self) -> Option<[u8; 92]> {
-        let l = self.dsf.as_ref()?;
-        let mut out = [0u8; 92];
-        l.fill(0, &mut out, &mut crate::dsf::NoAudio).ok()?;
-        Some(out)
+        self.dsf.as_ref()?;
+        self.header.to_vec().try_into().ok()
     }
 
-    /// The ID3v2.4 tag bytes.
-    pub fn tag(&self) -> &[u8] {
-        self.trailer.get(self.tag.clone()).unwrap_or(&[])
+    /// The ID3v2.4 tag bytes: copied if the tag has a picture, which files share.
+    pub fn tag(&self) -> Cow<'_, [u8]> {
+        self.trailer.slice(self.tag.clone())
     }
 
     /// The frames an extract's tag is compared with (`verify`, `tags import`): the file's tag,
@@ -773,7 +778,7 @@ impl TrackFile {
     /// lookup's title out (#185).
     pub fn stored_frames(&self) -> Vec<crate::verify::id3::Frame> {
         if !self.filled {
-            return crate::verify::id3::frames(self.tag());
+            return crate::verify::id3::frames(&self.tag());
         }
         let toc = self.disc.toc();
         let tag = toc.areas.get(self.area).and_then(|a| {
@@ -843,7 +848,8 @@ impl TrackFile {
         let e = end.max(h).min(self.data_end()) - h;
         match (&self.dsf, self.audio) {
             (Some(l), _) => {
-                let r = l.positions_for(offset..end);
+                // Not past the audio: the layout's own tag may be shorter than the file's.
+                let r = l.positions_for(offset.min(self.data_end())..end.min(self.data_end()));
                 (r.start.saturating_sub(self.start_frame), r.end.saturating_sub(self.start_frame))
             }
             (None, Audio::Wav(l)) => l.frames_for(s, e),
@@ -907,18 +913,17 @@ impl TrackFile {
         }
         // Trailer.
         if end > self.data_end() {
-            let s = (offset.max(self.data_end()) - self.data_end()) as usize;
-            let e = (end - self.data_end()) as usize;
-            if let Some(t) = self.trailer.get(s..e) {
-                out.extend_from_slice(t);
-            }
+            let at = out.len();
+            let from = offset.max(self.data_end());
+            out.resize(at + (end - from) as usize, 0);
+            self.trailer.put(out.get_mut(at..).unwrap_or(&mut []), from, self.data_end());
         }
         out
     }
 
-    /// Bytes `[offset, end)` of a DSF file, from scarletbook's layout `l`, the audio from
-    /// `frames` (decoded DSD, interleaved, for file indices `first..`). A frame not given is
-    /// filled with zeros, as the file's padding is.
+    /// Bytes `[offset, end)` of a DSF file: its header, its tag, and between them the audio, laid
+    /// out by scarletbook's layout `l` from `frames` (decoded DSD, interleaved, for file indices
+    /// `first..`). A frame not given is filled with zeros, as the file's padding is.
     fn assemble_dsf(
         &self,
         l: &scarletbook::output::Layout,
@@ -939,12 +944,21 @@ impl TrackFile {
             zeros: ZEROS.get(..channels * dsf::FRAME_BYTES as usize).unwrap_or(&[]),
             fill: None,
         };
-        // Whatever the layout leaves out is zeros, not an earlier read's bytes.
-        let filled = l.fill(offset, &mut out, &mut src).unwrap_or_else(|e| {
-            log::debug!("{} area {} track {}: {e}", self.disc.path.display(), self.area, self.number);
-            0
-        });
-        out.get_mut(filled..).unwrap_or(&mut []).fill(0);
+        let (h, data_end) = (self.header_len(), self.data_end());
+        if offset < h {
+            tag_bytes::put(&mut out, offset, &self.header.to_vec(), 0);
+        }
+        self.trailer.put(&mut out, offset, data_end);
+        let (ds, de) = (offset.max(h), end.min(data_end));
+        if ds < de {
+            let audio = out.get_mut((ds - offset) as usize..(de - offset) as usize).unwrap_or(&mut []);
+            // Whatever the layout leaves out is zeros, not an earlier read's bytes.
+            let filled = l.fill(ds, audio, &mut src).unwrap_or_else(|e| {
+                log::debug!("{} area {} track {}: {e}", self.disc.path.display(), self.area, self.number);
+                0
+            });
+            audio.get_mut(filled..).unwrap_or(&mut []).fill(0);
+        }
         self.warn(src.fill, 0);
         out
     }
