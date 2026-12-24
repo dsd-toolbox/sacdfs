@@ -180,10 +180,15 @@ mod tests {
         let d = run(Command::new("sh").args(["-c", "echo a; echo b >&2; exit 4"]), Duration::from_secs(20))
             .unwrap();
         assert_eq!((d.code, d.out.as_str(), d.err.as_str()), (Some(4), "a\n", "b\n"));
-        assert!(matches!(
-            run(&mut Command::new("/no/such"), Duration::from_secs(1)),
-            Err(NoEnd::NotStarted(_))
-        ));
+        // Under valgrind, and only there, a program that cannot be started looks started and ends with 127: the child
+        // reports the failure through memory it shares with its parent, and valgrind gives it a copy of that.
+        let valgrind = std::env::var("LD_PRELOAD").is_ok_and(|v| v.contains("vgpreload"));
+        match run(&mut Command::new("/no/such"), Duration::from_secs(20)) {
+            Err(NoEnd::NotStarted(_)) => {}
+            Ok(d) if valgrind => assert_eq!(d.code, Some(127)),
+            other => panic!("{other:?}"),
+        }
+        assert!(must("/no/such", &[], Duration::from_secs(20)).is_err());
         assert!(must("false", &[], Duration::from_secs(20)).is_err());
     }
 
