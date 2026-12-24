@@ -77,7 +77,7 @@ API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), 
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
 (`DstDecoder`, `audio::decode_frame`).
 
-- **The pin is scarletbook 1.3.4, from crates.io (`=1.3.4`)**. *Why:* a release ships against the newest scarletbook that
+- **The pin is scarletbook 1.4.0, from crates.io (`=1.4.0`)**. *Why:* a release ships against the newest scarletbook that
   passes the correctness tests, and the pin is then frozen so that the performance measurements
   are of the code that ships. Each move of the pin is a change of its own, tested like a
   release: all 93 DSF files of the real discs byte-identical to the reference extractor's, and
@@ -835,9 +835,11 @@ sidecar or image.
 - *Deterministic, no wall clock:* the time is a maximum of source mtimes and fixed offsets, so a
   fresh mount of the same source shows the same times (the NFS case). While mounted the
   times only move forward; if the newest thing below is deleted, its directory's mtime (when it
-  changed) is newer anyway, and a remount shows the new maximum. A file changed in place moves
-  no directory mtime on the source, so the sweep does not see it (nor does the re-read); its own
-  mtime moves, for a scanner that reads it.
+  changed) is newer anyway, and a remount shows the new maximum. A sidecar changed in place
+  moves no directory mtime on the source, so the sweep does not see it (nor does the re-read); its own
+  mtime moves, for a scanner that reads it. An image changed in place is seen: the sweep looks at
+  the images too ([open images](#open-images)), and the folders above one that holds another disc show
+  the current time until a remount.
 - *ctime moves with it, generations do not:* the kernel and NFS servers use ctime as the change
   attribute, so clients revalidate a directory's cached listing when it moves. A directory's
   inode number and generation (0) stay the same: its handle stays valid; only the time moves.
@@ -847,7 +849,8 @@ sidecar or image.
 - *Limits:* a folder gaining its first image is found by its parent's re-read, not the
   sweep (which knows only folders that held something). An area folder's copy of the folder art
   follows when the area is re-read; the album folder, where the art file is, moves at once.
-- *Cost:* one `stat` per image and sidecar at mount; one `stat` per source directory per sweep
+- *Cost:* one `stat` per image and sidecar at mount; one `stat` per source directory and, less often
+  on a slow source, per opened image per sweep
   (at most every 2 s, only while the root is looked at). Tests:
   `tree::tests::directory_mtimes_show_the_newest_below`,
   `tree::tests::a_change_deep_below_moves_every_ancestor_and_matches_a_remount`, and the mount
@@ -2441,9 +2444,20 @@ open would. A disc that is dropped closes its handle.
   re-read of the TOC and no more. *Not covered:* an in-place rewrite that keeps the TOC bytes
   (the same disc with other audio: a re-encode with the same layout), and a rewrite that
   keeps size, times and TOC; the mount shows the old audio until the next rewrite that changes
-  the TOC or a remount. *Not done:* the sweep for scanners looks at folders only, so
-  the folders above a rewritten image show a new modification time only once someone lists them,
-  or opens or reads a file of the disc.
+  the TOC or a remount. *Noticed without a listing:* a rewrite in
+  place moves no folder's time, so the sweep that runs when the root is asked about
+  ([directory times](#directory-times)) also takes one `stat` of each image opened so far, and the
+  folders above one that changed show a new time (#1045). *Why:* an NFS client of `sacdfs-nfs`
+  that has read a disc asks for nothing but the folders' times, and kept the old names and bytes until
+  a restart. It lists nothing itself, and reads the TOC only of a file that changed. An image let go of
+  under the bound on listed images, or one that did not open, is looked at too. *Own thread:*
+  the look runs beside the request for the root's attributes, which waits 100 ms for it and else leaves
+  the result to the next one, so an image on a source that hangs holds up no other (#63); until it
+  answers, no other change is noticed this way. *Cost:* after each look comes a rest of 20 times what
+  it took (at least the refresh interval), so a slow share spends about a twentieth of the time on it.
+  *Not covered:* on a filesystem whose times can't be relied on, a rewrite that keeps size and
+  times is still found only by a listing or a read. So is a new disc behind a symbolic link to a file
+  outside SOURCE, if a look fell between the removal of the old file and the arrival of the new one.
   *Cost:* none on a read (an atomic load and the process clock; one `stat` a second when
   reading, as before), 6 to 8 small reads every 30 s per image on a network filesystem.
 - *Taking the new disc:* whoever finds a disc replaced (a listing, an open, a read) notes it on the
@@ -3119,7 +3133,11 @@ schedules it, or turns on `--musicbrainz`.
   native-tls (an OpenSSL dependency that the glibc-baseline build would then pin). *Trade-off:* about
   3 MB of binary and 15 crates for one optional command, and root certificates that age with the
   release; `deny.toml` now allows ISC (rustls's and ring's parts) and CDLA-Permissive-2.0
-  (webpki-roots's data), both compatible with GPL-3.0-or-later. In a mount it runs only with `--musicbrainz`.
+  (webpki-roots's data), both compatible with GPL-3.0-or-later. *Why ring is named as rustls's
+  provider:* since 3.6.0 ureq's own `rustls` feature brings aws-lc-rs instead, a far larger C library that every
+  platform's build would need; what it would add is a post-quantum key exchange.
+  rustls marks its ring provider deprecated since 0.23.48 for lacking just that; the one call that names it
+  carries the exception. In a mount it runs only with `--musicbrainz`.
 
 ### Looking tags up in the background
 

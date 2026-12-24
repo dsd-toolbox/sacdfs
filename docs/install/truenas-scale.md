@@ -14,8 +14,7 @@ A custom app pasted in as YAML is the alternative, for settings the catalog form
 
 - TrueNAS SCALE 24.10 or later, and a login to its web page.
 - The path of the dataset (TrueNAS's name for a storage folder) that holds your SACD images, for example `/mnt/pool/music`.
-<!-- docs-lint: ignore private-info -- an example address for the reader's own network, not a real one -->
-- Your network, written as `192.168.1.0/24` (your NAS's address with the last number replaced by `0/24`), if you want to limit who may use NFS.
+- Your network, for who may use NFS: your NAS's address with the last number replaced by `0/24`.
 
 ## Install from the Apps screen
 
@@ -23,8 +22,9 @@ A custom app pasted in as YAML is the alternative, for settings the catalog form
 2. **Find the app.** Apps, Discover Apps, search `sacdfs`. *You should see* sacdfs, train `community`. Click it, then Install.
 3. **Fill in the form.**
    - **Images Storage:** Type **Host Path**, and the path from step 1. Leave the cache on its ixVolume.
-   - **SMB User:** leave it empty for read-only guest access, or set a user and a password.
-   - **NFS Clients:** your network, or empty to allow all.
+   - **SMB Access:** a user and a password, or guests without one (everyone on your network; Windows 11 refuses that). With a user, set **SMB User** and **SMB Password**.
+   - **NFS Clients:** your network, or `*` to allow every host on purpose. The app does not start with this empty while its NFS export is on.
+   - An older form has no **SMB Access:** set a user and a password, or add the environment variable `SMB_GUEST` with the value `1` for guests.
    - **SMB Port** and **NFS Port:** set **10445** and **12049**, the ports the rest of this guide uses (the form suggests 30602 and 30603; any free port works if you mount with it).
 4. **Install.** *You should see* the app turn **Running** within about 15 seconds.
 

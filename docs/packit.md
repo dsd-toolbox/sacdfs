@@ -44,19 +44,21 @@ Packages built by Packit Service must comply with Fedora Copr rules.
   and sets `srpm_build_deps` so Packit builds the SRPM in Copr rather than a restricted sandbox,
   running `cargo vendor` during `post-upstream-clone`. Verify on the first live run that
   `cargo vendor` succeeds in the Copr SRPM builder.
-- **Testing Farm and FUSE.** Testing Farm's public ranch provisions full virtual machines with
-  their own kernel (`how: virtual`), where `/dev/fuse` is normally present and the `fuse` module
-  can be loaded, unlike unprivileged containers. However, Testing Farm's public documentation
-  does not formally guarantee `/dev/fuse` across every compose and architecture.
-  `plans/main.fmf` therefore runs only the installed-RPM smoke check and the non-FUSE unit tests
-  (`cargo test --locked --lib --bins`). Once live runs confirm `/dev/fuse` works on the target
-  composes, FUSE mount tests can be considered as a follow-up.
-  The `fuse-probe` test in the plan only prints the kernel version and whether `/dev/fuse` exists
-  and can be opened; it never fails the run. Results from the live runs (two per compose):
+- **Testing Farm and FUSE.** Testing Farm provisions full virtual machines with their own kernel
+  (`how: virtual`). Its documentation does not promise `/dev/fuse`, but it exists and opens on
+  every system the plan uses. Its `fuse-probe` test printed this on 2026-12-23:
 
-  | Compose | Architecture | Kernel | `/dev/fuse` exists | Opens | Runs |
-  | --- | --- | --- | --- | --- | --- |
-  | _pending live runs_ | | | | | 0 |
+  | System | Architectures | Kernel | `/dev/fuse` |
+  | --- | --- | --- | --- |
+  | CentOS Stream 10 | x86_64, aarch64 | 6.12.0-295 | opens |
+  | Fedora 44 | x86_64, aarch64 | 7.3.10-200 | opens |
+  | Fedora 45 | x86_64, aarch64 | 7.3.10-300 | opens |
+  | Fedora Rawhide | x86_64, aarch64 | 7.5.0-0.rc0 | opens |
+
+- **Two plans.** [`plans/main.fmf`](../plans/main.fmf) runs the installed-RPM smoke check and the
+  tests without FUSE on every system. [`plans-fuse/main.fmf`](../plans-fuse/main.fmf) runs the
+  mount tests on Fedora 44 and CentOS Stream 10 (x86_64). It has its own folder because a second
+  file in `plans/` would make the first plan vanish.
 
 ## See also
 

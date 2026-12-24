@@ -3,7 +3,8 @@
 # run, an install, a second run that must change nothing, and an uninstall:
 #   - in containers: BusyBox only (sh is BusyBox ash, BusyBox wget), BusyBox with no C library
 #     (the script must refuse before changing anything), Fedora 44, and UBI 7 (glibc 2.17);
-#   - on the runner as root: with the systemd unit, and with Docker Compose;
+#   - on the runner as root: with the systemd unit, and with Docker Compose, where the image is built
+#     from this commit and who may reach the shares is tested too (deploy/ci-install-access-steps.sh);
 #   - in the BusyBox and Fedora containers, a failed or cut-short download must fail loudly (#352);
 #   - unsupported systems (#382), with a fake uname, getconf and ldd: armv7l, aarch64 with 32-bit
 #     programs, glibc 2.12, musl, the container route on such a processor, no Compose engine, no
@@ -22,6 +23,14 @@
 name: installer
 
 on:
+  # A push of public main that touches the installer, the container or their settings: so a release
+  # candidate with such a change has a fresh install behind it before it is tagged.
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/installer.yml"
+      - "Containerfile"
+      - "deploy/**"
   pull_request:
     paths:
       - ".github/workflows/installer.yml"
@@ -54,7 +63,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends devscripts busybox-static dash
-          sh_files="deploy/install.sh deploy/ci-install-steps.sh deploy/ci-install-fetch-steps.sh deploy/ci-install-unsupported-steps.sh deploy/ci-install-security-steps.sh deploy/sacdfs-ctl .github/scripts/stamp-installer.sh .github/scripts/stamp-members.sh"
+          sh_files="deploy/install.sh deploy/ci-install-steps.sh deploy/ci-install-fetch-steps.sh deploy/ci-install-unsupported-steps.sh deploy/ci-install-security-steps.sh deploy/ci-install-access-steps.sh deploy/sacdfs-ctl .github/scripts/stamp-installer.sh .github/scripts/stamp-members.sh"
           # shellcheck disable=SC2086 # a list of files
           shellcheck -s sh $sh_files
           # shellcheck disable=SC2086
@@ -75,7 +84,7 @@ jobs:
     name: ${{ matrix.mode }}
     needs: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -105,5 +114,12 @@ jobs:
             sudo chmod go-w "$d"
             ls -ld "$d"
           done
+      # The container route with the image of this commit, not with the published one: before a
+      # release there is none, and the installer and the entry point have to fit each other.
+      - name: Build the image (container route)
+        if: matrix.mode == 'host-compose'
+        run: docker build -f Containerfile -t sacdfs:ci .
       - name: Run (deploy/ci-install-test.sh)
+        env:
+          IMAGE: ${{ matrix.mode == 'host-compose' && 'sacdfs:ci' || '' }}
         run: deploy/ci-install-test.sh "$MODE"
