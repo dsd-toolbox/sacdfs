@@ -26,7 +26,7 @@ your system, then do the steps:
   and in every folder below it.
 - **A 64-bit Intel or AMD processor:** `uname -m` prints `x86_64`. If it prints `aarch64`,
   write `aarch64` for `x86_64` in the file names. If it prints `i686`, see
-  [32-bit x86](binary.md#32-bit-x86).
+  [32-bit x86](packages.md#32-bit-x86).
 
 ## Steps
 
@@ -398,7 +398,7 @@ If you installed with the installer, run it with `--uninstall` instead.
 - **You see:** `umount: ... Device or resource busy`. **Do this:** a share, an app or your
   own login is inside the folder. Stop that, or type `cd /`, then try again.
 - **You see:** `Illegal instruction`. **Do this:** you have the `x86_64-v3` archive on a
-  CPU without AVX2. Use the `x86_64` archive ([archives](binary.md#binaries)).
+  CPU without AVX2. Use the `x86_64` archive ([archives](packages.md#binaries)).
 - **You see:** `systemctl is-active sacdfs` prints `failed`. **Do this:** read
   `journalctl -u sacdfs -n 20`. The usual cause is a wrong path in `/etc/default/sacdfs`.
   Correct it and type `systemctl restart sacdfs`.
@@ -407,7 +407,7 @@ If you installed with the installer, run it with `--uninstall` instead.
 ## See also
 
 - [The installer](README.md#the-installer-one-line)
-- [Release archives](binary.md)
+- [Release archives](packages.md#binaries)
 - [The container](../deployment.md)
 - [Players](../clients.md)
 

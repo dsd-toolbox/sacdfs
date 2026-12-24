@@ -46,7 +46,7 @@ runs on that computer: [Windows](docs/install/windows.md), [macOS](docs/install/
 |---|---|---|
 | NAS (x86-64 or ARM 64-bit) with SSH | `install.sh`, which picks the right way for the system | [install guide](docs/install/README.md) |
 | TrueNAS SCALE | the sacdfs app from Apps, Discover Apps | [TrueNAS](docs/install/truenas-scale.md) |
-| Linux | `.rpm`, `.deb`, apt repository, COPR, a release archive, or a container | [packages](docs/install/packages.md) · [archive](docs/install/binary.md) · [container](docs/install/docker-podman.md) |
+| Linux | `.rpm`, `.deb`, apt repository, COPR, a release archive, or a container | [packages or archive](docs/install/packages.md) · [container](docs/install/docker-podman.md) |
 | 32-bit x86 NAS | static release archive. Stereo discs play; multichannel DST discs can be too slow | [32-bit x86](docs/install/binary.md#32-bit-x86) |
 | Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.0-x86_64-windows-setup.exe`<!-- /facts -->, which also installs [WinFsp](https://winfsp.dev). Not code-signed | [Windows](docs/install/windows.md) |
 | macOS 11 or later, Apple silicon and Intel | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.0-aarch64-macos.tar.gz`<!-- /facts --> or `-x86_64-macos.tar.gz`. Signed and notarised. No macFUSE needed | [macOS](docs/install/macos.md) |

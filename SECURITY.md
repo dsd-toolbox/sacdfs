@@ -75,4 +75,4 @@ container's capabilities are in [the container page](docs/deployment.md#capabili
 
 Every release file has a SHA-256 checksum file and a signed build provenance attestation.
 The installer checks the checksum of what it downloads. To check a file yourself, see
-[the archive page](docs/install/binary.md).
+[the Linux install page](docs/install/packages.md#binaries).
