@@ -20,8 +20,13 @@ install pages do not cover, use the
 
 ## Build and test
 
-You need Rust 1.85 or newer. The mount tests need `/dev/fuse` and `fusermount3` (package
-`fuse3`). `make check` also needs ShellCheck and `ruff`.
+You need:
+
+- Rust 1.85 or newer and a C compiler (`gcc` or `clang`). `cargo build` sets the two
+  variables that the TLS library's C code needs (`.cargo/config.toml`); you set nothing.
+- For the mount tests: `/dev/fuse` and `fusermount3` (package `fuse3`).
+- For `make check`: Python 3, ShellCheck and `ruff`.
+- For the dependency check: `cargo-deny` (`cargo install cargo-deny`).
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
@@ -30,9 +35,10 @@ target/release/sacdfs --help
 make check
 ```
 
-Run `make check` before every push. It runs the formatter, ShellCheck, ruff, the check of
-copies that must be equal, clippy, the unit tests and the Python tests of `scripts/`. It
-prints one line per step. CI runs the same target.
+Run `make check` before every push. It runs the formatter, ShellCheck, ruff, clippy, the
+unit tests, the Python tests of `scripts/`, a check of the licence list, and
+`.github/scripts/check-copies.sh`, which checks that a few lines kept in two files are the
+same in both. It prints one line per step, and `make check: all steps passed` at the end.
 
 The mount tests and the dependency check take longer:
 
@@ -42,6 +48,11 @@ SACDFS_FUSE_TESTS=1 cargo test --locked
 cargo deny check advisories bans licenses sources
 ```
 
+To run one test file, name it: `cargo test --locked --test corpus`. To run one test, add a
+part of its name: `cargo test --locked --test corpus track`. The files are in `tests/`:
+`corpus.rs` reads the test images, `pcm.rs` checks the conversion, and `mount.rs` is the
+main test of a FUSE mount.
+
 With `SACDFS_FUSE_TESTS=1`, a mount test fails where FUSE is missing. Without it, the test is
 skipped there and prints a `SKIPPED` line. In a container, pass
 `--device /dev/fuse --cap-add SYS_ADMIN`.
@@ -49,6 +60,21 @@ skipped there and prints a `SKIPPED` line. In a container, pass
 CI runs more than you need to run yourself: the tests on ARM, 32-bit x86, Windows and macOS,
 the sanitizers, Miri, fuzzing and Valgrind. The table in
 [quality](docs/quality/README.md#what-is-tested) says what runs when.
+
+### What must pass
+
+**Before a merge.** The workflow `ci` runs on every pull request. It has two copies:
+`.github/workflows/ci.yml` runs on GitHub, with the jobs `no private names`, `fmt + clippy`,
+`tests`, `tests (i686)` and `readme options`. `.forgejo/workflows/ci.yml` runs on the
+project's own test machines and adds `miri (short, engine)`,
+`fuzz-smoke (headers + names)`, `cargo-deny` and `docs`. A job is left out when the pull
+request touches nothing it tests. Other workflows start when
+their part of the code changes, for example `windows`, `sacdfs-nfs` (macOS), `container`
+and `installer`. All jobs that ran must pass.
+
+**Before a release.** The release gate runs on the release candidate, on the project's own
+test machines. Its jobs, and which of them only report, are listed in
+[quality](docs/quality/README.md#what-is-tested).
 
 **Tests on real discs.** The test images in the repository are synthetic. If you have SACD
 images of your own, `scripts/real-discs.sh DIR` runs the read tests on them.
@@ -61,9 +87,9 @@ one ([fuzz/README.md](fuzz/README.md)). A crash that a fuzzer finds becomes a te
 
 1. Start with an issue, so that the change can be discussed and nobody does the same work
    twice.
-2. Work on a branch and open a pull request against `main`. `main` accepts only pull requests
-   whose checks pass on a branch that is up to date with it. If `main` moves while yours
-   waits, merge it into your branch. Do not force-push.
+2. Work on a branch and open a pull request against `main`. A pull request is merged only
+   when its checks pass on a branch that includes the latest `main`. If `main` has moved,
+   merge it into your branch. Do not force-push.
 3. Change the documentation in the same pull request:
    - What a user sees goes into `README.md`, `docs/options.md` or `docs/user-guide.md`.
    - The options table in `docs/options.md` must match `sacdfs --help`. The manual pages are
@@ -72,9 +98,9 @@ one ([fuzz/README.md](fuzz/README.md)). A crash that a fuzzer finds becomes a te
    - A change that a user would notice gets an entry in `CHANGELOG.md` under "Unreleased".
    - Every shell command block in the documentation carries a `docs-run` marker. CI runs
      the block in a container, or skips it for the reason the marker gives.
-4. New behaviour comes with a test. A test that cannot run on a machine says so with
-   `common::skip!`, never with a bare `return`. Each skip that a CI job may have is listed in
-   `tests/expected-skips.json` with the reason; CI fails on any other skip.
+4. New behaviour comes with a test. If a test cannot run on some machines, call
+   `common::skip!`, never a bare `return`. List every skip that a CI job may have, with the
+   reason, in `tests/expected-skips.json`. CI fails on any other skip.
 
 ## The documentation checks
 
@@ -119,8 +145,9 @@ comes from [dsd2pcm](https://github.com/dsd-toolbox/dsd2pcm-rs).
 
 ## Code acceptance rules
 
-A pull request is merged only when it keeps these rules. CI checks each one. The second
-column names the check, so that you can run it or find it when it fails.
+A pull request is merged only if it follows these rules. CI checks each rule. The second
+column names the check and, in brackets, the workflow and job that runs it, so that you can
+run it yourself or find it when it fails.
 
 | Rule | Check |
 |---|---|
@@ -161,9 +188,9 @@ most one issue number, at the end.
 - **No SACD format or DST code from elsewhere.** Disc parsing and DST decoding come only
   from scarletbook's public API. Do not adapt them from another reader. A parsing or
   decoding problem is fixed in scarletbook.
-- **The clean room.** scarletbook-rs is written only from the public specification. Nothing
-  from sacdfs (code, issues, notes) may be offered to it. What sacdfs needs from it is filed
-  there as a requirement.
+- **The clean room.** scarletbook-rs is written only from the public specification. Do not
+  copy sacdfs code, issues or notes into it. To ask for a change, file a requirement there:
+  what the library should do, without code.
 - **Hostile input.** Every image is untrusted. Nothing in an image may make sacdfs panic,
   hang or use memory without bound.
 - **Output versions move with the bytes.** A change that alters the pinned hashes of the WAV
@@ -171,9 +198,9 @@ most one issue number, at the end.
   records it as a change of output. The same holds for DSF files and `DSF_VERSION`. The
   version moves each file's time, so players and sync tools see the change.
 - **Test images are synthetic.** Never add audio from a real disc.
-- **Private details.** Public text, commits and files carry no host names, private network
-  addresses, home folder paths or personal details. Set your git identity in every clone
-  before you commit or merge: a commit made without one takes the machine's default name.
+- **Private details.** Do not put host names, private network addresses, home folder paths
+  or personal details into text, commits or files. Set your git name and email in each
+  clone first; otherwise git uses the machine's default name.
   `scripts/check-private-names.sh` fails a pull request that carries such details.
 - **Workflows.** Actions are pinned by full commit SHA with a version comment.
 

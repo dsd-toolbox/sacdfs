@@ -3,8 +3,8 @@
 # Quality
 
 What sacdfs promises about the audio it serves, how that is checked, and what was measured.
-A figure on this page stands in the present tense only where a check repeats it before each
-release. Every other figure names the release, the date and the tool it was measured with.
+A figure is written as current only if a check repeats it before every release. Every other
+figure names the release, the date and the tool it was measured with.
 
 ## DSF files: the disc's own audio
 
@@ -17,10 +17,11 @@ How this is checked:
   from [sacd-spec](https://github.com/dsd-toolbox/sacd-spec)) come with the SHA-256 of every
   channel of every track. `tests/corpus.rs` reads each track through sacdfs and compares the
   checksums. It also reads at random offsets and compares with the whole file.
-- **Against an independent reader, on every change on our own test machines.**
-  `tests/differential.rs` reads the same images with pysacd 0.2.2, the last version of that
-  program with its own parser and DST decoder, and compares per track: which tracks there
-  are, where each starts, how long it is, and the SHA-256 of each channel.
+- **Against a second, independent program, on every change.** `tests/differential.rs` reads
+  the same images with pysacd 0.2.2, the last version of that program with its own parser
+  and DST decoder. It compares the track list, and the start, the length and the SHA-256 of
+  each channel of each track. The job runs on the project's own test machines; the test
+  skips where pysacd 0.2.2 is not installed.
 - **Against the previous release, on every release candidate.** The candidate and the
   previous release both mount the test images in five output configurations. Every file name
   and the SHA-256 of every file must be the same, DSF and WAV. A wanted change of the bytes
@@ -48,12 +49,14 @@ missed:
 | Timing | no offset between DSF and WAV | below 0.0001 samples |
 | Same input, same output | every frame alone equals the whole-area conversion | holds for 1 to 6 channels |
 
-The same tests pin the SHA-256 of the output for both filters, so a change of a single
-sample fails them.
+The same tests pin a checksum of the output for both filters (the first 8 bytes of its
+SHA-256), so a change of a single sample fails them.
 
-**Measured once, for both filters.** On 2026-11-24, for release 0.9.0, with dsd-measure
-0.1.2 (the tool is now named [audioproof](https://github.com/dsd-toolbox/audioproof)), on
-synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz cutoff.
+**Measured once, for both filters.** On 2026-11-24, for release 0.9.0 with dsd2pcm 0.2.0, on
+synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz cutoff. The tool
+was dsd-measure 0.1.2, the earlier form of
+[audioproof](https://github.com/dsd-toolbox/audioproof). Where a page says dsd-measure, it
+means that tool under its old name.
 
 | Rate (kHz) | Filter | SINAD (dB) | Noise, 20 Hz to 20 kHz (dBFS) | Alias rejection (dB) |
 |---:|---|---:|---:|---:|
@@ -64,11 +67,16 @@ synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz cutoff
 | 352.8 | `fast` | 122.14 | -126.65 | not measurable |
 | 352.8 | `precise` | 144.89 | -153.53 | not measurable |
 
-These figures were not measured again for later releases. The release candidate check above
-shows that the WAV bytes have not changed since, so the figures still describe the files.
-When the converter or its version changes, the release gate (`.forgejo/gate/quality.sh`)
-refuses the release unless a page `docs/quality/<version>.md` with a table of new
-measurements exists. The newest such page is [0.12.0](0.12.0.md).
+These figures were not measured again for later releases. What is known since: the
+checksums pinned in `tests/pcm.rs` are those of 0.9.0, and the file has not changed since
+that release, while dsd2pcm went from 0.2.0 to the version named above. So the converter
+still gives the same bytes for the test signal. Each release candidate is also compared
+byte for byte with the release before it.
+
+When the converter or its version changes, the release gate (`.forgejo/gate/quality.sh` in
+this repository) refuses the release unless a page `docs/quality/<version>.md` with a table
+of results exists. The newest such page is [0.12.0](0.12.0.md). Neither converter changed
+in that release, so it compares the upsampled files only.
 
 `precise` takes about 1.8 times the converter's CPU time of `fast`.
 
@@ -101,8 +109,28 @@ To measure your own machine, time a copy of an album out of the mount:
 | Every change | unit, corpus and mount tests; container shares and NFS export; a short fuzz run | unit, corpus and mount tests on a hosted ARM machine | unit, corpus and mount tests | when the change touches code that Windows uses: the files are compared with those Linux serves | when the change touches code that macOS uses: mount tests through the Mac's own NFS client |
 | Every night | address and thread sanitizers, Miri, fuzzing, the tests of the row above | the tests of the row above | the tests of the row above | the tests of the row above | the tests of the row above |
 | Every week | fuzzing of every target, leak check with Valgrind | | | | |
-| Every release candidate | the gate: all tests, privileged tests as root, a build for glibc 2.17, heap check, Valgrind, a 2-hour soak, 20 minutes of fuzzing per target, stop and restart checks, audio identity with the previous release, speed against the previous release. A failure stops the release | a release check on an ARM board of our own. A failure is reported and does not stop the release | | a check in a virtual machine. A failure is reported and does not stop the release | a check in a virtual machine. A failure is reported and does not stop the release |
+| Every release candidate | the release gate, listed below the table. A failure stops the release | a release check on an ARM board of our own. A failure is reported and does not stop the release | | a check in a virtual machine. A failure is reported and does not stop the release | a check in a virtual machine. A failure is reported and does not stop the release |
 | Every release | packages installed and upgraded from the previous release, on Fedora, RHEL, Debian and Ubuntu containers | the ARM files are built and tested after the release and added to it | build and corpus checksums | build and tests on a hosted Windows machine. Not code-signed | mount tests on Apple silicon (macOS 26) and Intel (macOS 15); signed and notarised |
+
+The release gate runs on the project's own test machines; its scripts are in `.forgejo/gate/`.
+These jobs must pass:
+
+- `tests`: all tests, with FUSE mounts and the NFS front end.
+- `privileged-real`: the unmount helper, the dropping of privileges and file handles, as root.
+- `glibc217`: the release build and its tests on glibc 2.17.
+- `heap-flat`: memory of the upsampled files does not grow over repeated runs.
+- `memcheck`: every test program under Valgrind.
+- `soak`: 2 hours of reading, with stalls made on purpose.
+- `fuzz`: 20 minutes for every fuzz target.
+- `stop-checks` and `stop-checks-root`: sacdfs stops cleanly with files held open, on an
+  early stop signal and on an unmount from outside.
+- `audio-identity`: file names and SHA-256 of every file against the previous release.
+- `perf`: speed against the previous release.
+- `quality`: the results page described under [WAV files](#wav-files-the-conversion).
+
+These jobs report and do not stop a release: `players`, `acoustid-soak` (one hour of
+fingerprint lookups against a mock service), and the Windows and macOS checks in virtual
+machines.
 
 Not tested by any job: real NAS hardware of any vendor, and players other than Jellyfin,
 Navidrome, Lyrion and MPD, which the release candidate check drives against a mount. Their
@@ -140,7 +168,7 @@ These facts explain why the output can be trusted.
 - [dsd2pcm](https://github.com/dsd-toolbox/dsd2pcm-rs) converts DSD to PCM.
 - [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) makes the DSD128, DSD256 and
   DSD512 files. Its measured quality is on its own
-  [quality page](https://github.com/dsd-toolbox/dsd-upsample-rs).
+  [quality page](https://github.com/dsd-toolbox/dsd-upsample-rs/blob/main/docs/quality/README.md).
 
 ## See also
 

@@ -13,17 +13,14 @@ tracks are made while they are read, and the images are never changed.
 It is for people who keep their SACDs as ISO files on a NAS, a Linux computer, a Windows PC or
 a Mac. You keep one file per disc and still play every track, in stereo and multichannel.
 
-On a NAS or a Linux computer, one command installs it. `/volume1/music` is the folder that
-holds your images; type your own:
+On a NAS or a Linux computer, one command installs it; type the folder that holds your
+images in place of `/volume1/music`:
 
 <!-- docs-run: skip="installs sacdfs for real, which needs /dev/fuse and a mount; the docs-run container has neither" -->
 ```sh
 curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/install.sh \
   | sudo sh -s -- --iso-dir /volume1/music
 ```
-
-If your NAS has Docker or Podman and you play with Roon, or want a drive letter in Windows,
-read [program or container](docs/install/README.md#program-or-container) first.
 
 If the images are on a Windows PC or a Mac, or on a network share that it opens, sacdfs
 runs on that computer: [Windows](docs/install/windows.md), [macOS](docs/install/macos.md).
@@ -63,7 +60,9 @@ sacdfs ([players](docs/clients.md)). What is tested on which system is in
 For a NAS or a Linux computer. You need an administrator login over SSH (a way to type
 commands on the NAS from another computer) and the folder that holds your `.iso` files.
 
-1. Run the install command at the top of this page with your own folder.
+1. Run the install command at the top of this page with your own folder. If your NAS has
+   Docker or Podman and you play with Roon, or open the share from Windows, read
+   [program or container](docs/install/README.md#program-or-container) first.
 
    *You should see* `Done.` at the end, followed by where the tracks are. That is either a
    folder (for example `/volume1/sacd`), or, where Docker or Podman runs sacdfs, an SMB and an

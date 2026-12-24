@@ -3,8 +3,10 @@
 # Windows: install sacdfs
 
 This shows your SACD images as a drive of DSF and WAV files on a Windows PC. Any player on
-the PC can open them, and it takes about 10 minutes. If your images are on a NAS, you have two
-ways. Install sacdfs on the NAS ([install guide](README.md)) and open its share from Windows
+the PC can open them, and it takes about 10 minutes.
+
+If your images are on a NAS, you have two ways. Install sacdfs on the NAS
+([install guide](README.md)) and open its share from Windows
 ([how](../deployment.md#windows)). Or install it on the PC as below and give it the share
 that holds the images ([images on a NAS](#images-on-a-nas)).
 
