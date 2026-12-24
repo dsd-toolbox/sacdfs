@@ -24,6 +24,7 @@ A custom app pasted in as YAML is the alternative, for settings the catalog form
    - **Images Storage:** Type **Host Path**, and the path from step 1. Leave the cache on its ixVolume.
    - **SMB Access:** a user and a password, or guests without one (everyone on your network; Windows 11 refuses that). With a user, set **SMB User** and **SMB Password**.
    - **NFS Clients:** your network, or `*` to allow every host on purpose. The app does not start with this empty while its NFS export is on.
+   - **An app from 0.11 or earlier** that had no SMB user was open to everyone. When you update it, choose under **SMB Access**, and set the NFS clients.
    - An older form has no **SMB Access:** set a user and a password, or add the environment variable `SMB_GUEST` with the value `1` for guests.
    - **SMB Port** and **NFS Port:** set **10445** and **12049**, the ports the rest of this guide uses (the form suggests 30602 and 30603; any free port works if you mount with it).
 4. **Install.** *You should see* the app turn **Running** within about 15 seconds.

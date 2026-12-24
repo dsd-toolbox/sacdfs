@@ -105,7 +105,23 @@ sleep 20
 refused_ok() { [ "$rc" != 0 ] && grep -q 'NFS_CLIENTS' "$log" && grep -q 'is stopped' "$log" && case $(health) in running* | restarting*) false ;; esac; }
 check refused-settings-end-in-a-message-not-in-restarts refused_ok
 
-install --share smb --smb-guest
+install --share smb --smb-guest --nfs-clients 192.0.2.0/24
+one_ok() { up && [ "$(get SMB)$(get NFS)$(get SMB_GUEST)" = 101 ] && [ -z "$(get NFS_CLIENTS)" ]; }
+check smb-only one_ok
+install
+check second-run-keeps-smb-only one_ok
+install --share both
+both_ok() { up && [ "$(get SMB)$(get NFS)" = 11 ] && [ -n "$(get NFS_CLIENTS)" ]; }
+check both-servers-again both_ok
+
+# A single $ in a password: refused before anything changes, and the password is not shown.
+# shellcheck disable=SC2016 # the $ is part of the password
+sed -i '/ SMB_GUEST: /d; s/^\( *\)NFS_CLIENTS: .*/&\n\1SMB_USER: music\n\1SMB_PASSWORD: "Geheim$Teil"/' "$file"
+cp "$file" /tmp/access.dollar
+install
+rc=$?
+dollar_ok() { [ "$rc" != 0 ] && grep -q 'holds a single' "$log" && ! grep -q 'Geheim\|Teil' "$log" && cmp -s "$file" /tmp/access.dollar; }
+check a-single-dollar-is-refused dollar_ok
 clean
 [ ! -e "$file" ] || res uninstall "FAIL (the file with the password is left)"
 exit "$fails"

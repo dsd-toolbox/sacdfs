@@ -25,7 +25,8 @@ This is about the container route; without a container your NAS's own file shari
 | NFS, which has no passwords | the private IPv4 network the computer is on, such as `192.0.2.0/24` | `--nfs-clients LIST`: hosts or networks separated by commas, or `*` for every host |
 
 - **The password** is shown once, at the end of the run that makes it. It is kept only in the Compose file (`compose.yaml` in the `--prefix` folder), which only root can read. To use a password of your own, change `SMB_PASSWORD` there and run the installer again. There is no option for it, because other users could read it in the list of processes.
-- **A second run keeps** the user, the password, guest access and the NFS clients the Compose file has. Other changes you made in that file are not kept.
+- **A second run keeps** the user, the password, guest access, the NFS clients and which servers run (`--share`), as the Compose file has them. Other changes you made in that file are not kept. With `SMB_PASSWORD_FILE` in it the installer stops and changes nothing, because that needs a volume of your own.
+- **A `$` in your own password** is written `$$` in the Compose file. The installer says so if it finds a single one.
 - **No private network found** (a public address only, or no default route): NFS stays off, and the installer says so. Switch it on with `--nfs-clients`.
 - **An install of 0.11 or earlier** has no such settings, and its shares were open to everyone. Run the installer again to update: it sets a user and a password, says so, and the players need them from then on. To keep the share open, add `--smb-guest`, and `--nfs-clients '*'` for NFS.
 - **If the container cannot start,** the installer shows its last messages and stops it, so that it does not restart for ever.
