@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use common::*;
 use sacdfs::disc::Tuning;
@@ -110,6 +110,13 @@ fn a_file_open_while_its_tags_change_is_old_or_new_and_never_both() {
     }
     let image = src.join("disc.iso");
     std::fs::copy(corpus().join(format!("images/{IMAGE}.iso")), &image).unwrap();
+    // Older than the tags files, so that an edit that keeps the tag's length still moves the file's time.
+    File::options()
+        .write(true)
+        .open(&image)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+        .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_sacdfs")).args(["tags", "key"]).arg(&image).output().unwrap();
     assert!(out.status.success());
     let key = String::from_utf8(out.stdout).unwrap().split('\t').next().unwrap().to_owned();
@@ -143,7 +150,7 @@ fn a_file_open_while_its_tags_change_is_old_or_new_and_never_both() {
             // The new file as a mount that never saw the old one shows it.
             let new = std::fs::read(Mount::new(&src, &tags).track(ext)).unwrap();
             assert!(new != old, "{what}: the edit changed nothing");
-            wait_for("the edit", || {
+            wait_for(&format!("{what}: the edit"), || {
                 let _ = std::fs::metadata(&m.at);
                 let _ = std::fs::read_dir(track.parent().unwrap()).unwrap().count();
                 let now = std::fs::metadata(&track).unwrap();
