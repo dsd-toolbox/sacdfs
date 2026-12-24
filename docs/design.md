@@ -2450,9 +2450,11 @@ open would. A disc that is dropped closes its handle.
   folders above one that changed show a new time (#1045). *Why:* an NFS client of `sacdfs-nfs`
   that has read a disc asks for nothing but the folders' times, and kept the old names and bytes until
   a restart. It lists nothing itself, and reads the TOC only of a file that changed. An image let go of
-  under the bound on listed images, or one that did not open, is looked at too. *Cost:* a look
-  stops after 1 s and the next goes on from there; after each comes a rest of 20 times what it took (at
-  least the refresh interval), so a slow share spends about a twentieth of the time on it.
+  under the bound on listed images, or one that did not open, is looked at too. *Own thread:*
+  the look runs beside the request for the root's attributes, which waits 100 ms for it and else leaves
+  the result to the next one, so an image on a source that hangs holds up no other (#63); until it
+  answers, no other change is noticed this way. *Cost:* after each look comes a rest of 20 times what
+  it took (at least the refresh interval), so a slow share spends about a twentieth of the time on it.
   *Not covered:* on a filesystem whose times can't be relied on, a rewrite that keeps size and
   times is still found only by a listing or a read.
   *Cost:* none on a read (an atomic load and the process clock; one `stat` a second when
