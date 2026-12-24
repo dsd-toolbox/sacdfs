@@ -3176,8 +3176,9 @@ through the mount's images and calls the same code as `tags fetch` for each disc
   steps:* those decode nothing (the worker reads TOCs and makes at most 1 request per second), and
   they already matched 19 of the 21 discs without text in the real-disc sample, by number.
   Fingerprinting costs seconds of CPU per track and needs the user's own AcoustID application key
-  and `fpcalc`. *Not measured:* the real service and real discs. The switch was tested against a
-  mock service (`scripts/soak.py --acoustid-every`), and the [tags page](tags.md) says so.
+  and `fpcalc`. The switch was tested against a mock service (`scripts/soak.py --acoustid-every`).
+  The lookup itself also ran against the real service on real discs (24 December 2026, 0.12.0): the
+  [tags page](tags.md) has the results. *Not measured:* how often it finds a disc.
 - **Never in the FUSE path.** The worker shares no lock with the serving side. It reads TOCs with
   its own disc handles, without the seek index cache, and writes only the tags file, through the
   same atomic rename as `tags fetch`; the mount then picks the file up as it does a hand edit
@@ -3274,11 +3275,12 @@ hand or from cron. The mount's worker runs the same code with `--musicbrainz=aco
 - **Hostile input:** the AcoustID JSON response parser and error handler (`acoustid_response`),
   the `.acoustid-state` reader (`acoustid_state`), and the `fpcalc -json` output reader
   (`fpcalc_output`) are fuzzed with synthetic seeds ([fuzz/README.md](../fuzz/README.md)).
-- **Not tested:** a run against the real service with an application key, and a soak of 300 or
-  more discs while serving reads. Both need the key: a user key was tried, and AcoustID refuses it
-  for lookups (error code 4). The request's form follows AcoustID's documentation
-  (`meta=recordings+releaseids`); the parser reads `results[].recordings[].releases[].id` and was
-  tested on recorded answers of that shape only.
+- **Tested against the real service** on 24 December 2026 (0.12.0, an application key, real discs):
+  one disc was identified by sound alone and two were refused because no release had matching
+  durations ([tags page](tags.md)). It needs an application key: AcoustID refuses a user key for
+  lookups (error code 4). The soak over hundreds of discs while serving reads runs against the mock
+  service with synthetic discs, not against the real one, so as not to load it. *Not measured:* how
+  often the lookup finds a real disc.
 
 ## Verifying extracts (`sacdfs verify`)
 
