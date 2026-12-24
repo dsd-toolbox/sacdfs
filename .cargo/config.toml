@@ -2,5 +2,5 @@
 [env]
 # Build the version in Cargo.lock from source; left alone, it links an AWS-LC found on the build machine.
 AWS_LC_SYS_USE_SYSTEM = "0"
-# Seed random numbers from the operating system only; the CPU jitter source ends the process when it fails.
+# Seed random numbers from the operating system; the CPU jitter source ends the process when it fails.
 AWS_LC_SYS_NO_JITTER_ENTROPY = "1"

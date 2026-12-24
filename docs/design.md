@@ -3128,7 +3128,8 @@ schedules it, or turns on `--musicbrainz`.
   an AWS-LC it finds on the build machine, and the binary would depend on that library; and
   `AWS_LC_SYS_NO_JITTER_ENTROPY=1`, because aws-lc's own entropy source (CPU timing jitter) calls `abort()` when it
   fails, as reported from virtual machines, and a tag lookup must not end a mount. Random numbers are then
-  seeded from the operating system, as with ring. In a mount it runs only with `--musicbrainz`.
+  seeded from the operating system. `cargo install` does not read that file, so the install pages set both
+  variables. In a mount it runs only with `--musicbrainz`.
 
 ### Looking tags up in the background
 
