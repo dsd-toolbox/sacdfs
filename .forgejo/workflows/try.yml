@@ -11,7 +11,7 @@
 # Performance: a command that starts with `perf:` runs on the quiet performance runner (runner label lab-perf-fuse, a homogeneous
 # AMD CPU, one slot, so it waits for the candidate gate's perf job), with the same container and FUSE handling. Example:
 #   forge try REPO REF -- "perf: bash scripts/cpu_ab.sh v0.10.1 5"
-# The job first asks the host to stop its other runners and waits for it, at most 30 of its 60 minutes; when that is not enough it says so
+# The job first asks the host to stop its other runners and waits for it, at most 30 of its 60 minutes; when that is not enough, or the host takes no request, it says so
 # and runs the command beside other jobs, so read the drain line of the log before a figure is used. A `soak:` command does not ask.
 # Check `forge runs REPO candidate-gate.yml` first: the gate's perf job needs this same single-slot runner and waits behind a soak (#473).
 # Container engine (#507): a command that starts with `container:` runs on a `lab-fuse` runner (FUSE device and SYS_ADMIN for the mount, podman for the player traces of
@@ -93,12 +93,12 @@ jobs:
         shell: bash
         run: |
           # The script is the host's own copy, mounted read-only.
-          if [ -f /perf-drain/perf-drain.sh ]; then
-            # The host works on request when it gives the job this directory; without it the script only reads the state.
-            if [ -d /perf-drain-request ]; then export PERF_REQUEST_DIR=/perf-drain-request; fi
+          # A host that does not work on request never drains for a try (it looks for the gate's container name): do not wait there.
+          if [ -f /perf-drain/perf-drain.sh ] && [ -d /perf-drain-request ]; then
+            export PERF_REQUEST_DIR=/perf-drain-request
             PERF_WAIT_MAX=1800 PERF_DRAIN_STATE=/perf-drain/state bash /perf-drain/perf-drain.sh wait || echo "::warning::host not fully drained, the command runs beside other jobs"
           else
-            echo "no drain on this host"
+            echo "::warning::this host takes no request to drain, the command runs beside other jobs"
           fi
       - name: Run the command (FUSE tests enabled)
         if: ${{ inputs.os != 'macos' && !startsWith(inputs.cmd, 'windows:') }}

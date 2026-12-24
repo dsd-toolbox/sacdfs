@@ -47,12 +47,17 @@ class PerfDrainSteps(unittest.TestCase):
             with self.subTest(workflow):
                 shell = step(job_text(workflow, job), ASK)[2]
                 line = "wait dir=%s id=7-x state=/perf-drain/state max=" + str(limit) + "\n"
-                self.assertEqual(self.run_step(shell, 0), (0, line % "none"))
                 self.assertEqual(self.run_step(shell, 0, True), (0, line % "/perf-drain-request"))
-                code, out = self.run_step(shell, 1)
+                code, out = self.run_step(shell, 1, True)
                 self.assertEqual(code, 0)
                 self.assertIn("::warning::host not fully drained", out)
-                self.assertEqual(self.run_step(shell), (0, "no drain on this host\n"))
+                if workflow == "try.yml":   # without a request the host never drains for a try, so it must not wait
+                    refusal = "::warning::this host takes no request to drain, the command runs beside other jobs\n"
+                    self.assertEqual(self.run_step(shell, 0), (0, refusal))
+                    self.assertEqual(self.run_step(shell), (0, refusal))
+                else:
+                    self.assertEqual(self.run_step(shell, 0), (0, line % "none"))
+                    self.assertEqual(self.run_step(shell), (0, "no drain on this host\n"))
 
     def test_give_back(self):
         for workflow, job, _, _ in CASES:
