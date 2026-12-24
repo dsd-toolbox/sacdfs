@@ -124,6 +124,12 @@ required-features = ["nfs"]
 name = "pcm"
 harness = false
 
+# The player check (docs/test-plan.md); its own tests run with all others.
+[[example]]
+name = "player_check"
+path = "examples/player_check/main.rs"
+test = true
+
 # One process per trial, and no libtest thread that could take the signal (#334).
 [[test]]
 name = "stop_signals"

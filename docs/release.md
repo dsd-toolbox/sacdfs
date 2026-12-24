@@ -61,6 +61,16 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    after the merge, and do not leave a merged release pull request untagged over a weekly run
    (Monday). The jobs go green once the release is published; a red weekly run inside the window
    needs no fix.
+   The dry run on the release candidate also lets the music servers read a library through its
+   binary (workflow `players`, [player check](test-plan.md#player-check)). Read its result there: a
+   failure is only a warning for now and does not stop the release, because the check has not yet run on
+   GitHub's machines. The warning says whether sacdfs shows something wrong, or only a player or its
+   download failed; if sacdfs does, look at it before the tag. Copy the page `compatibility.md` from the
+   artifact `players` into [compatibility.md](compatibility.md) by pull request.
+   **To do once:** with the first release after a green run of `players` on GitHub on a commit of
+   `main`, make it strict: `STRICT: true` in `.github/workflows/players.yml`, and change this
+   paragraph. From then on there is no tag while it is red; when only a player or its download failed,
+   the answer is "Re-run failed jobs".
 5. **Tag** the merge commit on `main`: `git tag -a vX.Y.Z -m "sacdfs X.Y.Z" && git push origin vX.Y.Z`.
    The workflow stops before building anything if the tag isn't `v` plus Cargo.toml's
    version, if CHANGELOG.md has no section for it, or if the tagged commit is on neither `main`

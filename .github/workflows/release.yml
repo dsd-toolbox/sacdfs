@@ -2050,6 +2050,20 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # The players read the corpus through the x86_64 binary of this run (#454). Only in a dry run started by hand or by the lab's
+  # mirror, which starts one on every release candidate. Whether a failure stops the release: STRICT in players.yml. Not on the tag
+  # itself: that is the same commit, checked already.
+  players:
+    name: players
+    needs: [preflight, binaries]
+    if: github.event_name == 'workflow_dispatch'
+    uses: $/.github/workflows/players.yml
+    permissions:
+      contents: read
+    with:
+      archive: bin-x86_64
+      version: ${{ needs.preflight.outputs.version }}
+
   # What a dry run would have published.
   dry-run:
     name: dry run summary
