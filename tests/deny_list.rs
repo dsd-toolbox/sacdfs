@@ -22,13 +22,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, unsafe_code, dead_code)]
 
-// The filter exists for x86_64 and i686 only (none on ARM until it has run there): elsewhere this test says so
-// and passes, so that a hosted ARM runner does not run a test of a filter that is not installed.
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86")))]
+// The filter exists for x86_64, i686 and aarch64: elsewhere this test says so and passes.
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")))]
 #[path = "../src/deny_list.rs"]
 mod deny_list;
 
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86")))]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")))]
 mod linux {
     use std::io;
     use std::process::Command;
@@ -402,8 +401,14 @@ mod linux {
 }
 
 fn main() {
-    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86")))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")
+    ))]
     linux::main();
-    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86"))))]
-    println!("SKIP: the deny-list filter is written for x86_64 and i686 and is not installed here");
+    #[cfg(not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")
+    )))]
+    println!("SKIP: the deny-list filter is written for x86_64, i686 and aarch64 and is not installed here");
 }

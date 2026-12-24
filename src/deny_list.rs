@@ -29,8 +29,8 @@
 //! no_new_privs (the capability drop sets it); this does not set no_new_privs itself, so without either the
 //! install fails with EACCES, which the caller logs.
 //!
-//! The program is written for x86_64 and i686; other architectures, aarch64 included, get no filter until it has
-//! been run there.
+//! The program is written for x86_64, i686 and aarch64; other architectures get no filter until it has been run
+//! there.
 
 use std::io;
 
@@ -68,10 +68,13 @@ const X32_BIT: u32 = 0x4000_0000;
 const AUDIT_ARCH: Option<u32> = Some(0xC000_003E);
 #[cfg(target_arch = "x86")]
 const AUDIT_ARCH: Option<u32> = Some(0x4000_0003);
-// aarch64 has a list in `denied` but NO filter: the program has never run on ARM hardware, and a mismatch
-// in a filter kills the process. Like the capability drop, it waits for the Jetson (owner decision
-// 2026-11-25). To enable it there, add `Some(0xC000_00B7)` here and run the integration test on it.
-#[cfg(not(any(target_arch = "x86_64", target_arch = "x86")))]
+// aarch64 (EM_AARCH64 | 64-bit | little endian). Issue 802: enabled only if tests/deny_list.rs is green on
+// the lab ARM board (arm64 leg of the candidate gate); the run is cited in the pull request. If it is red,
+// set this back to `None` and file the failing call.
+#[cfg(target_arch = "aarch64")]
+const AUDIT_ARCH: Option<u32> = Some(0xC000_00B7);
+// Any other architecture has no filter: a mismatch in a filter kills the process.
+#[cfg(not(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")))]
 const AUDIT_ARCH: Option<u32> = None;
 
 /// The system call numbers denied under `policy`, for this architecture.
