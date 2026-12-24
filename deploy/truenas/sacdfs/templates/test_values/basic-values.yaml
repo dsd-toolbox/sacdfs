@@ -8,9 +8,10 @@ TZ: Etc/UTC
 sacdfs:
   formats: dsf,wav
   flatten: false
+  smb_access: guest
   smb_user: ""
   smb_password: ""
-  nfs_clients: ""
+  nfs_clients: 192.0.2.0/24
   additional_envs: []
 
 network:

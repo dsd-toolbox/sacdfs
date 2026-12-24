@@ -15,6 +15,21 @@ It downloads the release archive it was published with (`--version` picks anothe
 
 On QNAP, the installer switches on "Run user defined processes" if it is off, so that `autorun.sh` starts sacdfs at boot. `--uninstall` switches it off again only if the installer switched it on and `autorun.sh` runs nothing else; otherwise it leaves it on and says why.
 
+## Who can reach the shares
+
+This is about the container route; without a container your NAS's own file sharing decides. The container starts neither share without an answer to this question, so the installer always gives one:
+
+| | Without an option | To choose |
+|---|---|---|
+| SMB | the user `sacdfs` with a password the installer makes | `--smb-user NAME` for another user (with a new password), `--smb-guest` for a share without a password, open to everyone on your network (Windows 11 refuses such shares) |
+| NFS, which has no passwords | the private IPv4 network the computer is on, such as `192.0.2.0/24` | `--nfs-clients LIST`: hosts or networks separated by commas, or `*` for every host |
+
+- **The password** is shown once, at the end of the run that makes it. It is kept only in the Compose file (`compose.yaml` in the `--prefix` folder), which only root can read. To use a password of your own, change `SMB_PASSWORD` there and run the installer again. There is no option for it, because other users could read it in the list of processes.
+- **A second run keeps** the user, the password, guest access and the NFS clients the Compose file has. Other changes you made in that file are not kept.
+- **No private network found** (a public address only, or no default route): NFS stays off, and the installer says so. Switch it on with `--nfs-clients`.
+- **An install of 0.11 or earlier** has no such settings, and its shares were open to everyone. Run the installer again to update: it sets a user and a password, says so, and the players need them from then on. To keep the share open, add `--smb-guest`, and `--nfs-clients '*'` for NFS.
+- **If the container cannot start,** the installer shows its last messages and stops it, so that it does not restart for ever.
+
 ## Where the files go
 
 Root runs sacdfs's files at every start, so the installer puts them where only root can change them, and checks that before it writes anything ([GHSA-wfjg-pqhm-4mm2](https://github.com/dsd-toolbox/sacdfs/security/advisories/GHSA-wfjg-pqhm-4mm2)):
