@@ -136,6 +136,29 @@ fn a_sidecar_changes_the_tag_and_never_the_audio() {
 }
 
 #[test]
+fn the_first_sidecar_is_noticed_while_mounted() {
+    // One tree all along, first without any sidecar (#1034: nothing is made for that case).
+    let _g = serial();
+    let (_dir, lib) = library();
+    let tree = watching(&lib);
+    let id = sidecar_tags::toc_id(&lib.join("disc.iso")).unwrap();
+    let genre = |name: &str| {
+        sidecar(&id, &format!("<track id=\"0\"><meta name=\"genre\" value=\"{name}\"/></track>"))
+    };
+    let plain = files(&tree);
+    for name in ["First Genre", "Another Genre"] {
+        std::fs::write(lib.join("disc.xml"), genre(name)).unwrap();
+        let now = files(&tree);
+        assert_eq!(now.len(), plain.len());
+        assert!(now.values().all(|(_, bytes, _)| has(bytes, name.as_bytes())), "{name}");
+    }
+    std::fs::remove_file(lib.join("disc.xml")).unwrap();
+    for (p, (_, bytes, _)) in files(&tree) {
+        assert!(bytes == plain[&p].1, "{}: as before once the sidecar is gone", p.display());
+    }
+}
+
+#[test]
 fn a_sidecar_that_does_not_apply_changes_nothing() {
     let _g = serial();
     let (_dir, lib) = library();

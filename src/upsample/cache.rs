@@ -1086,6 +1086,15 @@ mod tests {
         fn allow(&self, n: u64) {
             *self.allowed.lock().unwrap() = n;
         }
+        /// Waits until a render runs. A slot is given at once, but the render's thread may be scheduled
+        /// later than a short wait of the cache lasts, so a test that counts starts waits here first.
+        fn wait_started(&self) {
+            let t = Instant::now();
+            while self.started.load(Ordering::SeqCst) < 1 {
+                assert!(t.elapsed() < Duration::from_secs(60), "no render started");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
     }
 
     impl Renderer for Fake {
@@ -1355,6 +1364,7 @@ mod tests {
         f.allow(0);
         // A reader stays on `a`: its render has the slot, and the second file is queued behind it.
         let hold = c.entry(&a).unwrap();
+        f.wait_started();
         assert_eq!(c.read(&b, 100_000, 10), Err(Error::Timeout), "the second one is queued behind the first");
         // The first one has its thread by now, but on a busy host not always its first step.
         let t = Instant::now();
@@ -1651,11 +1661,7 @@ mod tests {
         f.allow(1);
         let hold = c.entry(&a).unwrap();
         let entry = hold.entry.clone();
-        let started = Instant::now();
-        while f.started.load(Ordering::SeqCst) < 1 {
-            assert!(started.elapsed() < Duration::from_secs(10), "A never started");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        f.wait_started();
         drop(hold);
         // A's last reader left ten seconds ago (the grace is five); B waits for the slot.
         *lock(&entry.wanted) =
@@ -1695,11 +1701,7 @@ mod tests {
         let (a, b) = (view("a", 8), view("b", 8));
         f.allow(1);
         let hold = c.entry(&a).unwrap();
-        let started = Instant::now();
-        while f.started.load(Ordering::SeqCst) < 1 {
-            assert!(started.elapsed() < Duration::from_secs(10), "A never started");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        f.wait_started();
         drop(hold);
         // B waits for the slot, which A (gated: it stays running) holds, and gives up after its wait; A,
         // read from a moment ago, is never given up for it.
@@ -1726,6 +1728,7 @@ mod tests {
         .unwrap();
         // A reader stays on file A, whose render is gated: the slot is wanted, A is not given up.
         let hold = c.entry(&view("a", 8)).unwrap();
+        f.wait_started();
         // Fifty files are read once each and the readers give up (20 ms): queued behind A, unwanted.
         for i in 0..50 {
             assert_eq!(c.read(&view(&format!("q{i:02}"), 8), 100_000, 10), Err(Error::Timeout));
