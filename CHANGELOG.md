@@ -12,6 +12,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- **NFS clients of `sacdfs-nfs` see an image that was overwritten in place without a restart.** sacdfs now also looks at the image files, not only at their folders, and shows a new time on the folders above one that changed. Before, a client that had read the old disc kept its names and sound. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
 - **NFS clients see a replaced single image without a restart.** With a single image as `SOURCE`, sacdfs now looks at the file itself, as it does for the images in a folder, so another disc put in its place also reaches clients that only check whether a folder changed. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
 
 ## [0.12.0] - 2026-12-24

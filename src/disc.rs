@@ -658,6 +658,11 @@ impl Disc {
         true
     }
 
+    /// What the image file was like when it was last found to hold this disc.
+    pub(crate) fn stamp(&self) -> Stamp {
+        self.source.layout().stamp
+    }
+
     /// The first bytes of the SHA-256 of what the TOC was read from, as a number: tells one
     /// disc at a path from another.
     pub(crate) fn layout_id(&self) -> u64 {

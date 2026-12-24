@@ -27,10 +27,11 @@
 //! first. Their names are found by the walk at mount time; they are looked at (`fstatat`)
 //! when their directory is first listed, and opened when they are.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError, Weak};
@@ -39,6 +40,7 @@ use std::time::{Duration, Instant, SystemTime};
 use scarletbook::{MASTER_TOC_LSN, SectorFormat, Slot};
 
 use crate::disc::{Disc, Tuning};
+use crate::handles::Stamp as FileStamp;
 use crate::ident::{self, Ids};
 use crate::names::{Deduper, track_file_name};
 use crate::pcm::PcmConfig;
@@ -1031,10 +1033,11 @@ static NEXT_DISC: AtomicU32 = AtomicU32::new(1);
 /// 2. `held`, the images kept under the bound. `Tree::keep_to_budget` takes it only if it is
 ///    free, and with it lets go of images (`Tree::let_go`), which takes `nodes`.
 /// 3. `tagged`, then `bumps` (`Tree::sweep_tags`).
-/// 4. `nodes`, `bumps`, `eio_failures`, `art_told`, `first_layouts` and an [`Art`]'s state: nothing else is
+/// 4. `nodes`, `bumps`, `images`, `eio_failures`, `art_told`, `first_layouts` and an [`Art`]'s state: nothing else is
 ///    taken while one of them is held. An art's state is held while its folder is read again.
 ///
 /// `sweep` is taken only if it is free, with no listing lock held, and then `tagged` and `bumps`.
+/// So is `looking`, and then `images` and `bumps`, one at a time; neither is held with the other.
 /// A directory's flag `gone` is set without its lock and `closed` with it; whoever takes the
 /// lock looks at both first.
 ///
@@ -1076,6 +1079,10 @@ pub struct Tree {
     bumps: RwLock<HashMap<PathBuf, Stamp>>,
     /// Every source directory and sidecar folder, looked at for changes (#123).
     sweep: Mutex<Option<Sweep>>,
+    /// The image files looked at with them (#1045).
+    images: Mutex<Images>,
+    /// Held by the one look at the images that runs ([`Tree::look_at_images`]).
+    looking: Mutex<()>,
     /// Sidecar folders that gained an image (#507), by path: read again as source
     /// directories.
     regained: Mutex<HashSet<PathBuf>>,
@@ -1130,6 +1137,33 @@ fn try_lock<T>(m: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
         Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
         Err(TryLockError::WouldBlock) => None,
     }
+}
+
+/// The longest one look at the images takes ([`Tree::look_at_images`]) before it leaves the rest to
+/// the next: the root's attributes wait for it.
+const IMAGE_LOOK_MAX: Duration = Duration::from_secs(1);
+
+/// The next look at the images comes no sooner than this many times what the last one took, so that
+/// a large library on a slow share spends about a twentieth of the time on it.
+const IMAGE_LOOK_REST: u32 = 20;
+
+/// The images opened so far ([`Tree::look_at_images`]), by path.
+#[derive(Debug, Default)]
+struct Images {
+    seen: BTreeMap<PathBuf, SeenImage>,
+    /// When the next look is due; `None` before the first.
+    due: Option<Instant>,
+    /// The last image looked at by a look that ran out of time: the next one goes on after it.
+    after: Option<PathBuf>,
+}
+
+/// An image as it was when last opened or looked at.
+#[derive(Debug, Clone)]
+struct SeenImage {
+    stamp: FileStamp,
+    /// Its disc while that is held: none for an image that did not open, was let go of (#237) or
+    /// was found to hold another disc.
+    disc: Weak<Disc>,
 }
 
 /// The directories [`Tree::sweep`] looks at: each with its modification time when last read
@@ -1200,6 +1234,8 @@ impl Tree {
             refresh: REFRESH,
             bumps: RwLock::new(HashMap::new()),
             sweep: Mutex::new(None),
+            images: Mutex::default(),
+            looking: Mutex::new(()),
             regained: Mutex::new(HashSet::new()),
             reload: Mutex::new(HashSet::new()),
             tagged: Mutex::new(crate::tags::Watch::default()),
@@ -1264,8 +1300,10 @@ impl Tree {
         disc.referenced.store(true, Ordering::Relaxed);
     }
 
-    /// Notes under a bound that `disc`, the image `ino`'s, is now held in memory.
+    /// Notes that `disc`, the image `ino`'s, is now held in memory: for the looks at its file, and
+    /// under a bound.
     fn hold(&self, ino: u64, disc: &Arc<Disc>) {
+        self.saw(&disc.path, disc.stamp(), Arc::downgrade(disc));
         if !self.bounded() {
             return;
         }
@@ -1912,9 +1950,23 @@ impl Tree {
         let _ = self.list(folder);
     }
 
+    /// Notes for [`Tree::look_at_images`] what the image file at `path` is like now.
+    fn saw(&self, path: &Path, stamp: FileStamp, disc: Weak<Disc>) {
+        if self.watching {
+            let mut images = self.images.lock().unwrap_or_else(|p| p.into_inner());
+            images.seen.insert(path.to_owned(), SeenImage { stamp, disc });
+        }
+    }
+
     /// Opens the image at `path` to show it.
     fn open_disc(&self, path: &Path) -> Result<Disc, scarletbook::Error> {
-        let mut disc = Disc::open(path, self.disc_id(), self.tuning)?;
+        // Looked at before it is read: a copy in progress that does not open yet changes later.
+        let before = if self.watching { FileStamp::at(path).ok() } else { None };
+        let opened = Disc::open(path, self.disc_id(), self.tuning);
+        if let (Err(_), Some(stamp)) = (&opened, before) {
+            self.saw(path, stamp, Weak::new());
+        }
+        let mut disc = opened?;
         let id = disc.layout_id();
         let mut first = self.first_layouts.lock().unwrap_or_else(|p| p.into_inner());
         if *first.entry(self.ids.image(path)).or_insert(id) != id {
@@ -2363,6 +2415,76 @@ impl Tree {
         }
     }
 
+    /// Looks at the file of each image opened so far (one `stat`): one rewritten in place moves no
+    /// folder's time in SOURCE, so the folders above it show a new one here, and are listed again
+    /// when next asked for. *Why:* an NFS client that keeps names and bytes asks only for the
+    /// folders' times, and only those of the root come here first (#1045).
+    ///
+    /// Lists nothing, so that a folder held up by a stalled source holds this up no longer than its
+    /// own `stat`. At most [`IMAGE_LOOK_MAX`] at a time, and a rest after it ([`IMAGE_LOOK_REST`]).
+    /// The TOC is read only of a file that changed.
+    fn look_at_images(&self) {
+        let Some(_one) = try_lock(&self.looking) else { return };
+        let start = Instant::now();
+        let list: Vec<(PathBuf, SeenImage)> = {
+            let mut images = self.images.lock().unwrap_or_else(|p| p.into_inner());
+            if images.due.is_some_and(|due| start < due) {
+                return;
+            }
+            let from = images.after.take().map_or(Bound::Unbounded, Bound::Excluded);
+            let rest = images.seen.range::<PathBuf, _>((from, Bound::Unbounded));
+            rest.map(|(p, s)| (p.clone(), s.clone())).collect()
+        };
+        let mut after = None;
+        for (path, was) in list {
+            self.look_at(&path, &was);
+            if start.elapsed() >= IMAGE_LOOK_MAX {
+                after = Some(path);
+                break;
+            }
+        }
+        let rest = (start.elapsed() * IMAGE_LOOK_REST).max(self.refresh);
+        let mut images = self.images.lock().unwrap_or_else(|p| p.into_inner());
+        images.after = after;
+        images.due = Some(Instant::now() + rest);
+    }
+
+    /// Looks at one image file, which was like `was` before ([`Tree::look_at_images`]).
+    fn look_at(&self, path: &Path, was: &SeenImage) {
+        let now = match FileStamp::at(path) {
+            Ok(now) if now == was.stamp => return,
+            Ok(now) => Some(now),
+            // Gone: its folder's time moved, and it is noted again when it is back and opened.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            // Not known now.
+            Err(_) => return,
+        };
+        let seen = now.map(|now| match was.disc.upgrade() {
+            // The same disc copied over itself. If it could not be read, its stamp is still the old
+            // one, and it is looked at again.
+            Some(disc) if disc.current() => SeenImage { stamp: disc.stamp(), disc: was.disc.clone() },
+            Some(disc) => {
+                self.note_replaced(&disc);
+                SeenImage { stamp: now, disc: Weak::new() }
+            }
+            // No disc to compare with: a copy that goes on, or an image let go of, whose names a
+            // client may still hold.
+            None => {
+                self.bump(path, Stamp { own: None, other: None, image: Some(SystemTime::now()) });
+                SeenImage { stamp: now, disc: Weak::new() }
+            }
+        });
+        let mut images = self.images.lock().unwrap_or_else(|p| p.into_inner());
+        // Opened again meanwhile: what that noted is newer.
+        if images.seen.get(path).is_none_or(|s| s.stamp != was.stamp || !s.disc.ptr_eq(&was.disc)) {
+            return;
+        }
+        match seen {
+            Some(seen) => images.seen.insert(path.to_owned(), seen),
+            None => images.seen.remove(path),
+        };
+    }
+
     /// The sidecar folders that gained an image ([`Tree::sweep`]).
     fn regained(&self) -> HashSet<PathBuf> {
         self.regained.lock().unwrap_or_else(|p| p.into_inner()).clone()
@@ -2374,8 +2496,9 @@ impl Tree {
     /// a scanner that skips unchanged directories from the top then finds it. A changed
     /// directory is read again (its own entries, and any new subdirectory in full) and its
     /// stamp passed up (`Tree::bump`). Called when the root's attributes are asked for,
-    /// which a scan does first. Nothing on a mount that does not re-read (#101). With a single
-    /// image as SOURCE, that image is looked at ([`Tree::watching_image`]).
+    /// which a scan does first. Nothing on a mount that does not re-read (#101). The images are
+    /// looked at too (`Tree::look_at_images`), and with a single image as SOURCE, that one
+    /// ([`Tree::watching_image`]).
     pub fn sweep(&self) {
         if self.watching_image {
             self.look_at_image();
@@ -2383,6 +2506,7 @@ impl Tree {
         if !self.watching {
             return;
         }
+        self.look_at_images();
         let Some(root) = self.get(ROOT) else { return };
         let Node::Dir(top) = &*root else { return };
         let DirKind::Source(top) = &top.kind else { return };
