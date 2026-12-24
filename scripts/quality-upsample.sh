@@ -44,7 +44,7 @@ PY
 }
 case "${1:-}" in check-programs) shift; check_programs "$@"; exit 0;; check-results) shift; check_results "$@"; exit 0;; esac
 prev=${1:?usage: quality-upsample.sh PREVIOUS_TAG}
-DSD_MEASURE_COMMIT=UNSET
+DSD_MEASURE_COMMIT=73e0b52333c16892e27e6496475b72cd181db3c5
 [ "$DSD_MEASURE_COMMIT" != UNSET ] || { echo "quality-upsample.sh: DSD_MEASURE_COMMIT is not pinned yet (waiting for the proven Rust dsd-measure commit)" >&2; exit 1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 git init -q "$work/dm"
