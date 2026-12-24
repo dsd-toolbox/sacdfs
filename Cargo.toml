@@ -82,7 +82,7 @@ windows-sys = { version = "0.101", features = ["Wdk_Foundation", "Wdk_Storage_Fi
 # on a `Read + Seek` of the track's own bytes), so no FLAC (or WAV or DFF) parser sees anything an
 # image or a user put there.
 [target.'cfg(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), all(windows, target_arch = "x86_64"), target_os = "macos"))'.dependencies]
-dsd-upsample = "=0.3.0"
+dsd-upsample = "=0.3.1"
 
 [dev-dependencies]
 # The converter benchmark (benches/pcm.rs); no plots, no rayon.

@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Changed
 
-- The upsampling engine is dsd-upsample 0.3.0 (was 0.2.0). The files of the upsampled view are unchanged: byte for byte the same at DSD128, DSD256 and DSD512 for every track of the test corpus. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+- The upsampling engine is dsd-upsample 0.3.1 (was 0.2.0). The files of the upsampled view are unchanged: byte for byte the same at DSD128, DSD256 and DSD512 for every track of the test corpus. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 
 ## [0.12.2] - 2026-12-24
 
