@@ -33,7 +33,7 @@ What sacdfs does not do, and how it behaves at the edges.
   three tries the disc stays out until its file changes or the mount restarts; an error that does not
   pass (a stale handle or a refused access on a share) keeps it out at once, until its file changes. A file that is too short for an area's table has no read error: it is
   shown at once with the area it can read, and a warning. Showing the readable areas of a disc whose
-  table keeps failing, marked as incomplete and looked at again later, is #1104.
+  table keeps failing, marked as incomplete and looked at again later, is planned.
 
 ## See also
 

@@ -15,6 +15,8 @@ This page is written by the workflow `players` (`examples/player_check`); do not
 | Plex | - | 0.12.2 | not run | not tested here: needs a plex.tv account, which the automatic checks do not have; earlier hand runs: [clients.md](clients.md#plex) |
 | Roon | - | 0.12.2 | not run | not tested here: needs a licence and a NAS install; earlier hand runs: [clients.md](clients.md#roon) |
 
+0.12.2 in the table is a release candidate that was not published; its changes are part of 0.12.3.
+
 ## See also
 
 - [Clients](clients.md)

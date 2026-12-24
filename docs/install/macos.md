@@ -14,7 +14,9 @@ This shows your SACD images as a folder of DSF and WAV files on a Mac. The Mac's
 
 ## Steps
 
-1. **Download the archive and its checksum** in Terminal. On Apple Silicon (M1 and later):
+1. **Download the archive and its checksum** in Terminal. The macOS files of a new version can come
+   some hours after the release itself; if the download says 404, use the previous version until then.
+   On Apple Silicon (M1 and later):
 
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
