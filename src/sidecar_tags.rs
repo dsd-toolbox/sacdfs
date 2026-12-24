@@ -771,6 +771,15 @@ pub fn register(key: &str, image: &Path) {
     }
 }
 
+/// Forgets that the disc with `key` is the image `image`, which is gone (#1127); a copy of the disc
+/// noted since stays.
+pub(crate) fn unregister(key: &str, image: &Path) {
+    let mut m = IMAGES.write().unwrap_or_else(|p| p.into_inner());
+    if let Some(m) = m.as_mut().filter(|m| m.get(key).is_some_and(|p| p == image)) {
+        m.remove(key);
+    }
+}
+
 /// The image the disc with `key` was opened from.
 pub fn image_of(key: &str) -> Option<PathBuf> {
     IMAGES.read().unwrap_or_else(|p| p.into_inner()).as_ref()?.get(key).cloned()

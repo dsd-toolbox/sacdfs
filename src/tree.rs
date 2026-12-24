@@ -561,7 +561,8 @@ type Looks = HashMap<PathBuf, (u64, Option<SystemTime>, bool)>;
 /// What a look at each image found (SACD or not), with its size and time then: a rescan of
 /// its folder reads nothing of it until one changes (#175). Without it every periodic rescan
 /// would read each image again and keep a sleeping disk awake. One small entry per image
-/// seen; a removed image's is dropped by the next sweep of its folder ([`forget_looks`]).
+/// seen; a removed image's is dropped with its folder's node or its own ([`Tree::forget`]), or by the
+/// next sweep of its folder ([`forget_looks`]).
 static LOOKED_AT: Mutex<Option<Looks>> = Mutex::new(None);
 
 /// Whether `p` is directly in one of `dirs` and no longer there.
@@ -2017,6 +2018,12 @@ impl Tree {
                     h.bytes -= i.bytes;
                 }
             }
+            // The queue drops an image that went when its turn comes, which it does only over the
+            // bound: under it, the queue would grow with every album that comes and goes (#1127).
+            let Held { images, queue, .. } = &mut *h;
+            if queue.len() > 2 * images.len() + MIN_HELD {
+                queue.retain(|i| images.contains_key(i));
+            }
         }
         // What the tree notes by source path for them goes too, for the paths that are gone:
         // the mtimes passed up (#123) and the tags files watched (#81).
@@ -2052,15 +2059,32 @@ impl Tree {
                 b.remove(*p);
             }
         }
+        if !paths.is_empty() {
+            // The looks at the images there, and their failures. Here too, not only in the sweep: it
+            // never knew a folder that came and went between two. By folder, as an image that was
+            // never opened has no node (#1127).
+            let gone: HashSet<&Path> = paths.iter().copied().collect();
+            let below = |p: &Path| p.ancestors().any(|a| gone.contains(a));
+            let mut looks = LOOKED_AT.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(m) = looks.as_mut() {
+                m.retain(|p, _| !below(p));
+            }
+            drop(looks);
+            self.eio_failures.lock().unwrap_or_else(|p| p.into_inner()).retain(|p, _| !below(p));
+        }
         if !images.is_empty() && crate::tags::watching() {
             let mut w = self.tagged.lock().unwrap_or_else(|p| p.into_inner());
             for i in &images {
                 w.forget(i);
             }
+            drop(w);
+            // Not under the lock: the store may be reading a tags file.
+            for i in &images {
+                crate::tags::forget(i);
+            }
         }
         if !images.is_empty() {
             self.layouts_gone(&images);
-            crate::tags::forget_images(&images);
         }
         // The discs are dropped here, outside the lock (each closes its image handle).
         drop(paths);
@@ -2181,7 +2205,7 @@ impl Tree {
     }
 
     /// Whether node `ino` exists already.
-    fn exists(&self, ino: u64) -> bool {
+    pub(crate) fn exists(&self, ino: u64) -> bool {
         self.nodes.read().unwrap_or_else(|p| p.into_inner()).contains_key(&ino)
     }
 
@@ -2487,6 +2511,8 @@ impl Tree {
         while let Some((path, folder)) = changed.pop() {
             let Some(now) = mtime_of(&path) else {
                 st.dirs.retain(|p, _| !p.starts_with(&path));
+                // What was kept for its images goes below, as for a folder read again (#1127).
+                reread.insert(path);
                 continue;
             };
             // Its subdirectories already looked at are not read again: their own changes
@@ -2567,7 +2593,7 @@ impl Tree {
                 Err(e) => log::warn!("{}: {e}: not looked at", path.display()),
             }
         }
-        // What was kept for images that are gone from the directories read again.
+        // What was kept for images that are gone from the directories read again, or with them.
         forget_looks(&reread);
         let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
         m.retain(|p, _| !gone_from(&reread, p));
@@ -4060,6 +4086,51 @@ mod tests {
         fs::remove_file(&path).unwrap();
         forget_looks(&dirs);
         assert!(!kept(&path), "the look at a removed image was kept");
+    }
+
+    #[test]
+    fn nothing_is_kept_for_an_album_whose_folder_went() {
+        // #1127: each album that came and went left its tags and the look at its image behind.
+        let dir = source(&["Artist/Other/y.iso"]);
+        let root = dir.path().canonicalize().unwrap();
+        let (artist, album) = (root.join("Artist"), root.join("Artist/Album"));
+        let image = album.join("x.iso");
+        let t = watching(&root, "default", false);
+        let at = |s| std::time::SystemTime::now() + Duration::from_secs(s);
+        t.sweep();
+        for round in 0..4 {
+            // Swept, or only listed: an album that comes and goes between two sweeps.
+            let sweep = || {
+                if round < 2 {
+                    t.sweep();
+                }
+            };
+            fs::create_dir(&album).unwrap();
+            fs::copy(corpus_image(), &image).unwrap();
+            fs::write(crate::sidecar_tags::path_for(&image), "<not a store>").unwrap();
+            crate::platform::set_modified(&artist, at(10 + 20 * round)).unwrap();
+            sweep();
+            paths(&t);
+            let looked = |p: &Path| LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(p));
+            assert!(looked(&image) && crate::tags::keeps(&image), "round {round}: nothing to forget");
+            fs::remove_dir_all(&album).unwrap();
+            crate::platform::set_modified(&artist, at(20 + 20 * round)).unwrap();
+            sweep();
+            paths(&t);
+            assert!(!crate::tags::keeps(&image), "round {round}: the tags were kept");
+            assert!(!looked(&image), "round {round}: the look was kept");
+        }
+        // Only its folder was listed, and that between two sweeps.
+        fs::create_dir(&album).unwrap();
+        fs::copy(corpus_image(), &image).unwrap();
+        crate::platform::set_modified(&artist, at(100)).unwrap();
+        let looked = || LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&image));
+        assert_eq!(names(&t, "Artist"), ["Album", "Other"]);
+        assert!(looked(), "nothing to forget");
+        fs::remove_dir_all(&album).unwrap();
+        crate::platform::set_modified(&artist, at(120)).unwrap();
+        assert_eq!(names(&t, "Artist"), ["Other"]);
+        assert!(!looked(), "the look at an image never opened was kept");
     }
 
     #[test]
