@@ -6,7 +6,9 @@
 //! whatever a tree keeps per name; a soak of hours sees whole MiB only. This one counts bytes
 //! per added-and-removed album: a table that keeps an entry per name shows within seconds.
 //!
-//! One test in the file: dhat allows one profiler per process. Needs no FUSE.
+//! The tags cache is part of it: a tags directory with a file for the image is installed, so
+//! that each added album fills what it caches. One test in the file: dhat allows one profiler
+//! per process. Needs no FUSE.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -17,7 +19,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use sacdfs::disc::Tuning;
+use sacdfs::disc::{Disc, Tuning};
 use sacdfs::sidecar::Sidecars;
 use sacdfs::tree::{Output, ROOT, SourceDir, Tree};
 
@@ -68,6 +70,13 @@ fn no_heap_growth_while_albums_come_and_go() {
     fs::create_dir_all(&lib).unwrap();
     let keep = common::corpus().join("images").join(format!("{IMAGE}.iso"));
     std::os::unix::fs::symlink(&keep, lib.join("keep.iso")).unwrap();
+    // A tags file for the image, as in the soak: what a tags directory caches for each album
+    // path (the cache kept one entry for every path that ever was, #1127).
+    let tags = dir.path().join("tags");
+    fs::create_dir_all(&tags).unwrap();
+    sacdfs::tags::install(Some(sacdfs::tags::Store::new(&tags)));
+    let key = sacdfs::tags::disc_key(Disc::open(&keep, 0, Tuning::default()).unwrap().toc());
+    fs::write(tags.join(format!("{key}.toml")), "[track.1]\ntitle = \"Soak\"\n").unwrap();
     let root = SourceDir::scan_with(&lib, &Sidecars::standard(), None).unwrap();
     let tree = Tree::with_options(root, Tuning::default(), Output::dsf_only())
         .watching(&Sidecars::standard())

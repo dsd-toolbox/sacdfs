@@ -627,6 +627,13 @@ impl Store {
         self.dir.join(format!("{key}.toml"))
     }
 
+    /// Drops the cache entries of the image file `image` (see [`forget_image`]).
+    fn forget_image(&self, image: &Path) {
+        let tail = format!("\0{}", image.display());
+        let mut c = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        c.retain(|k, _| !k.ends_with(&tail));
+    }
+
     /// The tags of the disc with `toc`, if it has a usable tags file or a metadata sidecar
     /// (#899). A file that does not parse is logged and ignored: the disc's files are then as
     /// without it.
@@ -737,12 +744,26 @@ pub fn lookup(toc: &Toc, image: Option<&Path>) -> Option<Arc<DiscTags>> {
     match store {
         Some(s) => s.get(toc, image),
         None => {
-            static SIDECARS: std::sync::OnceLock<Store> = std::sync::OnceLock::new();
             if !crate::sidecar_tags::enabled() {
                 return None;
             }
             SIDECARS.get_or_init(Store::sidecars_only).get(toc, image)
         }
+    }
+}
+
+/// The store of a process with no tags directory, which reads the metadata sidecars only.
+static SIDECARS: std::sync::OnceLock<Store> = std::sync::OnceLock::new();
+
+/// Drops what is cached for the image file `image`, which is gone (#1127): the cache keeps one
+/// entry for each image path, so that one that came and went would stay for good.
+pub fn forget_image(image: &Path) {
+    let store = STORE.read().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(s) = store {
+        s.forget_image(image);
+    }
+    if let Some(s) = SIDECARS.get() {
+        s.forget_image(image);
     }
 }
 

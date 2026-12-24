@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
-- **sacdfs no longer keeps a note for ever for every album name it has shown.** Since 0.12.0 it kept one small note (about 40 to 60 bytes) per album name, even after the album was removed; a library whose albums come and go under new names grew by that much each time, until a restart. The note of an album that has gone is now dropped after a day. This is not the whole of the slow rise in memory seen in long runs since 0.12.0; the rest is not yet explained. (#1127)
+- **sacdfs no longer keeps memory for ever for every album that came and went.** Since 0.12.0 it kept, for each album file that was ever shown, a small note (about 40 to 60 bytes) and, with a tags directory or a metadata sidecar in use, the album's cached tags (about 1.8 KB). A library whose albums come and go grew by that much each time, until a restart. Both are now dropped when the album is gone (the first after a day). Measured with albums added and removed under new names. (#1127)
 
 ## [0.12.3] - 2026-12-24
 
