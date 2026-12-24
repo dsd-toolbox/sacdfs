@@ -5,6 +5,8 @@
 # GitHub Actions (docs/ci.md has the full split and the reason for each job).
 # Label lab-fuse: image .forgejo/gate/Containerfile (the lab-gate image plus FUSE 3, the pinned
 # toolchains, zig and cargo-zigbuild, cargo-deny, cargo-llvm-cov, ShellCheck), /dev/fuse and CAP_SYS_ADMIN.
+# Only `tests` mounts, so only it needs such a seat; `miri-short` stays on one because it runs into its time limits elsewhere. The other jobs run on
+# general seats (lab-container) in the same image.
 # The test steps run under `setpriv` without the ambient capability podman gives a non-root user: with it
 # sacdfs arms its unmount helper (as it would on a NAS as root) and tests/mount.rs's dead-mount test, which
 # GitHub's docker (no ambient capability) runs without the helper, sees a detached mount instead of ENOTCONN.
@@ -111,7 +113,8 @@ jobs:
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && (always() && needs.changes.outputs.code != 'false') }}
     name: fmt + clippy
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -144,7 +147,8 @@ jobs:
     # A push of main only: the one clippy run that has no GitHub twin (the mock-endpoints feature). Everything else in `lint` runs on GitHub.
     if: ${{ github.event_name == 'push' }}
     name: clippy (mock-endpoints)
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -243,7 +247,8 @@ jobs:
     needs: [changes]
     if: ${{ always() && needs.changes.outputs.miri_fuzz != 'false' && github.event_name == 'pull_request' }}
     name: fuzz-smoke (headers + names)
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -258,7 +263,8 @@ jobs:
     # The name is a required check of the main branch ("ci / cargo-deny (pull_request)"): renaming it makes the server
     # refuse every merge. Here: licenses, bans, sources; the advisories run nightly (nightly.yml).
     name: cargo-deny
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -275,7 +281,8 @@ jobs:
     # unreadable or failed `changes` means they run); the three checks of files (copies, hash lists, exposure warnings) run always.
     if: ${{ always() && github.event_name == 'pull_request' }}
     name: readme options and man pages
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -304,7 +311,8 @@ jobs:
     # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.
     if: ${{ github.event_name == 'pull_request' }}
     name: docs
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -318,7 +326,8 @@ jobs:
     # A push of main only: the APT key check has no GitHub twin (GitHub runs only its unit test). The other `docs` steps run on GitHub.
     if: ${{ github.event_name == 'push' }}
     name: docs (apt key)
-    runs-on: lab-fuse
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
