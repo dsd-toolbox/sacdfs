@@ -30,7 +30,9 @@ subfolders included. The second is an existing folder, best an empty one. `sacdf
 when the mount is ready and keeps running in the background. The last line unmounts; as root
 use `umount ~/sacd`.
 
-*You should see* one folder per disc after `ls`.
+*You should see* one folder per disc after `ls`. As a normal user you also see a line
+`WARN ... seccomp deny-list not installed`; it is harmless
+([troubleshooting](troubleshooting.md)).
 
 Things to know:
 
@@ -103,7 +105,8 @@ again.
 
 ## Start at boot
 
-The installer and the packages set this up for you. By hand, there are two ways.
+The installer and the packages set this up for you: skip this section. By hand, there are two
+ways.
 
 **systemd.** Save this as `/etc/systemd/system/sacdfs.service`, with your own folders:
 

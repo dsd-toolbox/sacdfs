@@ -102,8 +102,9 @@ where its settings and its log are.
 Never stop sacdfs with `kill -9`.
 
 **To change an option** on the two program routes, add one line to the end of the settings
-file and restart. The installer's file has no such line yet, and the lines that are there
-stay as they are. This line shows DSF files only:
+file and restart. The installer's file holds only lines that start with `SACDFS_IMAGES`,
+`SACDFS_MOUNT`, `SACDFS_BIN` and `SACDFS_INDEX_CACHE`; they stay as they are. This line shows
+DSF files only:
 
 ```text
 SACDFS_OPTIONS='--format dsf'
