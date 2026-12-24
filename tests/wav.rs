@@ -211,7 +211,7 @@ fn corpus_channel_layouts() {
     let mut seen = BTreeMap::new();
     for case in ok_cases() {
         let id = case["id"].as_str().unwrap();
-        let areas: BTreeMap<&str, (u64, u64)> = case["expected"]["toc"]["areas"]
+        let mut areas: BTreeMap<&str, (u64, u64)> = case["expected"]["toc"]["areas"]
             .as_array()
             .unwrap()
             .iter()
@@ -220,6 +220,22 @@ fn corpus_channel_layouts() {
                 (slot, (a["channel_count"].as_u64().unwrap(), a["area_config"].as_u64().unwrap()))
             })
             .collect();
+        // An area that only the library's recovery shows: its channels as in the case with the same audio.
+        for &(case_id, slot, _, same) in RECOVERIES {
+            if case_id == id {
+                let twin = cases().into_iter().find(|c| c["id"] == same).unwrap();
+                let a = twin["expected"]["toc"]["areas"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|a| area_dir(a["slot"].as_str().unwrap()) == area_dir(slot))
+                    .unwrap();
+                areas.insert(
+                    area_dir(slot),
+                    (a["channel_count"].as_u64().unwrap(), a["area_config"].as_u64().unwrap()),
+                );
+            }
+        }
         let tree = Tree::with_options(
             SourceDir::scan(&image(&case)).unwrap(),
             Tuning::default(),

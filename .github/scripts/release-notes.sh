@@ -5,7 +5,7 @@
 #
 #     release-notes.sh full NOTES_MD     the whole notes: NOTES_MD (the CHANGELOG.md section, from
 #                                        changelog-notes.py), then the downloads, with the macOS
-#                                        lines if MACOS_RELEASE is "true"
+#                                        files announced to follow if MACOS_RELEASE is "true"
 #     release-notes.sh arm-later NOTES_MD RUN
 #                                        NOTES_MD (the notes of a release as published, which say that
 #                                        the Linux aarch64 files follow) with that line and the
@@ -14,6 +14,11 @@
 #                                        have the line
 #     release-notes.sh packages-later    the package lines, for a release that gets its packages
 #                                        from a later run (job "packages-publish")
+#     release-notes.sh macos-added       the macOS lines, for a release that gets its macOS archives
+#                                        from its own run after it is out (job "release-macos")
+#     release-notes.sh macos-replace NOTES_MD LINES_MD
+#                                        NOTES_MD with the line saying that the macOS files follow
+#                                        replaced by LINES_MD; exit 1 if the notes do not have it
 #     release-notes.sh macos-later RUN   the macOS lines, for a release that gets its macOS
 #                                        archives from its release run RUN (job "macos-publish")
 #
@@ -29,6 +34,9 @@ set -euo pipefail
 ARM_PENDING="Linux aarch64 (64-bit ARM) files follow: the archive, the \`.rpm\` and \`.deb\` packages, the apt repository and the arm64 image come for this version in a later step, from the same tag and with the same tests, checksums and attestations. This line goes away when they are published."
 IMAGE_PENDING="generic CPU; amd64; arm64 follows"
 IMAGE_DONE="generic CPU; amd64 and arm64"
+
+# The line of the notes of a release that has no macOS file yet (job "release"); replaced when they are out.
+MACOS_PENDING="macOS files follow: the archives for Apple Silicon and Intel come for this version in a later step, from the same tag, signed and notarised by Apple. This line goes away when they are published. Until then the previous release has them."
 
 # packages [x86_64]: the package lines; with x86_64, without the aarch64 files.
 packages() {
@@ -78,7 +86,7 @@ case ${1:-} in
         echo
         echo "Windows setup: \`sacdfs-$VERSION-x86_64-windows-setup.exe\` installs WinFsp (WinFsp's own signed installer, unmodified, only when it is missing or older than 2.1) and sacdfs in one step, with one administrator prompt. $( [[ "${WINDOWS_SIGNING:-}" == required ]] && echo "Code-signed (Authenticode, timestamped)." || echo "It is not code-signed: Windows warns before it runs." ) Uninstall it in Apps; WinFsp stays. WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos, https://github.com/winfsp/winfsp."
         echo
-        if [[ "${MACOS_RELEASE:-}" == true ]]; then macos; fi
+        if [[ "${MACOS_RELEASE:-}" == true ]]; then echo "$MACOS_PENDING"; echo; fi
         echo "Container image for a NAS (SMB and NFS): \`$IMAGE:$VERSION\` ($IMAGE_PENDING)."
         echo
         echo "Installer: \`install.sh\` finds the system (a NAS or Linux computer) and sets sacdfs up ([install guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install/README.md)). Over SSH:"
@@ -118,6 +126,18 @@ case ${1:-} in
         echo "The packages were added after the release, from its published archives and its tag's source, by a later run on \`main\` ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID), which their attestation names."
         echo
         ;;
+    macos-added)
+        : "${GITHUB_SERVER_URL:?}" "${GITHUB_RUN_ID:?}"
+        macos
+        echo "The macOS archives were added after the release, from the same tag and run ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+        ;;
+    macos-replace)
+        notes=${2:?NOTES_MD} lines=${3:?LINES_MD}
+        [[ -s $lines ]] || { echo "release-notes.sh: $lines is empty" >&2; exit 1; }
+        [[ $(grep -cxF "$MACOS_PENDING" "$notes") == 1 ]] || { echo "release-notes.sh: no line saying that the macOS files follow" >&2; exit 1; }
+        awk -v pending="$MACOS_PENDING" -v addf="$lines" '
+            $0 == pending { while ((getline l < addf) > 0) print l; next } { print }' "$notes"
+        ;;
     macos-later)
         : "${GITHUB_SERVER_URL:?}" "${GITHUB_RUN_ID:?}"
         RUN=${2:?RUN}
@@ -126,7 +146,7 @@ case ${1:-} in
         echo
         ;;
     *)
-        echo "usage: release-notes.sh full NOTES_MD | arm-later NOTES_MD RUN | packages-later | macos-later RUN" >&2
+        echo "usage: release-notes.sh full NOTES_MD | arm-later NOTES_MD RUN | packages-later | macos-added | macos-replace NOTES_MD LINES_MD | macos-later RUN" >&2
         exit 2
         ;;
 esac

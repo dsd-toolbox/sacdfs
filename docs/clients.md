@@ -16,7 +16,7 @@ Settings are given as sacdfs options (`--format dsf`); in the container each has
 | [Navidrome](#navidrome) | 0.64.2 | Works | `--format dsf` (or `dsf,wav`), `--flatten` |
 | [Lyrion / Logitech Media Server](#lyrion--logitech-media-server) | 9.1.1 | Works with settings | Needs a DSD-capable player; run LMS as root on a direct mount |
 | [MPD](#mpd-moode-volumio) (moOde and Volumio use it; neither was run itself) | 0.24.19 | Works with settings | `--format dsf`: the first scan is about 10 times faster |
-| [MinimServer](#minimserver) | 2.2, update 275 | Works | `--format dsf`; no transcoding without MinimStreamer |
+| [MinimServer](#minimserver) | 2.2, updates 275 and 279 | Works | `--format dsf`; no transcoding without MinimStreamer |
 | [Windows Explorer, PowerShell, Robocopy](#windows-explorer-powershell-and-robocopy) | Windows 11 build 26200 | Works | Set `SMB_USER` and `SMB_PASSWORD`: guest access is refused |
 | [foobar2000](#foobar2000) | 2.26.2 and 2.26.3 with foo_input_sacd 2.0.27 | Works | Plays DSF and WAV from SMB or from the WinFsp drive |
 | [JRiver Media Center](#jriver-media-center) | 36.0.38 and 36.0.51 (trial) | Works (partly tested) | Seeking and multichannel were not checked on every run |
@@ -121,6 +121,8 @@ Known problems: a cover in a different letter case, such as `Cover.PNG`, counts 
 MinimServer (official image, starter licence) listed every file within a second, used the cover art for the albums that have a cover, and served items as `audio/x-dsf` with ranges: a 1 MiB range at mid-file answered in 4 to 8 ms, and a whole 5.1 DST DSF (447 MB) streamed in 6.4 to 9.3 s. A restart with its cache made 0 opens and 0 reads.
 
 Setup: `--format dsf` and `--flatten`.
+
+It leaves the disc number at the end of an album title out ("Box set, disc 2" is shown as "Box set") and so puts the discs of a set together. That is its own way of showing sets.
 
 Known problems: DSD is served as is; a player that needs transcoding needs MinimStreamer, which was not tested. `dsf,wav` was not tried with MinimServer.
 

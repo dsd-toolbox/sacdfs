@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 REPO = "dsd-toolbox/sacdfs"
@@ -226,6 +227,36 @@ def check_pins(pins, problems):
         problems.append(f"{path}:{line_of(text, m.start(1))}: scarletbook-pcm {m.group(1)}, Cargo.toml pins ={pcm}")
 
 
+def api(path):
+    """The JSON answer of the GitHub API for this repository, None for 404 (token as in releases())."""
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{REPO}/{path}",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "sacdfs-docs-check"},
+    )
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def release_under_way(version, get=api):
+    """Whether the tag of `version` exists and the newest release run of exactly that tag has not
+    finished: then its release is still to come. *Why:* a newer version can be public while the
+    run of the one before waits for a machine. A finished run without a release is an error."""
+    tag = f"v{version}"
+    if get(f"git/ref/tags/{tag}") is None:
+        return False
+    answer = get(f"actions/workflows/release.yml/runs?event=push&branch={tag}&per_page=20") or {}
+    runs = [r for r in answer.get("workflow_runs", []) if r["head_branch"] == tag]
+    return bool(runs) and max(runs, key=lambda r: r["id"])["status"] != "completed"
+
+
 def releases():
     """{version: UTC publish date} of the published releases, from the GitHub API (GH_TOKEN or
     GITHUB_TOKEN if set, else anonymous)."""
@@ -248,7 +279,7 @@ def releases():
     return published
 
 
-def check_changelog(version, published, problems):
+def check_changelog(version, published, problems, under_way=release_under_way):
     path = "CHANGELOG.md"
     text = read(path)
     for m in re.finditer(r"^## \[([^\]]+)\] - (\d{4}-\d\d-\d\d)([ \t]+\[YANKED\])?", text, re.MULTILINE):
@@ -258,7 +289,8 @@ def check_changelog(version, published, problems):
             if v in published:
                 problems.append(f"{path}:{n}: {v} is marked [YANKED] and has a published release")
         elif v not in published:
-            if v != version:  # the release pull request's own version isn't tagged yet
+            # The release pull request's own version isn't tagged yet; an older one may still be on its way.
+            if v != version and not under_way(v):
                 problems.append(f"{path}:{n}: {v} has no published release")
         elif published[v] != date:
             problems.append(f"{path}:{n}: {v} dated {date}, released {published[v]} (UTC)")
