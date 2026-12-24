@@ -2494,6 +2494,30 @@ open would. A disc that is dropped closes its handle.
   read, so eviction cannot deadlock or stall a read. The keys are per disc and unique in
   the process (not the disc id, which callers choose).
 
+### A disc with an area that cannot be read
+
+The library skips an area whose two tables cannot be read and opens the disc without it. When a read
+error did that, the disc is not shown yet: the folder's next listings try again, and only the third
+open in a row that lost an area, at least 3 s after the first (`Tree::on_lost`), shows the disc
+without it (#1104). *Why a time as well as a count:* a directory let go of for memory is opened again
+at every request, so three tries can come within a millisecond. *Why only `EIO`:* running out of file
+descriptors or memory says nothing about the disc.
+
+- **Marked.** The disc knows the areas it lacks (`Disc::lost`). It does not take from or go to the
+  persistent seek index, and its tags file is not watched, because its key would be another one. The
+  kernel may keep neither its listing nor a missing name in it.
+- **Looked at again** by one thread for all such discs (`incomplete.rs`), started by a request that
+  finds a look due and does not wait for it. The waits go on from the listing's: 4 s, 8 s, up to a
+  minute; and after a look the thread rests 20 times what the look took, 10 minutes at most. *Why not in
+  the listing:* an open on a failing drive takes seconds, and those of many discs would add up.
+- **Whole again.** The look opens the whole disc, checks that the file still holds the bytes the
+  incomplete one was read from, and leaves it for the next listing, which reads nothing more. The
+  folders' times move, as for a replaced image. Files open on the incomplete disc keep it and read
+  on. The whole disc keeps the incomplete one's kernel generation: the kernel fails the readers of a
+  file whose number comes back with another. *Not covered:* a disc whose artist is only named in the
+  area that was missing, and whose tracks got the artist from the folder's name until then
+  ([Discs without text](#discs-without-text)): those files get another generation.
+
 ### Concurrent reads of one image
 
 A handle is an `Arc<File>` read with positional reads (`pread`), through scarletbook's

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! An area that a read error took from a disc (#975, scarletbook 1.5.0): the disc is not shown as the whole
-//! disc. A lasting error ends in the retry that is already there (tried again after waits, then left
-//! out until the file changes), an error that ends brings the whole disc, and a file that is too short
-//! for an area's table, with no read error, is shown at once without that area and with a warning.
+//! An area that a read error took from a disc (#975, #1104, scarletbook 1.5.0): the disc is not shown while
+//! it is tried again. An error that ends by then brings the whole disc, one that lasts shows the disc
+//! with its other area, marked and looked at again until it is whole. A file that is too short for an
+//! area's table, with no read error, is shown at once without that area and with a warning.
 //!
 //! The mount tests need `/dev/fuse` and `fusermount3`. A test binary of its own: it installs the
 //! process's logger.
@@ -15,9 +15,9 @@ mod common;
 
 use std::ffi::OsStr;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use fuser::{
@@ -27,8 +27,11 @@ use fuser::{
 
 use common::corpus;
 use sacdfs::disc::Tuning;
+use sacdfs::engine::Engine;
+use sacdfs::index_cache::IndexCache;
 use sacdfs::sidecar::Sidecars;
-use sacdfs::tree::{Output, SourceDir, Tree};
+use sacdfs::track::Reader;
+use sacdfs::tree::{DirKind, Node, Output, SourceDir, Tree};
 
 static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -56,11 +59,12 @@ const IMAGE: &str = "images/dsd-stereo-mch-2048.iso";
 const SECTOR: u64 = 2048;
 
 /// One image file, served by an in-process FUSE file system: reads that touch `faults` fail with
-/// `EIO` until `cleared` is set.
+/// `EIO` until `cleared` is set, and hang first while `stalled` is.
 struct FaultFs {
     data: Vec<u8>,
     faults: Vec<Range<u64>>,
     cleared: Arc<AtomicBool>,
+    stalled: Arc<AtomicBool>,
     opens: Arc<AtomicUsize>,
 }
 
@@ -120,6 +124,9 @@ impl Filesystem for FaultFs {
         let end = offset + u64::from(size);
         if !self.cleared.load(Ordering::SeqCst) && self.faults.iter().any(|f| offset < f.end && f.start < end)
         {
+            while self.stalled.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             reply.error(Errno::EIO);
             return;
         }
@@ -144,24 +151,56 @@ fn multichannel_tables(data: &[u8]) -> Vec<Range<u64>> {
 }
 
 struct Setup {
-    _base: tempfile::TempDir,
+    /// The seek index cache and the log are the process's: one test at a time.
+    _alone: MutexGuard<'static, ()>,
+    base: tempfile::TempDir,
+    /// The folder of the image, below the root.
+    folder: PathBuf,
     tree: Tree,
     cleared: Arc<AtomicBool>,
+    stalled: Arc<AtomicBool>,
     opens: Arc<AtomicUsize>,
     _session: fuser::BackgroundSession,
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        // The file system answers again, so that it can be unmounted.
+        self.stalled.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The seek index cache of the process.
+fn seek_cache() -> &'static Arc<IndexCache> {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let dir = DIR.get_or_init(|| tempfile::tempdir().unwrap());
+    sacdfs::index_cache::install(Arc::new(IndexCache::open(dir.path()).unwrap()));
+    sacdfs::index_cache::global().unwrap()
 }
 
 /// A folder `Album` holding the corpus image `bad.iso`, served with read errors on the multichannel
 /// area's two tables.
 fn setup() -> Setup {
+    setup_as("Album", 0, |tree| tree)
+}
+
+/// [`setup`] with the image in `folder`, beside `others` images that read well, in a tree made by `with`.
+fn setup_as(folder: &str, others: usize, with: impl FnOnce(Tree) -> Tree) -> Setup {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let alone = ALONE.lock().unwrap_or_else(|p| p.into_inner());
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Info);
+    seek_cache().release_retired();
     let base = tempfile::tempdir().unwrap();
     let (src, mnt) = (base.path().join("src"), base.path().join("mnt"));
-    std::fs::create_dir_all(src.join("Album")).unwrap();
+    std::fs::create_dir_all(src.join(folder)).unwrap();
     std::fs::create_dir_all(&mnt).unwrap();
     let data = std::fs::read(corpus().join(IMAGE)).unwrap();
     let faults = multichannel_tables(&data);
-    let (cleared, opens) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
-    let fs = FaultFs { data, faults, cleared: cleared.clone(), opens: opens.clone() };
+    let (cleared, stalled) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let opens = Arc::new(AtomicUsize::new(0));
+    let fs =
+        FaultFs { data, faults, cleared: cleared.clone(), stalled: stalled.clone(), opens: opens.clone() };
     let mut config = Config::default();
     config.mount_options = vec![MountOption::RO, MountOption::FSName("sacdfs-fault-test".to_owned())];
     let session = Session::new(fs, &mnt, &config).unwrap().spawn().unwrap();
@@ -170,72 +209,215 @@ fn setup() -> Setup {
         assert!(start.elapsed() < Duration::from_secs(30), "timed out waiting for the mount");
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::os::unix::fs::symlink(mnt.join("bad.iso"), src.join("Album/bad.iso")).unwrap();
-    let tree = Tree::with_options(
+    std::os::unix::fs::symlink(mnt.join("bad.iso"), src.join(folder).join("bad.iso")).unwrap();
+    for i in 0..others {
+        common::link(corpus().join(IMAGE), src.join(folder).join(format!("good{i:02}.iso"))).unwrap();
+    }
+    let tree = with(Tree::with_options(
         SourceDir::scan_with(&src, &Sidecars::standard(), None).unwrap(),
         Tuning::default(),
-        Output::default(),
-    );
-    Setup { _base: base, tree, cleared, opens, _session: session }
+        Output::dsf_only(),
+    ));
+    let folder = PathBuf::from(folder);
+    Setup { _alone: alone, base, folder, tree, cleared, stalled, opens, _session: session }
 }
 
-/// The names below `Album/bad`, if the image is listed.
-fn areas_of(tree: &Tree) -> Option<Vec<String>> {
-    let album = tree.resolve(Path::new("Album")).unwrap();
-    let listed = tree.children(album).unwrap();
-    let bad = listed.iter().find(|e| e.name.to_string_lossy() == "bad")?.ino;
-    let mut v: Vec<String> =
-        tree.children(bad).unwrap().iter().map(|e| e.name.to_string_lossy().into_owned()).collect();
+/// The names in directory `path`, sorted.
+fn names(tree: &Tree, path: &Path) -> Option<Vec<String>> {
+    let listed = tree.children(tree.resolve(path)?)?;
+    let mut v: Vec<String> = listed.iter().map(|e| e.name.to_string_lossy().into_owned()).collect();
     v.sort();
     Some(v)
 }
 
-/// A read error that lasts: both tables of the multichannel area fail. The disc is not shown (not
-/// without that area), tried again after waits, and after `EIO_TRIES` opens left out until the file
-/// changes; the log names the area and the cause.
-#[test]
-fn a_lasting_read_error_in_an_area_table_hides_the_disc_and_the_log_names_the_cause() {
-    common::skip_without_fuse!();
-    let _ = log::set_logger(&CAPTURE);
-    log::set_max_level(log::LevelFilter::Info);
-    let s = setup();
-    let tries = sacdfs::tree::EIO_TRIES as usize;
-    let scanned = s.opens.load(Ordering::SeqCst);
-    let start = Instant::now();
-    while s.opens.load(Ordering::SeqCst) < scanned + tries {
-        assert!(start.elapsed() < Duration::from_secs(20), "not tried again after the wait");
-        assert_eq!(areas_of(&s.tree), None, "shown without an area while the error lasts");
-        std::thread::sleep(Duration::from_millis(100));
+impl Setup {
+    /// The directory that lists the image's areas: its own, or with `--flatten` its folder.
+    fn disc(&self) -> PathBuf {
+        let own = self.folder.join("bad");
+        if self.tree.resolve(&own).is_some() || self.folder.iter().count() == 1 {
+            own
+        } else {
+            self.folder.clone()
+        }
     }
-    std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(areas_of(&s.tree), None);
-    assert!(
-        !lines_with("the table of the multichannel area could not be read").is_empty(),
-        "{:?}",
-        LINES.lock()
-    );
-    let last = lines_with("not tried again until it changes");
-    assert!(!last.is_empty() && last[0].contains("Input/output error"), "{last:?}");
+
+    /// The areas shown of the image, if it is listed.
+    fn areas(&self) -> Option<Vec<String>> {
+        names(&self.tree, &self.disc()).filter(|v| !v.is_empty())
+    }
+
+    /// Asks for the areas until they are `want`; meanwhile they are only ever `before`.
+    fn until(&self, want: &[&str], before: Option<&[&str]>) -> Duration {
+        let start = Instant::now();
+        loop {
+            let now = self.areas();
+            if now.as_ref().is_some_and(|v| v == want) {
+                return start.elapsed();
+            }
+            assert_eq!(
+                now.as_deref(),
+                before.map(|b| b.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).as_deref()
+            );
+            assert!(start.elapsed() < Duration::from_secs(60), "never showed {want:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The log lines about this test's image that have `text`.
+    fn logged(&self, text: &str) -> Vec<String> {
+        let here = self.base.path().to_string_lossy().into_owned();
+        lines_with(text).into_iter().filter(|l| l.contains(&here)).collect()
+    }
+
+    /// The node of the first stereo track.
+    fn track(&self) -> Arc<Node> {
+        let area = self.tree.resolve(&self.disc().join("Stereo")).unwrap();
+        let first = self.tree.children(area).unwrap().iter().find(|e| !e.is_dir).unwrap().ino;
+        self.tree.get(first).unwrap()
+    }
 }
 
-/// A read error that ends: the next try shows the whole disc, both areas.
+const STEREO: &[&str] = &["Stereo"];
+const WHOLE: &[&str] = &["Multichannel", "Stereo"];
+
+/// A read error that lasts: both tables of the multichannel area fail. The disc is not shown while it is
+/// tried again, `EIO_TRIES` opens over 3 s at least, and then with its stereo area. One warning names the
+/// missing area and the error, and nothing of it goes to the saved seek index.
+#[test]
+fn a_lasting_read_error_in_an_area_table_shows_the_other_area_with_a_warning() {
+    common::skip_without_fuse!();
+    let s = setup();
+    let (scanned, saved) = (s.opens.load(Ordering::SeqCst), seek_cache().live_count());
+    let took = s.until(STEREO, None);
+    assert!(took >= Duration::from_secs(3), "shown incomplete after {took:?}");
+    assert!(s.opens.load(Ordering::SeqCst) >= scanned + sacdfs::tree::EIO_TRIES as usize);
+    let warned = s.logged("the disc is shown incomplete");
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains("multichannel") && warned[0].contains("Input/output error"), "{warned:?}");
+    assert_eq!(seek_cache().live_count(), saved, "the incomplete disc is saved to the seek index");
+    // Neither the listing nor the missing name is one the kernel may keep.
+    let disc = s.tree.resolve(&s.disc()).unwrap();
+    assert!(s.tree.retrying(disc));
+    assert_eq!(
+        (s.tree.keep_listing(disc, true), s.tree.keep_listing(disc, true)),
+        (Some(false), Some(false))
+    );
+    // Later looks find the error still there: nothing changes, and no line is added.
+    let opens = s.opens.load(Ordering::SeqCst);
+    let start = Instant::now();
+    while s.opens.load(Ordering::SeqCst) == opens {
+        assert!(start.elapsed() < Duration::from_secs(30), "not looked at again");
+        assert_eq!(s.areas().unwrap(), STEREO);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(s.areas().unwrap(), STEREO);
+    assert_eq!(s.logged("the disc is shown incomplete").len(), 1);
+}
+
+/// A read error that ends: the next try shows the whole disc, both areas, and no incomplete one before.
 #[test]
 fn a_read_error_that_ends_brings_the_whole_disc_at_the_next_try() {
     common::skip_without_fuse!();
-    let _ = log::set_logger(&CAPTURE);
-    log::set_max_level(log::LevelFilter::Info);
     let s = setup();
-    assert_eq!(areas_of(&s.tree), None, "shown without an area while the error lasts");
+    assert_eq!(s.areas(), None, "shown without an area while the error lasts");
     s.cleared.store(true, Ordering::SeqCst);
-    let start = Instant::now();
-    loop {
-        if let Some(v) = areas_of(&s.tree) {
-            assert_eq!(v, ["Multichannel", "Stereo"]);
-            break;
-        }
-        assert!(start.elapsed() < Duration::from_secs(20), "not shown after the error ended");
-        std::thread::sleep(Duration::from_millis(200));
+    s.until(WHOLE, None);
+    assert!(s.logged("the disc is shown incomplete").is_empty());
+}
+
+/// Lets the error of an incomplete disc end: the whole disc takes its place, and a file that was open reads
+/// on, under the same number, generation, size and time for the kernel.
+fn grows_whole(s: &Setup) {
+    let (node, saved) = (s.track(), seek_cache().live_count());
+    let Node::File(open) = &*node else { panic!("not a track") };
+    let reader = Reader::new(open.clone());
+    let read = |r: &Reader| r.read(&Engine::new(1, 1 << 20).unwrap(), 0, open.size).unwrap().0;
+    let bytes = read(&reader);
+
+    s.cleared.store(true, Ordering::SeqCst);
+    s.until(WHOLE, Some(STEREO));
+
+    let now = s.track();
+    let Node::File(new) = &*now else { panic!("not a track") };
+    assert!(open.disc.is_incomplete() && !new.disc.is_incomplete());
+    assert_ne!(open.disc.id, new.disc.id, "two discs under one cache key");
+    assert_eq!(s.tree.kernel_generation(&node), s.tree.kernel_generation(&now));
+    assert_eq!((open.size, s.tree.mtime(&node)), (new.size, s.tree.mtime(&now)));
+    assert!(open.disc.fresh(), "the open file is stale");
+    assert!(read(&reader) == bytes, "the open file reads other data");
+    assert!(read(&Reader::new(new.clone())) == bytes, "the new file reads other data");
+    assert_eq!(seek_cache().live_count(), saved + 1, "the whole disc is saved to the seek index");
+    assert!(!s.tree.retrying(s.tree.resolve(&s.disc()).unwrap()));
+    assert_eq!(s.logged("every area can be read again").len(), 1);
+}
+
+/// A read error that ends after the disc was shown incomplete: the whole disc appears without a restart, on
+/// a mount that watches SOURCE and on one that does not, and with `--flatten`.
+#[test]
+fn an_incomplete_disc_becomes_whole_when_the_error_ends() {
+    common::skip_without_fuse!();
+    for (folder, flatten, watch) in [
+        ("Album", false, false),
+        ("Album", false, true),
+        ("Artist/Album", true, false),
+        ("Artist/Album", true, true),
+    ] {
+        let s = setup_as(folder, 0, |tree| {
+            let tree = tree.with_flatten(flatten);
+            if watch { tree.watching(&Sidecars::standard()) } else { tree }
+        });
+        s.until(STEREO, None);
+        grows_whole(&s);
     }
+}
+
+/// The same for a disc that was let go of for memory and opened again meanwhile: it is still incomplete
+/// then, at once, and becomes whole.
+#[test]
+fn an_incomplete_disc_let_go_of_for_memory_becomes_whole() {
+    common::skip_without_fuse!();
+    let s = setup_as("Album", 14, |tree| tree.with_listing_budget(Some(1)));
+    s.until(STEREO, None);
+    let bad = s.tree.resolve(&s.disc()).unwrap();
+    let closed =
+        || matches!(s.tree.get(bad).as_deref(), Some(Node::Dir(d)) if matches!(d.kind, DirKind::Closed(_)));
+    let mut rounds = 0;
+    while !closed() {
+        assert!(rounds < 50, "never let go of");
+        rounds += 1;
+        for i in 0..14 {
+            names(&s.tree, &s.folder.join(format!("good{i:02}/Stereo"))).unwrap();
+        }
+    }
+    assert_eq!(s.areas().unwrap(), STEREO);
+    seek_cache().release_retired();
+    s.cleared.store(true, Ordering::SeqCst);
+    s.until(WHOLE, Some(STEREO));
+}
+
+/// A look at an incomplete disc that hangs holds up no listing.
+#[test]
+fn a_look_that_hangs_holds_up_no_listing() {
+    common::skip_without_fuse!();
+    let s = setup();
+    s.until(STEREO, None);
+    s.stalled.store(true, Ordering::SeqCst);
+    let opens = s.opens.load(Ordering::SeqCst);
+    let start = Instant::now();
+    let mut after = 0;
+    // On until the look hangs, and for a while then.
+    while after < 40 {
+        assert!(start.elapsed() < Duration::from_secs(30), "not looked at again");
+        let asked = Instant::now();
+        assert_eq!(s.areas().unwrap(), STEREO);
+        s.tree.sweep();
+        assert!(asked.elapsed() < Duration::from_secs(2), "a listing waited {:?}", asked.elapsed());
+        after += usize::from(s.opens.load(Ordering::SeqCst) > opens);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    s.stalled.store(false, Ordering::SeqCst);
+    s.cleared.store(true, Ordering::SeqCst);
+    s.until(WHOLE, Some(STEREO));
 }
 
 /// A file too short for the table of the multichannel area, with no read error: shown at once with its

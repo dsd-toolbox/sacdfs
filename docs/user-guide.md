@@ -659,11 +659,16 @@ deletes, moves or changes a file. The statuses and the report are in
   Not repaired: a first copy that has its signature and is damaged behind it. If neither copy of a
   table can be used, the disc is shown without that area, with one warning that names it, as soon as the
   file is listed (a file that is too short for the table is such a case). *With a read error* in the
-  table (a drive with a bad spot, a share that is away) the disc is not shown at all while the error
-  lasts: sacdfs does not show half a disc as the whole one. It is looked at again after 1 s and then 2 s;
-  if the read error is still there at the third try, the disc stays out until its file changes
-  or the mount restarts, and the log says so ("not shown ... not tried again until it changes"). See
-  [limits](limits.md).
+  table (a drive with a bad spot, a share that is away) the disc is not shown at first: it is tried
+  again after 1 s and then 2 s, so a short failure never shows half a disc. If the error is still
+  there at the third try, the disc is shown with the area that can be read, and one warning names the
+  other, for example
+  `disc.iso: the table of contents of the multichannel area still cannot be read: Input/output error (os error 5): the disc is shown incomplete, without that area, until it can be read`.
+  While the mount is in use, sacdfs looks at it again in the background, after 4 s at first and later
+  once a minute, or less often on a drive that takes long to fail. Once the area can be read, the
+  whole disc shows without a remount, and files that are open play on. If no area can be read, the
+  disc is not shown, and after three tries it stays out until its file changes or the mount restarts.
+  See [limits](limits.md).
 
 ## Mounting at boot: fstab and systemd
 

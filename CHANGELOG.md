@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A disc with an area that cannot be read for good is shown with its other area.** A lasting read error in the table of contents of the stereo or the multichannel area kept the whole disc out of the mount. Now sacdfs tries it three times over at least 3 seconds, then shows the area that can be read, with one warning in the log that names the missing one and the error. It looks again in the background, and the whole disc appears without a remount once the area can be read. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#1104)
+
 ## [0.12.3] - 2026-12-24
 
 ### Changed

@@ -24,6 +24,7 @@ pub mod handles;
 pub mod help_json;
 pub mod ident;
 pub mod image_looks;
+pub mod incomplete;
 pub mod index_cache;
 pub mod lookup;
 #[cfg(feature = "man")]
