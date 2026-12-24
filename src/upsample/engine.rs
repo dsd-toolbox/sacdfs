@@ -10,7 +10,7 @@
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 
-use dsd_upsample::dsd2pcm::convert::Input;
+use dsd_upsample::Input;
 use dsd_upsample::dsd2pcm::dsf::{DsfReader, DsfWriter};
 use dsd_upsample::{Options, Output};
 
@@ -74,11 +74,12 @@ pub fn render<W: Write + Seek>(
 ) -> Result<dsd_upsample::Report, Error> {
     let source =
         PlainDsf { reader: Reader::new(file.clone()), engine: engine.clone(), size: file.size, pos: 0 };
-    let dsf = DsfReader::new(std::io::BufReader::with_capacity(1 << 20, source)).map_err(engine_error)?;
+    let dsf = DsfReader::new(std::io::BufReader::with_capacity(1 << 20, source))
+        .map_err(|e| engine_error(e.into()))?;
     let rate = 44_100 * plan.mult;
-    let ctype = dsd_upsample::dsd2pcm::io::DsdRead::channel_type(&dsf);
-    let meta = dsd_upsample::dsd2pcm::io::DsdRead::metadata(&dsf).map(<[u8]>::to_vec);
-    let mut writer = DsfWriter::new(sink, plan.channels, rate, ctype).map_err(engine_error)?;
+    let ctype = dsd_upsample::DsdRead::channel_type(&dsf);
+    let meta = dsd_upsample::DsdRead::metadata(&dsf).map(<[u8]>::to_vec);
+    let mut writer = DsfWriter::new(sink, plan.channels, rate, ctype).map_err(|e| engine_error(e.into()))?;
     writer.set_metadata(meta);
     // The engine's defaults only, built in one place: `options()`.
     let report = dsd_upsample::convert_with(

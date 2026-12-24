@@ -642,6 +642,30 @@ deletes, moves or changes a file. The statuses and the report are in
 - **A damaged image** shows up as missing directories or files, filled audio (missing frames
   as 0x69, invalid DST frames as 0x55, with a warning in the log) or an I/O error on one
   file. It never stops the mount: every image is treated as untrusted input.
+- **A damaged master table of contents.** A disc holds three copies of its master table of
+  contents (at sectors 510, 520 and 530). When the first cannot be used (its signature is gone,
+  or its sectors are zeroed or garbage), sacdfs lists and serves the disc from the next usable
+  copy, and the files are the same as those of the undamaged image. The log has one warning per
+  image that names the copy used, for example
+  `disc.iso: the master table of contents at sector 510 cannot be used (damaged or not readable); the disc is served from the copy at sector 520`.
+  A disc with no usable copy is not shown, as before. Not covered: a first copy that has its
+  signature but wrong area pointers or an unsupported version is refused, as the specification asks.
+  A read error (an unreachable network share, a loose drive) is not damage: the image is looked at
+  again at the next listing.
+- **A damaged table of contents of one area.** Each area (stereo, multichannel) has its own table
+  of contents, with a second copy. When the first copy of a table has lost its signature, the area is
+  read from the second copy and its files are the same; the log has one warning per image and area,
+  `disc.iso: the table of contents of the stereo area cannot be used (damaged or not readable); the area is served from its second copy`.
+  Not repaired: a first copy that has its signature and is damaged behind it. If neither copy of a
+  table can be used, the disc is shown without that area, with one warning that names it, as soon as the
+  file is listed (a file that is too short for the table is such a case). *With a read error* in the
+  table (a drive with a bad spot, a share that is away) the disc is not shown at all while the error
+  lasts: sacdfs does not show half a disc as the whole one. It is looked at again after 1 s and then 2 s;
+  if the read error is still there at the third try, the disc stays out until its file changes
+  or the mount restarts, and the log says so ("not shown ... not tried again until it changes"). The same
+  holds when all three copies of the master table of contents fail to read. An error that does not pass (a
+  stale handle on a share, a refused access) keeps the disc out at once until its file changes, as before.
+  See [limits](limits.md).
 
 ## Mounting at boot: fstab and systemd
 

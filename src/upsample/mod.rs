@@ -94,7 +94,7 @@ fn le64(b: &[u8], at: usize) -> u64 {
 }
 
 /// The engine's header for `samples` samples per channel, as `DsfWriter` patches it in at the
-/// end (dsd2pcm 0.1.2, `DsfWriter::finish`): reproduced here so that it is known up front.
+/// end (dsd2pcm 0.2.1, `DsfWriter::finish`): reproduced here so that it is known up front.
 fn header(
     channels: u16,
     rate: u32,
@@ -181,7 +181,7 @@ pub const VIEW_VERSION: u32 = 1;
 /// checksum in `Cargo.lock`. A bit-exact engine gives the same bytes within a release, so a move of
 /// the engine changes every key. `tests/upsample.rs` (`the_engine_pin_is_what_the_lock_builds`)
 /// fails when this and the lock disagree, so it cannot be forgotten.
-pub const ENGINE_PIN: &str = "dsd-upsample 0.2.0 79796825";
+pub const ENGINE_PIN: &str = "dsd-upsample 0.3.1 99c03b5b";
 
 /// What a mount with the view on shares: the rates offered and the cache.
 pub struct Setup {

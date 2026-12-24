@@ -2,7 +2,7 @@
 # Licence: CC BY 4.0, like the rest of the documentation; the sacdfs authors.
 #
 # Measurement suite: audioproof, https://github.com/dsd-toolbox/audioproof
-# Pinned: version 0.2.0, commit 9a7e011334e3efca22c4ad223bcd0552970d01ff (also in scripts/quality-upsample.sh).
+# Pinned: version 0.2.1, commit fd42228816264bc35f65a458556aaa401154e29b (also in scripts/quality-upsample.sh).
 #   Its older name is dsd-measure. The figures of the pages up to 0.11.1 are from its retired Python version 0.1.2, whose level figures read 3.01 dB lower.
 #
 # What is measured: the conversion behind the WAV files of a mount (`sacdfs::pcm`: SACD

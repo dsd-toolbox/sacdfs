@@ -12,9 +12,9 @@ of that release against the previous one.
 - [0.11.1](0.11.1.md): dsd-upsample 0.1.0 to 0.2.0; the upsampled view measured, both builds equal
 - [0.12.0](0.12.0.md): converters unchanged; the upsampled view measured with the Rust dsd-measure, both builds equal
 - [0.12.1](0.12.1.md): dsd2pcm 0.2.1 to 0.3.1; the WAV view measured with audioproof, both builds equal
-- [0.12.2](0.12.2.md): the converters unchanged; nothing measured
+- [0.12.3](0.12.3.md): the decoding library changed, and dsd-upsample 0.2.0 to 0.3.1; output compared byte for byte, the upsampled view measured, both builds equal; against 0.12.1 (0.12.2 was not published)
 
-The WAV view is measured with [audioproof](https://github.com/dsd-toolbox/audioproof) 0.2.0
+The WAV view is measured with [audioproof](https://github.com/dsd-toolbox/audioproof) 0.2.1
 (pinned in [suites/sacdfs.toml](../../suites/sacdfs.toml); dsd-measure is its older name): the same synthetic
 DSD64 signals go through the converter of the new build and of the previous release's tag, at
 every output rate, and the table gives SINAD and THD+N of a 1 kHz tone at 0 dB SACD, the noise

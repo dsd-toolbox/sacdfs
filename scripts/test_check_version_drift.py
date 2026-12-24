@@ -166,14 +166,14 @@ CHANGELOG = """# Changelog
 
 
 class Changelog(unittest.TestCase):
-    def problems(self, published, text=CHANGELOG):
+    def problems(self, published, text=CHANGELOG, under_way=lambda v: False):
         old = os.getcwd()
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "CHANGELOG.md").write_text(text)
             os.chdir(d)
             try:
                 out = []
-                drift.check_changelog("0.9.2", published, out)
+                drift.check_changelog("0.9.2", published, out, under_way)
                 return out
             finally:
                 os.chdir(old)
@@ -190,6 +190,33 @@ class Changelog(unittest.TestCase):
         out = self.problems({"0.9.0": "2026-11-25"}, CHANGELOG.replace(" [YANKED]", ""))
         self.assertEqual(len(out), 1)
         self.assertIn("0.9.1 has no published release", out[0])
+
+    def test_an_older_version_whose_release_is_under_way_passes(self):
+        asked = []
+        out = self.problems(
+            {"0.9.0": "2026-11-25"}, CHANGELOG.replace(" [YANKED]", ""), lambda v: asked.append(v) or True
+        )
+        self.assertEqual((out, asked), ([], ["0.9.1"]))
+
+    def under_way(self, tag, runs):
+        def get(path):
+            if path == "git/ref/tags/v0.9.1":
+                return {"ref": "refs/tags/v0.9.1"} if tag else None
+            self.assertEqual(path, "actions/workflows/release.yml/runs?event=push&branch=v0.9.1&per_page=20")
+            return {"workflow_runs": runs}
+
+        return drift.release_under_way("0.9.1", get)
+
+    def test_a_release_is_under_way_only_with_a_tag_and_an_unfinished_run_of_it(self):
+        def run(i, status, branch="v0.9.1"):
+            return {"id": i, "status": status, "head_branch": branch}
+
+        self.assertTrue(self.under_way(True, [run(1, "queued")]))
+        self.assertTrue(self.under_way(True, [run(1, "completed"), run(2, "waiting")]))
+        self.assertFalse(self.under_way(True, [run(2, "completed"), run(1, "in_progress")]))
+        self.assertFalse(self.under_way(True, []))
+        self.assertFalse(self.under_way(True, [run(1, "queued", "v0.9.10")]))
+        self.assertFalse(self.under_way(False, [run(1, "queued")]))
 
     def test_a_wrong_date_is_reported(self):
         out = self.problems({"0.9.0": "2026-11-24"})

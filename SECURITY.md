@@ -91,7 +91,9 @@ The process that parses disc images runs as root. From 0.9.1 it drops `CAP_SYS_A
 capability but `CAP_DAC_OVERRIDE` (or `CAP_DAC_READ_SEARCH`, only where `CAP_DAC_OVERRIDE` is not held), in every
 thread once the mount exists and its unmount helper is armed, and sets `no_new_privs`. It keeps `CAP_SYS_ADMIN` where
 there is no armed helper (Linux before 4.11), on ARM (the test suite has passed on ARM
-hardware of our own as a normal user, but the helper has not yet been run there as root), and with `SACDFS_KEEP_SYS_ADMIN=1`. `CAP_DAC_OVERRIDE` is there to read images whatever
+hardware of our own as a normal user, but the helper has not yet been run there as root), and with `SACDFS_KEEP_SYS_ADMIN=1`.
+On x86_64, 32-bit x86 and aarch64 it also puts, once the mount exists, a seccomp deny-list on all its threads
+([what it denies](docs/deployment.md#privileges)). `CAP_DAC_OVERRIDE` is there to read images whatever
 their owner and to write the index cache and the tags folder; the plan is to stop needing it by running
 the process as a user of its own that owns those two folders, with the images readable by its group.
 Running under Landlock is being investigated. The container's capabilities are in
