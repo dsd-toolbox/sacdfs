@@ -133,6 +133,7 @@ About 10 minutes and about 2 GB of disk for Apple's command line tools and Rust.
 
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
+   export AWS_LC_SYS_USE_SYSTEM=0 AWS_LC_SYS_NO_JITTER_ENTROPY=1
    cargo install --locked --features nfs --git https://github.com/dsd-toolbox/sacdfs sacdfs
    ~/.cargo/bin/sacdfs-nfs --version
    ```

@@ -2,7 +2,7 @@
 # Check (no linking, no running) the code a Linux runner cannot run: Windows and macOS.
 #   cross-check.sh windows   core library (not the WinFsp front end, see below), x86_64-pc-windows-gnullvm
 #   cross-check.sh macos     the library, sacdfs, sacdfs-nfs and the tests, both Apple targets
-# C code in dependencies (ring) is compiled with `zig cc`, which carries its own headers for these
+# C code in dependencies (aws-lc-sys) is compiled with `zig cc`, which carries its own headers for these
 # targets, so no Apple SDK and no MinGW are needed. What this cannot show: that anything links or runs
 # (the Apple SDK's frameworks, WinFsp's DLL, the Mac's NFS client); the GitHub runners do that.
 set -euo pipefail
@@ -29,7 +29,7 @@ windows)
     cargo clippy --lib --locked --target "$t" -- -D warnings
     cargo clippy --lib --profile test --locked --target "$t" -- -D warnings
     # Not here: the WinFsp front end (winfsp/). winfsp-sys and winfsp accept only msvc targets, and a
-    # cross check for msvc needs a clang-cl compatible C compiler for ring, which this image lacks (zig has
+    # cross check for msvc needs a clang-cl compatible C compiler for aws-lc-sys, which this image lacks (zig has
     # none). The GitHub Windows job builds and lints the front end natively (.github/workflows/windows.yml).
     ;;
 macos)

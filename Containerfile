@@ -16,6 +16,7 @@ FROM registry.access.redhat.com/ubi10/ubi:latest@sha256:ed981255cbea5a1bab30f599
 RUN dnf -y --setopt=install_weak_deps=False install cargo gcc && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY .cargo .cargo
 COPY src src
 COPY benches benches
 COPY examples examples
