@@ -1,19 +1,18 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Linux without a container: install sacdfs
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Linux from the release archive
 
-# Linux without a container: install sacdfs
+# Linux from the release archive
 
-This puts sacdfs on a Linux computer and shows your SACD images as a folder of DSF and WAV files
-you can open with any player. On a NAS you reach over SSH, use [the NAS steps](nas-binary.md)
-instead; to share the discs with other computers, use [Docker or Podman](docker-podman.md). About
-10 minutes.
-
-**Tested:** 0.6.0, on Fedora 45 as a normal user (FUSE 3): steps 1 to 6; steps 2 to 6 again on 0.7.2. Not tested: aarch64, the `x86_64-v3` build, `cargo install` on 0.6.0 (checked on 0.4.0), other distributions. [Record](../notes/install-tests.md#linux-without-a-container).
+This puts sacdfs on a Linux computer from the release archive, for your own user, without a
+package and without a container. It takes about 10 minutes. On Fedora, RHEL, Debian and
+Ubuntu a [package](packages.md) is less work; on a NAS, use [the installer](README.md) or
+the [NAS steps](nas-binary.md).
 
 ## What you need
 
-- A Linux computer (x86_64 or aarch64; 32-bit x86: [see below](#32-bit-x86)) and a terminal on it.
-- A folder with your SACD images (`.iso` files). The examples use `~/music/sacd-images`.
-- `fusermount3`, which lets a normal user mount (package `fuse3`). Root needs nothing.
+- A Linux computer with an x86_64 or aarch64 processor (`uname -m` prints which), and glibc
+  2.17 or later. For 32-bit x86 see [below](#32-bit-x86).
+- A folder with your SACD images. The steps use `~/music/sacd-images`.
+- `fusermount3`, which lets a normal user mount. Step 1 installs it. Root does not need it.
 
 ## Steps
 
@@ -31,11 +30,8 @@ instead; to share the discs with other computers, use [Docker or Podman](docker-
    sudo apt install fuse3
    ```
 
-2. **Download sacdfs and its checksum.** `uname -m` prints your CPU. The commands are for
-   `x86_64`; on `aarch64`, write `aarch64` for `x86_64` in every file name of steps 2 to 4.
-   The aarch64 files may follow the other files of a new release by some time: while the release
-   page does not list `sacdfs-<version>-aarch64-linux.tar.gz` yet, its notes say that the aarch64
-   files follow; come back later, or use the previous release meanwhile.
+2. **Download sacdfs and its checksum.** The commands are for `x86_64`. On `aarch64`, write
+   `aarch64` for `x86_64` in every file name of steps 2 to 4.
 
    <!-- docs-run: -->
    ```sh
@@ -73,16 +69,16 @@ instead; to share the discs with other computers, use [Docker or Podman](docker-
 
    *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.2`<!-- /facts -->.
 
-5. **Make an empty folder to mount on, and start sacdfs.** While it runs, this folder shows the
-   DSF and WAV files; anything already in it is hidden.
+5. **Make an empty folder and mount your images on it.**
 
    <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
    ```sh
    mkdir -p ~/sacd
    ~/.local/bin/sacdfs ~/music/sacd-images ~/sacd
+   ls ~/sacd
    ```
 
-   *You should see* nothing: the prompt comes back and sacdfs keeps running in the background.
+   *You should see* one folder per disc. sacdfs keeps running in the background.
 
 6. **To stop it,** type:
 
@@ -91,126 +87,76 @@ instead; to share the discs with other computers, use [Docker or Podman](docker-
    fusermount3 -u ~/sacd
    ```
 
-   Never stop sacdfs with `kill -9`: the mount stays behind with nobody serving it, and every
-   program that touches the folder fails with `Transport endpoint is not connected`. If that happens, run
-   `fusermount3 -u ~/sacd` (or `sudo umount -l ~/sacd`).
-
-## Check it worked
-
-<!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
-```sh
-ls ~/sacd
-```
-
-*You should see* one folder per disc. Each holds `Stereo` and, on multichannel discs, `Multichannel`,
-with files such as `01 - Title.dsf` and `01 - Title.wav`. Open one in your player.
-
-## Update
-
-Stop sacdfs (step 6), repeat steps 2 to 4 with the new release, and start it again (step 5).
-
-## Remove
-
-Stop sacdfs (step 6), then delete `~/.local/bin/sacdfs`, the `~/sacd` folder (empty once sacdfs has stopped) and the downloaded archive and its unpacked folder in `~`. Your images stay.
+To update, stop sacdfs, do steps 2 to 4 with the new release, and start it again. To
+remove it, stop it and delete `~/.local/bin/sacdfs`, `~/sacd` and the downloaded files.
+Starting at boot and the options are in the [user guide](../user-guide.md#start-at-boot).
 
 ## If something goes wrong
 
-- **You see** `a user other than root needs FUSE's mount helper, fusermount3, and it isn't installed`.
+- **You see:** `a user other than root needs FUSE's mount helper, fusermount3, and it isn't installed`.
   **Do this:** step 1.
-- **You see** `the folder to mount on ... does not exist`. **Do this:** `mkdir -p ~/sacd` (step 5).
-- **You see** `Illegal instruction`. **Do this:** you have the `x86_64-v3` build on an older CPU. Use
-  the `x86_64` file names of step 2.
+- **You see:** `the folder to mount on ... does not exist`. **Do this:** `mkdir -p ~/sacd`.
+- **You see:** `Illegal instruction`. **Do this:** you have the `x86_64-v3` archive on an
+  older CPU. Use the `x86_64` archive.
+- **You see:** `Transport endpoint is not connected`. **Do this:** sacdfs was killed and
+  left its mount behind. Type `fusermount3 -u ~/sacd`. Never stop sacdfs with `kill -9`.
+- **Anything else:** [troubleshooting](../troubleshooting.md).
 
-More: [the user guide](../user-guide.md) (running it, fstab, systemd, troubleshooting).
+## Binaries
 
-## Details
+Each [release](https://github.com/dsd-toolbox/sacdfs/releases) has these archives:
 
-### Binaries
+| Archive name ends in | For |
+|---|---|
+| `x86_64-linux.tar.gz` | any 64-bit Intel or AMD CPU |
+| `x86_64-v3-linux.tar.gz` | 64-bit Intel and AMD CPUs with AVX2 (most since about 2015). It stops with `Illegal instruction` on an older CPU. `grep -qw avx2 /proc/cpuinfo && echo v3` tells you |
+| `aarch64-linux.tar.gz` | 64-bit ARM. It can appear on the release page some time after the others |
+| `i686-linux.tar.gz` | 32-bit x86 ([below](#32-bit-x86)) |
 
-Each [release](https://github.com/dsd-toolbox/sacdfs/releases) has these builds:
+- Each archive holds `sacdfs`, the start script `sacdfs-ctl`, the systemd service file, an
+  example settings file, the manual pages, the licences and the changelog.
+- All but the `i686` archive also hold `install.sh`. Run from the unpacked folder,
+  `sudo sh install.sh --iso-dir /volume1/music` checks the files next to it and downloads
+  nothing. This is the way for a NAS that cannot reach GitHub.
+- The archives need glibc 2.17 or later. A normal user needs `fusermount3` (FUSE 3) or
+  `fusermount` (FUSE 2); root needs neither.
+- Every file has a `.sha256` checksum and a build attestation. With the GitHub CLI,
+  `gh attestation verify FILE -R dsd-toolbox/sacdfs` shows that the release workflow of this
+  repository built the file.
 
-- `sacdfs-<version>-x86_64-linux.tar.gz`: generic x86-64, for any x86_64 CPU. Its WAV converter
-  already uses AVX2 where the CPU has it.
-- `sacdfs-<version>-x86_64-v3-linux.tar.gz`: for x86-64-v3 CPUs (AVX2, BMI2, FMA: most Intel and
-  AMD CPUs since about 2015, the Intel N100 family included), with all of sacdfs built for them:
-  DST areas read 10 to 18 % faster ([performance](../notes/performance-measurements.md#straight-reads)). On an older
-  CPU it stops with an illegal-instruction error. `grep -qw avx2 /proc/cpuinfo && echo v3` tells.
-- `sacdfs-<version>-aarch64-linux.tar.gz`: 64-bit ARM.
-- `sacdfs-<version>-i686-linux.tar.gz`: 32-bit x86 ([32-bit x86](#32-bit-x86)).
+## 32-bit x86
 
-Each archive holds `sacdfs`, `sacdfs-ctl`, `sacdfs.service`, `sacdfs.conf.example`, `COPYING`,
-`README.md` and `CHANGELOG.md`, and, except in the `i686` archive, the installer `install.sh` and
-`nas-compose.yaml`: `sudo sh install.sh --iso-dir ...` in the unpacked folder uses the files next to
-it, after checking them, and downloads nothing ([the installer](installer.md#where-the-files-go)).
-The installer is also a release asset of its own, `install.sh`, with its `.sha256` and attestation.
+`i686-linux.tar.gz` is a static build for 32-bit x86 CPUs with SSE2 (Pentium 4, Atom and
+later), such as older Atom NAS units where `uname -m` prints `i686`.
 
-**What it needs.** glibc 2.17 or later; every release build is checked in CI to need no newer symbol. As a user other than root, FUSE 3's `fusermount3`, or
-FUSE 2's `fusermount` where that is all there is. Root needs neither: it mounts without a
-helper. Kernels older than 4.18 (RHEL 7's 3.10, for instance) are untested.
+- Install it by hand with the [NAS steps](nas-binary.md), with `i686` for `x86_64` in the
+  file names. The installer and the container are 64-bit only.
+- It needs no C library, so the glibc 2.17 rule does not apply. It needs FUSE.
+- Stereo discs play. Multichannel DST discs can be too slow for such a CPU.
+- Its default WAV filter is `fast`, because `precise` takes about twice the time on these
+  CPUs. `--pcm-filter precise` selects it if your CPU has room.
+- If a music server scans the mount, use `--format dsf`, so that it does not convert every
+  WAV file.
+- On a kernel older than 3.16 with `auditd` running, starting any static program can crash
+  the kernel (CVE-2014-4508). Check that no `auditd` runs before the first start.
 
-**With `gh` instead of `curl`,** and checking where it was built (for the other builds, write
-`x86_64-v3` or `aarch64` for `x86_64`):
+## From source
 
-<!-- docs-run: skip="needs the GitHub CLI signed in, or a personal API key" -->
-```sh
-# facts:release repo=dsd-toolbox/sacdfs fmt='gh release download {tag} -R dsd-toolbox/sacdfs -p '"'"'sacdfs-{version}-x86_64-linux.tar.gz*'"'"'\nsha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256\ngh attestation verify sacdfs-{version}-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs'
-gh release download v0.12.2 -R dsd-toolbox/sacdfs -p 'sacdfs-0.12.2-x86_64-linux.tar.gz*'
-sha256sum -c sacdfs-0.12.2-x86_64-linux.tar.gz.sha256
-gh attestation verify sacdfs-0.12.2-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs
-# /facts
-```
-
-The checksum shows the download is intact; the attestation (GitHub's build provenance, signed with
-Sigstore) shows this repository's release workflow built it, and from which commit.
-`gh attestation verify` also accepts the `.intoto.jsonl` bundle next to each archive, with `--bundle`,
-to check offline. For a release up to 0.7.2 use
-`--owner aclater` in place of `-R dsd-toolbox/sacdfs`: those were built under the project's earlier account. On TerraMaster TOS, `install` is a different program: use `cp`
-([the NAS steps](nas-binary.md)).
-
-### 32-bit x86
-
-`sacdfs-<version>-i686-linux.tar.gz` is a static build for 32-bit x86 CPUs from the
-Pentium 4 and Atom on (SSE2), such as Atom-based NAS units where `uname -m` prints `i686`. It needs
-no C library, so the glibc 2.17 floor above doesn't apply; FUSE is needed as above. Its archive has
-no `install.sh` or `nas-compose.yaml`: the installer and the container image are 64-bit only, so
-install it by hand with [the NAS steps](nas-binary.md), `i686` in place of `x86_64` in the file
-names. The installer run on 32-bit x86 (an `i686` kernel, or an x86-64 kernel with
-32-bit programs) stops before downloading anything, names this archive and links here. DST
-decoding takes about 2.3 to 2.5 times the CPU time of the x86_64 build on the same core. For that
-reason this build's default WAV filter is `fast`, not `precise`,
-whose converter takes 1.67 to 2.16 times as long in dsd2pcm's own measurements of its 32-bit build: `--pcm-filter precise` (`SACDFS_PCM_FILTER=precise`
-in the container) selects it where the CPU has room ([WAV quality](../pcm-quality.md#precise-and-fast)). If MPD
-or Jellyfin scans the mount, use `--format dsf`: at Atom speed their first scan costs about 25 to
-40 s of the whole CPU per disc with WAV files and about 1 s without
-([deployment](../deployment.md#players-that-scan-the-library-mpd-moode-volumio-jellyfin-plex)).
-
-On a kernel older than 3.16 with system call auditing on (`auditd` running), starting any current
-static program can crash the kernel (CVE-2014-4508), and sacdfs is no exception: check that no
-`auditd` runs before the first start.
-
-### From source
-
-sacdfs needs Rust 1.85 or later, a C compiler (`gcc` or `clang`) and nothing else: it talks to the kernel through `/dev/fuse` and, as
-a user other than root, mounts with `fusermount3` (or FUSE 2's `fusermount`), without linking libfuse.
+You need Rust 1.85 or later and a C compiler (`gcc` or `clang`).
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
-# from crates.io:
 AWS_LC_SYS_USE_SYSTEM=0 AWS_LC_SYS_NO_JITTER_ENTROPY=1 cargo install --locked sacdfs
-# or, in a clone:
-cargo build --release && target/release/sacdfs --help
 ```
 
-The two variables build the TLS library of `sacdfs tags fetch` as the released binaries have it
-([why](../design.md#looking-tags-up)); a clone sets them itself.
-
-Running the tests: [CONTRIBUTING.md](../../CONTRIBUTING.md).
-Options: [options.md](../options.md).
+The two variables build the TLS library, which `sacdfs tags fetch` uses, the same way as in
+the release files. In a clone of the repository, `cargo build --release` sets them itself.
+How to run the tests is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## See also
 
 - [Linux packages](packages.md)
-- [NAS over SSH](nas-binary.md)
+- [NAS by hand](nas-binary.md)
 - [User guide](../user-guide.md)
 - [Options](../options.md)
 
