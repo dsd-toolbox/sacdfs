@@ -156,7 +156,7 @@ struct Setup {
 /// A folder `Album` holding the corpus image `bad.iso`, served with read errors on the multichannel
 /// area's two tables.
 fn setup() -> Setup {
-    setup_with(|data| multichannel_tables(data), Errno::EIO)
+    setup_with(multichannel_tables, Errno::EIO)
 }
 
 /// The three copies of the master table of contents of [`IMAGE`], as byte ranges.
@@ -311,7 +311,7 @@ fn a_stale_handle_on_an_area_table_refuses_the_disc_for_good() {
     common::skip_without_fuse!();
     let _ = log::set_logger(&CAPTURE);
     log::set_max_level(log::LevelFilter::Info);
-    let s = setup_with(|d| multichannel_tables(d), Errno::ESTALE);
+    let s = setup_with(multichannel_tables, Errno::ESTALE);
     assert_eq!(areas_of(&s.tree), None, "shown without an area after a read error");
     let opens = s.opens.load(Ordering::SeqCst);
     std::thread::sleep(Duration::from_secs(3));
