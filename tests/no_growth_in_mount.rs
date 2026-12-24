@@ -47,7 +47,9 @@ fn walk(tree: &Tree, ino: u64) {
     }
 }
 
-fn round(tree: &Tree, lib: &Path, r: usize) {
+fn round(tree: &Tree, lib: &Path, tags_file: &Path, r: usize) {
+    // The tags file is edited every round (#121), as the soak does: the reload must not keep the old text.
+    fs::write(tags_file, format!("[track.1]\ntitle = \"Soak edit {r}, {}\"\n", "x".repeat(r))).unwrap();
     let image = common::corpus().join("images").join(format!("{IMAGE}.iso"));
     let names: Vec<OsString> = (0..ALBUMS).map(|i| format!("album-{r}-{i}.iso").into()).collect();
     for n in &names {
@@ -76,7 +78,8 @@ fn no_heap_growth_while_albums_come_and_go() {
     fs::create_dir_all(&tags).unwrap();
     sacdfs::tags::install(Some(sacdfs::tags::Store::new(&tags)));
     let key = sacdfs::tags::disc_key(Disc::open(&keep, 0, Tuning::default()).unwrap().toc());
-    fs::write(tags.join(format!("{key}.toml")), "[track.1]\ntitle = \"Soak\"\n").unwrap();
+    let tags_file = tags.join(format!("{key}.toml"));
+    fs::write(&tags_file, "[track.1]\ntitle = \"Soak\"\n").unwrap();
     let root = SourceDir::scan_with(&lib, &Sidecars::standard(), None).unwrap();
     let tree = Tree::with_options(root, Tuning::default(), Output::dsf_only())
         .watching(&Sidecars::standard())
@@ -85,7 +88,7 @@ fn no_heap_growth_while_albums_come_and_go() {
         .with_layout_memory(Duration::ZERO);
     let mut after = Vec::new();
     for r in 0..ROUNDS {
-        round(&tree, &lib, r);
+        round(&tree, &lib, &tags_file, r);
         after.push(live());
     }
     eprintln!("live heap after each round (bytes): {after:?}");

@@ -627,11 +627,13 @@ impl Store {
         self.dir.join(format!("{key}.toml"))
     }
 
-    /// Drops the cache entries of the image file `image` (see [`forget_image`]).
-    fn forget_image(&self, image: &Path) {
-        let tail = format!("\0{}", image.display());
+    /// Drops the cache entries of the image files `images` (see [`forget_images`]): one walk
+    /// of the cache for all of them, so that thousands going at once cost no more.
+    fn forget_images(&self, images: &[&Path]) {
+        let gone: std::collections::HashSet<String> =
+            images.iter().map(|i| i.display().to_string()).collect();
         let mut c = self.cache.lock().unwrap_or_else(|p| p.into_inner());
-        c.retain(|k, _| !k.ends_with(&tail));
+        c.retain(|k, _| k.split_once('\0').is_none_or(|(_, image)| !gone.contains(image)));
     }
 
     /// The tags of the disc with `toc`, if it has a usable tags file or a metadata sidecar
@@ -755,15 +757,15 @@ pub fn lookup(toc: &Toc, image: Option<&Path>) -> Option<Arc<DiscTags>> {
 /// The store of a process with no tags directory, which reads the metadata sidecars only.
 static SIDECARS: std::sync::OnceLock<Store> = std::sync::OnceLock::new();
 
-/// Drops what is cached for the image file `image`, which is gone (#1127): the cache keeps one
+/// Drops what is cached for the image files `images`, which are gone, in one pass (#1127): the cache keeps one
 /// entry for each image path, so that one that came and went would stay for good.
-pub fn forget_image(image: &Path) {
+pub fn forget_images(images: &[&Path]) {
     let store = STORE.read().unwrap_or_else(|p| p.into_inner()).clone();
     if let Some(s) = store {
-        s.forget_image(image);
+        s.forget_images(images);
     }
     if let Some(s) = SIDECARS.get() {
-        s.forget_image(image);
+        s.forget_images(images);
     }
 }
 

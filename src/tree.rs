@@ -2060,9 +2060,7 @@ impl Tree {
         }
         if !images.is_empty() {
             self.layouts_gone(&images);
-            for i in &images {
-                crate::tags::forget_image(i);
-            }
+            crate::tags::forget_images(&images);
         }
         // The discs are dropped here, outside the lock (each closes its image handle).
         drop(paths);
