@@ -90,7 +90,7 @@ fn import_then_serve() {
             continue;
         }
         let end = f.data_end() as usize;
-        let mut tag = tags::append_frames(f.tag(), &extra).unwrap();
+        let mut tag = tags::append_frames(&f.tag(), &extra).unwrap();
         // A TXXX frame: description, value (UTF-8).
         let mut body = vec![3u8];
         body.extend_from_slice(b"MusicBrainz Album Id\0mb-album");

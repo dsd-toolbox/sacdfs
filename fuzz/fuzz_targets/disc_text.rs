@@ -13,7 +13,6 @@ use sacdfs::wav::{self, Layout};
 use sacdfs::{dsf, tags};
 use sacdfs_fuzz::{TailImage, check_chunks, check_name, check_tag};
 use scarletbook::Disc;
-use scarletbook::output::RegionKind;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
@@ -35,9 +34,9 @@ fuzz_target!(|data: &[u8]| {
             let (set, _) = dsf::tag_set(toc, area, track, &dsf::options(area, track), image);
             let id3 = match dsf::tagged(toc, area, track, image) {
                 Some(t) => {
-                    let tag = dsf::region(&t.layout, RegionKind::Trailer);
+                    let tag = t.tag.to_vec();
                     check_tag(&tag);
-                    assert!(!dsf::region(&t.layout, RegionKind::Header).is_empty());
+                    assert!(!t.header.is_empty());
                     tag
                 }
                 None => Vec::new(),

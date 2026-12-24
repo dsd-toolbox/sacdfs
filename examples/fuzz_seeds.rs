@@ -227,14 +227,14 @@ fn from_image(out: &mut Out, path: &Path, engine: &Engine) {
     std::fs::copy(path, dir.path().join("x.iso")).unwrap();
     let tree = Tree::new(SourceDir::scan(dir.path()).unwrap());
     for (_, file) in tree.all_files().into_iter().take(4) {
-        out.seed("verify_id3", file.tag());
+        out.seed("verify_id3", &file.tag());
         if file.size <= MAX_INPUT as u64 && !matches!(file.format(), sacdfs::track::Format::Wav) {
             if let Ok((b, _)) = Reader::new(file.clone()).read(engine, 0, file.size) {
                 out.seed("verify_container", &b);
                 out.seed("verify_container", &joined(&[&b, &b]));
             }
         }
-        let frames: Vec<String> = id3::frames(file.tag()).iter().map(|f| f.key.clone()).collect();
+        let frames: Vec<String> = id3::frames(&file.tag()).iter().map(|f| f.key.clone()).collect();
         out.seed(
             "verify_report",
             format!(

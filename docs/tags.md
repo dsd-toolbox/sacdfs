@@ -71,8 +71,8 @@ album = "Album Name (5.1)"
 - **Art** is embedded only when the file names a picture with `art`, up to 960 KiB (the
   tag's limit is 1 MiB). The name is a plain file name, with no folder or drive, in the tags
   directory. Folder art passes through either way ([Sidecar
-  files](user-guide.md#sidecar-files-art-scans-playlists)). Every DSF and WAV file of the disc
-  then holds its own copy of the cover, which costs memory: under a
+  files](user-guide.md#sidecar-files-art-scans-playlists)). While a disc is
+  listed, its cover stays in memory once, shared by its DSF and WAV files: under a
   [memory limit](deployment.md#under-a-memory-limit) fewer images stay listed, and going
   through the library takes longer. A cover picture you replace while mounted is sure to show
   only once you also edit the tags file, or remount.

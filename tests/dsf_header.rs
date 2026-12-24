@@ -90,7 +90,7 @@ fn walk(tree: &Tree) -> (usize, usize) {
         let tag_page = f.data_end() / 4096 * 4096;
         let (t, ahead) = reader.read(&engine, tag_page, f.size - tag_page).unwrap();
         assert!(ahead.is_none(), "{path:?}: read-ahead after the tag read");
-        assert!(t.ends_with(f.tag()), "{path:?}: the tag");
+        assert!(t.ends_with(&f.tag()), "{path:?}: the tag");
         walked += 1;
         // A player goes on reading, 32 KiB at a time: the first read past the head window
         // (#78) starts read-ahead, none before it does.
@@ -127,7 +127,7 @@ fn dsf_bytes_without_frames() {
         assert_eq!(u64::from_le_bytes(head[12..20].try_into().unwrap()), f.size, "{path:?}: total size");
         assert!(head[h as usize..].iter().all(|&b| b == 0), "{path:?}: audio not given is zeros");
         let tail = f.assemble(f.data_end(), f.size, 0, &[]);
-        assert_eq!(&tail[..], f.tag(), "{path:?}: the tag");
+        assert_eq!(&tail[..], &f.tag()[..], "{path:?}: the tag");
         assert!(f.assemble(f.size, 10, 0, &[]).is_empty());
         assert_eq!(f.frames_for(0, h), (0, 0), "{path:?}: the header needs no frame");
     }
