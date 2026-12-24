@@ -40,7 +40,7 @@ GUIDES = {
     "Windows": "docs/install/windows.md",
     "macOS": "docs/install/macos.md",
     "TrueNAS": "docs/install/truenas-scale.md",
-    "Store apps": "docs/install/store-apps.md",
+    "Store apps": "docs/install/unraid.md",
 }
 GUIDES_AFTER = (0, 10, 4)  # 0.10.4 and earlier were published without the list
 VER = r"\d+\.\d+\.\d+(?:-rc\.?\d+)?"

@@ -6,7 +6,7 @@
   install guides' commands, download links and "You should see sacdfs X" lines
   (docs/install/*.md; table rows and history lines such as "Checked on 0.6.0" are skipped),
   deploy/nas-compose.yaml, the Unraid template and the TrueNAS app (image tag, app_version).
-- The scarletbook pins quoted in docs/design.md and docs/pcm-quality.md against Cargo.toml.
+- The scarletbook and dsd2pcm pins quoted in docs/quality/README.md against Cargo.toml.
 - Once Cargo.toml's version is a published release (online only): the same three deploy files
   pin the image by the digest of that tag's image index in ghcr.io (`:X.Y.Z@sha256:...`), so a
   release whose pin commit is missing shows as a failing check. Before that (the release pull
@@ -190,7 +190,7 @@ def check_digests(version, published, problems):
 
 def check_pins(pins, problems):
     sb, pcm = pins.get("scarletbook"), pins.get("scarletbook-pcm")
-    path = "docs/design.md"
+    path = "docs/quality/README.md"
     text = read(path)
     m = re.search(rf"The pin is scarletbook ({V}), from crates\.io \(`=({V})`\)", text)
     if not m:
@@ -199,8 +199,6 @@ def check_pins(pins, problems):
         for i in (1, 2):
             if m.group(i) != sb:
                 problems.append(f"{path}:{line_of(text, m.start(i))}: scarletbook {m.group(i)}, Cargo.toml pins ={sb}")
-    path = "docs/pcm-quality.md"
-    text = read(path)
     if pcm is None:
         # 0.9.0 and later: the converter is the dsd2pcm crate and Cargo.toml no longer pins scarletbook-pcm,
         # so the page's mention of scarletbook-pcm is history and has nothing to be compared with. If the

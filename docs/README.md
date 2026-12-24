@@ -31,11 +31,23 @@ Every page of the sacdfs documentation.
 - [Compatibility](compatibility.md): what each tested player shows of the test library
 - [Quality](quality/README.md): what is tested and measured
 - [Icon](assets/README.md): the icon files
+- Old addresses, kept as pointers: [design](design.md), [test plan](test-plan.md),
+  [development](development.md), [performance](performance.md), [PCM quality](pcm-quality.md),
+  [layout](layout.md), [limits](limits.md), [CI](ci.md), [release](release.md),
+  [ARM64 test plan](arm64-test-plan.md), [Packit](packit.md), [beta testing](beta-testing.md),
+  [store apps](install/store-apps.md), [Linux client](install/linux-client.md),
+  [Roon](install/roon.md), [Plex](install/plex.md), [Jellyfin](install/jellyfin.md),
+  [Navidrome](install/navidrome.md), [Lyrion](install/lms.md), [MPD](install/mpd.md)
 
 ## Project
 
 - [Changelog](../CHANGELOG.md)
 - [Contributing](../CONTRIBUTING.md)
 - [Security](../SECURITY.md)
+
+## See also
+
+- [sacdfs](../README.md): what it is, and the quick start
+- [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox): which tool for which job
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

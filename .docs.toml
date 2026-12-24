@@ -1,11 +1,11 @@
-# Settings for the shared docs tools (dsd-toolbox docs/docs-tooling.md).
+# Settings for the shared docs tools (dsd-toolbox tools/docs/README.md).
 name = "sacdfs"
 kind = "app"
 default_branch = "main"
 
 [lint]
-# The release steps live in docs/release.md (the test plan is its gate and links to it).
-release_files = ["docs/release.md"]
+# The after-release docs audit block is in CONTRIBUTING.md.
+release_files = ["CONTRIBUTING.md"]
 # "catalog" is the TrueNAS app catalog (a product term); "center" is part of "Media Center".
 allow_words = ["catalog", "center"]
 # Product names in headings: Lyrion / Logitech Media Server, Windows Explorer, PowerShell, Robocopy, JRiver Media Center.
@@ -22,32 +22,7 @@ rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
 [[lint.ignore]]
-path = "docs/install/docker-podman.md"
-rule = "old-owner"
-reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
-
-[[lint.ignore]]
 path = "docs/install/packages.md"
-rule = "old-owner"
-reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
-
-[[lint.ignore]]
-path = "docs/notes/performance-measurements.md"
-rule = "old-owner"
-reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
-
-[[lint.ignore]]
-path = "docs/notes/store-submissions.md"
-rule = "old-owner"
-reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
-
-[[lint.ignore]]
-path = "docs/release.md"
-rule = "old-owner"
-reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
-
-[[lint.ignore]]
-path = "docs/notes/test-results.md"
 rule = "old-owner"
 reason = "names the container image ghcr.io/aclater/sacdfs or the COPR project aclater/sacdfs; the frozen image and the COPR project are still under aclater"
 
@@ -81,3 +56,5 @@ ignore = ["tests/**", "fuzz/**", "benches/**", "examples/**", ".github/**", "scr
 badges = ["ci", "version", "licence"]
 # The feature list "What you get" sits between the pitch and Platforms, by design (PR 523).
 allow_extra = ["What you get"]
+# The front page says what it is, for whom, and gives the one install command before the first section.
+pitch_max = 6

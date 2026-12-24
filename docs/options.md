@@ -3,7 +3,7 @@
 # sacdfs options
 
 Every option of `sacdfs`. The first table has the options that `sacdfs --help` shows, in the
-same order. The [tuning options](#tuning) are not in `--help`; their defaults fit most
+same order; the [tuning options](#tuning) are not in `--help`, and their defaults fit most
 systems. The [user guide](user-guide.md) shows the common ones in use.
 
 ```text

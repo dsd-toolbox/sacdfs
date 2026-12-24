@@ -4,7 +4,7 @@
 
 Every file sacdfs shows has a tag made from the text on the disc
 ([user guide](user-guide.md#tags)). This page is about changing or adding tags. The mount is
-read-only, so a tag editor cannot write to the files. You put your tags into small files
+read-only, so a tag editor cannot write to the files: you put your tags into small files
 beside sacdfs, and sacdfs serves them inside the DSF and WAV files.
 
 There are four ways:

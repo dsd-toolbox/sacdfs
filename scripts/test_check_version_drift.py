@@ -25,10 +25,9 @@ class Tree:
     def __init__(self, cargo, quality):
         self.dir = tempfile.TemporaryDirectory()
         root = Path(self.dir.name)
-        (root / "docs").mkdir()
+        (root / "docs/quality").mkdir(parents=True)
         (root / "Cargo.toml").write_text(cargo)
-        (root / "docs/design.md").write_text(DESIGN)
-        (root / "docs/pcm-quality.md").write_text(quality)
+        (root / "docs/quality/README.md").write_text(DESIGN + quality)
 
     def problems(self):
         old = os.getcwd()

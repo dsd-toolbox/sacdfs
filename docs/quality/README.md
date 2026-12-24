@@ -51,7 +51,7 @@ missed:
 The same tests pin the SHA-256 of the output for both filters, so a change of a single
 sample fails them.
 
-**Measured once, for both filters.** On 24 November 2026, for release 0.9.0, with dsd-measure
+**Measured once, for both filters.** On 2026-11-24, for release 0.9.0, with dsd-measure
 0.1.2 (the tool is now named [audioproof](https://github.com/dsd-toolbox/audioproof)), on
 synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz cutoff.
 
@@ -136,8 +136,7 @@ These facts explain why the output can be trusted.
 ### Libraries
 
 - [scarletbook](https://github.com/dsd-toolbox/scarletbook-rs) reads the images and decodes
-  DST. The pin is scarletbook 1.3.4, from crates.io (`=1.3.4`).
-  <!-- TODO-RELEASE: 0.12.2 pins scarletbook 1.4.0 -->
+  DST. The pin is scarletbook 1.4.0, from crates.io (`=1.4.0`).
 - [dsd2pcm](https://github.com/dsd-toolbox/dsd2pcm-rs) converts DSD to PCM.
 - [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) makes the DSD128, DSD256 and
   DSD512 files. Its measured quality is on its own
