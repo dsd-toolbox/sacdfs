@@ -190,15 +190,19 @@ static program can crash the kernel (CVE-2014-4508), and sacdfs is no exception:
 
 ### From source
 
-sacdfs needs Rust 1.85 or later and nothing else: it talks to the kernel through `/dev/fuse` and, as
+sacdfs needs Rust 1.85 or later, a C compiler (`gcc` or `clang`) and nothing else: it talks to the kernel through `/dev/fuse` and, as
 a user other than root, mounts with `fusermount3` (or FUSE 2's `fusermount`), without linking libfuse.
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
-cargo install --locked sacdfs     # from crates.io
+# from crates.io:
+AWS_LC_SYS_USE_SYSTEM=0 AWS_LC_SYS_NO_JITTER_ENTROPY=1 cargo install --locked sacdfs
 # or, in a clone:
 cargo build --release && target/release/sacdfs --help
 ```
+
+The two variables build the TLS library of `sacdfs tags fetch` as the released binaries have it
+([why](../design.md#looking-tags-up)); a clone sets them itself.
 
 Running the tests: [CONTRIBUTING.md](../../CONTRIBUTING.md).
 Options: [options.md](../options.md).

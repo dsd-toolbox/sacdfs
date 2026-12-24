@@ -568,7 +568,7 @@ limit, valgrind's thread limit) and fix that. A definite or indirect loss with a
 log is a bug in sacdfs: file it.
 
 *Why memcheck rather than LeakSanitizer:* sacdfs and scarletbook are pure Rust; the only C
-code in the dependency graph is `ring`'s cryptography, under rustls for `sacdfs tags fetch`. Rust's LeakSanitizer needs a nightly compiler
+code in the dependency graph is aws-lc's cryptography (`aws-lc-sys`), under rustls for `sacdfs tags fetch`. Rust's LeakSanitizer needs a nightly compiler
 (`-Zsanitizer=leak`). clang's runtime trick for C (`-shared-libasan` with `LD_PRELOAD`) does
 not instrument Rust code. memcheck needs neither and also follows the child `sacdfs`
 processes.
