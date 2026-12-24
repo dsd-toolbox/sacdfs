@@ -73,6 +73,7 @@ REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._\-]*)\s*(?:\[[^\]]*\])?\s*(?:
 PIP_HARMLESS = {"--hash": True, "--require-hashes": False, "--only-binary": True, "--no-binary": True, "--pre": False}
 # options whose value is a package source or another file of requirements: named by the value alone. pip takes any clear short form of the long ones
 PIP_SOURCE = re.compile(r"-[ifer]|--(?:in|ex|ed|f|requirem)[a-z\-]*")
+PIP_CODING = re.compile(r"coding[:=]\s*([-\w.]+)", re.ASCII)       # pip's own rule for an encoding declaration
 
 
 def pip_options(text):
@@ -113,6 +114,21 @@ def requirement(text):
     return out | {name} | ({"source:%s:%s" % (name, m.group(2))} if m.group(2) else set())
 
 
+def pip_other_encoding(text):
+    """True when pip does not read this requirements file (whole text, decoded as UTF-8 with replacement) as UTF-8, so pip may see other lines
+    than this program does (issue 3162). As in pip, a declaration counts in the first two lines, when the line starts with `#`. A replacement
+    character stands for bytes that are not UTF-8: the byte order mark of UTF-16, or a file pip decodes with the locale's encoding."""
+    if "\ufffd" in text:
+        return True
+    if text.startswith("\ufeff"):       # the UTF-8 byte order mark: pip then looks at no declaration
+        return False
+    for line in text.split("\n")[:2]:
+        m = PIP_CODING.search(line) if line.startswith("#") else None
+        if m:       # pip takes the first one
+            return m.group(1).lower().replace("_", "-") not in ("utf-8", "utf8", "ascii", "us-ascii")
+    return False
+
+
 def lock_additions(diff):
     """New package names or package sources in the lock files of a unified diff. Version changes do not count.
     The diff is cut at \\n only: splitlines() also cuts at U+2028, U+0085, form feeds and the like, so text inside a changed line could pass as
@@ -141,7 +157,9 @@ def lock_additions(diff):
                 hidden.add("unreadable:" + path)
             if not deleted and re.match(r"Binary files |GIT binary patch|new (file )?mode 1[26]0000", line):
                 hidden.add("unreadable:" + path)
-        if line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
+        # `+++` is a file header only before the first hunk; in a hunk it is an added line that starts with `++` (issue 3164). A removed line that
+        # starts with `--` stays unread: it could only cancel an addition, so leaving it out names more, never less.
+        if line[:1] not in ("+", "-") or line.startswith("---") or (line.startswith("+++") and not body):
             continue
         tgt = add if line[0] == "+" else rem
         for text in line[1:].splitlines() if tgt is add else [line[1:]]:
@@ -550,7 +568,12 @@ def cmd_security(env):
         diff = api.get("/repos/%s/pulls/%s.diff" % (repo, pr_no), raw=True)
         check_files(files, diff)
         deps = lock_additions(diff)
-        for n in sorted({f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}):
+        present = sorted({f["filename"] for f in files if f.get("status") not in ("removed", "deleted")})
+        for n in filter(PIP_NAMES.search, present):     # the whole file, not the diff: the declaration may stand in the base already
+            new = api.file(repo, n, head)
+            if (new is None or pip_other_encoding(new)) and "unreadable:" + n not in deps:
+                deps.append("unreadable:" + n)
+        for n in filter(MANIFESTS.search, present):
             old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
             new = api.file(repo, n, head)       # None: the server gives no content (a symbolic link); that is not an empty manifest
             deps += ["unreadable:" + n] if new is None else manifest_additions(old, new, n)
