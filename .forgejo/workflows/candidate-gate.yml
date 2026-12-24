@@ -196,7 +196,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Only the jobs the verdict counts (its needs); the reference and VM jobs and the verdict itself never stop a job.
               # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
               gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
                         "stop checks", "audio and tree identity", "performance against", "WAV quality")
@@ -300,7 +300,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Only the jobs the verdict counts (its needs); the reference and VM jobs and the verdict itself never stop a job.
               # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
               gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
                         "stop checks", "audio and tree identity", "performance against", "WAV quality")
@@ -345,9 +345,9 @@ jobs:
     # #296 / public issue 296: the AcoustID fingerprinting soak against the loopback mock (scripts/mock-lookup.py), the step 1
     # soak for the pipeline: `tags fetch --acoustid` over every corpus image, again and again,
     # while the mount serves reads; FAIL on a failed run, peak RSS over 64 MiB, or seek reads slowed while fingerprinting.
-    # Not the real service, a real key or real discs. Not in the verdict yet, as `players`: add it to the verdict's needs once
+    # Not the real service, a real key or real discs. Not in the verdict yet: add it to the verdict's needs once
     # it ran green twice. The binary is built with `mock-endpoints`, a feature no release has, so it is its own build.
-    # It runs after the other FUSE jobs (whatever their result), as `players`, so its slot never delays them.
+    # It runs after the other FUSE jobs (whatever their result), so its slot never delays them.
     needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity]
     name: AcoustID soak, 1 hour, mock service, whole corpus
     runs-on: lab-fuse
@@ -407,7 +407,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Only the jobs the verdict counts (its needs); the reference and VM jobs and the verdict itself never stop a job.
               # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
               gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
                         "stop checks", "audio and tree identity", "performance against", "WAV quality")
@@ -551,33 +551,6 @@ jobs:
         if: always()
         with: {name: audio-identity, path: gate-out, if-no-files-found: warn}
 
-  players:
-    # Not in the verdict yet (the first runs show whether the drivers hold on the lab's container engine); its result
-    # file and the generated compatibility.md are artifacts (a Developer copies it into docs/ by pull request). Add it to the verdict's needs once it ran green twice.
-    # It runs after the other FUSE jobs (whatever their result), so its slot, held for up to 150 minutes, never delays them.
-    needs: [pin, tests, privileged-real, glibc217, heap-flat, memcheck, soak, fuzz, stop-checks, stop-checks-root, audio-identity]
-    name: players (Jellyfin, Navidrome, Lyrion, MPD) import the corpus; compatibility page
-    runs-on: lab-fuse
-    if: ${{ !cancelled() && needs.pin.result == 'success' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' players ')) }}
-    timeout-minutes: 150
-    defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
-    steps:
-      - uses: actions/checkout@v4
-        with: {path: gate, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
-      - run: python3 -I ../gate/scripts/test_player_check.py
-      - run: cargo build --locked --release
-      - name: Each player imports the corpus; its library is compared with the files' tags
-        env:
-          RELEASE: ${{ inputs.ref || github.ref_name }}
-        run: |
-          mkdir -p ../gate-out
-          PREVIOUS_PAGE=docs/compatibility.md bash ../gate/.forgejo/gate/players.sh target/release/sacdfs tests/corpus/images ../gate-out/players "$RELEASE" 2>&1 | tee ../gate-out/players.log
-      - uses: actions/upload-artifact@v3
-        if: always()
-        with: {name: players, path: gate-out, if-no-files-found: warn}
-
   perf:
     needs: [pin]
     name: performance against the previous release (quiet host only)
@@ -614,7 +587,7 @@ jobs:
                   rid = next((r["id"] for r in runs if r["html_url"].rstrip("/").endswith("/actions/runs/" + os.environ["RUN_INDEX"])), None)
                   if rid or len(runs) < 50:
                       break
-              # Only the jobs the verdict counts (its needs); `players`, the reference and VM jobs and the verdict itself never stop a job.
+              # Only the jobs the verdict counts (its needs); the reference and VM jobs and the verdict itself never stop a job.
               # Names here are the jobs' display names (their first words); a job's outcome is `conclusion`, else `status`, as in nightly_gate.failed_jobs.
               gating = ("pin the commit", "tests (", "helper, capability", "release recipe", "heap-flat", "valgrind memcheck", "soak", "fuzz",
                         "stop checks", "audio and tree identity", "performance against", "WAV quality")

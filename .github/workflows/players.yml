@@ -1,0 +1,155 @@
+# Music servers read a library through sacdfs (#454): Jellyfin, Navidrome, Lyrion and MPD each import the test
+# corpus from a mount, and what they show is compared with the files' own tags; and a mount is compared with a plain copy of its
+# files in Jellyfin, covers included (examples/player_check, docs/test-plan.md "Player check").
+#
+# When: as a job of the release's dry run (release.yml), which is started on every release candidate by itself and has to be green
+# before the version is tagged. It tests the very binary that run built. By hand it builds the binary itself.
+# Red has two meanings, and the error line says which: "sacdfs shows something wrong" (the check exits with 1), or "a player or
+# its download failed", which says nothing about sacdfs (any other code): then "Re-run failed jobs" is the answer. Neither is a pass; nor is a
+# missing binary or a missing result.
+name: players
+
+on:
+  workflow_call:
+    inputs:
+      archive:
+        description: "Artifact of the calling run that holds sacdfs-VERSION-x86_64-linux.tar.gz"
+        type: string
+        required: true
+      version:
+        description: "Its version, for the compatibility page"
+        type: string
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_STABLE: 1.99.1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  binary:
+    name: binary for the players
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the release's binary
+        if: inputs.archive != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ inputs.archive }}
+          path: archive
+      - name: Unpack it
+        if: inputs.archive != ''
+        run: |
+          mkdir bin
+          tar -xzf archive/sacdfs-*-x86_64-linux.tar.gz -C bin --strip-components=1 --wildcards '*/sacdfs'
+      - run: rustup toolchain install "$RUST_STABLE" --profile minimal && rustup default "$RUST_STABLE"
+      - name: Build one (started by hand)
+        if: inputs.archive == ''
+        run: |
+          cargo build --locked --release --bin sacdfs
+          mkdir bin && cp target/release/sacdfs bin/
+      - name: Build the check
+        run: |
+          cargo build --locked --release --example player_check
+          cp target/release/examples/player_check bin/
+      - run: bin/sacdfs --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: players-binary
+          path: bin/
+          if-no-files-found: error
+          retention-days: 3
+
+  check:
+    name: ${{ matrix.player }}
+    needs: binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        # MinimServer follows in a pull request of its own
+        player: [jellyfin, navidrome, lms, mpd, mount-copy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: players-binary
+          path: bin
+      - name: fusermount3, and podman as a normal user
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fuse3 podman uidmap slirp4netns
+          podman info --format '{{.Host.Security.Rootless}} {{.Version.Version}}'
+      - name: ${{ matrix.player }} reads the corpus through the mount
+        env:
+          PLAYER: ${{ matrix.player }}
+          VERSION: ${{ inputs.version || github.sha }}
+        run: |
+          chmod +x bin/*
+          mkdir -p "$RUNNER_TEMP/players"
+          bin/player_check check --limit 1200 bin/sacdfs tests/corpus/images "$RUNNER_TEMP/players" "$VERSION" "$PLAYER" 2>&1 |
+            tee "$RUNNER_TEMP/players/$PLAYER.log" || rc=$?
+          case ${rc:-0} in
+            0) ;;
+            1) echo "::error title=$PLAYER: sacdfs shows something wrong::What the player shows is not what the files say, or the mount failed. Read this job's log." ;;
+            *) echo "::error title=$PLAYER: not checked::A player or its download failed. This says nothing about sacdfs. Re-run the failed jobs." ;;
+          esac
+          exit "${rc:-0}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: player-${{ matrix.player }}
+          path: ${{ runner.temp }}/players
+          if-no-files-found: error
+          retention-days: 14
+
+  page:
+    name: compatibility page
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: player-*
+          path: results
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: players-binary
+          path: bin
+      - name: The page, from this run's results (a copy goes into docs/ by pull request)
+        env:
+          VERSION: ${{ inputs.version || github.sha }}
+        run: |
+          for p in jellyfin navidrome lms mpd; do
+            [ -s "results/$p.result.json" ] || { echo "::error::no result of $p"; missing=1; }
+          done
+          chmod +x bin/player_check
+          bin/player_check page results "$VERSION" --previous docs/compatibility.md > compatibility.md
+          cat compatibility.md >> "$GITHUB_STEP_SUMMARY"
+          [ -z "${missing:-}" ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: compatibility-page
+          path: compatibility.md
+          retention-days: 14

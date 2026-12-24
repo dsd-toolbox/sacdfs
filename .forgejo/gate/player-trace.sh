@@ -45,7 +45,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "STOPPED: signal received (the 45-minute bound or a cancel); cleaning up"; exit 143' INT TERM
 command -v podman >/dev/null 2>&1 || { echo "NOT RUN $player: no container engine on the runner"; exit 3; }
-# Images are pinned by digest as in players.sh; the Debian one gets its player from the mirror at run time.
+# Images are pinned by digest as in examples/player_check; the Debian one gets its player from the mirror at run time.
 LMS_IMG=docker.io/lmscommunity/lyrionmusicserver:9.1.1@sha256:f7bb1d01d54c7eae0f382414491a5b98290014f0e9877b2cbb7484e0538ce1a4
 DEB_IMG=docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
@@ -71,7 +71,7 @@ case $player in
 lms)
     net=ptrace-$$; podman network create "$net" >/dev/null || { echo "NOT RUN lms: no container network"; exit 3; }
     names+=(ptrace-lms-$$ ptrace-sq-$$)
-    # the user and the music folder: see players.sh
+    # the user and the music folder: see examples/player_check/check.rs
     mkdir -p "$work/lms/prefs"; printf -- '---\nmediadirs:\n  - /music\nwizardDone: 1\n' > "$work/lms/prefs/server.prefs"
     podman run -d --name ptrace-lms-$$ --network "$net" --network-alias lms -p 127.0.0.1::9000 --security-opt label=disable \
         -e PUID=0 -e PGID=0 -e EXTRA_ARGS="--user root" -v "$mnt:/music:ro,rslave" -v "$work/lms:/config" "$LMS_IMG" >/dev/null || { echo "NOT RUN lms: the container did not start"; exit 3; }
