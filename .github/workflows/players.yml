@@ -48,7 +48,9 @@ jobs:
     steps:
       - name: The time by which all players have to be done
         run: echo "END=$(($(date +%s) + 35 * 60))" >> "$GITHUB_ENV"
+      # When this or a later step fails, the check has no result, and the last step says "not checked".
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        continue-on-error: ${{ env.STRICT != 'true' }}
         timeout-minutes: 3
         with:
           persist-credentials: false
@@ -95,7 +97,7 @@ jobs:
           VERSION: ${{ inputs.version || github.sha }}
         run: |
           mkdir -p results
-          bin/sacdfs --version
+          bin/sacdfs --version || true  # one that crashes goes on to the check, which says "sacdfs shows something wrong"
           left=$((END - $(date +%s))); [ "$left" -gt 0 ] || left=1
           # `timeout` is only the net below the check's own end: that asks the mount and cleans up, which takes a few minutes at worst.
           timeout -k 30 $((left + 300)) bin/player_check check --limit 600 --all-limit "$left" bin/sacdfs tests/corpus/images results "$VERSION" 2>&1 |

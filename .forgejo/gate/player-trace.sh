@@ -65,7 +65,19 @@ rpc_lms() { # PORT JSON
 }
 hostport() { podman port "$1" "$2" | head -1 | sed 's/.*://'; }
 # an HTTP answer, not an open port: podman's port forwarder accepts a connection before the program in the container listens
-wait_port() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import player_check; player_check.wait_ready("http://127.0.0.1:" + sys.argv[2], limit=float(sys.argv[3]))' "$root/scripts" "$1" "${2:-600}" 2>/dev/null; } # PORT [SECONDS]
+wait_port() { # PORT [SECONDS]: 1 when nothing answered in time; ends the script when curl itself is the trouble, which says nothing about the player
+    local code rc end=$((SECONDS + ${2:-600}))
+    while :; do
+        rc=0; code=$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$1/" 2>"$work/curl.err") || rc=$?
+        case $rc in
+            0) [ "$code" -lt 500 ] && return 0 ;; # 5xx: still starting
+            7 | 18 | 28 | 52 | 56) ;; # refused, cut off, no answer in time, closed without an answer, reset
+            *) echo "NOT RUN $player: curl failed with $rc: $(cat "$work/curl.err")"; exit 3 ;;
+        esac
+        [ "$SECONDS" -lt "$end" ] || return 1
+        sleep 2
+    done
+}
 
 case $player in
 lms)

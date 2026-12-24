@@ -183,6 +183,8 @@ struct Verdict {
     missing_from_mount: Vec<String>,
     missing_from_copy: Vec<String>,
     unequal: Vec<String>,
+    /// Shown, but not there.
+    extra: Vec<String>,
     not_what_the_file_says: Vec<String>,
     /// Pictures shown for the wrong disc: that would be equal on both sides.
     covers_mixed_up: usize,
@@ -198,6 +200,7 @@ fn judge(mount: &Side, copy: &Side, want: &Files, covers: &BTreeMap<String, Opti
         ..Verdict::default()
     };
     let all: BTreeSet<&String> = mount.keys().chain(copy.keys()).collect();
+    v.extra = all.iter().filter(|f| !want.contains_key(**f)).map(|f| (*f).clone()).collect();
     v.unequal = all.into_iter().filter(|f| mount.get(*f) != copy.get(*f)).cloned().collect();
     let mut shown_for: BTreeMap<&String, BTreeSet<&Option<String>>> = BTreeMap::new();
     for (file, w) in want {
@@ -221,6 +224,7 @@ fn judge(mount: &Side, copy: &Side, want: &Files, covers: &BTreeMap<String, Opti
         && v.files_with_a_cover > 0
         && v.missing_from_mount.is_empty()
         && v.missing_from_copy.is_empty()
+        && v.extra.is_empty()
         && v.unequal.is_empty()
         && v.not_what_the_file_says.is_empty()
         && v.covers_mixed_up == 0;
@@ -337,7 +341,11 @@ pub fn check(job: &Job, image: &str, end: Deadline, change: Option<Spoil>) -> Re
         v.missing_from_mount.len(),
         v.missing_from_copy.len()
     );
-    for (what, files) in [("unequal", &v.unequal), ("not what the file says", &v.not_what_the_file_says)] {
+    for (what, files) in [
+        ("unequal", &v.unequal),
+        ("not what the file says", &v.not_what_the_file_says),
+        ("no such file", &v.extra),
+    ] {
         for f in files.iter().take(5) {
             println!("  {what}: {f}: mount {:?}, copy {:?}", on_mount.get(f), on_copy.get(f));
         }
@@ -430,6 +438,8 @@ mod tests {
         let mut more = side();
         more.insert("z.dsf".into(), seen("x"));
         assert!(!verdict(&more, &side()).equal);
+        let v = verdict(&more, &more);
+        assert_eq!((v.equal, v.extra), (false, vec!["z.dsf".to_owned()]));
     }
 
     #[test]
