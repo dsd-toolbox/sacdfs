@@ -65,8 +65,10 @@ can write to the images folder controls what the mount shows.
 ## Privileges
 
 On Linux, sacdfs started as root gives up `CAP_SYS_ADMIN` and every other capability except
-the one it needs to read the images, once the mount exists, and sets `no_new_privs`. Where it
-cannot (Linux before 4.11, or with `SACDFS_KEEP_SYS_ADMIN=1`), the log says so. The
+the one it needs to read the images, once the mount exists, and sets `no_new_privs`. It keeps
+`CAP_SYS_ADMIN` on Linux before 4.11, with `SACDFS_KEEP_SYS_ADMIN=1`, and on ARM 64-bit: the
+helper that unmounts for it has not been run as root on ARM hardware yet. The log says
+`keeping CAP_SYS_ADMIN` with the reason. The
 container's capabilities are in [the container page](docs/deployment.md#capabilities).
 
 ## Checking a release
