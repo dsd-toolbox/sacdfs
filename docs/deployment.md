@@ -228,7 +228,8 @@ so in a warning.
 - **If the helper could not be armed,** the line before that one says where it stopped and how long
   each step took, for example `unmount helper: cannot arm: no answer in 5 s, while reading the mount
   table (...)`. The mount works and sacdfs unmounts it by itself. Please send us that line. Arming
-  that worked but took a second or more is logged as `arming was slow`.
+  that worked but took a second or more is logged as `arming was slow`. With 0.9.1 to 0.12.0 this happened
+  on every system with audit rules for system calls loaded (`auditctl -l` lists them).
 - **If the helper is gone** (the log says `the unmount helper ended without being asked to`),
   sacdfs cannot unmount at a stop (`cannot unmount ... from here`), and the mount is left for the
   container's entry point, the unit's `ExecStopPost` or `umount -l`.

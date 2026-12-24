@@ -7,7 +7,7 @@
 set -euo pipefail
 [ -n "${RCC_BOUNDED:-}" ] || exec env RCC_BOUNDED=1 timeout --signal=TERM --kill-after=60 35m bash "$0" "$@"
 rounds=${1:?rounds}; shift
-[ $# -ge 1 ] || { echo "no commit given"; exit 2; }
+[ $# -ge 2 ] || { echo "at least two commits, to compare them"; exit 2; }
 for c in "$@"; do printf '%s\n' "$c" | grep -Eq '^[0-9a-f]{40}$' || { echo "not a full commit id: $c"; exit 2; }; done
 for c in cargo rustc python3 taskset fusermount3; do command -v "$c" >/dev/null || { echo "$c is missing"; exit 2; }; done
 cd "$(dirname "$0")/.."

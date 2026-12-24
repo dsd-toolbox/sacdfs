@@ -510,7 +510,8 @@ kernels the mount ID and device number, which the kernel reuses, so a replacemen
 type can then not always be told apart: the log says which proof is in use). On a stop it detaches the mount
 (`MNT_DETACH`) on the daemon's word, and refuses, with both identities logged, if the path is no longer
 that mount. Nothing it does on a stop asks the daemon, so a daemon that is stuck or dead does not stop
-it from unmounting. If the daemon dies, it detaches the mount, so a crash does not leave a
+it from unmounting. (One exception: an audit rule for system calls that was loaded after the mount was made, with a
+daemon that is stuck: the unmount then waits until that daemon ends.) If the daemon dies, it detaches the mount, so a crash does not leave a
 "Transport endpoint is not connected" mount. This is what lets sacdfs drop `SYS_ADMIN` itself (above). The helper's own bounding set
 is cut to `SYS_ADMIN` only where `SETPCAP` is available (the log says when it is not). Before Linux 4.11
 (no `statx`) the helper does not start, and sacdfs unmounts by itself as before.

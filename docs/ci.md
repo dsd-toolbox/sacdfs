@@ -86,7 +86,7 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 | `clusterfuzzlite` | GitHub Actions (`clusterfuzzlite.yml`) | nightly, hand | ClusterFuzzLite builds the fuzz targets; `scripts/fuzz-built-targets.sh` runs each for the same time (1200 s on all CPUs) with a cached corpus, and fails unless every one ran. |
 | `fuzz` (`fuzz.yml`) | GitHub Actions | PR (paths), weekly, hand | `cargo-fuzz` on x86-64 and i686 (without ASan) with weekly 20 min runs and corpus cache. |
 | `coverage` (`coverage.yml`) | GitHub Actions | PR, nightly, hand | Full test suite under `cargo-llvm-cov` with Codecov OIDC upload. |
-| `nfs` (`nfs.yml`) | GitHub Actions | PR, nightly, hand | Root `open_by_handle_at` file-handle tests (x86-64 and ARM64) and loopback kernel NFS export. |
+| `nfs` (`nfs.yml`) | GitHub Actions | PR, nightly, hand | Root `open_by_handle_at` file-handle tests (x86-64 and ARM64), loopback kernel NFS export, and the unmount helper with an audit rule loaded. |
 | `deny` (`deny.yml`) | GitHub Actions | PR, `main`, weekly | Dependency licenses, bans, sources, and fresh advisory checks. |
 | `codeql` | GitHub Actions | PR, weekly, hand | Security queries for Rust and for the workflows. Not on a push of `main`. |
 | `scorecard` | GitHub Actions | weekly, hand | Supply-chain score. Not on a push of `main`. |

@@ -43,7 +43,7 @@ pub fn main() {
     }
     let dir = PathBuf::from(std::env::var_os("SACDFS_TEST_DIR").unwrap());
     let mut failed = 0;
-    let tests: [Test; 20] = [
+    let tests: [Test; 21] = [
         ("hardened_helper_status", hardened),
         ("unmount_on_command_at_every_level", unmount_on_command),
         ("busy_mount_is_detached", busy_detached),
@@ -51,6 +51,7 @@ pub fn main() {
         ("wrong_type_refused_at_arming", wrong_type),
         ("second_m_refused", second_arming),
         ("stopped_helper_is_a_timeout", stopped_helper),
+        ("late_helper_still_arms", late_helper),
         ("stacked_mount_refused_at_every_level", stacked_refused),
         ("recycled_path_refused", recycled_refused),
         ("successor_of_another_type_refused", other_type_successor),
@@ -275,6 +276,24 @@ fn stopped_helper(d: &Path) {
     wait_until("the helper's end", Duration::from_secs(5), || !alive(pid));
     assert!(is_mounted(&m), "the late helper unmounted");
     assert_eq!(umount(&m, 0), 0);
+}
+
+/// #1038: a helper that cannot answer at first (stopped here; in the field, waiting for the daemon to
+/// serve) is armed by the second wait, and does its job.
+fn late_helper(d: &Path) {
+    let m = d.join("m");
+    let mut h = UnmountHelper::spawn_for(&m, "tmpfs", SRC, 3).unwrap().unwrap();
+    mount_tmpfs(&m);
+    let pid = h.pid();
+    // SAFETY: a signal to our own child.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+    assert_eq!(h.begin_arming().unwrap(), None);
+    // SAFETY: as above.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
+    assert_eq!(h.finish_arming().unwrap(), best_level());
+    assert_eq!(h.arm_report().steps.len(), 3);
+    h.detach().unwrap();
+    assert!(!is_mounted(&m));
 }
 
 fn second_arming(d: &Path) {

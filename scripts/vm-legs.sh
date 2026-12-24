@@ -6,13 +6,16 @@
 #   scripts/vm-legs.sh build      builds the tests (as the user who has cargo) and lists them
 #   scripts/vm-legs.sh run LEG    boots LEG's guest and runs its tests (needs QEMU and /dev/kvm)
 #   scripts/vm-legs.sh tests [SOURCE]     runs the built tests here, or only SOURCE's (tests/mount.rs)
-#   scripts/vm-legs.sh guest suite|root   what `run` starts inside the guest, as root
+#   scripts/vm-legs.sh guest suite|root|audit   what `run` starts inside the guest, as root
 #
 # LEG  new     Fedora's kernel (6.12 or later), the suite as a normal user
 #      el9     AlmaLinux 9's own kernel, the same
 #      el10    AlmaLinux 10's own kernel, the same
 #      64k     AlmaLinux 9 with kernel-64k (aarch64 only), the same
 #      nfs     Fedora: the file handle tests as real root, then an export mounted by an NFS client
+#      audit   AlmaLinux 10 with an audit rule loaded: the unmount helper arms (tests/audit_arming_real.sh, #1038). It needs
+#              only the program, $SACDFS_BIN or target/debug/sacdfs, built for glibc 2.39 or older. GitHub's nfs workflow
+#              runs the same test on a machine of its own.
 #
 # Build on the oldest userland of the guests (AlmaLinux 9): a newer glibc's binaries do not start there.
 # The images are pinned: a new one is a new file name and checksum in image() below, from the CHECKSUM file
@@ -97,22 +100,38 @@ guest() {
             modprobe nfsd
             tests/nfs-loopback.sh target/debug/sacdfs
             ;;
+        audit)
+            # No fusermount3: the mount is root's.
+            command -v auditctl >/dev/null || dnf -y -q --setopt=install_weak_deps=False install /usr/sbin/auditctl
+            SACDFS_AUDIT_TEST=1 bash tests/audit_arming_real.sh target/debug/sacdfs tests/corpus/images
+            ;;
         *) echo "vm-legs: unknown guest part $1" >&2; return 2 ;;
     esac
 }
 
 leg() {
-    local image part=suite opts=()
+    local image part=suite share=. bin=${SACDFS_BIN:-target/debug/sacdfs} opts=()
     case $1 in
         new) image=fedora; opts=(--min-kernel 6.12) ;;
         el9|el10) image=$1 ;;
         64k) image=el9; opts=(--kernel-package kernel-64k --page-size 65536) ;;
         nfs) image=fedora part=root ;;
+        audit) image=el10 part=audit ;;
         *) echo "vm-legs: unknown leg $1" >&2; return 2 ;;
     esac
-    [ -s "$list" ] || { echo "vm-legs: run '$0 build' first" >&2; return 2; }
+    [ "$part" = audit ] || [ -s "$list" ] || { echo "vm-legs: run '$0 build' first" >&2; return 2; }
+    [ "$part" != audit ] || [ -x "$bin" ] || { echo "vm-legs: no program $bin" >&2; return 2; }
     image=$(fetch "$image")
-    scripts/vm-fuse-test.sh --image "$image" --require-kvm --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
+    if [ "$part" = audit ]; then # only what it needs
+        share=target/vm-audit
+        rm -rf "$share"
+        mkdir -p "$share/scripts" "$share/target/debug" "$share/tests/corpus"
+        cp scripts/vm-legs.sh "$share/scripts/"
+        cp "$bin" "$share/target/debug/sacdfs"
+        cp tests/audit_arming_real.sh "$share/tests/"
+        cp -r tests/corpus/images "$share/tests/corpus/"
+    fi
+    scripts/vm-fuse-test.sh --image "$image" --share "$share" --require-kvm --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
         --exclude ./.git --exclude ./target/vm-images --exclude ./target/release --exclude '*/incremental' \
         --exclude '*/.fingerprint' --exclude ./target/debug/build --exclude '*.rlib' --exclude '*.rmeta' --exclude '*.o' \
         ${opts[@]+"${opts[@]}"} -- scripts/vm-legs.sh guest "$part"
@@ -123,5 +142,5 @@ case ${1:-} in
     run) leg "${2:?LEG}" ;;
     guest) guest "${2:?suite or root}" ;;
     tests) shift; run_tests "$@" ;;
-    *) sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
