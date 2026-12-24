@@ -16,12 +16,19 @@ while the repository variable `LAB_ARM64` is not `1`.
 the times are a little long): `tests (arm64)` green in 38.5 minutes (build of all test targets 17 min,
 suite about 19.5 min; the longest single test over 8 min); `container image (arm64)` green in 13.5 minutes.
 Leg limits follow: 90 minutes for the tests, 40 for the image, 75 for the soak (30 minutes of soak plus setup
-and build; its own time is to be recorded here after the first candidate run that reaches it). Table cells below
-that say "Not yet" are to be filled from the first green candidate run on the board.
+and build). Table cells below that say "Not yet" wait for a green run of their own leg.
 
 **First candidate run** (`v0.11.2-rc1`, 21 Dec 2026): no result about sacdfs. `arm64-tests` failed in its first
 step, which ran in a folder that the checkout had not made yet, and the soak and the image were skipped. The
-workflow is repaired; the next candidate tag is the first to run all three legs with the repair.
+workflow was repaired after it.
+
+**First green candidate legs** (`v0.12.0-rc1`, tagged 23 Dec 2026): `arm64-tests`, `arm64-soak` and
+`arm64-image` all green, each inside its limit, so the 30-minute soak with its setup and build fits in 75 minutes.
+Its exact time is not recorded. On `v0.12.0-rc3` the tests and the soak were green again; the run was cancelled
+before the image.
+
+**The released 0.12.0** (`v0.12.0-rc5`, the same commit as `v0.12.0`): `arm64-tests` green. The other legs of that
+run had not finished on 24 Dec 2026, when this was written.
 
 ## The one slot
 
@@ -32,7 +39,7 @@ The ARM files of a release may come out later than the others, but every release
 
 | Artifact | Built by | Tested on GitHub's arm64 runners | Tested on the board |
 |---|---|---|---|
-| `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | The suite, built from source on main, passed on 18 Dec 2026 (leg `tests (arm64)`); not yet on a release candidate |
+| `sacdfs-<version>-aarch64-linux.tar.gz` | release workflow, native arm64 runner | The `tests (arm64)` job runs the suite on the same architecture (not on the release binary itself) | The suite, built from source on main, passed on 18 Dec 2026 (leg `tests (arm64)`), and on the release candidates `v0.12.0-rc1` and `v0.12.0-rc5` (the commit of 0.12.0) |
 | `.rpm` (aarch64) and `.deb` (arm64) | packed with nfpm from the aarch64 archive | Built only | Not yet: leg `packages-arm64` (install, upgrade and remove in container userlands) |
 | Container image, linux/arm64 | release workflow, native arm64 runner | Built, and the share test runs on that very image | Leg `image-arm64` builds it, starts the binary and runs the SMB share test in a chroot of the image (passed on 23 Dec 2026; the kernel SMB client and NFS stay with GitHub) |
 | Installer on aarch64 | script, picks the aarch64 archive | The fake-`uname` tests (unsupported systems) | Passed on 23 Dec 2026 with the published 0.6.0 binary: leg `installer (arm64)`, in the four userland containers |
