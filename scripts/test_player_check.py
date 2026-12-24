@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Tests of scripts/player_check.py: `python3 -I scripts/test_player_check.py`."""
 
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -11,6 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import player_check as pc
 
+# the gate calls this file only, so the tests of the comparison run from here too
+from test_player_mount_copy import Judge as MountCopyJudge  # noqa: F401
+from test_player_mount_copy import Spoil as MountCopySpoil  # noqa: F401
+
 
 def tr(title="T", artist="A", album="Al", art=False):
     return {"title": title, "artist": artist, "album": album, "art": art}
@@ -18,6 +24,43 @@ def tr(title="T", artist="A", album="Al", art=False):
 
 def shown(title="T", artist="A", album="Al", album_id="1", art=True):
     return {"title": title, "artist": artist, "album": album, "album_id": album_id, "art": art}
+
+
+class Ready(unittest.TestCase):
+    """A server whose first connections are accepted and closed, as podman's port forwarder does."""
+
+    def serve(self, answers):
+        s = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(s.close)
+
+        def run():
+            for a in answers:
+                c, _ = s.accept()
+                with c:
+                    if a.startswith(b"HTTP"):
+                        c.recv(4096)
+                    c.sendall(a)
+
+        threading.Thread(target=run, daemon=True).start()
+        return s.getsockname()[1]
+
+    def test_waits_through_closed_connections(self):
+        slept = []
+        port = self.serve([b"", b"", b"OK MPD 0.24.4\n"])
+        pc.wait_ready(f"mpd://127.0.0.1:{port}", sleep=slept.append)
+        self.assertEqual(len(slept), 2)
+
+    def test_waits_through_503(self):
+        slept = []
+        ok = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        port = self.serve([b"", ok.replace(b"200 OK", b"503 Busy"), ok])
+        pc.wait_ready(f"http://127.0.0.1:{port}", sleep=slept.append)
+        self.assertEqual(len(slept), 2)
+
+    def test_gives_up(self):
+        port = self.serve([b""] * 50)
+        with self.assertRaises(TimeoutError):
+            pc.wait_ready(f"mpd://127.0.0.1:{port}", limit=0.1, interval=0.01)
 
 
 class Judge(unittest.TestCase):
@@ -59,6 +102,27 @@ class Judge(unittest.TestCase):
     def test_art_missing_fails(self):
         r = pc.judge({"a.dsf": tr(art=True)}, {"a.dsf": shown(art=False)}, "X")
         self.assertEqual(r["differing"]["art"], 1)
+
+    def test_a_tag_the_file_leaves_empty_is_not_compared(self):
+        r = pc.judge({"a.dsf": tr(artist="")}, {"a.dsf": shown(artist="[Unknown Artist]")}, "X")
+        self.assertEqual(r["result"], "pass")
+        self.assertIn("1 files have no artist, which is not compared", r["notes"])
+
+    def test_text_cut_by_the_player(self):
+        long = "x" * 1500
+        want = {"d/s/a.dsf": tr(album=long), "d/m/a.dsf": tr(album=long + " (Multichannel)")}
+        got = {k: shown(album=long[:1024]) for k in want}
+        self.assertEqual(pc.judge(want, got, "Navidrome")["result"], "pass")
+        self.assertEqual(pc.judge(want, got, "X")["differing"]["album"], 2)
+        bad = {k: shown(album="y" * 1024) for k in want}
+        self.assertEqual(pc.judge(want, bad, "Navidrome")["differing"]["album"], 2)
+
+    def test_same_tags_on_two_discs_may_be_one_album(self):
+        want = {"d1/Stereo/a.dsf": tr(), "d2/Stereo/a.dsf": tr()}
+        got = {k: shown() for k in want}
+        self.assertEqual(pc.judge(want, got, "X")["result"], "pass")
+        want["d2/Stereo/a.dsf"]["album"] = "Other"
+        self.assertEqual(pc.judge(want, got, "X")["merged_albums"], ["1"])
 
     def test_empty_share_fails(self):
         self.assertEqual(pc.judge({}, {}, "X")["result"], "fail")

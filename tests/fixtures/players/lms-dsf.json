@@ -1,0 +1,11 @@
+{
+ "name": "lms-dsf",
+ "note": "Lyrion Music Server 9.1.1 sending a stereo DSF file to squeezelite, which turns it into PCM at real speed: the server fills the player's buffer first, then reads at real time.",
+ "source": "scripts/trace-replay.py tests/fixtures/traces/player-lms-dsf.trace.gz --play 469 --profile --before 3 --secs 20",
+ "file": {"ext": "dsf", "channels": 2},
+ "probes": [],
+ "play_after_s": 0.0,
+ "play": {"from": ["a", 8100], "read": 131072, "rate": 2.55, "lead": 11.3},
+ "rescan": null,
+ "trace_audio": 92
+}

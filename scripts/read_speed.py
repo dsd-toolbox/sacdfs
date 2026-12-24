@@ -3,7 +3,10 @@
 """Read speed through the mount (#528): how fast a whole area is read as DSF (and WAV), in MB/s and times real time.
 Per workload and format: PASSES fresh mounts (--index-cache off), each read once cold (a new mount: sacdfs's frame
 cache is empty) and once more warm (the same mount, the frames cached); the median of the passes is printed.
-  scripts/read_speed.py SACDFS_BINARY [PASSES]      run in the source tree, on a quiet host
+  scripts/read_speed.py SACDFS_BINARY [PASSES] [NAME=AREA:IMAGE ...]      run in the source tree, on a quiet host
+Without images the corpus is read, whose areas are far too short for a figure to publish. With them each NAME is a row of
+the table ("DST stereo=Stereo:/tmp/a.iso"); the image's own name is never printed. Put the images on a local disk first.
+Two binaries, separated by a comma, take turns, the first one swapped every pass; the last column is B's speed over A's.
 Real time is taken from the files themselves (DSF header: sample count / rate; WAV header: bytes / byte rate)."""
 import os
 import statistics
@@ -44,6 +47,14 @@ def read_all(files: list[str]) -> tuple[float, int]:
     return time.perf_counter() - start, total
 
 
+def workload(arg: str) -> tuple[str, Path, list[str]]:
+    name, sep, rest = arg.partition("=")
+    area, sep2, image = rest.partition(":")
+    if not (sep and sep2 and area in ("Stereo", "Multichannel") and Path(image).is_file()):
+        sys.exit("not NAME=Stereo:IMAGE or NAME=Multichannel:IMAGE, or no such image: " + repr(arg))
+    return name, Path(image), [area]
+
+
 def one(binary: str, image: Path, areas: list[str], fmt: str) -> list[tuple[float, int, float]]:
     with tempfile.TemporaryDirectory() as mp:
         log = Path(mp + ".stderr")
@@ -62,18 +73,32 @@ def one(binary: str, image: Path, areas: list[str], fmt: str) -> list[tuple[floa
 
 
 def main() -> None:
-    binary = sys.argv[1]
+    binaries = sys.argv[1].split(",")
+    if len(binaries) > 2:
+        sys.exit("one binary, or two separated by a comma")
     passes = int(sys.argv[2]) if len(sys.argv) > 2 else 5
-    print(f"host: {os.cpu_count()} threads; binary: {binary}; passes: {passes}")
-    print("| Disc | Format | Cache | MB/s | x real time | MB read | s |\n|---|---|---|---|---|---|---|")
-    for name, stem, areas in WORKLOADS:
+    loads = [workload(a) for a in sys.argv[3:]] or [(n, IMAGES / f"{s}.iso", a) for n, s, a in WORKLOADS]
+    print(f"host: {os.cpu_count()} threads; passes: {passes}")
+    for label, b in zip("AB", binaries, strict=False):
+        print(f"{label}: {b}")
+    print("| Disc | Format | Cache | Build | MB/s | x real time | MB read | s | B/A |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for name, image, areas in loads:
         for fmt in ("dsf", "wav"):
-            runs = [one(binary, IMAGES / f"{stem}.iso", areas, fmt) for _ in range(passes)]
+            runs: dict[str, list[list[tuple[float, int, float]]]] = {b: [] for b in binaries}
+            for n in range(passes):
+                for b in binaries if n % 2 == 0 else binaries[::-1]:
+                    runs[b].append(one(b, image, areas, fmt))
             for i, cache in enumerate(("cold", "warm")):
-                t = statistics.median(r[i][0] for r in runs)
-                n = runs[0][i][1]
-                audio = runs[0][i][2]
-                print(f"| {name} | {fmt.upper()} | {cache} | {n / t / 1e6:.0f} | {audio / t:.0f} | {n / 1e6:.0f} | {t:.2f} |", flush=True)
+                first = statistics.median(r[i][0] for r in runs[binaries[0]])
+                for label, b in zip("AB", binaries, strict=False):
+                    t = statistics.median(r[i][0] for r in runs[b])
+                    size, audio = runs[b][0][i][1:]
+                    ratio = f"{first / t:.3f}" if label == "B" else ""
+                    print(
+                        f"| {name} | {fmt.upper()} | {cache} | {label} | {size / t / 1e6:.0f} | {audio / t:.0f} | {size / 1e6:.0f} | {t:.2f} | {ratio} |",
+                        flush=True,
+                    )
 
 
 if __name__ == "__main__":
