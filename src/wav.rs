@@ -448,7 +448,9 @@ mod tests {
             for c in 1..=6 {
                 let l = layout(c, frames);
                 assert_eq!((header_len(&l) + l.data_len()) % PAGE, 0);
-                assert_eq!(header(&l, LoudspeakerLayout::new(c, 0), 0).len() as u64, header_len(&l));
+                // The parts, not the whole header: writing out 256 KiB of zeros for each of these
+                // layouts took this test over the time limit under Miri.
+                assert_eq!(header_parts(&l, LoudspeakerLayout::new(c, 0), 0).len(), header_len(&l));
             }
         }
     }
