@@ -557,8 +557,8 @@ type Looks = HashMap<PathBuf, (u64, Option<SystemTime>, bool)>;
 /// What a look at each image found (SACD or not), with its size and time then: a rescan of
 /// its folder reads nothing of it until one changes (#175). Without it every periodic rescan
 /// would read each image again and keep a sleeping disk awake. One small entry per image
-/// seen; a removed image's is dropped with its node ([`Tree::forget`]) or by the next sweep of its
-/// folder ([`forget_looks`]).
+/// seen; a removed image's is dropped with its folder's node or its own ([`Tree::forget`]), or by the
+/// next sweep of its folder ([`forget_looks`]).
 static LOOKED_AT: Mutex<Option<Looks>> = Mutex::new(None);
 
 /// Whether `p` is directly in one of `dirs` and no longer there.
@@ -2026,19 +2026,18 @@ impl Tree {
                 b.remove(*p);
             }
         }
-        if !images.is_empty() {
-            // Here too, not only in the sweep: it never knew a folder that came and went between two.
+        if !paths.is_empty() {
+            // The looks at the images there, and their failures. Here too, not only in the sweep: it
+            // never knew a folder that came and went between two. By folder, as an image that was
+            // never opened has no node (#1127).
+            let gone: HashSet<&Path> = paths.iter().copied().collect();
+            let below = |p: &Path| p.ancestors().any(|a| gone.contains(a));
             let mut looks = LOOKED_AT.lock().unwrap_or_else(|p| p.into_inner());
             if let Some(m) = looks.as_mut() {
-                for i in &images {
-                    m.remove(*i);
-                }
+                m.retain(|p, _| !below(p));
             }
             drop(looks);
-            let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
-            for i in &images {
-                m.remove(*i);
-            }
+            self.eio_failures.lock().unwrap_or_else(|p| p.into_inner()).retain(|p, _| !below(p));
         }
         if !images.is_empty() && crate::tags::watching() {
             let mut w = self.tagged.lock().unwrap_or_else(|p| p.into_inner());
@@ -4085,6 +4084,17 @@ mod tests {
             assert!(!crate::tags::keeps(&image), "round {round}: the tags were kept");
             assert!(!looked(&image), "round {round}: the look was kept");
         }
+        // Only its folder was listed, and that between two sweeps.
+        fs::create_dir(&album).unwrap();
+        fs::copy(corpus_image(), &image).unwrap();
+        crate::platform::set_modified(&artist, at(100)).unwrap();
+        let looked = || LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&image));
+        assert_eq!(names(&t, "Artist"), ["Album", "Other"]);
+        assert!(looked(), "nothing to forget");
+        fs::remove_dir_all(&album).unwrap();
+        crate::platform::set_modified(&artist, at(120)).unwrap();
+        assert_eq!(names(&t, "Artist"), ["Other"]);
+        assert!(!looked(), "the look at an image never opened was kept");
     }
 
     #[test]
