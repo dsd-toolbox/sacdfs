@@ -18,18 +18,22 @@ The organisation's GitHub-hosted runners are one pool (about 20 jobs at once, 5 
 macOS). Public `main` moves often. A push of `main` used to start the full set of workflows,
 and that set filled the pool.
 
-A push of `main` now starts only short checks:
+A push of `main` now starts only short checks, and one longer one when it is needed:
 
 - `ci` (Linux: lint, tests, i686, readme options, private names)
 - `cargo-deny`
 - `docs-check`
 - `zizmor`, when workflow files change
 - `msrv` job `msrv (1.85)` only
+- `installer`, when `deploy/` or `Containerfile` change: a fresh install with the image of that
+  commit, so that a release candidate with such a change has one behind it (0.12.0-rc3 had none, and
+  its installer made a container that could not start)
 
 These do not run on a push of `main`. They run on a pull request where they already did,
 and on a nightly or weekly schedule, and by hand:
 
-- macOS and Windows: `core-portable`, `sacdfs-nfs`, `windows`, `windows-installer`, `installer`
+- macOS and Windows: `core-portable`, `sacdfs-nfs`, `windows`, `windows-installer`, and `installer`
+  when nothing it covers changed
 - `arm` (native arm64 FUSE tests)
 - `coverage`, `codeql`, `scorecard`
 - `fuzz`, `nfs`, `container`, `benchmark`, `stall-gate`
@@ -63,6 +67,7 @@ trigger: `fmt + clippy`, `tests`, `msrv (1.85)`, `cargo-deny`, `dependency revie
 |---|---|---|---|
 | `fmt + clippy` (required) | Pre-merge | PR (code); `main` runs on GitHub, except job `clippy (mock-endpoints)` on the lab | Fast feedback via `make check`, ShellCheck, ruff, systemd verify, clippy, and rustdoc. Skipped on docs-only PRs. |
 | `tests` with FUSE (required) | Pre-merge | PR (code), `main` (a lab job on a push of `main`: the nfs-feature run and the pipeline self-tests; GitHub runs a FUSE `tests` too) | Linux FUSE mount tests need `/dev/fuse` and `fusermount3`; pre-merge is the authoritative FUSE gate. Skipped on docs-only PRs. |
+| `tests`, step "Differential tests" | Pre-merge | PR (code), `main` (lab `ci.yml`) | `tests/differential.rs`: every corpus image, cut images and planted differences, read by sacdfs and by an independent reader (pysacd 0.2.2, pinned by hash, run as a separate program). Fails without the reader. Not on GitHub. |
 | `cargo-deny` (required) | Pre-merge | PR; `main` runs on GitHub | Fast offline checks for licenses, bans, and sources on the core and fuzz lock files. |
 | `readme options and man pages` | Pre-merge | PR; `main` runs on GitHub | Keeps `docs/options.md`, `man/`, equal copies, hash lists, and container hardening in sync. |
 | `docs` | Pre-merge | PR; `main` runs on GitHub, except job `docs (apt key)` on the lab | Fast offline link, version-drift, release-page, and APT-key checks. |

@@ -342,6 +342,16 @@ impl ReadAt for Source {
     }
 }
 
+/// Clears [`SourceInner::looking`] when dropped, so also when the look at the file panics: the worker goes
+/// on after that, and the file would never be looked at again.
+struct Looking<'a>(&'a AtomicBool);
+
+impl Drop for Looking<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 /// A disc image with its parsed TOC, and scarletbook's disc of it, which keeps the seek
 /// index of each area and makes the cursors.
 #[derive(Debug)]
@@ -651,11 +661,15 @@ impl Disc {
             if s.looking.swap(true, Ordering::Acquire) {
                 return true;
             }
-            let current = self.current();
-            s.looking.store(false, Ordering::Release);
-            return current;
+            let _looking = Looking(&s.looking);
+            return self.current();
         }
         true
+    }
+
+    /// What the image file was like when it was last found to hold this disc.
+    pub(crate) fn stamp(&self) -> Stamp {
+        self.source.layout().stamp
     }
 
     /// The first bytes of the SHA-256 of what the TOC was read from, as a number: tells one
