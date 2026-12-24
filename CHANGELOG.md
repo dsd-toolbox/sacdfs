@@ -13,6 +13,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
+- **sacdfs gives up `CAP_SYS_ADMIN` on systems with audit rules too, and starts there without a 10-second wait.** Where a system call rule was loaded (`auditctl -l` lists them), its unmount helper could not arm: the log said `cannot arm`, and sacdfs kept the capability. See [privileges](docs/deployment.md#privileges). (#1038)
 - **NFS clients of `sacdfs-nfs` see an image that was overwritten in place without a restart.** sacdfs now also looks at the image files, not only at their folders, and shows a new time on the folders above one that changed. Before, a client that had read the old disc kept its names and sound. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
 - `install.sh`, container route: a second run also keeps which of SMB and NFS run. It stops before it changes anything when the Compose file has `SMB_PASSWORD_FILE` or a password with a single `$`, and says what to do. See [who can reach the shares](docs/install/installer.md#who-can-reach-the-shares).
 - The `.deb` packages name the C library they need, `libc6` 2.17 or later, next to `fuse3`. Their manual pages are compressed, and they carry a Debian changelog, as Debian's policy asks. See [the package details](docs/install/packages.md#details).
