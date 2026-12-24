@@ -1749,6 +1749,30 @@ opened with `keep_cache`, and the kernel's page cache serves repeated reads. Rea
 shows), and up to 64 background requests are allowed. The filesystem is mounted `ro`,
 `nodev`, `nosuid`, `noexec`.
 
+**A track file whose tag changes while mounted** keeps its file number, as another one would
+fail its readers. The kernel keeps pages and size per number, not per open file, so a handle from
+before the change and one from after it would share them, and each could get the other's header or
+end. For these files only:
+
+- While a handle from before the change is open, new opens read past the cache (`FOPEN_DIRECT_IO`).
+  The cache then holds old bytes only, and only old handles read it.
+- When the last of them is closed, the next open drops the cached pages, and later ones keep them
+  again.
+- At both, sacdfs tells the kernel to ask for the size again (`FUSE_NOTIFY_INVAL_INODE`, without the
+  pages): a size from before the change would cut the new file.
+- As long as an old handle is open, the size has no lifetime in the kernel. A read up to the end
+  then asks for it with the handle, and an old handle gets the size of the file it was opened on.
+
+*Why not an error for the old handle:* a lookup may write tags while a disc plays, and the player
+would lose the end of the track. *Why not always read past the cache after a change:* a lookup can
+change a whole library, which would then have no page cache or kernel read-ahead until the next
+mount. *Trade-offs:* a file whose tag never changes pays nothing. One that is open during a change
+costs a size request per look while it stays open. *Left:* a program that copies with `sendfile` or
+`splice` (the kernel's NFS server does), or maps the file into memory, goes through the kernel's
+pages even with `FOPEN_DIRECT_IO`. While an old handle is open it can still see the other state. An
+old handle that reads its last page at the very moment another program looks at the file can get the
+wrong end. Tests: `tests/tags_open_files.rs`.
+
 **Requests per listing.** Samba serves the share from the mount, and before these changes a listing
 through it cost about three requests per entry: an `ACCESS` for nearly every SMB request (Samba
 changes directory each time), a `LOOKUP` per entry, and the same again 2 s later. Three changes:

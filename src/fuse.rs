@@ -21,15 +21,15 @@ use std::time::{Duration, SystemTime};
 
 use fuser::{
     AccessFlags, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
-    InitFlags, KernelConfig, LockOwner, OpenAccMode, OpenFlags, ReplyAttr, ReplyData, ReplyDirectory,
-    ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request,
+    InitFlags, KernelConfig, LockOwner, Notifier, OpenAccMode, OpenFlags, ReplyAttr, ReplyData,
+    ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request,
 };
 
 use crate::engine::Engine;
 use crate::tree::Tree;
 use crate::vfs::{
-    self, Access, Attr, Caching, DataReply, DirOpen, Kind, Listing, ListingPlus, Lookup, Opened, Reply,
-    Volume,
+    self, Access, Attr, Caching, DataReply, DirOpen, Kind, Listing, ListingPlus, Lookup, Notices, Opened,
+    Reply, Volume,
 };
 use crate::watchdog::{Fail, Watchdog};
 
@@ -132,7 +132,7 @@ impl Reply<(Duration, Attr)> for ReplyAttr {
 }
 
 /// A file's handle: the kernel keeps its cached pages at the next open, as the files never
-/// change; folder art's are dropped at each open (#631), and with its source found changed at
+/// change but for their tags (#1115); folder art's are dropped at each open (#631), and with its source found changed at
 /// the open, read as it is, past the size the kernel knows (#628).
 impl Reply<Opened> for ReplyOpen {
     fn reply(self, r: Result<Opened, vfs::Error>) {
@@ -247,6 +247,21 @@ pub fn keeps_old_listings(release: &str) -> bool {
     matches!((parts.next(), parts.next()), (Some(Ok(6)), Some(Ok(9..=12))))
 }
 
+/// Lets the core tell the kernel, through `notifier`, to ask for a file's size and times again
+/// (#1115): `notices` is from [`SacdFs::notices`], taken before the session took the filesystem.
+///
+/// The offset -1 leaves the file's cached pages alone. *Why:* dropping them waits for reads in
+/// progress, and the core calls this while it answers an open; the kernel drops them at that open.
+pub fn tell_kernel(notices: Notices, notifier: Notifier) {
+    notices.connect(move |ino| match notifier.inval_inode(INodeNo(ino), -1, 0) {
+        Ok(()) => true,
+        Err(e) => {
+            log::debug!("inode {ino}: the kernel did not take the notice of a change: {e}");
+            false
+        }
+    });
+}
+
 /// The filesystem, as fuser sees it.
 #[derive(Debug)]
 pub struct SacdFs {
@@ -286,6 +301,11 @@ impl SacdFs {
             #[cfg(test)]
             panic_in: self.panic_in,
         })
+    }
+
+    /// Where the session's notifier goes once mounted: see [`tell_kernel`].
+    pub fn notices(&self) -> Notices {
+        self.volume.notices()
     }
 
     /// The watchdog.

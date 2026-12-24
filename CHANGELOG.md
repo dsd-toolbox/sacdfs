@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file opened while its tags change is never a mix of old and new.** When a tags file was edited or a lookup wrote one while a player had the track open, another program could get the old end of the file, or the player the new file's header. Now a new open always gives the whole new file, and a player that had it open goes on reading the old one. The audio was never affected.
+
 ## [0.12.2] - 2026-12-24
 
 ### Added
