@@ -12,7 +12,9 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Fixed
 
-- **`install.sh` no longer loses settings you added by hand.** When a run replaces `compose.yaml`, `sacdfs.conf` or `/etc/default/sacdfs`, the old file is first saved beside it as `...saved-DATE`, readable by root only, and the output names it. A run that changes nothing saves nothing, and `--uninstall` removes the copies. See [where the files go](docs/install/installer.md#where-the-files-go).
+- **`install.sh` no longer loses settings you added by hand.** When a run replaces `compose.yaml`, `sacdfs.conf` or `/etc/default/sacdfs`, the old file is first saved beside it as `...saved-DATE`, readable by root only, and the output names it. A run that changes nothing saves nothing, and `--uninstall` removes the copies and names them. See [where the files go](docs/install/installer.md#where-the-files-go).
+- Started as an ordinary user, sacdfs no longer logs a warning that the seccomp deny-list is not installed (it cannot be there by design); it is information then, and still a warning for root. docs/troubleshooting.md also explains the `[Not Implemented] statx` line of the FUSE library.
+- `install.sh` keeps only the newest five saved copies of each file.
 - `install.sh` named a step of the QNAP guide that does not exist; it names step 8.
 
 ## [0.12.1] - 2026-12-24

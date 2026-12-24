@@ -560,7 +560,38 @@ keep_copy() {
         die "cannot save a copy of $1 as $sn"
     fi
     say "  saved the old file as: $sn (mode 0600)"
-    say "  This run replaces $1: settings you added there yourself are not in the new file. Copy them over from $sn."
+    say "  If you added settings to $1 yourself, they are not in the new file: copy them over from $sn."
+    prune_copies "$1"
+}
+
+# prune_copies FILE: keep the newest five copies keep_copy saved beside FILE and remove older ones,
+# naming each. Only names of exactly the form FILE.saved-YYYYMMDD-HHMMSS (with .N after it if the
+# name was taken), and never a link.
+SAVED_KEEP=5
+# saved_copies FILE: sets SAVED to the copies keep_copy saved beside FILE, one per line: files only,
+# no link, names of exactly the form FILE.saved-YYYYMMDD-HHMMSS (and .N after it).
+saved_copies() {
+    SAVED=
+    for f in "$1".saved-*; do
+        case ${f#"$1".saved-} in
+            [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9] | \
+                [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].[0-9] | \
+                [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].[0-9][0-9]) ;;
+            *) continue ;;
+        esac
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        SAVED="$SAVED$f
+"
+    done
+}
+prune_copies() {
+    saved_copies "$1"
+    [ -n "$SAVED" ] || return 0
+    pn=$(printf '%s' "$SAVED" | wc -l)
+    [ "$pn" -gt "$SAVED_KEEP" ] || return 0
+    printf '%s' "$SAVED" | LC_ALL=C sort | head -n "$((pn - SAVED_KEEP))" | while IFS= read -r f; do
+        if rm -f "$f"; then say "  removed an older saved copy (only the newest $SAVED_KEEP are kept): $f"; fi
+    done
 }
 
 # put SRC DEST MODE [keep]: install a file if it differs. Returns 0 if it was (or would be) changed.
@@ -599,11 +630,11 @@ remove() {
     done
 }
 
-# remove_saved FILE: delete the copies keep_copy saved beside FILE (FILE.saved-*).
+# remove_saved FILE: delete the copies keep_copy saved beside FILE (see saved_copies), naming each.
 remove_saved() {
-    for f in "$1".saved-*; do
-        [ -f "$f" ] && [ ! -L "$f" ] && remove "$f"
-    done
+    saved_copies "$1"
+    [ -n "$SAVED" ] || return 0
+    printf '%s' "$SAVED" | while IFS= read -r f; do remove "$f"; done
 }
 
 # mounted DIR: something is mounted on DIR (/proc/mounts writes a space as \040, a tab as
@@ -1491,22 +1522,29 @@ stop_old() {
 remove_files() {
     d=$1
     n=0
-    for f in sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on cache "$d"/sacdfs.conf.saved-* "$d"/compose.yaml.saved-*; do
-        case $f in /*) ;; *) f=$d/$f ;; esac
-        [ -e "$f" ] || [ -L "$f" ] && n=$((n + 1))
+    for f in sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on cache; do
+        [ -e "$d/$f" ] || [ -L "$d/$f" ] && n=$((n + 1))
     done
+    saved_copies "$d/sacdfs.conf"
+    saved_list=$SAVED
+    saved_copies "$d/compose.yaml"
+    saved_list=$saved_list$SAVED
+    [ -z "$saved_list" ] || n=$((n + 1))
     [ "$n" -gt 0 ] || return 0
     CHANGED=1
     if [ "$DRY" = 1 ]; then
         say "  would remove sacdfs's files and index cache from $d"
+        [ -z "$saved_list" ] || printf '%s' "$saved_list" | while IFS= read -r f; do say "  would remove the saved copy: $f"; done
         return 0
     fi
     if (
         cd -P "$d" 2>/dev/null && [ "$(pwd -P)" = "$d" ] || exit 1
-        rm -f sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on sacdfs.conf.saved-* compose.yaml.saved-*
+        rm -f sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on
+        printf '%s' "$saved_list" | while IFS= read -r f; do rm -f "$f"; done
         rm -rf cache
     ); then
         say "  removed sacdfs's files and index cache from $d"
+        [ -z "$saved_list" ] || printf '%s' "$saved_list" | while IFS= read -r f; do say "  removed the saved copy: $f"; done
     else
         warn "$d changed while this script ran: its sacdfs files were left there"
     fi

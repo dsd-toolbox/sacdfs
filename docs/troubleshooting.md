@@ -95,14 +95,18 @@ port in use.
 
 ## Warnings in the log that are not faults
 
+- **`WARN fuser [Not Implemented] statx(ino: ..., mask: StatxMask(TYPE | MODE | ... | BTIME))`**, once near the
+  start of a mount: some program asked for a file's creation time (`stat -c %w`, a file manager, a backup or
+  scan tool). The FUSE library behind sacdfs does not offer that newer request, so the kernel falls back to
+  the older one, and the program gets everything except the creation time, which an image does not have
+  anyway. Nothing is lost and nothing needs doing.
 - **`seccomp deny-list not installed: Permission denied (os error 13) (needs CAP_SYS_ADMIN or no_new_privs)`**:
-  sacdfs started as an ordinary user, for example `sacdfs ~/sacd ~/mnt` from a terminal. The
-  deny-list, a filter that makes system calls sacdfs never needs after the mount fail
-  ([what it blocks](deployment.md#privileges)), is only put on when sacdfs runs as root
-  or gives up its privileges itself, as the container, the systemd unit and the NAS scripts do.
-  Without it the mount works the same, and files are served the same. As an ordinary user on your
-  own computer nothing needs doing; for a mount that other people reach, start it the way
-  [deployment](deployment.md#privileges) describes.
+  when sacdfs runs as root (the container, the systemd unit, the NAS scripts) this is a warning, because the
+  filter ([what it blocks](deployment.md#privileges)) is meant to be there: check that the container has the
+  capabilities of its guide. When sacdfs runs as an ordinary user, for example `sacdfs ~/sacd ~/mnt`
+  in a terminal, the line is only information (visible with `-v`) and the mount works the same: the filter
+  cannot be installed there by design, because it would need `no_new_privs`, which would break the
+  `fusermount3` helper that unmounts the mount.
 
 ## See also
 

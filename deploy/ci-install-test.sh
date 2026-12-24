@@ -330,6 +330,9 @@ case $mode in
         if [ "$method" = compose ]; then
             sudo env PATH="$PATH" sh "$here/ci-install-access-steps.sh" "$url" "$work/music" || failed+=("$mode-access")
         fi
+        if [ "$method" = systemd ]; then
+            sudo env PATH="$PATH" sh "$here/ci-install-saved-steps.sh" "$url" "$work/music" || failed+=("$mode-saved")
+        fi
         ;;
     *)
         echo "usage: $0 containers|nas-sim|userland|host-systemd|host-compose|unsupported|security" >&2

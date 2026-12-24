@@ -75,7 +75,7 @@ set -- "$file".saved-*
 saved=$1
 saved_ok() {
     [ -f "$saved" ] && [ "$(stat -c %a "$saved")" = 600 ] && grep -q MY_HAND_OPTION "$saved" && ! grep -q MY_HAND_OPTION "$file" &&
-        grep -qF "$saved" "$log" && grep -q 'Copy them over' "$log"
+        grep -qF "$saved" "$log" && grep -q 'If you added settings to .* yourself, they are not in the new file: copy them over from' "$log"
 }
 check replaced-file-is-saved-with-the-hand-options saved_ok
 guest_ok() { up && [ "$(get SMB_GUEST)" = 1 ] && [ -z "$(get SMB_USER)$(get SMB_PASSWORD)" ] && [ "$(get NFS_CLIENTS)" = '*' ]; }
@@ -83,7 +83,18 @@ check guest-access-on-purpose guest_ok
 install
 check second-run-keeps-guest-access guest_ok
 
+# Only the newest five copies are kept: older ones of the exact name are removed and named, a name of
+# another form and a link stay.
+for d in 1 2 3 4 5 6; do cp "$file" "$file.saved-2020010$d-000000"; done
+cp "$file" "$file.saved-keepme"
+ln -s "$file" "$file.saved-20200101-000001"
 install --smb-user music
+count=$(for f in "$file".saved-[0-9]*-[0-9]*; do [ -f "$f" ] && [ ! -L "$f" ] && echo "$f"; done | wc -l)
+prune_ok() {
+    [ "$count" = 5 ] && [ ! -e "$file.saved-20200101-000000" ] && [ -f "$file.saved-keepme" ] && [ -L "$file.saved-20200101-000001" ] &&
+        grep -qF "removed an older saved copy" "$log" && grep -qF "$file.saved-20200101-000000" "$log"
+}
+check only-the-newest-five-copies-are-kept prune_ok
 user_ok() { up && [ "$(get SMB_USER)" = music ] && [ "$(get SMB_PASSWORD)" = "$(shown)" ] && [ -z "$(get SMB_GUEST)" ] && [ "$(get NFS_CLIENTS)" = '*' ]; }
 check another-user user_ok
 
@@ -136,6 +147,9 @@ rc=$?
 dollar_ok() { [ "$rc" != 0 ] && grep -q 'holds a single' "$log" && ! grep -q 'Geheim\|Teil' "$log" && cmp -s "$file" /tmp/access.dollar; }
 check a-single-dollar-is-refused dollar_ok
 clean
+# The names that are not of the copies' form are not the installer's, and stay.
+[ -f "$file.saved-keepme" ] && [ -L "$file.saved-20200101-000001" ] || res uninstall "FAIL (a file that is no saved copy was removed)"
+rm -f "$file.saved-keepme" "$file.saved-20200101-000001"
 [ ! -e "$file" ] || res uninstall "FAIL (the file with the password is left)"
 nocopy_ok || res uninstall "FAIL (a saved copy of the file with the password is left)"
 exit "$fails"
