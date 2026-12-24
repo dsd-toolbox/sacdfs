@@ -1,0 +1,34 @@
+# FUSE mount tests on a virtual machine of Testing Farm. A folder of its own: a second file in plans/
+# would inherit plans/main.fmf and make that plan vanish (tmt runs only the leaves of the tree).
+# The plan is called /plans-fuse; .packit.yaml names it.
+summary: FUSE mount tests
+prepare:
+  - name: Install build tools and FUSE
+    how: install
+    package:
+      - cargo
+      - rust
+      - gcc
+      - python3
+      - fuse3
+discover:
+  how: shell
+  tests:
+    - name: mount
+      duration: 30m
+      test: |
+        set -euo pipefail
+        modprobe fuse || true
+        echo "kernel: $(uname -r)"
+        test -c /dev/fuse
+        # As an ordinary user, like every other run of the suite: started by root, sacdfs keeps a
+        # helper that unmounts after a kill, and the tests of a dead mount find none.
+        id tester > /dev/null 2>&1 || useradd -m -d /var/tmp/tester tester
+        rm -rf /var/tmp/tester/src
+        cp -r . /var/tmp/tester/src
+        chown -R tester: /var/tmp/tester/src
+        cd /var/tmp/tester/src
+        runuser -u tester -- env HOME=/var/tmp/tester SACDFS_FUSE_TESTS=1 \
+          cargo test --locked --test mount --test rewritten_mount --test removed_images --test art_replace
+execute:
+  how: tmt
