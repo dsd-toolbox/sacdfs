@@ -380,8 +380,9 @@ fn cut_images_agree_with_the_reference() {
         let same = ours.iter().filter(|&(k, t)| theirs.get(k) == Some(t)).count();
         (same, served_alone, usize::from(ours.is_empty() && theirs.is_empty()), bad)
     });
-    let sum = |f: fn(&(usize, usize, usize, Vec<String>)) -> usize| results.iter().map(f).sum::<usize>();
-    let (same, served_alone, rejected) = (sum(|r| r.0), sum(|r| r.1), sum(|r| r.2));
+    let same: usize = results.iter().map(|r| r.0).sum();
+    let served_alone: usize = results.iter().map(|r| r.1).sum();
+    let rejected: usize = results.iter().map(|r| r.2).sum();
     eprintln!(
         "{} cut images: {same} tracks the same, {served_alone} that only sacdfs serves (each frame checked), \
          {rejected} images without tracks in both",
