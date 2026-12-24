@@ -100,7 +100,8 @@ guest() {
             tests/nfs-loopback.sh target/debug/sacdfs
             ;;
         audit)
-            # The cloud image has auditctl; the mount is root's, so no fusermount3 either.
+            # No fusermount3: the mount is root's.
+            command -v auditctl >/dev/null || dnf -y -q --setopt=install_weak_deps=False install audit
             SACDFS_AUDIT_TEST=1 bash tests/audit_arming_real.sh target/debug/sacdfs tests/corpus/images
             ;;
         *) echo "vm-legs: unknown guest part $1" >&2; return 2 ;;

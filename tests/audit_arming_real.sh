@@ -13,7 +13,9 @@ set -uo pipefail
 bin=$(readlink -f "$1")
 images=$(readlink -f "$2")
 [[ ${SACDFS_AUDIT_TEST:-} == 1 ]] || { echo "deletes this kernel's audit rules: set SACDFS_AUDIT_TEST=1 in a throw-away machine"; exit 2; }
-if [[ ! -c /dev/fuse || $(id -u) != 0 ]] || ! command -v auditctl >/dev/null; then echo "needs /dev/fuse, root and auditctl"; exit 2; fi
+[[ $(id -u) == 0 ]] || { echo "needs root"; exit 2; }
+[[ -c /dev/fuse ]] || { echo "needs /dev/fuse"; exit 2; }
+command -v auditctl >/dev/null || { echo "needs auditctl"; exit 2; }
 work=$(mktemp -d)
 mnt=$work/mnt
 log=$work/log

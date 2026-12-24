@@ -321,14 +321,8 @@ fn run(args: Args) -> io::Result<()> {
         dev: top_mount_device(&mountpoint),
         conn: session.as_fd().try_clone_to_owned()?,
     });
-    // Served from here on only if the helper needs it to arm; else below, once everything is set up.
-    let serving = if unmounter.mounted() {
-        Serving::Later(Box::new(session))
-    } else {
-        let s = Serving::now(session)?;
-        unmounter.mounted_late();
-        s
-    };
+    // Serves from here on only if the helper needs that to arm; else below, once everything is set up.
+    let serving = Serving::arm(session, &unmounter)?;
     // With the helper armed, nothing below needs CAP_SYS_ADMIN (src/privs.rs).
     unmounter.drop_caps();
     // Then the deny-list (src/deny_list.rs): umount2 is on it only where the capability is gone.
@@ -1117,8 +1111,13 @@ enum Serving {
 }
 
 impl Serving {
-    fn now(session: Session<SacdFs>) -> io::Result<Self> {
+    /// Arms the unmount helper for the session's mount, and serves the session for that if need be.
+    fn arm(session: Session<SacdFs>, unmounter: &Unmounter) -> io::Result<Self> {
+        if unmounter.mounted() {
+            return Ok(Self::Later(Box::new(session)));
+        }
         let t = std::thread::Builder::new().name("sacdfs-serve".to_owned()).spawn(|| serve(session))?;
+        unmounter.mounted_late();
         Ok(Self::Now(t))
     }
 
