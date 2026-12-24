@@ -103,7 +103,6 @@ Each client has a tier, which says what a failure means:
 | Windows 11 Explorer, PowerShell, Robocopy | 1 | SMB 3 | Unattended VM, not a physical client | 0.4.1-rc.1 |
 | Windows 11, native: `sacdfs-win` on WinFsp (Explorer as a normal user, Robocopy, files over 4 GiB, WinFsp.Launcher) | 2 | Local drive letter (WinFsp) | `windows` workflow on every pull request (corpus bytes against Linux); Robocopy (copy, bytes, times, a second pass that copies nothing: `winfsp/ci/robocopy.ps1`) and WinFsp.Launcher (`winfsp/ci/launcher.ps1`) in the candidate gate's `windows` job; Explorer as a normal user and files over 4 GiB in a Windows 11 VM by hand | 0.6.5-rc.1: guide followed, 186 of 186 files identical to Linux ([results](notes/test-results.md#results-065-gate)); not in 0.4.1 or 0.5.0 |
 | Linux NFS and SMB mounts (Fedora, RHEL, Debian, Ubuntu) | 1 | NFSv4, SMB 3 | VMs and containers | 0.4.1-rc.1 on seven distributions |
-| beets-pysacd | 1 | Local mount | Its CI, plus an import run | sacdfs main, each change |
 | FFmpeg, sox, mediainfo, ExifTool, mpv, VLC | 2 | Mount and shares | Script: tags, duration, format, seek | 0.4.1-rc.1 |
 | foobar2000 | 2 | SMB 3 | Windows VM | 0.4.1-rc.1 |
 | JRiver Media Center | 2 | SMB 3 | Windows VM, trial | 0.4.1-rc.1, partial |

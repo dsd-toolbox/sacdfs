@@ -51,8 +51,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
   listed, with no remount.
 - **Runs where your music is.** A NAS, a Linux computer, a Windows PC (with WinFsp) or a Mac
   (no macFUSE needed), from packages, a container or the TrueNAS app ([Platforms](#platforms)).
-- **Tested hard.** CI runs the mount tests, sanitizers, Miri, fuzzing and a soak; each release
-  candidate also passes client, upgrade, performance and soak checks
+- **Tested hard.** CI runs the mount tests, sanitizers, Miri and fuzzing; the soak runs for release
+  candidates only, which also pass client, upgrade and performance checks
   ([development](docs/development.md)).
 
 ## Platforms

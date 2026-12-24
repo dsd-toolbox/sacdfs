@@ -175,7 +175,7 @@ couldn't be read or written, when a picture or value was not kept, or when a tag
 section that is not applied: what could be done was done, the rows are in the report, and the
 summary says how many were left out. 1 when the import couldn't run or didn't finish.
 
-**From beets:** the beets-pysacd plugin writes tags files from its matches.
+**From beets:** the beets-pysacd plug-in is archived and no longer developed; tags files it wrote still work.
 
 ## Looking tags up: `sacdfs tags fetch`
 

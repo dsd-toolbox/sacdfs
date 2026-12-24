@@ -134,8 +134,6 @@ Run the install line with `--uninstall` at the end. Your images stay.
 
 A new image, a new binary or a restart interrupts SMB and NFS for about 5 to 8 seconds. Linux and Windows clients carry on by themselves. **A macOS client loses the SMB share and must mount it again** after every upgrade or restart. Stop sacdfs the way your guide says ([why](nas-binary.md#steps)).
 
-Upgrading from 0.4.0 with albums catalogued by beets-pysacd: follow [these steps](../user-guide.md#upgrading-from-040-with-beets-pysacd) ("Upgrading from 0.4.0 with beets-pysacd") before any `beet update`.
-
 Every setting and the reasons for it: [deployment guide](../deployment.md). What each player was tested with: [clients](../clients.md). Have a NAS we have not run on? Reports from real hardware are welcome through the [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml); see [beta testing](../beta-testing.md).
 
 ## See also
