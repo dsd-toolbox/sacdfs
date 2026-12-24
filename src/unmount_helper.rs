@@ -16,8 +16,8 @@
 //!
 //! # What it checks, and when
 //!
-//! At `M` (the mount exists, the session is not served yet), by the helper itself and not on the
-//! daemon's word: the file system type of the mount at the path is FUSE, read from
+//! At `M` (the mount exists; the session is not served yet, unless the helper needs that, below), by the
+//! helper itself and not on the daemon's word: the file system type of the mount at the path is FUSE, read from
 //! `/proc/self/mountinfo` through a descriptor opened at start (the kernel answers without
 //! the daemon); and the mount's identity is recorded. At `U` the path is opened `O_PATH` and
 //! the identity must be the recorded one; a mismatch is refused, reported with both
@@ -39,12 +39,23 @@
 //!   asks the daemon), so the helper declines to arm and the daemon unmounts by itself. Device
 //!   number alone is not used.
 //!
-//! No call on the `U` path reaches the daemon: `openat(O_PATH)` walks to the mount's root
+//! No call of the helper's asks the daemon by itself: `openat(O_PATH)` walks to the mount's root
 //! without asking the file system, `statx` with `AT_STATX_DONT_SYNC` answers from the kernel's
 //! own state (the mount ID is the VFS's, not the file system's), `umount2` and `close` do not
 //! either, and no `fstatfs` (a request to the daemon, which hangs when the daemon is wedged and
 //! says ENOTCONN when it is dead) is made at all. That claim is checked in the lab with a daemon
 //! that is stopped and one that is killed (`tests/unmount_helper_fuse.rs`).
+//!
+//! The exception is the kernel's audit system (#1038). With any system call rule loaded, it records
+//! every path that is opened, `O_PATH` included, and reads the file capabilities of the file for
+//! that: a GETXATTR request to the daemon. So:
+//! - at `M` the open waits until the daemon serves. The daemon therefore waits only a moment for
+//!   the answer ([`UnmountHelper::begin_arming`]), and if there is none it serves first and takes the
+//!   answer then ([`UnmountHelper::finish_arming`]);
+//! - at `U` nothing is asked: sacdfs answers GETXATTR with ENOSYS, which the kernel remembers for
+//!   the life of the mount, and the request at `M` was the first. Left over is a rule loaded after
+//!   the arming, where nothing has asked for an attribute since, and a daemon that is stuck: the `U`
+//!   then waits until the daemon ends (a dead one is no obstacle, its requests fail at once).
 //!
 //! # How it unmounts
 //!
@@ -133,6 +144,10 @@ const E_NO_PROOF: u8 = libc::ENOSYS as u8;
 
 /// How long the daemon waits for the helper's whole answer to one command.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long [`UnmountHelper::begin_arming`] waits. Arming takes a few milliseconds; a helper that is only
+/// slow costs nothing but the order (the daemon serves before it has given up its capabilities).
+const FIRST_WAIT: Duration = Duration::from_millis(250);
 
 /// What the helper does at `M`, in this order. It sends the step's byte as it begins it; the bytes
 /// are above every errno Linux has (133 at most), so none can be taken for a status.
@@ -227,6 +242,8 @@ pub struct UnmountHelper {
     status: u8,
     done: bool,
     report: ArmReport,
+    /// When `M` was sent, while its answer is still to come.
+    arming: Option<Instant>,
 }
 
 impl UnmountHelper {
@@ -290,8 +307,14 @@ impl UnmountHelper {
             }
             pid => {
                 drop(theirs);
-                let mut h =
-                    UnmountHelper { sock: mine, pid, status: 0, done: false, report: ArmReport::default() };
+                let mut h = UnmountHelper {
+                    sock: mine,
+                    pid,
+                    status: 0,
+                    done: false,
+                    report: ArmReport::default(),
+                    arming: None,
+                };
                 // Before the first read: a helper stuck before its status byte must not hang the start.
                 h.set_timeout(ANSWER_LIMIT);
                 let mut b = [0u8; 1];
@@ -338,21 +361,55 @@ impl UnmountHelper {
 
     /// Arms the helper for the mount now at its path: it checks the type and records the
     /// identity. Call it right after the mount, before serving. Returns the proof level (3 the
-    /// best, see the module documentation) for the daemon to log once. Errors: `ENOTSUP` the
-    /// mount is not of the expected type, `ENOSYS` the kernel has no proof free of the daemon,
-    /// `EALREADY` armed before, `TimedOut` (no errno) no answer in 5 s. On an error of its own the
-    /// helper stays unarmed (and still answers `Q`); after a time-out it may still arm, so let it go
-    /// with [`Self::stand_down`]. [`Self::arm_report`] tells where the time went, in every case.
-    pub fn mounted(&mut self) -> io::Result<u8> {
+    /// best, see the module documentation) for the daemon to log once, or `None` when there is no
+    /// answer after a moment: the helper may be waiting for the daemon (the kernel's audit system, see
+    /// the module documentation), so serve the session, then call [`Self::finish_arming`]. Errors: `ENOTSUP`
+    /// the mount is not of the expected type, `ENOSYS` the kernel has no proof free of the daemon,
+    /// `EALREADY` armed before. On an error the helper stays unarmed (and still answers `Q`).
+    /// [`Self::arm_report`] tells where the time went, in every case.
+    pub fn begin_arming(&mut self) -> io::Result<Option<u8>> {
         self.report = ArmReport::default();
+        self.arming = None;
         let begun = Instant::now();
-        let mut extra = [0u8; 1];
-        let r = self.request(CMD_MOUNTED, &mut extra);
-        self.report.total = begun.elapsed();
-        r.map(|()| extra[0])
+        self.command(CMD_MOUNTED)?;
+        self.arming = Some(begun);
+        match self.arm_answer(FIRST_WAIT) {
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(None),
+            r => r.map(Some),
+        }
     }
 
-    /// How far the last [`Self::mounted`] came, and the time each step took.
+    /// The answer that [`Self::begin_arming`] did not get, with the session served. Errors as there, and
+    /// `TimedOut` (no errno): no answer in another 5 s. The helper may then still arm, so let it go with
+    /// [`Self::stand_down`].
+    pub fn finish_arming(&mut self) -> io::Result<u8> {
+        self.arm_answer(ANSWER_LIMIT)
+    }
+
+    /// Both in one, for a mount that something else serves (the tests).
+    #[cfg(test)]
+    pub fn mounted(&mut self) -> io::Result<u8> {
+        match self.begin_arming()? {
+            Some(level) => Ok(level),
+            None => self.finish_arming(),
+        }
+    }
+
+    /// Waits at most `limit` for the answer to `M`.
+    fn arm_answer(&mut self, limit: Duration) -> io::Result<u8> {
+        let Some(begun) = self.arming else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "no arming under way"));
+        };
+        let mut level = [0u8; 1];
+        let r = self.answer(CMD_MOUNTED, begun, limit, &mut level);
+        self.report.total = begun.elapsed();
+        if !matches!(&r, Err(e) if e.kind() == io::ErrorKind::TimedOut) {
+            self.arming = None;
+        }
+        r.map(|()| level[0])
+    }
+
+    /// How far the last arming came, and the time each step took.
     pub fn arm_report(&self) -> &ArmReport {
         &self.report
     }
@@ -442,29 +499,34 @@ impl UnmountHelper {
         Ok(())
     }
 
-    /// Sends the one-byte command and reads the reply: the status byte, then what the command
-    /// adds on success (`extra`) or, for a refused `U`, both identities. The steps the helper sends
-    /// before its answer to `M` go to the report; they do not extend the time it has.
-    #[allow(unsafe_code)]
+    /// Sends the one-byte command and reads the reply.
     fn request(&mut self, cmd: u8, extra: &mut [u8]) -> io::Result<()> {
+        let begun = Instant::now();
+        self.command(cmd)?;
+        self.answer(cmd, begun, ANSWER_LIMIT, extra)
+    }
+
+    fn command(&mut self, cmd: u8) -> io::Result<()> {
         if self.done {
             return Err(io::Error::new(io::ErrorKind::NotConnected, "the unmount helper has ended"));
         }
-        let begun = Instant::now();
-        self.set_timeout(ANSWER_LIMIT);
-        if let Err(e) = self.send(&[cmd]) {
-            self.done = true;
-            return Err(e);
-        }
+        self.send(&[cmd]).inspect_err(|_| self.done = true)
+    }
+
+    /// Reads the reply to the command sent at `begun`: the status byte, then what the command
+    /// adds on success (`extra`) or, for a refused `U`, both identities. The steps the helper sends
+    /// before its answer to `M` go to the report; they do not extend `limit`, which counts from now.
+    /// After a time-out, calling this again goes on where it stopped (each answer is one write).
+    fn answer(&mut self, cmd: u8, begun: Instant, limit: Duration, extra: &mut [u8]) -> io::Result<()> {
+        let from = Instant::now();
         let mut b = [0u8; 1];
         loop {
+            self.set_timeout(limit.saturating_sub(from.elapsed()));
             self.recv_all(&mut b)?;
             let Some(step) = Step::from_byte(b[0]) else { break };
-            let at = begun.elapsed();
             if cmd == CMD_MOUNTED {
-                self.report.steps.push((step, at));
+                self.report.steps.push((step, begun.elapsed()));
             }
-            self.set_timeout(ANSWER_LIMIT.saturating_sub(at));
         }
         match b[0] {
             0 => self.recv_all(extra),
@@ -867,8 +929,8 @@ fn parse_line(line: &[u8], fstype: &[u8], source: &[u8]) -> Option<(u64, u64, bo
     Some((id, libc::makedev(maj as u32, min as u32), ok))
 }
 
-/// `M`: checks the type and records the identity of the mount at the path. Nothing here
-/// reaches the daemon (it is not even served yet).
+/// `M`: checks the type and records the identity of the mount at the path. Nothing here asks the
+/// daemon, which does not serve yet, unless the kernel audits system calls (module documentation).
 #[allow(unsafe_code)]
 fn arm(t: &Target) -> Result<Armed, u8> {
     reply(&[Step::Open as u8]);
@@ -1182,7 +1244,17 @@ mod tests {
         let (mine, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         theirs.write_all(sent).unwrap();
         let sock = OwnedFd::from(mine);
-        (UnmountHelper { sock, pid: 0, status: 0, done: false, report: ArmReport::default() }, theirs)
+        (
+            UnmountHelper {
+                sock,
+                pid: 0,
+                status: 0,
+                done: false,
+                report: ArmReport::default(),
+                arming: None,
+            },
+            theirs,
+        )
     }
 
     #[test]
@@ -1207,6 +1279,29 @@ mod tests {
         // One limit for the whole answer.
         let total = h.arm_report().total;
         assert!(total >= Duration::from_millis(4900) && total < Duration::from_secs(9), "{total:?}");
+    }
+
+    /// #1038: the helper waits in its first step until the daemon serves.
+    #[test]
+    fn an_answer_that_needs_the_daemon_is_taken_later() {
+        use std::io::Write;
+        let (mut h, mut peer) = scripted(&[0xF1]);
+        assert_eq!(h.begin_arming().unwrap(), None);
+        assert_eq!(h.arm_report().last_step(), Some(Step::Open));
+        assert!(h.arm_report().total < Duration::from_secs(4), "{}", h.arm_report());
+        peer.write_all(&[0xF2, 0xF3, 0, 3]).unwrap();
+        assert_eq!(h.finish_arming().unwrap(), 3);
+        // One report over both waits.
+        let steps: Vec<_> = h.arm_report().steps.iter().map(|s| s.0).collect();
+        assert_eq!(steps, [Step::Open, Step::Statx, Step::MountTable]);
+        assert!(h.arm_report().total >= FIRST_WAIT, "{}", h.arm_report());
+        // Nothing is left of it.
+        assert_eq!(h.finish_arming().unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        // An error that comes late is the helper's own.
+        let (mut h, mut peer) = scripted(&[0xF1]);
+        assert_eq!(h.begin_arming().unwrap(), None);
+        peer.write_all(&[libc::EACCES as u8]).unwrap();
+        assert_eq!(h.finish_arming().unwrap_err().raw_os_error(), Some(libc::EACCES));
     }
 
     #[test]

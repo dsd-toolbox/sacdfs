@@ -6,13 +6,15 @@
 #   scripts/vm-legs.sh build      builds the tests (as the user who has cargo) and lists them
 #   scripts/vm-legs.sh run LEG    boots LEG's guest and runs its tests (needs QEMU and /dev/kvm)
 #   scripts/vm-legs.sh tests [SOURCE]     runs the built tests here, or only SOURCE's (tests/mount.rs)
-#   scripts/vm-legs.sh guest suite|root   what `run` starts inside the guest, as root
+#   scripts/vm-legs.sh guest suite|root|audit   what `run` starts inside the guest, as root
 #
 # LEG  new     Fedora's kernel (6.12 or later), the suite as a normal user
 #      el9     AlmaLinux 9's own kernel, the same
 #      el10    AlmaLinux 10's own kernel, the same
 #      64k     AlmaLinux 9 with kernel-64k (aarch64 only), the same
 #      nfs     Fedora: the file handle tests as real root, then an export mounted by an NFS client
+#      audit   AlmaLinux 10 with an audit rule loaded: the unmount helper arms (tests/audit_arming_real.sh, #1038). It needs
+#              only target/debug/sacdfs, built for glibc 2.39 or older, and runs without KVM where VM_ALLOW_TCG=1 (slow; x86_64)
 #
 # Build on the oldest userland of the guests (AlmaLinux 9): a newer glibc's binaries do not start there.
 # The images are pinned: a new one is a new file name and checksum in image() below, from the CHECKSUM file
@@ -97,23 +99,43 @@ guest() {
             modprobe nfsd
             tests/nfs-loopback.sh target/debug/sacdfs
             ;;
+        audit)
+            # The cloud image has auditctl; the mount is root's, so no fusermount3 either.
+            SACDFS_AUDIT_TEST=1 bash tests/audit_arming_real.sh target/debug/sacdfs tests/corpus/images
+            ;;
         *) echo "vm-legs: unknown guest part $1" >&2; return 2 ;;
     esac
 }
 
+# Where QEMU is not installed and nothing can be (no root): Fedora's packages, unpacked, first in PATH.
+tools() {
+    local dir=$PWD/target/vm-tools rpm
+    if ! command -v qemu-system-x86_64 >/dev/null; then
+        if [ ! -x "$dir/usr/bin/qemu-system-x86_64" ]; then
+            mkdir -p "$dir/rpms"
+            dnf -y -q --setopt=install_weak_deps=False download --resolve --arch x86_64 --arch noarch --destdir "$dir/rpms" \
+                qemu-system-x86-core qemu-img xorriso
+            for rpm in "$dir"/rpms/*.rpm; do rpm2archive - < "$rpm" | tar -xzf - -C "$dir"; done
+        fi
+        export PATH=$dir/usr/bin:$PATH LD_LIBRARY_PATH=$dir/usr/lib64
+    fi
+}
+
 leg() {
-    local image part=suite opts=()
+    local image part=suite opts=() kvm=(--require-kvm)
     case $1 in
         new) image=fedora; opts=(--min-kernel 6.12) ;;
         el9|el10) image=$1 ;;
         64k) image=el9; opts=(--kernel-package kernel-64k --page-size 65536) ;;
         nfs) image=fedora part=root ;;
+        audit) image=el10 part=audit; [ "${VM_ALLOW_TCG:-}" != 1 ] || { kvm=(); tools; } ;;
         *) echo "vm-legs: unknown leg $1" >&2; return 2 ;;
     esac
-    [ -s "$list" ] || { echo "vm-legs: run '$0 build' first" >&2; return 2; }
+    [ "$part" = audit ] || [ -s "$list" ] || { echo "vm-legs: run '$0 build' first" >&2; return 2; }
+    [ -x target/debug/sacdfs ] || { echo "vm-legs: no target/debug/sacdfs" >&2; return 2; }
     image=$(fetch "$image")
-    scripts/vm-fuse-test.sh --image "$image" --require-kvm --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
-        --exclude ./.git --exclude ./target/vm-images --exclude ./target/release --exclude '*/incremental' \
+    scripts/vm-fuse-test.sh --image "$image" ${kvm[@]+"${kvm[@]}"} --mem 3072 --cpus 4 --timeout "${VM_LEG_TIMEOUT:-3600}" \
+        --exclude ./.git --exclude ./target/vm-images --exclude ./target/vm-tools --exclude ./target/release --exclude '*/incremental' \
         --exclude '*/.fingerprint' --exclude ./target/debug/build --exclude '*.rlib' --exclude '*.rmeta' --exclude '*.o' \
         ${opts[@]+"${opts[@]}"} -- scripts/vm-legs.sh guest "$part"
 }
@@ -123,5 +145,5 @@ case ${1:-} in
     run) leg "${2:?LEG}" ;;
     guest) guest "${2:?suite or root}" ;;
     tests) shift; run_tests "$@" ;;
-    *) sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
