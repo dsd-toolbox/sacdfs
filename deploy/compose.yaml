@@ -61,6 +61,7 @@ services:
       # SACDFS_PCM_GAIN: "0"
       # SACDFS_START_BURST: "3.5"  # players' start-up rate (#504); "0" turns the slow-CPU help off
       # SACDFS_SIDECARS: default   # folder art, scans and playlists passed through
+      # SACDFS_AREAS: both         # or "stereo" or "multichannel": which areas of a disc to show
       # SMB does not start without SMB_USER (and a password) or SMB_GUEST, and NFS not without
       # NFS_CLIENTS: set them before the first start.
       # SMB_USER: music

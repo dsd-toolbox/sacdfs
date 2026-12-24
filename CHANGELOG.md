@@ -6,6 +6,15 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the settings](docs/deployment.md#settings).
+
+### Fixed
+
+- **`install.sh` no longer loses settings you added by hand.** When a run replaces `compose.yaml`, `sacdfs.conf` or `/etc/default/sacdfs`, the old file is first saved beside it as `...saved-DATE`, readable by root only, and the output names it. A run that changes nothing saves nothing, and `--uninstall` removes the copies. See [where the files go](docs/install/installer.md#where-the-files-go).
+- `install.sh` named a step of the QNAP guide that does not exist; it names step 8.
+
 ## [0.12.1] - 2026-12-24
 
 ### Changed

@@ -64,7 +64,20 @@ install
 again_ok() { grep -q 'Nothing changed' "$log" && ! grep -q "$pw" "$log" && cmp -s "$file" /tmp/access.first && up; }
 check second-run-keeps-the-password-and-does-not-show-it again_ok
 
+# No copy when nothing changes; a copy when a run replaces a file: the options added by hand are in it,
+# it is for root alone, and the output names it.
+nocopy_ok() { set -- "$file".saved-*; [ ! -e "$1" ]; }
+check unchanged-run-saves-no-copy nocopy_ok
+sed -i 's/^\( *\)NFS_CLIENTS: .*/&\n\1MY_HAND_OPTION: "1"/' "$file"
+grep -q MY_HAND_OPTION "$file" || res hand-option-added "FAIL (not added)"
 install --smb-guest --nfs-clients '*'
+set -- "$file".saved-*
+saved=$1
+saved_ok() {
+    [ -f "$saved" ] && [ "$(stat -c %a "$saved")" = 600 ] && grep -q MY_HAND_OPTION "$saved" && ! grep -q MY_HAND_OPTION "$file" &&
+        grep -qF "$saved" "$log" && grep -q 'Copy them over' "$log"
+}
+check replaced-file-is-saved-with-the-hand-options saved_ok
 guest_ok() { up && [ "$(get SMB_GUEST)" = 1 ] && [ -z "$(get SMB_USER)$(get SMB_PASSWORD)" ] && [ "$(get NFS_CLIENTS)" = '*' ]; }
 check guest-access-on-purpose guest_ok
 install
@@ -124,4 +137,5 @@ dollar_ok() { [ "$rc" != 0 ] && grep -q 'holds a single' "$log" && ! grep -q 'Ge
 check a-single-dollar-is-refused dollar_ok
 clean
 [ ! -e "$file" ] || res uninstall "FAIL (the file with the password is left)"
+nocopy_ok || res uninstall "FAIL (a saved copy of the file with the password is left)"
 exit "$fails"

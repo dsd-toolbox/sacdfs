@@ -42,6 +42,8 @@ fi
 on "${SACDFS_FLATTEN:-0}" && args+=(--flatten)
 on "${SACDFS_MC_ALBUM_SUFFIX:-1}" || args+=(--no-multichannel-album-suffix)
 [ -n "${SACDFS_SIDECARS:-}" ] && args+=(--sidecars "$SACDFS_SIDECARS")
+# Which areas of a disc to show: both (the default), stereo or multichannel. sacdfs checks the value.
+[ -n "${SACDFS_AREAS:-}" ] && args+=(--areas "$SACDFS_AREAS")
 [ -n "${SACDFS_TAGS:-}" ] && args+=(--tags "$SACDFS_TAGS")
 # The upsampled view (DSD128, DSD256 and DSD512 files made when their audio is first read): off unless asked.
 # sacdfs checks every value (and the cache folder) and refuses to start, with the reason, if one is bad.

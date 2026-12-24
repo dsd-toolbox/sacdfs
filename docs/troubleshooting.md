@@ -93,6 +93,17 @@ port in use.
   many images hang at once (a whole share), every read thread can still be used up, and then
   reads of every image fail until the share answers.
 
+## Warnings in the log that are not faults
+
+- **`seccomp deny-list not installed: Permission denied (os error 13) (needs CAP_SYS_ADMIN or no_new_privs)`**:
+  sacdfs started as an ordinary user, for example `sacdfs ~/sacd ~/mnt` from a terminal. The
+  deny-list, a filter that makes system calls sacdfs never needs after the mount fail
+  ([what it blocks](deployment.md#privileges)), is only put on when sacdfs runs as root
+  or gives up its privileges itself, as the container, the systemd unit and the NAS scripts do.
+  Without it the mount works the same, and files are served the same. As an ordinary user on your
+  own computer nothing needs doing; for a mount that other people reach, start it the way
+  [deployment](deployment.md#privileges) describes.
+
 ## See also
 
 - [Deployment reference](deployment.md)

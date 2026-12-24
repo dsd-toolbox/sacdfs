@@ -533,7 +533,38 @@ same() {
     fi
 }
 
-# put SRC DEST MODE: install a file if it differs. Returns 0 if it was (or would be) changed.
+# saved_name FILE: a name beside FILE for its saved copy, with today's date and time and a number
+# if that name is taken.
+saved_name() {
+    sn=$1.saved-$(date +%Y%m%d-%H%M%S)
+    sk=1
+    base=$sn
+    while [ -e "$sn" ]; do
+        sk=$((sk + 1))
+        sn=$base.$sk
+    done
+}
+
+# keep_copy FILE: before a settings file is replaced by different content, a copy of it beside it
+# (FILE.saved-DATE, mode 0600: the Compose file can hold the SMB password), so that options added by
+# hand are not lost. Says so, and that own settings have to be carried over; --uninstall removes
+# these copies with the files (docs/install/installer.md#where-the-files-go).
+keep_copy() {
+    [ -f "$1" ] || return 0
+    saved_name "$1"
+    if [ "$DRY" = 1 ]; then
+        say "  would save a copy of $1 as $sn first"
+        return 0
+    fi
+    if ! (umask 077 && cp "$1" "$sn") 2>/dev/null; then
+        die "cannot save a copy of $1 as $sn"
+    fi
+    say "  saved the old file as: $sn (mode 0600)"
+    say "  This run replaces $1: settings you added there yourself are not in the new file. Copy them over from $sn."
+}
+
+# put SRC DEST MODE [keep]: install a file if it differs. Returns 0 if it was (or would be) changed.
+# With a fourth argument, keep, the file it replaces is saved first (keep_copy).
 put() {
     if [ -f "$2" ] && same "$1" "$2"; then
         if [ "$3" = 0600 ]; then
@@ -545,8 +576,10 @@ put() {
     CHANGED=1
     if [ "$DRY" = 1 ]; then
         if [ -e "$2" ]; then say "  would replace: $2"; else say "  would write: $2"; fi
+        [ "$4" = keep ] && keep_copy "$2"
         return 0
     fi
+    [ "$4" = keep ] && keep_copy "$2"
     mkdir -p "$(dirname "$2")" || die "cannot make $(dirname "$2")"
     if ! { (umask 077 && cp "$1" "$2.install.$$") && chmod "$3" "$2.install.$$" && mv -f "$2.install.$$" "$2"; }; then
         rm -f "$2.install.$$"
@@ -563,6 +596,13 @@ remove() {
             CHANGED=1
             if [ "$DRY" = 1 ]; then say "  would remove: $f"; else rm -f "$f" && say "  removed: $f"; fi
         fi
+    done
+}
+
+# remove_saved FILE: delete the copies keep_copy saved beside FILE (FILE.saved-*).
+remove_saved() {
+    for f in "$1".saved-*; do
+        [ -f "$f" ] && [ ! -L "$f" ] && remove "$f"
     done
 }
 
@@ -1039,7 +1079,7 @@ install_compose() {
     fi
     changed=0
     # Root's alone: it holds the SMB password.
-    put "$TMP/compose.yaml" "$COMPOSE_FILE" 0600 && changed=1
+    put "$TMP/compose.yaml" "$COMPOSE_FILE" 0600 keep && changed=1
     # A Compose file of an earlier install in a folder other users may change: the container
     # is made again from this one (same project), and the old file removed.
     [ -n "$OLD_PREFIXES" ] && changed=1
@@ -1122,6 +1162,7 @@ EOF
         run $COMPOSE -p sacdfs down || warn "'$COMPOSE -p sacdfs down' failed: stop the container 'sacdfs' yourself"
     fi
     remove "$COMPOSE_FILE"
+    remove_saved "$COMPOSE_FILE"
     [ -z "$old" ] || remove_files "$old"
     say "  (the index cache volume sacdfs_sacdfs-cache is kept; '$ENGINE volume rm sacdfs_sacdfs-cache' removes it)"
 }
@@ -1140,7 +1181,7 @@ write_conf() {
             say "SACDFS_INDEX_CACHE=$(quote "$PREFIX/cache")"
         fi
     } >"$TMP/sacdfs.conf"
-    put "$TMP/sacdfs.conf" "$CONF" 0644
+    put "$TMP/sacdfs.conf" "$CONF" 0644 keep
 }
 
 check_mount() {
@@ -1192,6 +1233,7 @@ uninstall_systemd() {
     systemctl is-active sacdfs >/dev/null 2>&1 && run systemctl stop sacdfs
     systemctl is-enabled sacdfs >/dev/null 2>&1 && run systemctl disable sacdfs
     remove "$UNIT" /etc/default/sacdfs /usr/local/bin/sacdfs
+    remove_saved /etc/default/sacdfs
     # The unit's seek index cache (CacheDirectory=sacdfs, #465).
     [ -d /var/cache/sacdfs ] && run rm -rf /var/cache/sacdfs
     run systemctl daemon-reload
@@ -1289,7 +1331,7 @@ qnap_cfg_open() {
     cfg=/tmp/config
     if ! mounted "$cfg"; then
         dev=$(/sbin/hal_app --get_boot_pd port_id=0 2>/dev/null)
-        [ -n "$dev" ] || die "can't find QNAP's boot flash (hal_app); see $DOCS/qnap.md step 10"
+        [ -n "$dev" ] || die "can't find QNAP's boot flash (hal_app); see $DOCS/qnap.md step 8"
         mkdir -p "$cfg"
         mount "${dev}6" -t ext2 "$cfg" || die "can't mount ${dev}6 on $cfg"
         QNAP_CFG_MOUNTED=$cfg
@@ -1449,8 +1491,9 @@ stop_old() {
 remove_files() {
     d=$1
     n=0
-    for f in sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on cache; do
-        [ -e "$d/$f" ] || [ -L "$d/$f" ] && n=$((n + 1))
+    for f in sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on cache "$d"/sacdfs.conf.saved-* "$d"/compose.yaml.saved-*; do
+        case $f in /*) ;; *) f=$d/$f ;; esac
+        [ -e "$f" ] || [ -L "$f" ] && n=$((n + 1))
     done
     [ "$n" -gt 0 ] || return 0
     CHANGED=1
@@ -1460,7 +1503,7 @@ remove_files() {
     fi
     if (
         cd -P "$d" 2>/dev/null && [ "$(pwd -P)" = "$d" ] || exit 1
-        rm -f sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on
+        rm -f sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on sacdfs.conf.saved-* compose.yaml.saved-*
         rm -rf cache
     ); then
         say "  removed sacdfs's files and index cache from $d"
