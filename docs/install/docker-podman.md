@@ -121,6 +121,61 @@ sudo docker compose -f nas-compose.yaml ps
 *You should see* `healthy` in the last column within a minute. With Podman, write
 `podman compose`.
 
+## Unraid
+
+On Unraid, add the container from a template file. You need Docker turned on, the share that
+holds your images (for example `/mnt/user/music`), and your network's range for NFS: the
+server's address with the last number replaced by `0/24`.
+
+**Tested:** 0.7.0 is the last release whose app-store entries were checked by us: the Unraid template's container was run with Podman on Fedora (0.6.3), never on an Unraid server. We do not know whether Unraid lets the container use `/dev/fuse` and the capabilities it needs.
+
+If you run it on Unraid, please tell us how it went with the
+[NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml).
+The template is not listed in Community Applications.
+
+1. **Open a terminal on the server:** the `>_` icon at the top right of Unraid's web page.
+2. **Copy the template into Unraid.**
+
+   <!-- docs-run: skip="runs in Unraid's own shell, on its flash drive" -->
+   ```sh
+   wget -O /boot/config/plugins/dockerMan/templates-user/sacdfs.xml \
+     https://raw.githubusercontent.com/dsd-toolbox/sacdfs/main/deploy/unraid/sacdfs.xml
+   ```
+
+   *You should see* the download finish without an error.
+3. **Add the container.** Docker, Add Container, and under Template pick `sacdfs` in the group
+   "User templates".
+4. **Fill in the form.**
+   - **SACD images:** your share.
+   - **SMB password:** choose one. The user is `sacdfs`.
+   - **NFS clients:** your network's range. Without it, NFS does not start.
+   - **Formats:** `dsf` if a music server scans the library ([players](../clients.md)).
+5. **Apply.** *You should see* a container named `sacdfs`. It shows a health status after its
+   start period, which can take up to 5 minutes.
+
+The shares are on ports 10445 (SMB) and 12049 (NFS), because Unraid's own file sharing holds
+445 and 2049.
+
+In the container's log, *you should see* the number of image files, `mounted`, and
+`NFS SERVER INITIALIZED`.
+
+The template does not make the container privileged. It passes the FUSE device and seven
+capabilities in the field **Extra Parameters**, with a stop timeout of 30 seconds and the
+health check. If you edit that field, keep them:
+
+```text
+--device=/dev/fuse --cap-drop=ALL --cap-add=SYS_ADMIN --cap-add=DAC_OVERRIDE --cap-add=DAC_READ_SEARCH --cap-add=SETUID --cap-add=SETGID --cap-add=NET_BIND_SERVICE --cap-add=SETPCAP --security-opt no-new-privileges:true --security-opt apparmor=unconfined
+```
+
+What each one is for: [privileges](../deployment.md#privileges). With the Compose plugin, you
+can use [the Compose file](#compose) instead of the template.
+
+To update: Docker, `sacdfs`, Edit, and set the repository to the new image version. To
+remove: Docker, `sacdfs`, Remove Container, then
+`rm /boot/config/plugins/dockerMan/templates-user/sacdfs.xml`. If the container stops at
+once, or the log says `/dev/fuse` or `mount` is not permitted, check that **Extra
+Parameters** holds the line above.
+
 ## Update
 
 <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
