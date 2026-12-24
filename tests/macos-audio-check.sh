@@ -49,6 +49,10 @@ cleanup() {
     fi
     if [ -n "$pid" ]; then kill "$pid" 2> /dev/null || true; fi
     sleep 0.2
+    if mounted; then
+        echo "the mount is still there; leaving $work alone" >&2
+        return
+    fi
     rm -rf "$work"
 }
 trap cleanup EXIT
