@@ -96,17 +96,12 @@ impl ImageLooks {
 
     /// One look at every image.
     fn run(&self, every: Duration) {
-        let start = Instant::now();
+        let _running = Running { looks: self, every, start: Instant::now() };
         let list: Vec<(PathBuf, Seen)> =
             self.state().seen.iter().map(|(p, s)| (p.clone(), s.clone())).collect();
         for (path, was) in list {
             self.look_at(&path, &was);
         }
-        let mut st = self.state();
-        st.running = false;
-        st.due = Some(Instant::now() + (start.elapsed() * REST).max(every));
-        drop(st);
-        self.ended.notify_all();
     }
 
     /// Looks at one image file, which was like `was` before. Its TOC is read only if it changed.
@@ -141,5 +136,59 @@ impl ImageLooks {
             Some(seen) => st.seen.insert(path.to_owned(), seen),
             None => st.seen.remove(path),
         };
+    }
+}
+
+/// A look that runs. Dropped at its end, also by a panic: the next one can start, after a rest.
+struct Running<'a> {
+    looks: &'a ImageLooks,
+    every: Duration,
+    start: Instant,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let mut st = self.looks.state();
+        st.running = false;
+        st.due = Some(Instant::now() + (self.start.elapsed() * REST).max(self.every));
+        drop(st);
+        self.looks.ended.notify_all();
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_look_that_panics_does_not_stop_the_later_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("disc.iso");
+        std::fs::write(&path, b"old").unwrap();
+        let looks = Arc::new(ImageLooks::default());
+        looks.saw(&path, Stamp::at(&path).unwrap(), Weak::new());
+        std::fs::write(&path, b"another").unwrap();
+
+        // A look that panics on its way, as `run` would.
+        looks.state().running = true;
+        let of = looks.clone();
+        let panicked = std::thread::spawn(move || {
+            let _running = Running { looks: &of, every: Duration::ZERO, start: Instant::now() };
+            panic!("a look that panics, on purpose");
+        });
+        assert!(panicked.join().is_err());
+
+        // The next one runs and finds the change; asked again, as it may take longer than `WAIT`.
+        let start = Instant::now();
+        loop {
+            let found = looks.look(Duration::ZERO);
+            if let [Changed::File(p)] = &found[..] {
+                assert_eq!(*p, path);
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "no look ran after the panic");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }

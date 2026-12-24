@@ -2456,7 +2456,8 @@ open would. A disc that is dropped closes its handle.
   answers, no other change is noticed this way. *Cost:* after each look comes a rest of 20 times what
   it took (at least the refresh interval), so a slow share spends about a twentieth of the time on it.
   *Not covered:* on a filesystem whose times can't be relied on, a rewrite that keeps size and
-  times is still found only by a listing or a read.
+  times is still found only by a listing or a read. So is a new disc behind a symbolic link to a file
+  outside SOURCE, if a look fell between the removal of the old file and the arrival of the new one.
   *Cost:* none on a read (an atomic load and the process clock; one `stat` a second when
   reading, as before), 6 to 8 small reads every 30 s per image on a network filesystem.
 - *Taking the new disc:* whoever finds a disc replaced (a listing, an open, a read) notes it on the
