@@ -533,7 +533,8 @@ jobs:
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          # Our own tag, which the checkout brings along: the public one names another commit (same files), and git refuses to replace a tag.
+          git rev-parse -q --verify "refs/tags/$prev^{commit}" >/dev/null || { echo "FAIL: the tag $prev of the previous release is not in this checkout"; exit 1; }
           git worktree add -f "$HOME/prev" "$prev"
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
@@ -645,7 +646,8 @@ jobs:
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          # Our own tag, which the checkout brings along: the public one names another commit (same files), and git refuses to replace a tag.
+          git rev-parse -q --verify "refs/tags/$prev^{commit}" >/dev/null || { echo "FAIL: the tag $prev of the previous release is not in this checkout"; exit 1; }
           git worktree add -f "$HOME/prev" "$prev"
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
@@ -694,7 +696,8 @@ jobs:
         run: |
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          # Our own tag, which the checkout brings along: the public one names another commit (same files), and git refuses to replace a tag.
+          git rev-parse -q --verify "refs/tags/$prev^{commit}" >/dev/null || { echo "FAIL: the tag $prev of the previous release is not in this checkout"; exit 1; }
           mkdir -p ../gate-out; sh ../gate/.forgejo/gate/quality.sh "$prev" 2>&1 | tee ../gate-out/quality.txt
           ! grep -q '^FAIL' ../gate-out/quality.txt
       - uses: actions/upload-artifact@v3

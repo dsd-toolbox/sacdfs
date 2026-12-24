@@ -10,7 +10,7 @@ rounds=${2:-5}
 work=$(mktemp -d)
 trap 'git worktree remove --force "$work/base" 2>/dev/null || true; rm -rf "$work"' EXIT
 lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core|Socket'
-git fetch -q --depth=1 https://github.com/dsd-toolbox/sacdfs "refs/tags/$tag:refs/tags/$tag"
+git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git fetch -q --depth=1 https://github.com/dsd-toolbox/sacdfs "refs/tags/$tag:refs/tags/$tag"
 git worktree add -f "$work/base" "$tag"
 (cd "$work/base" && cargo build --release --locked -q)
 cargo build --release --locked -q
