@@ -22,7 +22,7 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -208,6 +208,9 @@ struct SourceInner {
     purged: AtomicBool,
     /// Set once the tree was told that the disc was replaced ([`Disc::mark_noted`]).
     noted: AtomicBool,
+    /// The OS error code of the first read of the TOC that failed with a passing I/O error (one of
+    /// [`crate::platform::is_transient`]), 0 if none did ([`Source::io_error`]).
+    io_error: AtomicI32,
 }
 
 /// How often the TOC of an image on a filesystem whose times can't be relied on is read again
@@ -257,8 +260,24 @@ impl Source {
                 looking: AtomicBool::new(false),
                 purged: AtomicBool::new(false),
                 noted: AtomicBool::new(false),
+                io_error: AtomicI32::new(0),
             }),
         }
+    }
+
+    /// Notes `e`, a failed read of the TOC, if it is a passing I/O error: the first one is kept.
+    fn note_io_error(&self, e: &io::Error) {
+        if !self.inner.counting.load(Ordering::Relaxed) && crate::platform::is_transient(e) {
+            if let Some(code) = e.raw_os_error() {
+                let _ = self.inner.io_error.compare_exchange(0, code, Ordering::Relaxed, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// The OS error code of the first read of the TOC that failed with a passing I/O error, if any
+    /// did: what tells a table that could not be read from a file that is too short for it.
+    fn io_error(&self) -> Option<i32> {
+        Some(self.inner.io_error.load(Ordering::Relaxed)).filter(|&c| c != 0)
     }
 
     fn layout(&self) -> std::sync::MutexGuard<'_, Layout> {
@@ -324,23 +343,59 @@ fn open_library_disc<R: ReadAt>(
     scarletbook::Disc::open(reader)
 }
 
+/// [`open_library_disc`], and the check for an area lost to a read error: the disc names an area
+/// (a used pointer), the library's disc has none, it says that the table could not be read
+/// ([`areas_lost`]), and a read of the TOC failed with a passing I/O error (`io_error`, which says the
+/// OS error code of the first one). Such a disc is not the whole disc: the open ends in that I/O error, as
+/// with a library that does not recover, and the image is tried again later like any open that failed
+/// for a passing reason ([`transient`]). *Why the read error too:* without one, an area that is not
+/// there is damage, or a file that is too short, and the disc is shown as it was (#975).
+///
+/// Returns the disc and the slots of the areas it lacks, for the log.
+fn open_checked<R: ReadAt>(
+    image: &Path,
+    reader: ReadAtReader<R>,
+    io_error: impl Fn() -> Option<i32>,
+) -> Result<(scarletbook::Disc<ReadAtReader<R>>, Vec<Slot>), scarletbook::Error> {
+    let lib = open_library_disc(reader)?;
+    let lost = areas_lost(&lib);
+    if !lost.is_empty() {
+        if let Some(code) = io_error() {
+            let e = io::Error::from_raw_os_error(code);
+            let names: Vec<&str> =
+                lost.iter().map(|s| if *s == Slot::TwoChannel { "stereo" } else { "multichannel" }).collect();
+            crate::errlog::failed(
+                &format!("image {}", image.display()),
+                format_args!(
+                    "{}: the table of the {} area could not be read: {e}: the disc is not shown for now, and is tried again later",
+                    image.display(),
+                    names.join(" and the ")
+                ),
+            );
+            return Err(scarletbook::Error::Io(e));
+        }
+    }
+    Ok((lib, lost))
+}
+
 /// The images that were already named in a warning about a master TOC copy (once per image, not
 /// at every open: a disc leaves the cache of open images and is opened again).
-static COPY_NOTED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static COPY_NOTED: Mutex<Vec<(PathBuf, &'static str)>> = Mutex::new(Vec::new());
 
 /// Most images remembered in [`COPY_NOTED`]; past it the list starts again (a warning twice).
 const COPY_NOTED_MAX: usize = 1024;
 
-/// Whether `image` is named for the first time in [`COPY_NOTED`].
-fn first_sighting(image: &Path) -> bool {
+/// Whether `image` is named for the first time in [`COPY_NOTED`] for `what` (a master TOC copy, or an
+/// area: one warning per image and cause).
+fn first_sighting(image: &Path, what: &'static str) -> bool {
     let mut noted = COPY_NOTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if noted.iter().any(|p| p == image) {
+    if noted.iter().any(|(p, w)| p == image && *w == what) {
         return false;
     }
     if noted.len() >= COPY_NOTED_MAX {
         noted.clear();
     }
-    noted.push(image.to_owned());
+    noted.push((image.to_owned(), what));
     true
 }
 
@@ -352,7 +407,7 @@ pub(crate) fn note_master_toc_copy(image: &Path, code: &str, lsn: Option<u32>) -
     if code != "master-toc-copy-used" {
         return false;
     }
-    if first_sighting(image) {
+    if first_sighting(image, "master-toc-copy-used") {
         let copy = lsn.map_or_else(|| "a backup copy".to_owned(), |l| format!("the copy at sector {l}"));
         log::warn!(
             "{}: the master table of contents at sector {MASTER_TOC_LSN} cannot be used (damaged or not readable); the disc is served from {copy}",
@@ -360,6 +415,47 @@ pub(crate) fn note_master_toc_copy(image: &Path, code: &str, lsn: Option<u32>) -
         );
     }
     true
+}
+
+/// A library warning of the code `area-toc2-used` (the area's first table is damaged and its second
+/// copy was used) becomes one warning in the log per image and area. Returns whether `code` was that
+/// warning (then it is not logged again as a debug line).
+pub(crate) fn note_area_toc2(image: &Path, code: &str, slot: Option<Slot>) -> bool {
+    if code != "area-toc2-used" {
+        return false;
+    }
+    let (what, name) = match slot {
+        Some(Slot::TwoChannel) => ("area-toc2-used stereo", "stereo"),
+        Some(Slot::Multichannel) => ("area-toc2-used multichannel", "multichannel"),
+        _ => ("area-toc2-used", "an"),
+    };
+    if first_sighting(image, what) {
+        log::warn!(
+            "{}: the table of contents of the {name} area cannot be used (damaged or not readable); the area is served from its second copy",
+            image.display()
+        );
+    }
+    true
+}
+
+/// The slots of areas that the master TOC names, with no area in the library's disc, and for which the
+/// library says that their table could not be read (`area-toc-unreadable`). *Why all three:* the
+/// pointer is used and there is no area is also what a file too short for the table looks like
+/// ([`Disc::open_with`] serves that at once, with a warning), and the warning alone does not say
+/// whether the disc names the area. It never fires on an intact disc: one with no multichannel area
+/// has no used pointer and no warning.
+fn areas_lost<R: ReadAt>(lib: &scarletbook::Disc<ReadAtReader<R>>) -> Vec<Slot> {
+    [Slot::TwoChannel, Slot::Multichannel]
+        .into_iter()
+        .filter(|&slot| {
+            lib.toc().master.pointer(slot).is_used()
+                && lib.toc().area(slot).is_none()
+                && lib
+                    .warnings()
+                    .iter()
+                    .any(|w| w.slot == Some(slot) && w.code.to_string() == "area-toc-unreadable")
+        })
+        .collect()
 }
 
 /// Sectors one copy of the master TOC takes.
@@ -420,8 +516,10 @@ impl ReadAt for Source {
             TOTAL_READS.fetch_add(1, Ordering::Relaxed);
             TOTAL_BYTES.fetch_add(buf.len() as u64, Ordering::Relaxed);
         }
-        let file = crate::handles::global().get(s.key, &s.path, || self.open())?;
-        let n = ReadAt::read_at(&*file, offset, buf)?;
+        let file = crate::handles::global()
+            .get(s.key, &s.path, || self.open())
+            .inspect_err(|e| self.note_io_error(e))?;
+        let n = ReadAt::read_at(&*file, offset, buf).inspect_err(|e| self.note_io_error(e))?;
         if !s.counting.load(Ordering::Relaxed) {
             // A read of the TOC: noted, for a later open to check its file against.
             let mut l = self.layout();
@@ -534,17 +632,31 @@ impl Disc {
         let unreliable = crate::platform::unreliable_times(&file);
         crate::handles::global().insert(handle, file, stamp);
         let source = Source::new(handle, path, meta.len(), stamp, unreliable);
-        let mut lib = match open_library_disc(ReadAtReader::new(source.clone())) {
-            Ok(d) => d,
-            Err(e) => {
-                crate::handles::global().remove(handle);
-                return Err(e);
-            }
-        };
+        let (mut lib, lost) =
+            match open_checked(path, ReadAtReader::new(source.clone()), || source.io_error()) {
+                Ok(d) => d,
+                Err(e) => {
+                    crate::handles::global().remove(handle);
+                    return Err(e);
+                }
+            };
         source.toc_read();
         for w in lib.warnings() {
-            if !note_master_toc_copy(path, &w.code.to_string(), w.lsn) {
+            let code = w.code.to_string();
+            if !note_master_toc_copy(path, &code, w.lsn) && !note_area_toc2(path, &code, w.slot) {
                 log::debug!("{}: {w}", path.display());
+            }
+        }
+        for slot in lost {
+            let (what, name) = match slot {
+                Slot::TwoChannel => ("area-lost stereo", "stereo"),
+                _ => ("area-lost multichannel", "multichannel"),
+            };
+            if first_sighting(path, what) {
+                log::warn!(
+                    "{}: the table of contents of the {name} area cannot be read (damaged, or the file is too short); the disc is shown without that area",
+                    path.display()
+                );
             }
         }
         // The TOC stays in the library's disc, the one copy ([`Disc::toc`], #136).
@@ -1048,10 +1160,11 @@ mod copy_note_tests {
     #[test]
     fn a_master_toc_copy_is_named_once_per_image() {
         let (a, b) = (Path::new("/note-test/a.iso"), Path::new("/note-test/b.iso"));
-        assert!(first_sighting(a));
-        assert!(!first_sighting(a));
-        assert!(first_sighting(b));
-        assert!(!first_sighting(b));
+        assert!(first_sighting(a, "x"));
+        assert!(!first_sighting(a, "x"));
+        assert!(first_sighting(a, "y"));
+        assert!(first_sighting(b, "x"));
+        assert!(!first_sighting(b, "x"));
     }
 
     #[test]
@@ -1114,5 +1227,245 @@ mod transient_tests {
         .map(drop)
         .unwrap_err();
         assert!(!transient(&e), "{e:?}");
+    }
+}
+
+/// #975, the other half: a read error while the library reads the tables of the areas (scarletbook 1.5.0
+/// recovers from one: the area is skipped, and the disc opens without it). Every corpus image, with
+/// read errors injected in turn on the master copies and on each area's two tables.
+#[cfg(all(test, unix))]
+mod lost_area_tests {
+    use super::*;
+    use std::ops::Range;
+
+    /// An image file whose reads fail with `EIO` where they touch `faults`, until `cleared`.
+    struct FaultFile {
+        file: File,
+        faults: Vec<Range<u64>>,
+        cleared: AtomicBool,
+        hit: AtomicI32,
+    }
+
+    impl FaultFile {
+        fn open(path: &Path, faults: Vec<Range<u64>>) -> Arc<FaultFile> {
+            Arc::new(FaultFile {
+                file: File::open(path).unwrap(),
+                faults,
+                cleared: AtomicBool::new(false),
+                hit: AtomicI32::new(0),
+            })
+        }
+    }
+
+    /// What the library reads through: the shared [`FaultFile`], which the test keeps to clear it.
+    struct Shared(Arc<FaultFile>);
+
+    impl ReadAt for Shared {
+        fn read_at(&self, pos: u64, buf: &mut [u8]) -> io::Result<usize> {
+            let this = &self.0;
+            let end = pos + buf.len() as u64;
+            if !this.cleared.load(Ordering::Relaxed)
+                && this.faults.iter().any(|f| pos < f.end && f.start < end)
+            {
+                this.hit.store(crate::platform::IO_ERROR, Ordering::Relaxed);
+                return Err(io::Error::from_raw_os_error(crate::platform::IO_ERROR));
+            }
+            ReadAt::read_at(&this.file, pos, buf)
+        }
+
+        fn size(&self) -> io::Result<u64> {
+            Ok(self.0.file.metadata()?.len())
+        }
+    }
+
+    fn images() -> Vec<PathBuf> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "iso"))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Opens `image` with `faults`, as `Disc::open_with` does: the disc and its lost areas, or the error.
+    fn open(
+        image: &Path,
+        faults: &[Range<u64>],
+    ) -> (Arc<FaultFile>, Result<(Vec<Slot>, Vec<Slot>), scarletbook::Error>) {
+        let f = FaultFile::open(image, faults.to_vec());
+        let r = open_checked(image, ReadAtReader::new(Shared(f.clone())), || {
+            Some(f.hit.load(Ordering::Relaxed)).filter(|&c| c != 0)
+        })
+        .map(|(lib, lost)| (lib.toc().areas.iter().map(|a| a.slot).collect(), lost));
+        (f, r)
+    }
+
+    /// The byte ranges of the master copies and of each area's tables in `image`, or none if it is no disc.
+    fn tables(image: &Path) -> Option<Tables> {
+        let file = File::open(image).ok()?;
+        let len = file.metadata().ok()?.len();
+        let (format, _) = find_master_toc(&file, len).ok()??;
+        let range = |lsn: u32, sectors: u32| {
+            let at = u64::from(lsn) * format.stored_size();
+            at..at + u64::from(sectors) * format.stored_size()
+        };
+        let lib = open_library_disc(ReadAtReader::new(file)).ok()?;
+        let area = |slot: Slot| {
+            let p = lib.toc().master.pointer(slot);
+            p.is_used().then(|| {
+                (range(p.toc1_lsn, u32::from(p.toc_sectors)), range(p.toc2_lsn, u32::from(p.toc_sectors)))
+            })
+        };
+        Some(Tables {
+            master: (0..3)
+                .map(|c| range(MASTER_TOC_LSN + c * MASTER_TOC_SECTORS, MASTER_TOC_SECTORS))
+                .collect(),
+            stereo: area(Slot::TwoChannel),
+            multi: area(Slot::Multichannel),
+            slots: lib.toc().areas.iter().map(|a| a.slot).collect(),
+        })
+    }
+
+    struct Tables {
+        master: Vec<Range<u64>>,
+        stereo: Option<(Range<u64>, Range<u64>)>,
+        multi: Option<(Range<u64>, Range<u64>)>,
+        slots: Vec<Slot>,
+    }
+
+    /// The faults to try on an image with `t`: a name and the ranges.
+    fn cases(t: &Tables) -> Vec<(&'static str, Vec<Range<u64>>)> {
+        let mut v =
+            vec![("master copy 1", vec![t.master[0].clone()]), ("all master copies", t.master.clone())];
+        for (name, area) in [("area stereo", &t.stereo), ("area multichannel", &t.multi)] {
+            let Some((one, two)) = area else { continue };
+            let n: &'static str = if name.ends_with("stereo") { "stereo" } else { "multichannel" };
+            v.push((if n == "stereo" { "stereo TOC-1" } else { "multichannel TOC-1" }, vec![one.clone()]));
+            v.push((if n == "stereo" { "stereo TOC-2" } else { "multichannel TOC-2" }, vec![two.clone()]));
+            v.push((
+                if n == "stereo" { "stereo both copies" } else { "multichannel both copies" },
+                vec![one.clone(), two.clone()],
+            ));
+        }
+        if let (Some(a), Some(b)) = (&t.stereo, &t.multi) {
+            v.push(("both areas", vec![a.0.clone(), a.1.clone(), b.0.clone(), b.1.clone()]));
+        }
+        v
+    }
+
+    /// The acceptance test of #975's second half, over the whole corpus: whatever read error is injected,
+    /// the disc is either refused as a passing error (tried again later), or whole, never shown
+    /// without an area that is there. After the fault ends, a second open shows every area.
+    #[test]
+    fn a_read_error_never_leaves_a_disc_without_an_area_that_is_there() {
+        let mut compared = 0;
+        let mut short = Vec::new();
+        for image in images() {
+            let Some(t) = tables(&image) else { continue };
+            // An intact image is whole, and the trigger does not fire on it.
+            let (_, intact) = open(&image, &[]);
+            let (slots, lost) = intact.unwrap_or_else(|e| panic!("{}: {e}", image.display()));
+            assert_eq!(slots, t.slots);
+            if !lost.is_empty() {
+                short.push(image.file_name().unwrap().to_string_lossy().into_owned());
+                continue;
+            }
+            for (name, faults) in cases(&t) {
+                let (f, r) = open(&image, &faults);
+                match r {
+                    Ok((got, lost)) => {
+                        assert_eq!(
+                            got,
+                            slots,
+                            "{}: {name}: shown without an area, and not refused",
+                            image.display()
+                        );
+                        assert!(lost.is_empty(), "{}: {name}: {lost:?}", image.display());
+                    }
+                    Err(e) => {
+                        assert!(transient(&e), "{}: {name}: not a passing error: {e:?}", image.display())
+                    }
+                }
+                f.cleared.store(true, Ordering::Relaxed);
+                let (_, again) = open(&image, &[]);
+                let (got, lost) =
+                    again.unwrap_or_else(|e| panic!("{}: {name}: second try: {e}", image.display()));
+                assert_eq!(
+                    (got, lost.is_empty()),
+                    (slots.clone(), true),
+                    "{}: {name}: second try",
+                    image.display()
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 100, "only {compared} cases ran");
+        // The trigger fires on no intact image: these three are cut short on purpose, and are shown at once.
+        assert_eq!(
+            short,
+            ["layout-2064-truncated.iso", "truncated-before-toc2.iso", "truncated-in-audio.iso"]
+        );
+    }
+
+    /// One unreadable copy of a table, with the other one good, is served whole (scarletbook 1.5.0 reads
+    /// the copy). *Red with scarletbook 1.4.0:* it ends every open at the first read error.
+    #[test]
+    fn one_unreadable_copy_of_a_table_is_served() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/dsd-stereo-mch-2048.iso");
+        let t = tables(&image).unwrap();
+        let (m, s, mc) = (t.master[0].clone(), t.stereo.clone().unwrap(), t.multi.clone().unwrap());
+        for (name, fault) in [
+            ("master copy at 510", m),
+            ("stereo TOC-1", s.0.clone()),
+            ("stereo TOC-2", s.1.clone()),
+            ("multichannel TOC-1", mc.0.clone()),
+            ("multichannel TOC-2", mc.1.clone()),
+        ] {
+            let (_, r) = open(&image, &[fault]);
+            let (got, lost) = r.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert_eq!(got, t.slots, "{name}");
+            assert!(lost.is_empty(), "{name}");
+        }
+    }
+
+    /// Both tables of one area unreadable: the disc is not shown while the error lasts, and whole once it
+    /// has ended. The error is a passing one, whichever area it is in.
+    #[test]
+    fn both_tables_of_an_area_unreadable_is_a_passing_error_until_it_ends() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/dsd-stereo-mch-2048.iso");
+        let t = tables(&image).unwrap();
+        let (s, mc) = (t.stereo.clone().unwrap(), t.multi.clone().unwrap());
+        for (name, faults) in [
+            ("stereo", vec![s.0.clone(), s.1.clone()]),
+            ("multichannel", vec![mc.0.clone(), mc.1.clone()]),
+            ("both areas", vec![s.0, s.1, mc.0, mc.1]),
+        ] {
+            let (f, r) = open(&image, &faults);
+            let e = r.err().unwrap_or_else(|| panic!("{name}: shown while the error lasts"));
+            assert!(transient(&e), "{name}: {e:?}");
+            f.cleared.store(true, Ordering::Relaxed);
+            let (_, again) = open(&image, &[]);
+            assert_eq!(again.unwrap().0, t.slots, "{name}: second try");
+        }
+    }
+
+    /// A file that is too short for the table of one area has no read error: the disc is shown at once with
+    /// the area it can read, and the lost area is named (the log line is [`Disc::open_with`]'s).
+    #[test]
+    fn a_file_too_short_for_an_area_table_is_shown_at_once() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/dsd-stereo-mch-2048.iso");
+        let t = tables(&image).unwrap();
+        let cut = t.multi.unwrap().0.start;
+        let dir = std::env::temp_dir().join(format!("sacdfs-short-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let short = dir.join("short.iso");
+        std::fs::write(&short, &std::fs::read(&image).unwrap()[..usize::try_from(cut).unwrap()]).unwrap();
+        let (_, r) = open(&short, &[]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let (got, lost) = r.unwrap_or_else(|e| panic!("shown at once: {e:?}"));
+        assert_eq!(got, vec![Slot::TwoChannel]);
+        assert_eq!(lost, vec![Slot::Multichannel]);
     }
 }
