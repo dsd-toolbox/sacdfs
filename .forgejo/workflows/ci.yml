@@ -163,6 +163,11 @@ jobs:
           set -o pipefail
           $NOCAP cargo test --locked --features nfs 2>&1 | tee "$HOME/test-output.txt"
           $NOCAP cargo test --locked --lib --features mock-endpoints lookup:: 2>&1 | tail -n 5
+      - name: Differential tests against the reference reader (tests/differential.rs)
+        run: |
+          python3 -m venv "$HOME/reference"
+          "$HOME/reference/bin/pip" install -q --no-deps --only-binary :all: --require-hashes -r .github/requirements/reference-reader.txt
+          SACDFS_REFERENCE_READER="$HOME/reference/bin" $NOCAP cargo test --locked --features nfs --test differential -- --ignored --nocapture
       - name: Only the expected tests skipped
         run: |
           python3 -I scripts/test_check_skips.py
