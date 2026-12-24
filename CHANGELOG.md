@@ -8,6 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Changed
 
+- The WAV converter is dsd2pcm 0.3.1 (was 0.2.1). The bytes of the WAV files are unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 - The decoding library is scarletbook 1.4.0 (was 1.3.4). The audio is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 
 ### Fixed

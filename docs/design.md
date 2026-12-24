@@ -1197,9 +1197,11 @@ speaker of each channel in decoded-frame order (`Area::channel_speakers`):
   usable default, and a file is always shown. sacdfs logs it at Info once per disc, when the
   image is opened, naming the areas and their stored fields, so that a surprising mask can be
   traced to the disc.
-- **A speaker sacdfs doesn't know** (scarletbook's `Speaker` may gain variants from 0.6.0) gives
-  the WAV mask of the channel count too. *Why:* a mask without that speaker's bit would have
-  fewer bits than the file has channels.
+- **A layout sacdfs doesn't know** (scarletbook's `LoudspeakerLayout` may gain variants) gives
+  the WAV mask of the channel count too, so that the mask has as many bits as the file has
+  channels.
+- *The table is dsd2pcm's* (`dsd2pcm::channels`, 0.3.1): masks and DSF types come from there; the
+  tests here check them against the values above.
 
 ## Reading a range of a DSF file
 
@@ -2555,7 +2557,7 @@ An opt-in view that shows each image's first stereo area as DSD128, DSD256 and D
   the old inode bad and fail every reader holding it with EIO. Every other node's kernel generation is
   its real one. A held view file then gives the old bytes or an error, and a new open the new file
   (`tests/upsample_mount.rs`, on a real mount).
-- **Two copies of `dsd2pcm` are in the binary on purpose** (0.2.1 converts the WAV files; the engine's
+- **Two copies of `dsd2pcm` are in the binary on purpose** (0.3.1 converts the WAV files; the engine's
   0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
