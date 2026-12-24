@@ -252,6 +252,10 @@ fn check_player(
 ) -> Result<Record, Fail> {
     let (mnt, want) = share;
     get_image(s.image)?;
+    // The player before may have been the last thing it answered: no need to wait for this one's time limit.
+    if !mount::answers(mnt) {
+        return Err(Fail::Sacdfs("the mount no longer answers".into()));
+    }
     let end = Deadline::after(limit);
     let blame = |why: String| mount::blame(mnt, why);
     // A slave mount, as in the hand runs of the client tests.

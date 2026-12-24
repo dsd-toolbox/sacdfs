@@ -2051,8 +2051,8 @@ jobs:
           retention-days: 30
 
   # The players read the corpus through the x86_64 binary of this run (#454). Only in a dry run started by hand or by the lab's
-  # mirror, which starts one on every release candidate: a red job makes that run red, and then the version is not tagged. Not on
-  # the tag itself: that is the same commit, checked already.
+  # mirror, which starts one on every release candidate. Whether a failure stops the release: STRICT in players.yml. Not on the tag
+  # itself: that is the same commit, checked already.
   players:
     name: players
     needs: [preflight, binaries]
