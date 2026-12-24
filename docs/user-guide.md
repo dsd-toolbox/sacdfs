@@ -355,32 +355,6 @@ else identifies can be looked up by audio fingerprint on AcoustID, which needs a
 key of your own in `ACOUSTID_API_KEY`
 ([how to get one](tags.md#by-audio-fingerprint---acoustid)).
 
-### Upgrading from 0.4.0 with beets-pysacd
-
-sacdfs 0.4.1 and later name a track without a title `NN - Track NN.dsf`; 0.4.0 named it
-`NN.dsf`. Albums catalogued on a 0.4.0 mount with beets-pysacd 0.2.0 or 0.2.1 still point at
-the old names, and `beet update` after the upgrade would remove their items and any fields you
-set on them.
-
-1. Before upgrading, back up your beets `library.db`.
-2. Upgrade sacdfs and mount it again. Do not run `beet update` yet.
-3. Install [beets-pysacd 0.2.2](https://pypi.org/project/beets-pysacd/0.2.2/) or later.
-4. See which items would move (the first line), then move them (the second):
-
-   <!-- docs-run: skip="needs the reader's own SACD images or a running mount, which the docs-run container does not have" -->
-   ```sh
-   beet sacd-migrate --mount ~/sacd --source ~/music/sacd-images ~/music/sacd-images
-   beet sacd-migrate --apply --mount ~/sacd --source ~/music/sacd-images ~/music/sacd-images
-   ```
-
-   `--mount` is where sacdfs is mounted, `--source` the images folder sacdfs was given, and
-   the last argument the images to check. Add `--flatten` to both lines if your mount uses it.
-
-Items keep their ids, added dates and other fields, and nothing on the mount changes. If
-`beet update` has already removed them, restore the backup and run step 4; cataloguing again
-restores the albums but not fields set by hand. This migration was tested on a simulated mount
-only, not a real one.
-
 ## Listening in DSD128, DSD256 and DSD512 (`--upsample`)
 
 For a DAC or a listener who prefers DSD128, DSD256 or DSD512 to DSD64, sacdfs can also show each

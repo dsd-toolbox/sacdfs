@@ -631,9 +631,10 @@ impl Unmounter {
                 "seccomp deny-list on: {n} system calls fail with EPERM{}",
                 if deny_umount { ", umount2 included" } else { "" }
             ),
-            Err(e) => {
-                log::warn!("seccomp deny-list not installed: {e} (needs CAP_SYS_ADMIN or no_new_privs)")
-            }
+            Err(e) => log::log!(
+                deny_list_failure_level(nix::unistd::geteuid().is_root()),
+                "seccomp deny-list not installed: {e} (needs CAP_SYS_ADMIN or no_new_privs)"
+            ),
         }
     }
 
@@ -1271,10 +1272,24 @@ fn redirect_stdio(keep_stderr: bool) {
     }
 }
 
+/// How loud it is when the seccomp deny-list cannot be installed. Run as root it is a warning:
+/// the filter is part of what the container and the units promise. Run as an ordinary user it is
+/// information only: there it cannot be installed by design, because it would need no_new_privs,
+/// and no_new_privs would break the setuid helper (`fusermount3`) that unmounts the mount.
+fn deny_list_failure_level(root: bool) -> log::Level {
+    if root { log::Level::Warn } else { log::Level::Info }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_deny_list_is_a_warning_for_root_and_information_for_a_user() {
+        assert_eq!(deny_list_failure_level(true), log::Level::Warn);
+        assert_eq!(deny_list_failure_level(false), log::Level::Info);
+    }
 
     /// Every option `--help` prints is in `--help-json`, with its text.
     #[test]

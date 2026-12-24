@@ -51,8 +51,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
   listed, with no remount.
 - **Runs where your music is.** A NAS, a Linux computer, a Windows PC (with WinFsp) or a Mac
   (no macFUSE needed), from packages, a container or the TrueNAS app ([Platforms](#platforms)).
-- **Tested hard.** CI runs the mount tests, sanitizers, Miri, fuzzing and a soak; each release
-  candidate also passes client, upgrade, performance and soak checks
+- **Tested hard.** CI runs the mount tests, sanitizers, Miri and fuzzing; the soak runs for release
+  candidates only, which also pass client, upgrade and performance checks
   ([development](docs/development.md)).
 
 ## Platforms
@@ -61,8 +61,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 |---|---|---|---|
 | Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Every change, in CI | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [apt repository](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt) · [container](docs/install/docker-podman.md) |
 | 32-bit x86 NAS | Static `.tar.gz` (from 0.7.1) | Every change, in CI. Stereo discs play; multichannel DST is slow | [32-bit x86](docs/install/binary.md#32-bit-x86) |
-| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.1-x86_64-windows-setup.exe`<!-- /facts --> or <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.12.1-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
-| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.1-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
+| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.2-x86_64-windows-setup.exe`<!-- /facts --> or <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.12.2-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
+| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.2-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
 
 A failure on Linux, a NAS or 32-bit x86 holds up a release; one on Windows or macOS is reported
 and fixed, but does not hold one up ([test plan](docs/test-plan.md)).
@@ -130,6 +130,7 @@ All documents are listed in [docs/README.md](docs/README.md). The main ones:
   [what the mount shows](docs/layout.md) · [limits](docs/limits.md)
 - [Deployment](docs/deployment.md): the container and its shares,
   [who can reach them](docs/deployment.md#who-can-reach-the-shares) ·
+  [every container setting](docs/deployment.md#settings) ·
   [small NAS sizing](docs/deployment.md#small-nas-sizing) ·
   [container troubleshooting](docs/troubleshooting.md)
 - [Changelog](CHANGELOG.md) · [releases](https://github.com/dsd-toolbox/sacdfs/releases) ·

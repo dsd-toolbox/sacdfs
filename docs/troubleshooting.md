@@ -93,6 +93,21 @@ port in use.
   many images hang at once (a whole share), every read thread can still be used up, and then
   reads of every image fail until the share answers.
 
+## Warnings in the log that are not faults
+
+- **`WARN fuser [Not Implemented] statx(ino: ..., mask: StatxMask(TYPE | MODE | ... | BTIME))`**, once near the
+  start of a mount: some program asked for a file's creation time (`stat -c %w`, a file manager, a backup or
+  scan tool). The FUSE library behind sacdfs does not offer that newer request, so the kernel falls back to
+  the older one, and the program gets everything except the creation time, which an image does not have
+  anyway. Nothing is lost and nothing needs doing.
+- **`seccomp deny-list not installed: Permission denied (os error 13) (needs CAP_SYS_ADMIN or no_new_privs)`**:
+  when sacdfs runs as root (the container, the systemd unit, the NAS scripts) this is a warning, because the
+  filter ([what it blocks](deployment.md#privileges)) is meant to be there: check that the container has the
+  capabilities of its guide. When sacdfs runs as an ordinary user, for example `sacdfs ~/sacd ~/mnt`
+  in a terminal, the line is only information (visible with `-v`) and the mount works the same: the filter
+  cannot be installed there by design, because it would need `no_new_privs`, which would break the
+  `fusermount3` helper that unmounts the mount.
+
 ## See also
 
 - [Deployment reference](deployment.md)
