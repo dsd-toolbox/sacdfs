@@ -6,6 +6,26 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-24
+
+### Changed
+
+- The decoding library is scarletbook 1.5.0 (was 1.4.0). The audio is unchanged: the DSF files, the WAV files and the upsampled view are byte for byte the same as in 0.12.2 for the whole test corpus. <!-- release-note: skip -- an internal version change, the output is the same -->
+
+### Fixed
+
+- **A disc whose first master table of contents is damaged is listed and played from its backup copy.** Before, the image was missing from the mount unless you ran with `-v`. The log has one warning per image that names the copy used. A disc with no usable copy is still not shown. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#975)
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
+
 ## [0.12.2] - 2026-12-24
 
 ### Added
@@ -2491,7 +2511,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.3...HEAD
+[0.12.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0

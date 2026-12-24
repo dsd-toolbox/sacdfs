@@ -13,6 +13,7 @@ of that release against the previous one.
 - [0.12.0](0.12.0.md): converters unchanged; the upsampled view measured with the Rust dsd-measure, both builds equal
 - [0.12.1](0.12.1.md): dsd2pcm 0.2.1 to 0.3.1; the WAV view measured with audioproof, both builds equal
 - [0.12.2](0.12.2.md): the converters unchanged; nothing measured
+- [0.12.3](0.12.3.md): the decoding library changed; output compared byte for byte
 
 The WAV view is measured with [audioproof](https://github.com/dsd-toolbox/audioproof) 0.2.0
 (pinned in [suites/sacdfs.toml](../../suites/sacdfs.toml); dsd-measure is its older name): the same synthetic
