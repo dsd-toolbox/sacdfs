@@ -533,7 +533,7 @@ jobs:
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          git fetch -q https://github.com/dsd-toolbox/sacdfs "+refs/tags/$prev:refs/tags/$prev"   # +: the public tag is another commit than the internal one (same files)
           git worktree add -f "$HOME/prev" "$prev"
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
@@ -645,7 +645,7 @@ jobs:
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          git fetch -q https://github.com/dsd-toolbox/sacdfs "+refs/tags/$prev:refs/tags/$prev"   # +: the public tag is another commit than the internal one (same files)
           git worktree add -f "$HOME/prev" "$prev"
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
@@ -694,7 +694,7 @@ jobs:
         run: |
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          git fetch -q https://github.com/dsd-toolbox/sacdfs "+refs/tags/$prev:refs/tags/$prev"   # +: the public tag is another commit than the internal one (same files)
           mkdir -p ../gate-out; sh ../gate/.forgejo/gate/quality.sh "$prev" 2>&1 | tee ../gate-out/quality.txt
           ! grep -q '^FAIL' ../gate-out/quality.txt
       - uses: actions/upload-artifact@v3
