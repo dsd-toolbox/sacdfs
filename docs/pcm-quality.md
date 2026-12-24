@@ -30,7 +30,7 @@ for the design in [design](design.md#pcm-conversion).
 
 `--pcm-filter` selects the decimation filter: `precise` or `fast`. `precise` is the default since
 0.9.0, except in the 32-bit x86 build, where `fast` is, because of the slow CPUs that build runs
-on. `fast` is the filter of 0.8.0 and earlier. Measured with dsd-measure on the same synthetic DSD64 signals
+on. `fast` is the filter of 0.8.0 and earlier. Measured with dsd-measure (now audioproof) on the same synthetic DSD64 signals
 (1 kHz tone at 0 dB SACD, 24-bit output, cutoff 40 kHz), against 0.8.0:
 
 | Rate (kHz) | Filter | SINAD (dB) | Noise, 20 Hz-20 kHz (dBFS) | Alias rejection (dB) |
