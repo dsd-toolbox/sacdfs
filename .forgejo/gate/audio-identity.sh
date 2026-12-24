@@ -24,7 +24,7 @@ hash_of() { awk -v p="$2" '{ h = $1; sub(/^[^ ]+  /, ""); if ($0 == p) print h }
 expected() { # CFG FILE
     local cfgs path ref h rc=0
     while IFS='|' read -r cfgs path ref; do
-        case ",$cfgs," in *",$1,"|",*,") ;; *) continue ;; esac
+        case ",$cfgs," in *",$1,"*|",*,") ;; *) continue ;; esac
         h=$(hash_of "$2" "$ref"); [[ -n $h ]] || { echo "the twin $ref of $path is not in the previous release's tree" >&2; rc=1; continue; }
         printf '%s  %s\n' "$h" "$path"
     done < <(tail -n +2 "$list" | grep -Ev '^(#|$)')
