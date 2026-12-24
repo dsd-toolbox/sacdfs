@@ -271,9 +271,10 @@ impl Source {
     fn note_io_error(&self, e: &io::Error) {
         if !self.inner.counting.load(Ordering::Relaxed) && crate::platform::is_transient(e) {
             if let Some(code) = e.raw_os_error() {
-                let _ = self.inner.io_error.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |was| {
-                    (was == 0 || was == crate::platform::IO_ERROR).then_some(code)
-                });
+                let swap = |was| {
+                    self.inner.io_error.compare_exchange(was, code, Ordering::Relaxed, Ordering::Relaxed)
+                };
+                let _ = swap(0).or_else(|_| swap(crate::platform::IO_ERROR));
             }
         }
     }
