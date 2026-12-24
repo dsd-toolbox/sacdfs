@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A library whose albums come and go no longer makes sacdfs use more memory without end.** Since 0.12.0, sacdfs kept a small note for every album name it had ever shown, about 40 to 60 bytes each; with albums added and removed all day it rose slowly (about 0.5 MiB an hour in a test with constant churn). The note of an album that has gone is now dropped after a day. A restart freed the memory before. (#1127)
+
 ## [0.12.3] - 2026-12-24
 
 0.12.2 was not published; its changes are in this release.
