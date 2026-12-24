@@ -1062,6 +1062,8 @@ pub struct Tree {
     exclude: Option<PathBuf>,
     /// Whether directories are re-read when their source changes (#101).
     watching: bool,
+    /// Whether the one image that is SOURCE is looked at for changes ([`Tree::watching_image`]).
+    watching_image: bool,
     /// The sidecars selection, for re-reading.
     sel: Sidecars,
     /// How often a directory's source is looked at for changes.
@@ -1193,6 +1195,7 @@ impl Tree {
             exclude: None,
             first_layouts: Mutex::default(),
             watching: false,
+            watching_image: false,
             sel: Sidecars::none(),
             refresh: REFRESH,
             bumps: RwLock::new(HashMap::new()),
@@ -1411,11 +1414,21 @@ impl Tree {
 
     /// The same tree, re-reading a directory when its source directory changed since it
     /// was last read (#101): new and removed images and sidecar files (those `sel` passes)
-    /// show up without a remount. Not for a single image file as SOURCE.
+    /// show up without a remount. Not for a single image file as SOURCE, which has
+    /// [`Tree::watching_image`].
     #[must_use]
     pub fn watching(mut self, sel: &Sidecars) -> Tree {
         self.watching = true;
         self.sel = sel.clone();
+        self
+    }
+
+    /// The same tree, whose SOURCE is a single image file, looking at that file for another disc
+    /// (#1045): one `stat` at most once a second, when the root is asked about or a directory
+    /// listed. The folder the image is in is not read: nothing else in it is shown.
+    #[must_use]
+    pub fn watching_image(mut self) -> Tree {
+        self.watching_image = true;
         self
     }
 
@@ -1433,11 +1446,12 @@ impl Tree {
         self.is_live(parent).then_some(self.refresh.max(Duration::from_secs(1)))
     }
 
-    /// Whether directory `ino` is re-read when its source changes.
+    /// Whether directory `ino` is re-read when its source changes. With a single image watched,
+    /// every directory is the disc's or holds it.
     pub fn is_live(&self, ino: u64) -> bool {
-        self.watching
+        (self.watching || self.watching_image)
             && matches!(self.nodes.read().unwrap_or_else(|p| p.into_inner()).get(&ino).map(|n| &**n),
-            Some(Node::Dir(d)) if live(d))
+            Some(Node::Dir(d)) if self.watching_image || live(d))
     }
 
     /// MOUNTPOINT as a path, when it is inside SOURCE.
@@ -1745,7 +1759,7 @@ impl Tree {
                 None => (false, false),
             };
             let replaced = dir.disc().is_some_and(|d| d.is_replaced());
-            if !listed || retry || replaced || (self.watching && live(dir)) {
+            if !listed || retry || replaced || self.watching_image || (self.watching && live(dir)) {
                 return None;
             }
         } else if self.children(ino).is_none() {
@@ -1789,9 +1803,7 @@ impl Tree {
         let node = self.get(ino)?;
         let Node::Dir(dir) = &*node else { return None };
         if let Some(disc) = dir.disc() {
-            // Not watched: no look at the source here, only what an open or a read found.
-            let replaced = disc.is_replaced() || (self.watching && !disc.fresh());
-            if replaced {
+            if !self.still_there(disc) {
                 self.renew_replaced(disc);
                 return self.list(ino);
             }
@@ -2017,8 +2029,9 @@ impl Tree {
     /// source at most once per refresh interval.
     fn stale(&self, dir: &Dir, l: &mut Listing) -> bool {
         if !self.watching {
-            // A single image as SOURCE: only once an open or a read found it replaced (#1037).
-            return matches!(dir.kind, DirKind::Source(_)) && l.entries.iter().any(|e| self.replaced(e.ino));
+            // A single image as SOURCE: its file is looked at (#1045), its folder is not.
+            return matches!(dir.kind, DirKind::Source(_))
+                && l.entries.iter().any(|e| self.disc_of(e.ino).is_some_and(|d| !self.still_there(&d)));
         }
         if !live(dir) {
             return false;
@@ -2110,9 +2123,10 @@ impl Tree {
         self.disc_of(ino).is_none_or(|disc| disc.current())
     }
 
-    /// Whether node `ino` is a directory of a disc found replaced already. No I/O.
-    fn replaced(&self, ino: u64) -> bool {
-        self.disc_of(ino).is_some_and(|disc| disc.is_replaced())
+    /// Whether `disc` still stands for its image file: on a tree that watches, the file is looked
+    /// at ([`Disc::fresh`]); on another, only what an open or a read found counts.
+    fn still_there(&self, disc: &Disc) -> bool {
+        if self.watching || self.watching_image { disc.fresh() } else { !disc.is_replaced() }
     }
 
     /// The disc of node `ino`, if it is an image's directory or one in it.
@@ -2324,6 +2338,31 @@ impl Tree {
         w.save();
     }
 
+    /// Looks at the single image that is SOURCE: another disc in it is taken now, which moves the
+    /// root's modification time, and so is one that did not open when its next try is due.
+    /// *Why here:* an NFS server and its clients keep names and listings until a folder's time
+    /// moves, so the root's attributes may be all that is ever asked for (#1045).
+    fn look_at_image(&self) {
+        let Some(root) = self.loaded(ROOT) else { return };
+        let Node::Dir(top) = &*root else { return };
+        // Being listed already (maybe held up by a stalled source): not waited for (#63).
+        let Some(guard) = try_lock(&top.children) else { return };
+        // Not listed yet: the first listing opens what is there then.
+        let Some(l) = guard.as_ref() else { return };
+        let retry_due = l.retry.is_some_and(|r| Instant::now() >= r.at);
+        let entries = l.entries.clone();
+        drop(guard);
+        if retry_due {
+            let _ = self.list(ROOT);
+            return;
+        }
+        for disc in entries.iter().filter_map(|e| self.disc_of(e.ino)) {
+            if !self.still_there(&disc) {
+                self.renew_replaced(&disc);
+            }
+        }
+    }
+
     /// The sidecar folders that gained an image ([`Tree::sweep`]).
     fn regained(&self) -> HashSet<PathBuf> {
         self.regained.lock().unwrap_or_else(|p| p.into_inner()).clone()
@@ -2335,8 +2374,12 @@ impl Tree {
     /// a scanner that skips unchanged directories from the top then finds it. A changed
     /// directory is read again (its own entries, and any new subdirectory in full) and its
     /// stamp passed up (`Tree::bump`). Called when the root's attributes are asked for,
-    /// which a scan does first. Nothing on a mount that does not re-read (#101).
+    /// which a scan does first. Nothing on a mount that does not re-read (#101). With a single
+    /// image as SOURCE, that image is looked at ([`Tree::watching_image`]).
     pub fn sweep(&self) {
+        if self.watching_image {
+            self.look_at_image();
+        }
         if !self.watching {
             return;
         }
@@ -2644,6 +2687,11 @@ impl Tree {
             for (path, disc) in opened.into_iter().flatten() {
                 let ino = self.ids.image(path);
                 self.opened(&disc);
+                if self.watching_image && prev.is_some() {
+                    // Back after a listing without it: no folder's time in SOURCE is followed
+                    // here, and a client that saw the empty folder keeps it until its time moves.
+                    self.bump(path, Stamp { own: None, other: None, image: Some(SystemTime::now()) });
+                }
                 let mtime = disc.mtime;
                 let stamp = image_stamp(mtime, art.as_deref());
                 let disc = Arc::new(disc);

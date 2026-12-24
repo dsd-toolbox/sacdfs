@@ -664,9 +664,8 @@ deletes, moves or changes a file. The statuses and the report are in
   overwriting one in place, restart sacdfs. While a copy
   over the old file is in progress, the disc can be missing or show fewer folders; it is complete
   within about 2 seconds of the end of the copy. To avoid the gap, copy the new image under a name
-  that does not end in `.iso`, then rename it. With a single image as `SOURCE`, the new disc shows
-  when a file of the old one is next opened or read; for
-  NFS clients of such a mount, restart sacdfs after you replace the image.
+  that does not end in `.iso`, then rename it. A single image as `SOURCE` is
+  looked at in the same way.
 - **A damaged image** shows up as missing directories or files, filled audio (missing frames
   as 0x69, invalid DST frames as 0x55, with a warning in the log) or an I/O error on one
   file. It never stops the mount: every image is treated as untrusted input.

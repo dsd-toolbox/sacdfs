@@ -609,8 +609,13 @@ pub fn build(options: &Options, parts: Parts<'_>) -> io::Result<(Arc<Tree>, Arc<
         )?;
         tree.with_upsample(Some(crate::upsample::setup(&cfg, &engine)?))
     };
-    // A folder SOURCE is re-read when it changes (#101); a single image has no folder.
-    let tree = Arc::new(if parts.source.is_dir() { tree.watching(&options.sidecars) } else { tree });
+    // A folder SOURCE is re-read when it changes (#101); of a single image, only its file is
+    // looked at (#1045).
+    let tree = Arc::new(if parts.source.is_dir() {
+        tree.watching(&options.sidecars)
+    } else {
+        tree.watching_image()
+    });
     Ok((tree, engine))
 }
 
