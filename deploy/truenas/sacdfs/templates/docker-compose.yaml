@@ -33,7 +33,9 @@
 
 {% do c1.environment.add_env("SACDFS_FORMATS", values.sacdfs.formats) %}
 {% do c1.environment.add_env("SACDFS_FLATTEN", "1" if values.sacdfs.flatten else "0") %}
-{% if values.sacdfs.smb_user %}
+{% if values.sacdfs.get("smb_access") == "guest" %}
+  {% do c1.environment.add_env("SMB_GUEST", "1") %}
+{% elif values.sacdfs.smb_user %}
   {% do c1.environment.add_env("SMB_USER", values.sacdfs.smb_user) %}
   {% do c1.environment.add_env("SMB_PASSWORD", values.sacdfs.smb_password) %}
 {% endif %}

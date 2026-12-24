@@ -6,30 +6,27 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- A cover picture embedded through a tags file or a metadata sidecar is held in memory once per disc, not once or twice per track file. The files served are the same. (#798)
-
 ### Fixed
 
 - **NFS clients of `sacdfs-nfs` see an image that was overwritten in place without a restart.** sacdfs now also looks at the image files, not only at their folders, and shows a new time on the folders above one that changed. Before, a client that had read the old disc kept its names and sound. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
-- **NFS clients see a replaced single image without a restart.** With a single image as `SOURCE`, sacdfs now looks at the file itself, as it does for the images in a folder, so another disc put in its place also reaches clients that only check whether a folder changed. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
 
 ## [0.12.0] - 2026-12-24
 
-**Before you update a container:** it no longer starts with its shares open to every client. Set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first entry under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.
+**Before you update a container:** it no longer starts with its shares open to every client. If you installed it with `install.sh`, run that again: it sets a user and a password. Otherwise set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first two entries under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.
 
 ### Added
 
-- **Tag corrections from a metadata sidecar.** A foobar2000 metabase file next to an image, `Album.xml` for `Album.iso`, corrects the tags sacdfs serves for that disc: a field it sets replaces the disc's text, an empty value removes the field, and what it leaves out stays as on the disc. Genre, album artist, track and disc numbers, MusicBrainz IDs, ReplayGain, comments, other named fields and the front cover can be set. sacdfs only reads the file, the audio is never touched, an edit is served at once, and the file is not shown in the mount. A file that does not read, or belongs to another disc, is ignored with a warning. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#899)
+- **Tag corrections from a metadata sidecar.** A foobar2000 metabase file next to an image, `Album.xml` for `Album.iso`, corrects the tags sacdfs serves for that disc: a field it sets replaces the disc's text, an empty value removes the field, and what it leaves out stays as on the disc. Genre, album artist, track and disc numbers, MusicBrainz IDs, ReplayGain, comments, other named fields and the front cover can be set. sacdfs only reads the file, the audio is never touched, an edit is served at once (the very first sidecar file added to a running mount may need a restart), and the file is not shown in the mount. A file that does not read, or belongs to another disc, is ignored with a warning. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#899)
 - `sacdfs --help-json` prints every option (name, type, default, allowed values, description) as JSON for front ends, from the same definitions as `--help`. See [options](docs/options.md#for-front-ends---help-json). (#808)
 - **Licence notices of the bundled crates.** Every archive, the .rpm and .deb packages, the Windows installer and the container image now carry `THIRD-PARTY-LICENSES`, the copyright and permission notices of the Rust crates inside the binaries. The .deb also has a `/usr/share/doc/sacdfs/copyright` file, and the source RPM's `License:` names the licences of the bundled crates as well as GPL-3.0-or-later. See [the package details](docs/install/packages.md#details).
 
 ### Changed
 
 - **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
+- **The installer gives the container's shares a login.** `install.sh` with Docker or Podman now sets the SMB user `sacdfs` with a password it makes and shows once, and lets the computer's own private network use NFS. Choose otherwise with `--smb-user`, `--smb-guest` and `--nfs-clients`. A second run keeps what is set. **Updating with the installer from 0.11 or earlier,** where the shares were open: your players need the new user and password, or run it with `--smb-guest --nfs-clients '*'` to keep them open. The Compose file is now readable by root only. The TrueNAS and Unraid forms ask for the same choices. See [who can reach the shares](docs/install/installer.md#who-can-reach-the-shares).
 - The decoding library is scarletbook 1.3.4 (was 1.3.2). Both releases fix `AreaIndex::absorb` for an index the caller holds; sacdfs uses only the disc's own index, so its behaviour is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 - When the helper process that unmounts for sacdfs cannot take over the mount, so that sacdfs keeps `CAP_SYS_ADMIN`, the log now says why: `no answer in 5 s` instead of `Resource temporarily unavailable`, what the helper was doing, and how long each step took. A slow start of the helper is logged too. (#1038) <!-- release-note: skip -- a clearer log line; nothing to set or to do -->
+- A cover picture embedded through a tags file or a metadata sidecar is held in memory once per disc, not once or twice per track file. The files served are the same. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#798)
 
 ### Fixed
 
