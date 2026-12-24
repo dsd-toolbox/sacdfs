@@ -46,12 +46,25 @@ mandir=$src/man
 [[ -d $mandir ]] || mandir=$here/../man
 mkdir -p "$w/man"
 install -p -m 0644 "$mandir/sacdfs.1" "$mandir/sacdfs-ctl.8" "$w/man/"
+gzip -9nk "$w/man/sacdfs.1" "$w/man/sacdfs-ctl.8" # Debian policy: compressed in the .deb
 for p in rpm deb; do
     "$here/package-files.sh" "$p" "$src/sacdfs-ctl" "$src/sacdfs.service" "$src/sacdfs.conf.example" "$w/$p"
 done
 
 # Fixed file times: the same tarball packs to the same file contents and times.
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(stat -c %Y "$src/sacdfs")}
+
+# The .deb's changelog: one entry for this package, with nfpm.yaml's version form (a pre-release's
+# "-" is "~" in a .deb), release number and maintainer.
+maintainer=$(sed -n 's/^maintainer: //p' "$here/nfpm.yaml")
+release=$(sed -n 's/^release: //p' "$here/nfpm.yaml")
+gzip -9n > "$w/changelog.Debian.gz" <<EOF
+sacdfs (${VERSION/-/\~}-$release) stable; urgency=medium
+
+  * sacdfs $VERSION. The changes are in /usr/share/doc/sacdfs/CHANGELOG.md.
+
+ -- $maintainer  $(LC_ALL=C date -u -R -d "@$SOURCE_DATE_EPOCH")
+EOF
 find "$w" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 
 mkdir -p "$out"
