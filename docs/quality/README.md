@@ -108,7 +108,7 @@ To measure your own machine, time a copy of an album out of the mount:
 |---|---|---|---|---|---|
 | Every change | unit, corpus and mount tests; container shares and NFS export; a short fuzz run | unit, corpus and mount tests on a hosted ARM machine | unit, corpus and mount tests | when the change touches code that Windows uses: the files are compared with those Linux serves | when the change touches code that macOS uses: mount tests through the Mac's own NFS client |
 | Every night | address and thread sanitizers, Miri, fuzzing, the tests of the row above | the tests of the row above | the tests of the row above | the tests of the row above | the tests of the row above |
-| Every week | fuzzing of every target, leak check with Valgrind | | | | |
+| Every week | fuzzing of every target, leak check with Valgrind, a 20-minute soak on the test images | | | | |
 | Every release candidate | the release gate, listed below the table. A failure stops the release | a release check on an ARM board of our own. A failure is reported and does not stop the release | | a check in a virtual machine. A failure is reported and does not stop the release | a check in a virtual machine. A failure is reported and does not stop the release |
 | Every release | packages installed and upgraded from the previous release, on Fedora, RHEL, Debian and Ubuntu containers | the ARM files are built and tested after the release and added to it | build and corpus checksums | build and tests on a hosted Windows machine. Not code-signed | mount tests on Apple silicon (macOS 26) and Intel (macOS 15); signed and notarised |
 

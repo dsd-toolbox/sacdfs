@@ -266,8 +266,9 @@ The dots stand for the other options of each container
   apps have no such setting.
 
 Run by hand on TrueNAS SCALE 25.10 with Docker and on Fedora with rootful Podman, with Jellyfin
-and Navidrome. The script `deploy/ci-same-host-test.sh` repeats the recipe; no CI job runs it
-at present.
+and Navidrome. The script `deploy/ci-same-host-test.sh` repeats the recipe under
+Docker. CI runs it on pull requests that touch the image, every night and on each release
+image.
 
 ### Media servers in containers on a client host
 
@@ -412,8 +413,8 @@ within about 8 seconds.
 ### NFS and restarts
 
 A Linux NFS client keeps its open files across a restart and reads on, without a remount.
-The script `deploy/ci-restart-test.sh` checks this for SMB and NFS; no CI job runs it at
-present. A file whose image changed gets "stale file handle" once; open it again.
+The script `deploy/ci-restart-test.sh` checks this for SMB and NFS, under Docker and Podman.
+CI runs it on pull requests that touch the image, every night and on each release image. A file whose image changed gets "stale file handle" once; open it again.
 
 ## Logging
 
