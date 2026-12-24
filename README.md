@@ -131,6 +131,7 @@ All documents are listed in [docs/README.md](docs/README.md). The main ones:
 - [Deployment](docs/deployment.md): the container and its shares,
   [who can reach them](docs/deployment.md#who-can-reach-the-shares) ·
   [every container setting](docs/deployment.md#settings) ·
+  [the privileges it gives up](docs/deployment.md#privileges) ·
   [small NAS sizing](docs/deployment.md#small-nas-sizing) ·
   [container troubleshooting](docs/troubleshooting.md)
 - [Changelog](CHANGELOG.md) · [releases](https://github.com/dsd-toolbox/sacdfs/releases) ·

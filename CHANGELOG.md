@@ -32,6 +32,7 @@ Which of the install guides that are followed by hand were followed on this rele
 ### Added
 
 - **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the settings](docs/deployment.md#settings).
+- **The system-call filter works on 64-bit ARM (aarch64) too.** Once sacdfs has mounted, it gives up the system calls it never needs and that an attacker would use to leave a container or gain rights, as it already did on x86. See [Privileges](docs/deployment.md#privileges). (#802)
 
 ### Fixed
 

@@ -904,7 +904,7 @@ known routes out (the "shocker" file handle calls, mounting, tracing, BPF, modul
 ABI, which no honest process uses, is killed. *Why `umount2` only after the capability drop:* without it the
 daemon's own stop would fail (ARM, `SACDFS_KEEP_SYS_ADMIN`, no armed helper). *Why after the drop:* whether the daemon still
 may unmount decides the list, and `no_new_privs`, which the drop sets, is what lets the filter be installed without the capability.
-*What it does not do:* it is not installed on ARM until it has run on ARM hardware of our own.
+*Where it is installed:* on x86_64, 32-bit x86 and aarch64. Any other architecture gets no filter until the test has passed on it, because a filter that does not match kills the process.
 
 **Stopping a busy mount.** On SIGINT, SIGTERM or SIGHUP, a mount that cannot be unmounted (files open,
 or held by an NFS server) is detached (`MNT_DETACH`, or `fusermount3 -u -z`) with a warning (when sacdfs has an unmount helper, which starts with `SYS_ADMIN`, the helper always detaches with `MNT_DETACH`, through an `O_PATH` descriptor it opens at that moment and checks against the identity it recorded when the mount was made (unique mount ID; see `src/unmount_helper.rs`), and the warning is not logged. *Why `MNT_DETACH` only:* the helper's own descriptor holds the mount, so a plain unmount would always be refused as busy, and a stop with files still open has to succeed. *Accepted gap:* between the check and the unmount, replacing the mount takes the right to mount over that path, which is already root);
