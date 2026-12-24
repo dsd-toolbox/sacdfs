@@ -18,9 +18,9 @@ To use it, download it and its checksum, check the download, and open it:
 ```powershell
 cd $HOME\Downloads
 # facts:release repo=dsd-toolbox/sacdfs fmt='curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows-setup.exe\ncurl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows-setup.exe.sha256\n(Get-FileHash sacdfs-{version}-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-{version}-x86_64-windows-setup.exe.sha256).Split(" ")[0]'
-curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.1/sacdfs-0.12.1-x86_64-windows-setup.exe
-curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.1/sacdfs-0.12.1-x86_64-windows-setup.exe.sha256
-(Get-FileHash sacdfs-0.12.1-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-0.12.1-x86_64-windows-setup.exe.sha256).Split(" ")[0]
+curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.2/sacdfs-0.12.2-x86_64-windows-setup.exe
+curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.2/sacdfs-0.12.2-x86_64-windows-setup.exe.sha256
+(Get-FileHash sacdfs-0.12.2-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-0.12.2-x86_64-windows-setup.exe.sha256).Split(" ")[0]
 # /facts
 ```
 
@@ -58,8 +58,8 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    ```powershell
    cd $HOME\Downloads
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows.zip\ncurl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows.zip.sha256'
-   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.1/sacdfs-0.12.1-x86_64-windows.zip
-   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.1/sacdfs-0.12.1-x86_64-windows.zip.sha256
+   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.2/sacdfs-0.12.2-x86_64-windows.zip
+   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.2/sacdfs-0.12.2-x86_64-windows.zip.sha256
    # /facts
    ```
 
@@ -68,7 +68,7 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    <!-- docs-run: skip="Windows PowerShell commands; the docs-run container is Linux" -->
    ```powershell
    # facts:release repo=dsd-toolbox/sacdfs fmt='(Get-FileHash sacdfs-{version}-x86_64-windows.zip).Hash -eq (Get-Content sacdfs-{version}-x86_64-windows.zip.sha256).Split(" ")[0]'
-   (Get-FileHash sacdfs-0.12.1-x86_64-windows.zip).Hash -eq (Get-Content sacdfs-0.12.1-x86_64-windows.zip.sha256).Split(" ")[0]
+   (Get-FileHash sacdfs-0.12.2-x86_64-windows.zip).Hash -eq (Get-Content sacdfs-0.12.2-x86_64-windows.zip.sha256).Split(" ")[0]
    # /facts
    ```
 
@@ -79,7 +79,7 @@ administrator": a drive mounted from an administrator window is hidden from Expl
    <!-- docs-run: skip="Windows PowerShell commands; the docs-run container is Linux" -->
    ```powershell
    # facts:release repo=dsd-toolbox/sacdfs fmt='Expand-Archive sacdfs-{version}-x86_64-windows.zip $env:LOCALAPPDATA\Programs\sacdfs'
-   Expand-Archive sacdfs-0.12.1-x86_64-windows.zip $env:LOCALAPPDATA\Programs\sacdfs
+   Expand-Archive sacdfs-0.12.2-x86_64-windows.zip $env:LOCALAPPDATA\Programs\sacdfs
    # /facts
    Unblock-File $env:LOCALAPPDATA\Programs\sacdfs\sacdfs-win.exe
    ```

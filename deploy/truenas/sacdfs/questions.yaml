@@ -45,6 +45,21 @@ questions:
       schema:
         type: boolean
         default: false
+    - variable: areas
+      label: Areas Shown
+      description: Which areas of a disc to show. One area keeps players that scan both folders from
+        listing each disc twice. A disc that has only the other area still shows that one.
+      schema:
+        type: string
+        default: both
+        required: true
+        enum:
+        - value: both
+          description: Stereo and multichannel
+        - value: stereo
+          description: Stereo only
+        - value: multichannel
+          description: Multichannel only
     - variable: share_smb
       label: SMB Share From The App
       description: The app's own SMB share, on the SMB port below. Turn it off when TrueNAS shares the

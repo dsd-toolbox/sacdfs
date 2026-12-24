@@ -103,12 +103,11 @@ Each client has a tier, which says what a failure means:
 | Windows 11 Explorer, PowerShell, Robocopy | 1 | SMB 3 | Unattended VM, not a physical client | 0.4.1-rc.1 |
 | Windows 11, native: `sacdfs-win` on WinFsp (Explorer as a normal user, Robocopy, files over 4 GiB, WinFsp.Launcher) | 2 | Local drive letter (WinFsp) | `windows` workflow on every pull request (corpus bytes against Linux); Robocopy (copy, bytes, times, a second pass that copies nothing: `winfsp/ci/robocopy.ps1`) and WinFsp.Launcher (`winfsp/ci/launcher.ps1`) in the candidate gate's `windows` job; Explorer as a normal user and files over 4 GiB in a Windows 11 VM by hand | 0.6.5-rc.1: guide followed, 186 of 186 files identical to Linux ([results](notes/test-results.md#results-065-gate)); not in 0.4.1 or 0.5.0 |
 | Linux NFS and SMB mounts (Fedora, RHEL, Debian, Ubuntu) | 1 | NFSv4, SMB 3 | VMs and containers | 0.4.1-rc.1 on seven distributions |
-| beets-pysacd | 1 | Local mount | Its CI, plus an import run | sacdfs main, each change |
 | FFmpeg, sox, mediainfo, ExifTool, mpv, VLC | 2 | Mount and shares | Script: tags, duration, format, seek | 0.4.1-rc.1 |
 | foobar2000 | 2 | SMB 3 | Windows VM | 0.4.1-rc.1 |
 | JRiver Media Center | 2 | SMB 3 | Windows VM, trial | 0.4.1-rc.1, partial |
 | Kodi, Gerbera (DLNA), Strawberry | 2 | Mount and shares | Containers or VMs | Kodi 21.3 on main (November 2026), Windows WinFsp and SMB; Gerbera and Strawberry **never** |
-| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder **never**; players scripted ([macOS players](#macos-players)), not yet run: tried in a macOS 27.2 VM (December 2026), where Music could not start because the VM has no desktop session |
+| macOS 15 in a VM on Apple hardware (and the newest release when available): `mount_smbfs`, `cp`, `rsync`, Spotlight, Quick Look, CoreAudio tools; Finder and free players (library import, tags and art, with audio off) | 2 | SMB 3 | macOS 15 in a VM on Apple hardware, tests run over SSH | File tools on 0.4.0; macOS 27.2 VM results in clients.md since: SMB on 0.6.0-rc.1, media servers on main (November 2026); Finder **never**; players scripted ([macOS players](#macos-players)): the Music import has not run, because the VM has no desktop session; macOS's own audio stack read all 455 WAV files through the NFS mount on 0.12.1 (2026-12-24, [macOS players](#macos-players)) |
 | macOS, native: `sacdfs-nfs` mounted by the Mac's own NFS client. Still to check by hand: the Finder, Quick Look, "Connect to Server" (`nfs://localhost:PORT/`), players (see [macOS players](#macos-players)), sleep and wake, a real login and logout with the launch agent, the Intel archive on a Mac, macOS older than 15, speed against Linux on real discs | 2 | Local NFSv3 on 127.0.0.1 | `tests/macos-nfs.sh` in the release run on GitHub's macOS 26 (Apple Silicon) and macOS 15 (Intel) runners; the install guide walked in a macOS 27.2 VM on Apple hardware over SSH; the rest needs a Mac with a screen (a VM with a desktop session or a test Mac) | 0.7.0-rc.1: 910 of 910 corpus files identical to Linux, NFC and NFD lookups, writes refused, a read across a restart; 0.10.2: the [install guide](install/macos.md) walked, every file identical to the Linux mount, the signature and notarisation checks, a restart during a read; the upsampled view on the lab's Mac (December 2026); hand checks above **never** |
 | Sonos, using the music-library share | 3 | SMB | Needs a Sonos system; record its format and protocol limits | **Never** |
 | Phones and hardware streamers (WiiM, Bluesound, others) | 3 | SMB, NFS, UPnP | No hardware to automate | **Never** |
@@ -158,6 +157,15 @@ On a Mac or macOS VM without a Linux server, `tests/macos-player-import-nfs.sh S
 runs the same import on the Mac itself: it serves the test corpus with `sacdfs-nfs`, mounts it
 with the Mac's own NFS client and runs the same comparison, with the same desktop session and
 permissions. It counts no requests (the NFS front end logs none).
+
+Without a desktop session, `tests/macos-audio-check.sh SACDFS-NFS OUT` checks what macOS's own audio
+stack makes of the mount: it serves the test corpus with `sacdfs-nfs`, mounts it with the Mac's NFS
+client, and runs `afinfo` on every WAV file, whose channel count and sample rate must equal the
+file's own header. It plays three files for one second with `afplay -v 0` (volume zero). It needs
+no login and no permission. Result on 0.12.1, macOS 27.2 in a VM on Apple hardware, 2026-12-24:
+455 of 455 files read and equal, 0 failed, 3 played. Limits: channels and rate only (no length),
+three files played, and the Music app not tested. The bytes were compared with Linux by
+`tests/macos-nfs.sh` on GitHub's macOS runners (910 of 910 files for 0.12.0).
 
 A second player can be added as one
 function in `player_import.py`; a player that imports DSF is the useful next one.

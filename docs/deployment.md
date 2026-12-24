@@ -72,8 +72,8 @@ published only after the share test (SMB and NFS) passed on that very image:
 <!-- docs-run: skip="needs a container engine and the GitHub CLI signed in" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='docker pull ghcr.io/dsd-toolbox/sacdfs:{version}       # a release; :latest is the newest\ngh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:{version} -R dsd-toolbox/sacdfs'
-docker pull ghcr.io/dsd-toolbox/sacdfs:0.12.1       # a release; :latest is the newest
-gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.12.1 -R dsd-toolbox/sacdfs
+docker pull ghcr.io/dsd-toolbox/sacdfs:0.12.2       # a release; :latest is the newest
+gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.12.2 -R dsd-toolbox/sacdfs
 # /facts
 ```
 
@@ -249,8 +249,9 @@ so in a warning.
   A process that calls through another system call ABI than its own (32-bit `int 0x80` on x86_64,
   the x32 ABI) is killed. Everything else is allowed, so the container runtime's own seccomp
   profile stays what limits the rest; both apply. Where the filter cannot be installed, sacdfs
-  logs a warning and goes on without it. **On ARM no filter is installed** until it has run on ARM
-  hardware of our own. Tested on x86_64 and 32-bit x86 (`tests/deny_list.rs`).
+  logs a warning and goes on without it. On aarch64 the same list is installed (without
+  `iopl` and `ioperm`, which do not exist there); a process on another ABI is killed. Tested on x86_64,
+  32-bit x86 and aarch64 (`tests/deny_list.rs`).
 
 The reasons for each of these choices are in the [design](design.md#deployment-on-a-nas-the-container)
 and in [SECURITY.md](../SECURITY.md#privileges-of-the-mount-process), which also says what is planned.
@@ -302,6 +303,7 @@ All settings are environment variables.
 | `SACDFS_LOOKUP_NAME` | `0` | with `SACDFS_MUSICBRAINZ=1`: `1` for `--musicbrainz=name` (also search by album and artist) |
 | `SACDFS_LOOKUP_DURATIONS` | `0` | with `SACDFS_MUSICBRAINZ=1`: `1` for `--musicbrainz=durations` (also ask by the tracks' start times) |
 | `SACDFS_SIDECARS` | (`default`) | `--sidecars`: which folder art, scans and playlists are passed through next to the images, for example `default,cue` or `none` ([user guide](user-guide.md#sidecar-files-art-scans-playlists)) |
+| `SACDFS_AREAS` | (`both`) | `--areas`: `both`, `stereo` or `multichannel`, which areas of a disc to show. The other area is left out of the files, the upsampled view and `SACDFS_FLATTEN`, so that players that scan both folders show each disc once. A disc that has only the other area still shows that one. A value other than these three stops the container with the reason in the log |
 | `SACDFS_UPSAMPLE` | (off) | `--upsample`: also show each disc's stereo area as DSD128, DSD256 and/or DSD512 DSF files: `dsd128`, `dsd256`, `dsd512` or a comma-separated list. A file is made, into a cache folder, when its audio is first read. Linux x86_64 and aarch64, macOS and Windows x86_64 ([user guide](user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)) |
 | `SACDFS_UPSAMPLE_CACHE`, `SACDFS_UPSAMPLE_CACHE_GB`, `SACDFS_UPSAMPLE_KEEP_FREE_GB`, `SACDFS_UPSAMPLE_WAIT`, `SACDFS_UPSAMPLE_RENDERS` | (as the options) | with `SACDFS_UPSAMPLE`: `--upsample-cache` (the folder, by default `upsample` under `/cache`; keep it on a volume), `--upsample-cache-gb`, `--upsample-keep-free-gb`, `--upsample-wait` and `--upsample-renders` ([options](options.md)) |
 | `SACDFS_CACHE_MB` | (32, or 16 under a limit below 256 MiB) | `--cache-mb`: decoded-frame cache in MiB. The default suits a NAS; see [Memory](#memory) |
@@ -629,7 +631,7 @@ In one Compose file, make the player wait for sacdfs's health check:
 services:
   sacdfs:
     # facts:release repo=dsd-toolbox/sacdfs fmt='image: ghcr.io/dsd-toolbox/sacdfs:{version}'
-    image: ghcr.io/dsd-toolbox/sacdfs:0.12.1
+    image: ghcr.io/dsd-toolbox/sacdfs:0.12.2
     # /facts
     restart: unless-stopped
     devices:

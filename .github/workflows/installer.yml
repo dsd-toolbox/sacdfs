@@ -65,7 +65,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends devscripts busybox-static dash
-          sh_files="deploy/install.sh deploy/ci-install-steps.sh deploy/ci-install-fetch-steps.sh deploy/ci-install-unsupported-steps.sh deploy/ci-install-security-steps.sh deploy/ci-install-access-steps.sh deploy/sacdfs-ctl .github/scripts/stamp-installer.sh .github/scripts/stamp-members.sh"
+          sh_files="deploy/install.sh deploy/ci-install-steps.sh deploy/ci-install-fetch-steps.sh deploy/ci-install-unsupported-steps.sh deploy/ci-install-security-steps.sh deploy/ci-install-access-steps.sh deploy/ci-install-saved-steps.sh deploy/sacdfs-ctl .github/scripts/stamp-installer.sh .github/scripts/stamp-members.sh"
           # shellcheck disable=SC2086 # a list of files
           shellcheck -s sh $sh_files
           # shellcheck disable=SC2086
