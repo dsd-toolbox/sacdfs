@@ -306,7 +306,11 @@ On the whole library, with an existing index cache and tags directory:
 3. A **tree comparison** of the whole mount against the previous release: every changed name is
    expected and explained, and the count of unchanged names is reported.
 4. **Audio identity:** hashes of audio across a disc sample match the previous release, or the change
-   is declared in the release notes and bumps the output version.
+   is declared in the release notes and bumps the output version. The candidate gate does this with
+   `.forgejo/gate/audio-identity.sh`; a version that shows more than the previous release on purpose
+   (a disc that a fix makes readable) names each added file in `.forgejo/gate/identity-additions/VERSION.txt`,
+   with the same file of an undamaged twin disc from the previous release's own output as its expected
+   content, and only for the pair of versions named in the list.
 5. Roll back to the previous release. It starts, and clients return to a working state.
 
 ## Performance and endurance
