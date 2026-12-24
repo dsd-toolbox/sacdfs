@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest. See .github/scripts/ci-container-setup.sh. FUSE: the device and the right to mount.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ed981255cbea5a1bab30f599846805f28e16c15eb56a8c3d780978cf2fa0c552
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     defaults:
       run:
@@ -178,7 +178,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest. See .github/scripts/ci-container-setup.sh.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ed981255cbea5a1bab30f599846805f28e16c15eb56a8c3d780978cf2fa0c552
     defaults:
       run:
         shell: runuser -u ci -- bash --noprofile --norc -eo pipefail {0}
@@ -215,7 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ed981255cbea5a1bab30f599846805f28e16c15eb56a8c3d780978cf2fa0c552
     steps:
       - name: Packages
         run: dnf -y -q --setopt=install_weak_deps=False install git-core findutils gawk && dnf clean all
