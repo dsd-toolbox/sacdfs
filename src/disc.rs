@@ -22,7 +22,7 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -56,17 +56,25 @@ pub fn open_image(path: &Path) -> io::Result<File> {
 /// the I/O error as its source, no longer in `Error::Io`. *Why the source counts:* the image would be left
 /// out for good otherwise.
 pub fn transient(e: &scarletbook::Error) -> bool {
+    io_cause(e).is_some_and(transient_io)
+}
+
+/// The I/O error that `e` is, or that is its source (the first one down the chain), if any. *Why the chain:*
+/// scarletbook 1.5.0 refuses an image after a failed read with the I/O error as the source of its own error,
+/// no longer as `Error::Io`; everything that asks what failed ([`transient`], the count of `EIO` opens in
+/// [`crate::tree`]) has to ask the same way.
+pub fn io_cause(e: &scarletbook::Error) -> Option<&io::Error> {
     if let scarletbook::Error::Io(e) = e {
-        return transient_io(e);
+        return Some(e);
     }
     let mut cause = std::error::Error::source(e);
     while let Some(c) = cause {
         if let Some(io) = c.downcast_ref::<io::Error>() {
-            return transient_io(io);
+            return Some(io);
         }
         cause = c.source();
     }
-    false
+    None
 }
 
 /// [`transient`] for an I/O error.
@@ -208,9 +216,8 @@ struct SourceInner {
     purged: AtomicBool,
     /// Set once the tree was told that the disc was replaced ([`Disc::mark_noted`]).
     noted: AtomicBool,
-    /// The OS error code of the first read of the TOC that failed with a passing I/O error (one of
-    /// [`crate::platform::is_transient`]), 0 if none did ([`Source::io_error`]).
-    io_error: AtomicI32,
+    /// The first read of the TOC that failed, whatever its kind ([`Source::io_error`]).
+    io_error: Mutex<Option<io::Error>>,
 }
 
 /// How often the TOC of an image on a filesystem whose times can't be relied on is read again
@@ -260,24 +267,27 @@ impl Source {
                 looking: AtomicBool::new(false),
                 purged: AtomicBool::new(false),
                 noted: AtomicBool::new(false),
-                io_error: AtomicI32::new(0),
+                io_error: Mutex::new(None),
             }),
         }
     }
 
-    /// Notes `e`, a failed read of the TOC, if it is a passing I/O error: the first one is kept.
+    /// Notes `e`, a failed read of the TOC, whatever its kind: the first one is kept. A short read at the end
+    /// of a file is no error and does not come here. Whether the image is tried again later is another
+    /// question ([`transient`]).
     fn note_io_error(&self, e: &io::Error) {
-        if !self.inner.counting.load(Ordering::Relaxed) && crate::platform::is_transient(e) {
-            if let Some(code) = e.raw_os_error() {
-                let _ = self.inner.io_error.compare_exchange(0, code, Ordering::Relaxed, Ordering::Relaxed);
+        if !self.inner.counting.load(Ordering::Relaxed) {
+            let mut first = self.inner.io_error.lock().unwrap_or_else(|p| p.into_inner());
+            if first.is_none() {
+                *first = Some(copy_of(e));
             }
         }
     }
 
-    /// The OS error code of the first read of the TOC that failed with a passing I/O error, if any
-    /// did: what tells a table that could not be read from a file that is too short for it.
-    fn io_error(&self) -> Option<i32> {
-        Some(self.inner.io_error.load(Ordering::Relaxed)).filter(|&c| c != 0)
+    /// A copy of the first read of the TOC that failed, if any did: what tells a table that could not be
+    /// read from a file that is too short for it.
+    fn io_error(&self) -> Option<io::Error> {
+        self.inner.io_error.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(copy_of)
     }
 
     fn layout(&self) -> std::sync::MutexGuard<'_, Layout> {
@@ -343,26 +353,32 @@ fn open_library_disc<R: ReadAt>(
     scarletbook::Disc::open(reader)
 }
 
+/// A copy of `e`: its OS error code if it has one, else its kind and text.
+fn copy_of(e: &io::Error) -> io::Error {
+    match e.raw_os_error() {
+        Some(code) => io::Error::from_raw_os_error(code),
+        None => io::Error::new(e.kind(), e.to_string()),
+    }
+}
+
 /// [`open_library_disc`], and the check for an area lost to a read error: the disc names an area
 /// (a used pointer), the library's disc has none, it says that the table could not be read
-/// ([`areas_lost`]), and a read of the TOC failed with a passing I/O error (`io_error`, which says the
-/// OS error code of the first one). Such a disc is not the whole disc: the open ends in that I/O error, as
-/// with a library that does not recover, and the image is tried again later like any open that failed
-/// for a passing reason ([`transient`]). *Why the read error too:* without one, an area that is not
+/// ([`areas_lost`]), and a read of the TOC failed, of whatever kind (`io_error`, the first one). Such a disc is not the whole
+/// disc: the open ends in that I/O error, as with a library that does not recover; whether the image is
+/// tried again later is the decision of [`transient`] and of the tree, as for any open that failed. *Why the read error too:* without one, an area that is not
 /// there is damage, or a file that is too short, and the disc is shown as it was (#975).
 ///
 /// Returns the disc and the slots of the areas it lacks ([`areas_missing`]), for the log.
 fn open_checked<R: ReadAt>(
     image: &Path,
     reader: ReadAtReader<R>,
-    io_error: impl Fn() -> Option<i32>,
+    io_error: impl Fn() -> Option<io::Error>,
 ) -> Result<(scarletbook::Disc<ReadAtReader<R>>, Vec<Slot>), scarletbook::Error> {
     let lib = open_library_disc(reader)?;
     let missing = areas_missing(&lib);
     let lost = areas_lost(&lib, &missing);
     if !lost.is_empty() {
-        if let Some(code) = io_error() {
-            let e = io::Error::from_raw_os_error(code);
+        if let Some(e) = io_error() {
             let names: Vec<&str> =
                 lost.iter().map(|s| if *s == Slot::TwoChannel { "stereo" } else { "multichannel" }).collect();
             crate::errlog::failed(
@@ -1250,22 +1266,48 @@ mod transient_tests {
 mod lost_area_tests {
     use super::*;
     use std::ops::Range;
+    use std::sync::atomic::AtomicI32;
 
-    /// An image file whose reads fail with `EIO` where they touch `faults`, until `cleared`.
+    /// What a failing read says: an OS error code, or an error with none.
+    #[derive(Clone, Copy)]
+    enum Failure {
+        Os(i32),
+        NoCode,
+    }
+
+    impl Failure {
+        fn error(self) -> io::Error {
+            match self {
+                Failure::Os(code) => io::Error::from_raw_os_error(code),
+                Failure::NoCode => io::Error::other("a failure with no OS code"),
+            }
+        }
+    }
+
+    /// An image file whose reads fail where they touch `faults`, until `cleared`. The failures are noted by
+    /// a real [`Source`] (`noter`), as `Disc::open_with` has them noted, so that what the filter of
+    /// `Source::note_io_error` lets through is part of the test.
     struct FaultFile {
         file: File,
         faults: Vec<Range<u64>>,
+        failure: Failure,
         cleared: AtomicBool,
         hit: AtomicI32,
+        noter: Source,
     }
 
     impl FaultFile {
-        fn open(path: &Path, faults: Vec<Range<u64>>) -> Arc<FaultFile> {
+        fn failing(path: &Path, faults: Vec<Range<u64>>, failure: Failure) -> Arc<FaultFile> {
+            let file = File::open(path).unwrap();
+            let meta = file.metadata().unwrap();
+            let noter = Source::new(0, path, meta.len(), Stamp::of(&file, &meta), false);
             Arc::new(FaultFile {
-                file: File::open(path).unwrap(),
+                file,
                 faults,
+                failure,
                 cleared: AtomicBool::new(false),
                 hit: AtomicI32::new(0),
+                noter,
             })
         }
     }
@@ -1280,8 +1322,10 @@ mod lost_area_tests {
             if !this.cleared.load(Ordering::Relaxed)
                 && this.faults.iter().any(|f| pos < f.end && f.start < end)
             {
-                this.hit.store(crate::platform::IO_ERROR, Ordering::Relaxed);
-                return Err(io::Error::from_raw_os_error(crate::platform::IO_ERROR));
+                this.hit.store(1, Ordering::Relaxed);
+                let e = this.failure.error();
+                this.noter.note_io_error(&e);
+                return Err(e);
             }
             ReadAt::read_at(&this.file, pos, buf)
         }
@@ -1307,11 +1351,14 @@ mod lost_area_tests {
 
     /// Opens `image` with `faults`, as `Disc::open_with` does: the disc and its lost areas, or the error.
     fn open(image: &Path, faults: &[Range<u64>]) -> (Arc<FaultFile>, Opened) {
-        let f = FaultFile::open(image, faults.to_vec());
-        let r = open_checked(image, ReadAtReader::new(Shared(f.clone())), || {
-            Some(f.hit.load(Ordering::Relaxed)).filter(|&c| c != 0)
-        })
-        .map(|(lib, lost)| (lib.toc().areas.iter().map(|a| a.slot).collect(), lost));
+        open_failing(image, faults, Failure::Os(crate::platform::IO_ERROR))
+    }
+
+    /// [`open`] with reads that fail as `failure` says.
+    fn open_failing(image: &Path, faults: &[Range<u64>], failure: Failure) -> (Arc<FaultFile>, Opened) {
+        let f = FaultFile::failing(image, faults.to_vec(), failure);
+        let r = open_checked(image, ReadAtReader::new(Shared(f.clone())), || f.noter.io_error())
+            .map(|(lib, lost)| (lib.toc().areas.iter().map(|a| a.slot).collect(), lost));
         (f, r)
     }
 
@@ -1545,5 +1592,40 @@ mod lost_area_tests {
         assert_ne!(f.hit.load(Ordering::Relaxed), 0, "no read error happened");
         assert_eq!(got, vec![Slot::Multichannel]);
         assert_eq!(missing, vec![Slot::TwoChannel]);
+    }
+
+    /// Both tables of an area unreadable, whatever the kind of the failure: the open is refused with that
+    /// error, never shown without the area for good. Whether it is tried again is `transient`'s decision
+    /// (the share that went away for good, `ESTALE`, and an error with no code are not passing). Red with
+    /// scarletbook 1.4.0 only in the cases where the disc is whole there (none: it refuses all of them).
+    #[test]
+    fn both_tables_unreadable_refuse_the_open_whatever_the_error() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/dsd-stereo-mch-2048.iso");
+        let t = tables(&image).unwrap();
+        let (one, two) = t.multi.clone().unwrap();
+        for (name, failure, passing) in [
+            ("EIO", Failure::Os(libc::EIO), true),
+            ("ESTALE", Failure::Os(libc::ESTALE), false),
+            ("ETIMEDOUT", Failure::Os(libc::ETIMEDOUT), false),
+            ("EACCES", Failure::Os(libc::EACCES), false),
+            ("no OS code", Failure::NoCode, false),
+        ] {
+            let (f, r) = open_failing(&image, &[one.clone(), two.clone()], failure);
+            assert_ne!(f.hit.load(Ordering::Relaxed), 0, "{name}: no read error happened");
+            let e = r.expect_err(&format!("{name}: the disc is shown without the area"));
+            assert_eq!(transient(&e), passing, "{name}: {e:?}");
+        }
+    }
+
+    /// `io_cause` finds the I/O error of a library error that has it as its source (scarletbook 1.5.0 after
+    /// a failed read), and `transient` follows. Works with 1.4.0 too: the error is `Error::Io` there.
+    #[test]
+    fn the_io_error_of_a_wrapped_library_error_is_found() {
+        let e = scarletbook::Error::Io(io::Error::from_raw_os_error(libc::EIO));
+        assert_eq!(io_cause(&e).and_then(io::Error::raw_os_error), Some(libc::EIO));
+        assert!(transient(&e));
+        let e = scarletbook::Error::Io(io::Error::from_raw_os_error(libc::ESTALE));
+        assert_eq!(io_cause(&e).and_then(io::Error::raw_os_error), Some(libc::ESTALE));
+        assert!(!transient(&e));
     }
 }

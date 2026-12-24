@@ -2090,7 +2090,7 @@ impl Tree {
             return false;
         }
         let eio =
-            matches!(e, scarletbook::Error::Io(io) if io.raw_os_error() == Some(crate::platform::IO_ERROR));
+            crate::disc::io_cause(e).is_some_and(|io| io.raw_os_error() == Some(crate::platform::IO_ERROR));
         let tries = if eio {
             let mtime = mtime_of(path);
             let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());

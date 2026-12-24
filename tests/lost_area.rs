@@ -55,13 +55,15 @@ fn lines_with(text: &str) -> Vec<String> {
 const IMAGE: &str = "images/dsd-stereo-mch-2048.iso";
 const SECTOR: u64 = 2048;
 
-/// One image file, served by an in-process FUSE file system: reads that touch `faults` fail with
+/// One image file, served by an in-process FUSE file system: reads that touch `faults` fail with `errno`
+/// (`EIO` unless a test says otherwise)
 /// `EIO` until `cleared` is set.
 struct FaultFs {
     data: Vec<u8>,
     faults: Vec<Range<u64>>,
     cleared: Arc<AtomicBool>,
     opens: Arc<AtomicUsize>,
+    errno: Errno,
 }
 
 const FILE: INodeNo = INodeNo(2);
@@ -120,7 +122,7 @@ impl Filesystem for FaultFs {
         let end = offset + u64::from(size);
         if !self.cleared.load(Ordering::SeqCst) && self.faults.iter().any(|f| offset < f.end && f.start < end)
         {
-            reply.error(Errno::EIO);
+            reply.error(self.errno);
             return;
         }
         let at = usize::try_from(offset).unwrap().min(self.data.len());
@@ -154,14 +156,24 @@ struct Setup {
 /// A folder `Album` holding the corpus image `bad.iso`, served with read errors on the multichannel
 /// area's two tables.
 fn setup() -> Setup {
+    setup_with(|data| multichannel_tables(data), Errno::EIO)
+}
+
+/// The three copies of the master table of contents of [`IMAGE`], as byte ranges.
+fn master_copies(_data: &[u8]) -> Vec<Range<u64>> {
+    (0..3).map(|c| (510 + 10 * c) * SECTOR..(520 + 10 * c) * SECTOR).collect()
+}
+
+/// [`setup`] with the ranges that `faults` gives for the image's bytes, failing with `errno`.
+fn setup_with(faults: impl Fn(&[u8]) -> Vec<Range<u64>>, errno: Errno) -> Setup {
     let base = tempfile::tempdir().unwrap();
     let (src, mnt) = (base.path().join("src"), base.path().join("mnt"));
     std::fs::create_dir_all(src.join("Album")).unwrap();
     std::fs::create_dir_all(&mnt).unwrap();
     let data = std::fs::read(corpus().join(IMAGE)).unwrap();
-    let faults = multichannel_tables(&data);
+    let faults = faults(&data);
     let (cleared, opens) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
-    let fs = FaultFs { data, faults, cleared: cleared.clone(), opens: opens.clone() };
+    let fs = FaultFs { data, faults, cleared: cleared.clone(), opens: opens.clone(), errno };
     let mut config = Config::default();
     config.mount_options = vec![MountOption::RO, MountOption::FSName("sacdfs-fault-test".to_owned())];
     let session = Session::new(fs, &mnt, &config).unwrap().spawn().unwrap();
@@ -264,4 +276,43 @@ fn a_file_too_short_for_an_area_table_is_shown_at_once_with_a_warning() {
     let warned = lines_with("the disc is shown without that area");
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert!(warned[0].contains("multichannel") && warned[0].contains("short.iso"), "{warned:?}");
+}
+
+/// A lasting `EIO` on all three copies of the master table of contents: the library refuses the image with
+/// the error as its source, and the image is tried `EIO_TRIES` times and then left out until its file
+/// changes, like any image on a failing disk. Needs scarletbook 1.5.0: it is the code that wraps the error.
+#[test]
+fn a_lasting_read_error_in_all_master_copies_is_given_up_after_the_tries() {
+    common::skip_without_fuse!();
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Info);
+    let s = setup_with(master_copies, Errno::EIO);
+    let tries = sacdfs::tree::EIO_TRIES as usize;
+    let start = Instant::now();
+    while lines_with("not tried again until it changes").is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(30), "never given up: {:?}", LINES.lock());
+        assert_eq!(areas_of(&s.tree), None);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let opens = s.opens.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(areas_of(&s.tree), None);
+    assert_eq!(s.opens.load(Ordering::SeqCst), opens, "opened again after it was given up");
+    assert!(opens <= tries * 2 + 2, "{opens} opens for {tries} tries");
+}
+
+/// An error that is not a passing one (a share that went away for good: `ESTALE`) on both tables of an
+/// area: the disc is refused, not shown without the area, and not tried again until its file changes,
+/// as 0.12.2 treated every such error.
+#[test]
+fn a_stale_handle_on_an_area_table_refuses_the_disc_for_good() {
+    common::skip_without_fuse!();
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Info);
+    let s = setup_with(|d| multichannel_tables(d), Errno::ESTALE);
+    assert_eq!(areas_of(&s.tree), None, "shown without an area after a read error");
+    let opens = s.opens.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(areas_of(&s.tree), None);
+    assert_eq!(s.opens.load(Ordering::SeqCst), opens, "opened again");
 }
