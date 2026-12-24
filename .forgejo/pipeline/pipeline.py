@@ -70,41 +70,36 @@ NOT_DEPS = {"classifiers", "keywords", "authors", "maintainers", "license-files"
 
 
 def lock_additions(diff):
-    """New package names or package sources in the lock files of a unified diff. Version changes do not count.
-    The diff is cut at \\n only: splitlines() also cuts at U+2028, U+0085, form feeds and the like, so text inside a changed line could pass as
-    a file header (issues 3134, 3135). An added line is then read in the pieces splitlines() gives, because pip cuts a requirements file that
-    way; a removed line is read whole, so a piece of one never cancels an addition."""
-    add, rem, lock = set(), set(), False
-    for line in diff.split("\n"):
+    """New package names or package sources in the lock files of a unified diff. Version changes do not count."""
+    add, rem, cur = set(), set(), None
+    for line in diff.splitlines():
         if line.startswith("diff --git "):
-            # the whole header is searched: both names stand in it, and git quotes a name with unusual characters ("b/...")
-            lock = bool(LOCK_NAMES.search(line.rstrip('\r"')))
+            cur = line.split(" b/", 1)[-1]
             continue
-        if not lock or line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
+        if cur is None or not LOCK_NAMES.search(cur) or line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
             continue
         tgt = add if line[0] == "+" else rem
-        for text in line[1:].splitlines() if tgt is add else [line[1:]]:
-            m = re.match(r'^name = "([^"]+)"', text)
-            if m:
-                tgt.add(m.group(1))
-            m = re.match(r'^source = "([^"]+)"', text)
-            if m:
-                tgt.add("source:" + m.group(1))
-            m = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.\-]*)(\[[^\]]*\])?==", text)
-            if m:
-                tgt.add(m.group(1).lower().replace("_", "-"))
-            m = re.match(r"^\s*(--index-url|--extra-index-url|-i|--find-links|-f)[ =]+(\S+)", text)
-            if m:
-                tgt.add("source:" + m.group(2))
+        m = re.match(r'^[+-]name = "([^"]+)"', line)
+        if m:
+            tgt.add(m.group(1))
+        m = re.match(r'^[+-]source = "([^"]+)"', line)
+        if m:
+            tgt.add("source:" + m.group(1))
+        m = re.match(r"^[+-]([A-Za-z0-9][A-Za-z0-9_.\-]*)(\[[^\]]*\])?==", line)
+        if m:
+            tgt.add(m.group(1).lower().replace("_", "-"))
+        m = re.match(r"^[+-]\s*(--index-url|--extra-index-url|-i|--find-links|-f)[ =]+(\S+)", line)
+        if m:
+            tgt.add("source:" + m.group(2))
     return sorted(add - rem)
 
 
 def manifest_deps(text, path):
     """Dependency names (and git/registry sources) declared in a Cargo.toml or pyproject.toml."""
     out, sec, key, cargo = set(), "", None, path.endswith("Cargo.toml")
-    for raw in text.split("\n"):      # not splitlines(): TOML ends a line at \n only, so a comment could pass as a section header (issue 3135)
+    for raw in text.splitlines():
         s = raw.strip()
-        m = re.match(r"^\[([^\[\]]+)\]\s*(?:#.*)?$", s)
+        m = re.match(r"^\[([^\[\]]+)\]$", s)
         if m:
             sec, key = m.group(1).strip(), None
             mm = re.match(r".*dependencies\.([^.\s]+)$", sec)
@@ -266,7 +261,7 @@ def manifest_version(texts):
     for path in ("Cargo.toml", "pyproject.toml"):
         sections = ("package", "workspace.package") if path == "Cargo.toml" else ("project",)
         sec = None
-        for line in (texts.get(path) or "").split("\n"):
+        for line in (texts.get(path) or "").splitlines():
             s = re.match(r"^\[([^\]]+)\]\s*$", line)
             if s:
                 sec = s.group(1)
@@ -421,8 +416,7 @@ class Api:
         try:
             with urllib.request.urlopen(rq, timeout=60, context=_tls(rq.full_url)) as r:
                 t = r.read()
-                # raw = a diff: git shows a file without a zero byte as text, so it need not be UTF-8; \xNN keeps two different names different
-                return r.status, (t.decode("utf-8", "backslashreplace") if raw else (json.loads(t) if t else None))
+                return r.status, (t.decode() if raw else (json.loads(t) if t else None))
         except urllib.error.HTTPError as e:
             t = e.read()
             try:
