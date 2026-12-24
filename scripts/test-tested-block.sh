@@ -21,6 +21,18 @@ step "Count what was run" > "$work/count"
 step "The notes, with the block" > "$work/notes"
 [ -s "$work/count" ] && [ -s "$work/notes" ] || fail "a step is missing in release.yml"
 
+# The words after "Not covered" on the release page say what the test plan's list says: every item of the list has its words here.
+text=$(awk '/^          NOT_COVERED: >-$/ { on = 1; next } on && /^            / { sub(/^ +/, ""); printf "%s ", $0; next } on { exit }' "$yml")
+list=$(awk '/^## What no release job tests$/ { on = 1; next } on && /^## / { exit } on && /^- / { n++ } END { print n + 0 }' docs/test-plan.md)
+words=("images of real discs" "NAS hardware" "listening and playback on a DAC" "Windows 10 and 11 as a desktop" "the Finder and players on macOS")
+[ "$list" = "${#words[@]}" ] || fail "the test plan lists $list things no release job tests, this script knows ${#words[@]}: change the plan, release.yml and this list together"
+plan=$(sed -n '/^## What no release job tests$/,/^## Player check$/p' docs/test-plan.md | tr -d ',')
+for w in "${words[@]}"; do
+    case $text in *"$w"*) ;; *) fail "release.yml does not name: $w" ;; esac
+    grep -qiF "$w" <<< "$plan" || fail "the test plan does not name: $w"
+done
+echo "ok: release.yml and the test plan name the same gaps"
+
 run() { (cd "$work/run" && TAG=v9.9.9 GITHUB_REPOSITORY=o/r NOT_COVERED="a (b)" bash --noprofile --norc -eo pipefail "$1") > "$work/log" 2>&1; }
 check() { # CASE SCRIPT yes|no: SCRIPT stands in for tested-before-release.sh (empty: there is none)
     rm -rf "$work/run"; mkdir -p "$work/run/.github/scripts" "$work/run/tested"

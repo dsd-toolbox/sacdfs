@@ -19,7 +19,7 @@ discs, NAS systems and real players, which CI does not have. Their results go in
 
 0. **Tell the users,** when the version changes something they have to prepare for (an option, a file
    name, a tag, a format, an upgrade that takes a step): open an issue "Preparing for X.Y.Z" when the first
-   candidate is there. It says what changes, what to do, what to test, how to get the candidate, and until when
+   candidate is there. It says what changes, what to do, what to test, how to get the candidate (start a dry run on its commit, as in step 3, and link that run), and until when
    an answer counts for this version. [Before a new version](beta-testing.md#before-a-new-version) points there.
 1. **Before:** `main` is green, the scarletbook pin is the one meant for the release, and
    the docs describe the release (README, docs/).
