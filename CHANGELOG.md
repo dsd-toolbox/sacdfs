@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **NFS clients of `sacdfs-nfs` see an image that was overwritten in place without a restart.** sacdfs now also looks at the image files, not only at their folders, and shows a new time on the folders above one that changed. Before, a client that had read the old disc kept its names and sound. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
+
 ## [0.12.0] - 2026-12-24
 
 **Before you update a container:** it no longer starts with its shares open to every client. If you installed it with `install.sh`, run that again: it sets a user and a password. Otherwise set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first two entries under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.

@@ -658,10 +658,9 @@ deletes, moves or changes a file. The statuses and the report are in
   disc, as after an `rsync` or a sync tool copies the image over itself, reads on without a
   break. Another disc, another size or a file that is no longer a disc gives errors on the files
   open on the old one. The new disc shows by itself within about 2 seconds, with its own names,
-  sizes and times, whether it was renamed into place or copied over the old file. A client
-  of the container's NFS share can take up to a minute, because it keeps folders in a cache. With
-  `sacdfs-nfs`, and so on a Mac, only an image renamed into place shows by itself; after
-  overwriting one in place, restart sacdfs. While a copy
+  sizes and times, whether it was renamed into place or copied over the old file. An NFS client,
+  of the container's share or of `sacdfs-nfs` (and so a Mac), can take up to a minute, because it keeps
+  folders in a cache; with thousands of images on a slow network share it can take longer. While a copy
   over the old file is in progress, the disc can be missing or show fewer folders; it is complete
   within about 2 seconds of the end of the copy. To avoid the gap, copy the new image under a name
   that does not end in `.iso`, then rename it. A single image as `SOURCE` is

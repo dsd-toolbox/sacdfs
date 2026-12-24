@@ -403,6 +403,54 @@ fn stalled_wav_reads_hold_no_decoder_thread() {
     drop(m);
 }
 
+/// The periodic look at the images opened so far (#1045) opens a file that changed. When that open
+/// hangs, the root's attributes, for which every request may wait, answer all the same.
+#[test]
+fn a_look_at_a_stalled_image_does_not_hold_up_the_root() {
+    common::skip_without_fuse!();
+    let corpus = common::corpus().join("images");
+    let base = tempfile::tempdir().unwrap();
+    let (src, links) = (base.path().join("src"), base.path().join("links"));
+    std::fs::create_dir_all(&links).unwrap();
+    for (dir, id) in [("Stalled", "dsd-stereo-mch-2048"), ("Other", "dsd-1ch")] {
+        std::fs::create_dir_all(src.join(dir)).unwrap();
+        let outer = links.join(format!("{dir}.iso"));
+        std::os::unix::fs::symlink(corpus.join(format!("{id}.iso")), &outer).unwrap();
+        std::os::unix::fs::symlink(&outer, src.join(dir).join(format!("{id}.iso"))).unwrap();
+    }
+    let secs = timeout().as_secs().to_string();
+    let m = Mount::new(&src, &["--request-timeout", &secs, "--index-cache", "off"]);
+    // Both images are opened while all is well.
+    first_dsf(&m.path.join("Stalled"));
+    let other = first_dsf(&m.path.join("Other"));
+
+    let stall = Stall::new();
+    stall.stall(&links.join("Stalled.iso"));
+
+    // Nothing but the root's attributes is asked for, so the open that hangs is the look's. Asked
+    // on for longer than the kernel keeps the attributes (2 s), so that sacdfs answers some.
+    let start = Instant::now();
+    let mut hung: Option<Instant> = None;
+    while hung.is_none_or(|h| h.elapsed() < ms(5000)) {
+        let root = m.path.clone();
+        let (r, took) = timed(timeout() + slack(), move || std::fs::metadata(root)).expect("the root hangs");
+        assert!(r.is_ok(), "the root's attributes failed after {took:?}: {r:?}");
+        assert!(took < timeout() / 2, "the root's attributes waited for the stalled image: {took:?}");
+        if hung.is_none() && !stall.state.lock().unwrap().opens.is_empty() {
+            hung = Some(Instant::now());
+        }
+        assert!(hung.is_some() || start.elapsed() < ms(30_000), "no look opened the stalled image");
+        std::thread::sleep(ms(50));
+    }
+
+    // The other image reads while the look hangs.
+    let (r, took) = timed(timeout() + slack(), move || std::fs::read(other)).expect("a healthy read hangs");
+    assert!(r.is_ok_and(|d| d.len() > 92), "a healthy read failed, after {took:?}");
+
+    stall.release();
+    drop(m);
+}
+
 /// The request threads of the process `pid` (named `sacdfs-read-<i>`).
 fn read_threads(pid: u32) -> usize {
     std::fs::read_dir(format!("/proc/{pid}/task"))
