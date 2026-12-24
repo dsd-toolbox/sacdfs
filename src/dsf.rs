@@ -4,6 +4,7 @@
 //! in 4096-byte blocks per channel, and an ID3v2.4 tag from the TOC (`TagSet::from_toc`), with
 //! sacdfs's choices of the writer's options. The same tag is the WAV files' `id3 ` chunk.
 
+use dsd2pcm::channels::count_dsf_type;
 use scarletbook::output::{
     AlbumArtistFrame, DateFrame, Format, Id3Options, Layout as LibLayout, OutputOptions, PositionSource,
     RegionKind, SourceTrack, TagItem, TagSet, Tags, TextSource,
@@ -71,11 +72,11 @@ pub const FRAME_ORDER: [&[u8; 4]; 12] = [
 /// - Control characters removed, not replaced (W9, the default), from items sacdfs has already
 ///   filtered ([`crate::tags::without_controls`]).
 /// - The channel type of an area without a defined loudspeaker layout: that of its channel
-///   count ([`count_channel_type`]); the library leaves the choice to the writer.
+///   count ([`count_dsf_type`]); the library leaves the choice to the writer.
 pub fn options(area: &Area, track: &Track) -> OutputOptions {
     OutputOptions::new()
         .with_source_track(SourceTrack::Track(track.number))
-        .with_dsf_unspecified_channel_type(Some(count_channel_type(area.channel_count)))
+        .with_dsf_unspecified_channel_type(Some(count_dsf_type(u16::from(area.channel_count))))
         .with_id3(
             Id3Options::new()
                 .with_footer(false)
@@ -345,19 +346,6 @@ impl PositionSource for NoAudio {
     }
 }
 
-/// The DSF channel type for a channel count, for areas without a defined loudspeaker
-/// layout.
-pub fn count_channel_type(channels: u8) -> u32 {
-    match channels {
-        1 => 1, // mono
-        2 => 2, // stereo
-        3 => 3, // 3 channels
-        4 => 4, // quad
-        5 => 6, // 5 channels
-        _ => 7, // 5.1 channels
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -534,6 +522,6 @@ mod tests {
 
     #[test]
     fn channel_types() {
-        assert_eq!((1..=6).map(count_channel_type).collect::<Vec<_>>(), [1, 2, 3, 4, 6, 7]);
+        assert_eq!((1..=6).map(count_dsf_type).collect::<Vec<_>>(), [1, 2, 3, 4, 6, 7]);
     }
 }

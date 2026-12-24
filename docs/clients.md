@@ -29,6 +29,7 @@ Settings are given as sacdfs options (`--format dsf`); in the container each has
 | [FFmpeg, sox, mediainfo, ExifTool, mpv, VLC](#ffmpeg-sox-mediainfo-exiftool-mpv-and-vlc) | 7.1.5, 14.4.2, 25.04, 13.25, 0.40.0, VLC 3 | Works | sox and ExifTool do not read DSF; this VLC cannot decode DSD |
 
 Not tested:
+- Plex with the current release: see [its section](#plex) for what is known and what is open.
 - On macOS: Plex (needs a plex.tv sign-in), Kodi (does not start in a VM without OpenGL), Music, Swinsian, foobar2000 for Mac, IINA, Vox, HQPlayer, Audirvana, Colibri and MinimServer (an account, a licence page or a GUI-only library scan stood in the way).
 - On Windows: Plex, Universal Media Server, Serviio, Audirvana, Dopamine, AIMP, MediaMonkey, MPC-BE and HQPlayer Desktop. Nothing was tested on a physical Windows PC.
 - Roon on Windows and macOS, Audirvana Studio on Linux, Sonos and other network players.
@@ -64,7 +65,7 @@ Setup:
 - Consider turning off the nightly deep analysis: it read every file once (55 GiB in 874 s) in one test. Keeping the 16 MiB cache also helps.
 
 Known problems:
-- In one library 3 albums (26 tracks) still show a blank album title in Plex although sacdfs serves one; the cause is not established. In another run 20 of 291 images were not seen in Plex, also with no cause found.
+- Two findings of earlier hand runs are open. In one library 3 albums (26 tracks) show a blank album title in Plex although sacdfs serves one. In another, Plex did not see 20 of 291 images. Neither was repeated or explained since: Plex needs a plex.tv account, which the automatic player checks do not have. So it is not known whether they still happen with this release.
 - Plex used the folder art for 24 of 42 albums, the same as on a plain copy of the files.
 
 Not tested: playback through a Plex client on a current release, and Plex on Windows or macOS (the unclaimed server needs a plex.tv sign-in).
@@ -100,7 +101,9 @@ Setup:
 - A player without DSD gets nothing unless the third-party DSD Player plugin is added.
 - On a direct (FUSE) mount in a rootless container: the official image runs LMS as an unprivileged user (uid 499), which cannot read a mount made without `allow_other`, and LMS refuses to run as root unless told to. Set `PUID=0`, `PGID=0` and `EXTRA_ARGS="--user root"` (root in a rootless container is the mount's owner).
 
-Known problems: the DSF bitrate shows as 0. Reading the container's SMB or NFS share instead of a direct mount was not validated with LMS.
+- On a first start LMS has no music folder and scans nothing: set it in its settings.
+
+Known problems: the DSF bitrate shows as 0. That is LMS's own behaviour (9.1.1, December 2026: 0 for all 455 test tracks, on the mount and on a plain copy alike); its DSF reader sets no bitrate. Reading the container's SMB or NFS share instead of a direct mount was not validated with LMS.
 
 ## MPD, moOde, Volumio
 
@@ -143,7 +146,7 @@ foobar2000 with foo_input_sacd 2.0.27 added the whole share (186 files) in 4 s w
 
 Setup: the tests used the foo_input_sacd component for DSD; sacdfs needs no particular option.
 
-Not checked: audio quality and DST multichannel output.
+Not checked: audio quality and DST multichannel output. These were hand runs on Windows. The automatic player checks have no Windows machine, so foobar2000 was not tested again with the current release, and how it reads files (its [read trace](notes/trace-replay.md)) was not recorded.
 
 ## JRiver Media Center
 

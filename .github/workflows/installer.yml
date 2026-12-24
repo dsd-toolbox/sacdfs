@@ -29,6 +29,8 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/installer.yml"
+      - ".github/scripts/stamp-installer.sh"
+      - ".github/scripts/stamp-members.sh"
       - "Containerfile"
       - "deploy/**"
   pull_request:

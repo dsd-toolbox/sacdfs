@@ -25,6 +25,9 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 - **DSF and WAV, side by side.** DSF tracks whose audio is byte-identical to the reference
   extractors, and the same tracks as gapless 24-bit WAV for players that cannot play DSD, with
   the disc's speaker layout for 5.0 and 5.1 ([what the mount shows](docs/layout.md)).
+- **Fast.** On 8 CPUs of a desktop from 2020 (Ryzen 9 5950X), with the image in memory, DSF files read at
+  about 2.9 GB/s from a plain DSD disc and about 250 MB/s from a DST disc, which is 120 times real time
+  for six channels ([performance](docs/performance.md)).
 - **DSD128, DSD256 and DSD512 when you ask.** `--upsample` also shows each stereo disc at those rates
   ([user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
 - **One area of each disc.** `--areas stereo` (or `multichannel`) shows each disc once in

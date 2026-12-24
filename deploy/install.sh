@@ -49,7 +49,8 @@ the release binary with systemd or the NAS's own start-at-boot hook. Run it as r
 
   --iso-dir PATH       the folder that holds your SACD images (.iso); never written to
   --share smb|nfs|both|none
-                       container route: which servers to run (default both). Binary
+                       container route: which servers to run (default both, or what an
+                       existing install runs). Binary
                        routes: share the folder with your NAS's own file sharing
   --smb-user NAME      container route: the SMB share asks for this user and a password
                        this script makes (default: user sacdfs). An existing install
@@ -920,6 +921,11 @@ compose_access() {
         passfile=$(setting SMB_PASSWORD_FILE "$COMPOSE_FILE")
         guest=$(setting SMB_GUEST "$COMPOSE_FILE")
         clients=$(setting NFS_CLIENTS "$COMPOSE_FILE")
+        wassmb=$(plain "$(setting SMB "$COMPOSE_FILE")")
+        # Compose reads a single $ as the start of a variable, and names it in its messages.
+        case $(printf '%s' "$pass" | sed 's/\$\$//g') in
+            *\$*) die "SMB_PASSWORD in $COMPOSE_FILE holds a single \$: write each \$ of the password as \$\$ there, then run this again. Nothing was changed." ;;
+        esac
     fi
     : >"$TMP/access"
     if [ "$smb" = 1 ]; then
@@ -930,11 +936,13 @@ compose_access() {
         elif [ -n "$SMB_USER" ] && [ "$SMB_USER" != "$old" ]; then
             old='' guest=0
         fi
-        if [ -n "$old" ] && [ -n "$(plain "$pass")$(plain "$passfile")" ]; then
+        # The file it names is on a volume this script would leave out: the container would not start.
+        if [ -n "$old" ] && [ -z "$(plain "$pass")" ] && [ -n "$(plain "$passfile")" ]; then
+            die "$COMPOSE_FILE has SMB_PASSWORD_FILE, which needs a volume that this script does not keep. Put the password into SMB_PASSWORD there instead, or go on with that file by hand. Nothing was changed."
+        fi
+        if [ -n "$old" ] && [ -n "$(plain "$pass")" ]; then
             SMB_ACCESS="user $old, with the password in $COMPOSE_FILE"
-            printf 'SMB_USER: %s\n' "$user" >>"$TMP/access"
-            [ -z "$pass" ] || printf 'SMB_PASSWORD: %s\n' "$pass" >>"$TMP/access"
-            [ -z "$passfile" ] || printf 'SMB_PASSWORD_FILE: %s\n' "$passfile" >>"$TMP/access"
+            printf 'SMB_USER: %s\nSMB_PASSWORD: %s\n' "$user" "$pass" >>"$TMP/access"
         elif [ "$guest" = 1 ]; then
             SMB_ACCESS="open to everyone on your network (guest)"
             printf 'SMB_GUEST: "1"\n' >>"$TMP/access"
@@ -947,7 +955,8 @@ compose_access() {
                 NEW_PASSWORD=$(new_password) || exit 1
             fi
             printf 'SMB_USER: "%s"\nSMB_PASSWORD: "%s"\n' "$user" "$NEW_PASSWORD" >>"$TMP/access"
-            if [ "$had" = 1 ] && [ -z "$SMB_USER" ]; then
+            # Said only where it is so: the share ran, and with neither a user nor guests on purpose.
+            if [ "$had" = 1 ] && [ -z "$SMB_USER$old" ] && [ "$wassmb" = 1 ]; then
                 ACCESS_NOTE="The SMB share was open to everyone on your network until now. From this version on it asks for a user and a password: set them in your players. To keep it open, run this again with --smb-guest."
             fi
         fi
@@ -985,6 +994,14 @@ install_compose() {
     fetch_files nas-compose.yaml
     src=$(file_of nas-compose.yaml)
     v=${VERSION:-}
+    # Without --share a second run keeps the servers the Compose file has.
+    if [ "$SHARE_GIVEN" = 0 ] && [ -f "$COMPOSE_FILE" ]; then
+        s=$(plain "$(setting SMB "$COMPOSE_FILE")") n=$(plain "$(setting NFS "$COMPOSE_FILE")")
+        case $s$n in
+            10) [ -n "$NFS_CLIENTS" ] || { SHARE=smb && say "  NFS stays off, as in $COMPOSE_FILE (--share both switches it on)"; } ;;
+            01) [ -n "$SMB_USER" ] || [ "$SMB_GUEST" = 1 ] || { SHARE=nfs && say "  SMB stays off, as in $COMPOSE_FILE (--share both switches it on)"; } ;;
+        esac
+    fi
     smb=1 nfs=1
     case $SHARE in
         smb) nfs=0 ;;
@@ -1555,7 +1572,7 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # what is missing is an error with the usage.
 parse_args() {
     ISO_DIR='' SHARE=both SHARE_NAME=sacd MOUNT='' PREFIX='' METHOD=auto PLATFORM='' VERSION=''
-    ARCHIVE='' DRY=0 UNINSTALL=0 REPORT=0 SMB_USER='' SMB_GUEST=0 NFS_CLIENTS=''
+    ARCHIVE='' DRY=0 UNINSTALL=0 REPORT=0 SMB_USER='' SMB_GUEST=0 NFS_CLIENTS='' SHARE_GIVEN=0
     # The arguments again, quoted for the shell, for the line to re-run with sudo.
     ARGS_Q=''
     for a in "$@"; do ARGS_Q="$ARGS_Q $(quote "$a")"; done
@@ -1563,8 +1580,8 @@ parse_args() {
         case $1 in
             --iso-dir=*) ISO_DIR=${1#*=} ;;
             --iso-dir) need_arg "$@"; ISO_DIR=$2; shift ;;
-            --share=*) SHARE=${1#*=} ;;
-            --share) need_arg "$@"; SHARE=$2; shift ;;
+            --share=*) SHARE=${1#*=} SHARE_GIVEN=1 ;;
+            --share) need_arg "$@"; SHARE=$2 SHARE_GIVEN=1; shift ;;
             --smb-user=*) SMB_USER=${1#*=} ;;
             --smb-user) need_arg "$@"; SMB_USER=$2; shift ;;
             --smb-guest) SMB_GUEST=1 ;;
