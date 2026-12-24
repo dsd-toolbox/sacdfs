@@ -133,8 +133,8 @@ impl Reply<(Duration, Attr)> for ReplyAttr {
 }
 
 /// A file's handle: the kernel keeps its cached pages at the next open, as the files never
-/// change but for their tags (#1115); folder art's are dropped at each open (#631), and with its source found changed at
-/// the open, read as it is, past the size the kernel knows (#628).
+/// change but for their tags (#1115); folder art's are dropped at each open (#631), and with its
+/// source found changed at the open, read as it is, past the size the kernel knows (#628).
 impl Reply<Opened> for ReplyOpen {
     fn reply(self, r: Result<Opened, vfs::Error>) {
         match r {

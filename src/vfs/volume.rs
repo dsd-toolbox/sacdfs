@@ -237,8 +237,8 @@ impl Drop for Volume {
 /// `false` if it could not be told.
 type ForgetAttrs = Box<dyn Fn(u64) -> bool + Send + Sync>;
 
-/// Where the front end leaves its [`ForgetAttrs`] once the kernel can be told something: after the
-/// mount, when the [`Volume`] is the session's already.
+/// Where the front end says how the kernel is told to ask for a file's size again (#1115), once it can
+/// be told something: after the mount, when the [`Volume`] is the session's already.
 #[derive(Clone, Default)]
 pub struct Notices(Arc<OnceLock<ForgetAttrs>>);
 
