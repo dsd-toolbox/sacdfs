@@ -5,9 +5,10 @@ tracks, the first long enough to play for a while, the others long enough for th
 tails to be re-read. Its frames are the 35 DST frames of the conformance corpus's 6-channel
 area in tests/corpus/images/dst-features-2ch-6ch.iso (CC0, generated test signals), in turn, so
 decoding it costs about what a DST disc does. With --dsd the area is plain DSD of seeded noise
-instead, which costs only the PCM conversion.
+instead, which costs only the PCM conversion. With --stereo it is a stereo area of the same noise, for players that
+play no more than two channels.
 
-  scripts/play-disc.py OUT.iso [--first 60] [--others 10] [--tracks 12] [--dsd]
+  scripts/play-disc.py OUT.iso [--first 60] [--others 10] [--tracks 12] [--dsd|--stereo]
 
 The layout follows the image builder of dsd-toolbox/pysacd's tests (tests/sacdgen.py, same
 author, GPL-2.0-or-later): master TOC at sector 510 (copies at 520 and 530), then the area's
@@ -101,15 +102,16 @@ def mux(frame_count, frame, dst):
     return sectors, first
 
 
-def master_toc(toc1, toc2):
+def master_toc(channels, toc1, toc2):
     m = bytearray(10 * S)
     m[0:8] = b"SACDMTOC"
     m[8:10] = bytes([1, 20])
     struct.pack_into(">HH", m, 16, 1, 1)
     m[24:40] = b"SACDFS-PLAY".ljust(16)
     m[40:44] = bytes([1, 0, 0, 25])
-    struct.pack_into(">IIII", m, 64, 0, 0, toc1, toc2)
-    struct.pack_into(">HH", m, 84, 0, AREA_TOC_SECTORS)
+    two = channels == 2
+    struct.pack_into(">IIII", m, 64, *((toc1, toc2, 0, 0) if two else (0, 0, toc1, toc2)))
+    struct.pack_into(">HH", m, 84, *((AREA_TOC_SECTORS, 0) if two else (0, AREA_TOC_SECTORS)))
     m[88:104] = b"SACDFS-PLAY-1".ljust(16)
     m[104:108] = bytes([1, 0, 0, 25])
     struct.pack_into(">HBB", m, 120, 2026, 11, 20)
@@ -129,14 +131,14 @@ def master_toc(toc1, toc2):
 
 def area_toc(channels, tracks, track_lsns, audio, dst):
     a = bytearray(AREA_TOC_SECTORS * S)
-    a[0:8] = b"MULCHTOC"
+    a[0:8] = b"TWOCHTOC" if channels == 2 else b"MULCHTOC"
     a[8:10] = bytes([1, 20])
     struct.pack_into(">H", a, 10, AREA_TOC_SECTORS)
     struct.pack_into(">I", a, 16, 2822400 * channels // 8)
     a[20] = 4  # 64 x 44.1 kHz
     a[21] = 0 if dst else 2  # DST, or plain DSD 3-in-14
     a[32] = channels
-    a[33] = 4  # 5.1
+    a[33] = 0 if channels == 2 else 4  # stereo, or 5.1
     a[34] = channels
     a[64:67] = tc(sum(tracks))
     a[69] = len(tracks)
@@ -173,17 +175,19 @@ def main():
     ap.add_argument("--others", type=int, default=10, help="seconds of each other track")
     ap.add_argument("--tracks", type=int, default=12)
     ap.add_argument("--dsd", action="store_true", help="plain DSD noise instead of the corpus's DST frames")
+    ap.add_argument("--stereo", action="store_true", help="a stereo area of plain DSD noise")
     ap.add_argument("--corpus", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests",
                                                      "corpus", "images", "dst-features-2ch-6ch.iso"))
     a = ap.parse_args()
-    channels = 6
+    channels = 2 if a.stereo else 6
+    dst = not (a.dsd or a.stereo)
     tracks = [a.first * FRAME_RATE] + [a.others * FRAME_RATE] * (a.tracks - 1)
-    if a.dsd:
+    if not dst:
         rng = random.Random(506)
         pool = [rng.randbytes(channels * FRAME_BYTES) for _ in range(61)]
     else:
         pool = corpus_frames(a.corpus)
-    sectors, first = mux(sum(tracks), lambda i: pool[i % len(pool)], not a.dsd)
+    sectors, first = mux(sum(tracks), lambda i: pool[i % len(pool)], dst)
     toc1 = FIRST_AREA
     audio_start = toc1 + AREA_TOC_SECTORS
     audio_end = audio_start + len(sectors) - 1
@@ -193,8 +197,8 @@ def main():
         starts.append(audio_start + first[f])
         f += n
     lsns = [(s, (starts[i + 1] if i + 1 < len(starts) else audio_end + 1) - s) for i, s in enumerate(starts)]
-    toc = area_toc(channels, tracks, lsns, (audio_start, audio_end), not a.dsd)
-    master = master_toc(toc1, toc2)
+    toc = area_toc(channels, tracks, lsns, (audio_start, audio_end), dst)
+    master = master_toc(channels, toc1, toc2)
     with open(a.out, "wb") as o:
         o.write(bytes(MASTER_TOC * S))
         o.writelines(master for _ in range(3))

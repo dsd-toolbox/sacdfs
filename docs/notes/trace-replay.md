@@ -45,10 +45,12 @@ re-read's reply, so it gets its track no faster than they are answered; `--playe
 `rescan_ms`, their mean time in its first 6 s).
 `--player PROFILE MOUNT` acts that player out against a mount: it reads as fast as the mount
 answers, up to its rate and lead, so a slower mount gets fewer requests, as from a real player.
-`tests/fixtures/players` holds profiles of ffmpeg, ffprobe then ffmpeg, mpv, GStreamer, VLC and the
-network player of #456, each with the command that derives it from a trace in
+`tests/fixtures/players` holds profiles of ffmpeg, ffprobe then ffmpeg, mpv, GStreamer, VLC, Kodi, Lyrion
+Music Server with squeezelite, and the network player of #456, each with the command that derives it from a trace in
 `tests/fixtures/traces` (the `player-*` traces are the read research of #456, recorded on a fast
-CPU and anonymised). The CI stall gate replays them
+CPU and anonymised; those of Kodi and Lyrion are recorded by `.forgejo/gate/player-trace.sh` from a
+one-minute synthetic stereo disc, `scripts/play-disc.py --stereo`, with exact file sizes). foobar2000's reads are
+not recorded: it runs on Windows, and the player checks have no Windows machine. The CI stall gate replays them
 ([performance.md](performance-measurements.md#the-ci-stall-gate)).
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->

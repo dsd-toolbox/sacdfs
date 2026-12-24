@@ -1,0 +1,11 @@
+{
+ "name": "kodi-dsf",
+ "note": "Kodi 21 (Debian 13) playing a stereo DSF file to an output at real speed. The tiny files of its library scan just before are left out (--before 0.5).",
+ "source": "scripts/trace-replay.py tests/fixtures/traces/player-kodi-dsf.trace.gz --play 470 --profile --before 0.5 --secs 20",
+ "file": {"ext": "dsf", "channels": 2},
+ "probes": [],
+ "play_after_s": 0.0,
+ "play": {"from": ["a", 49060], "read": 131072, "rate": 1.0, "lead": 1.5},
+ "rescan": null,
+ "trace_audio": 92
+}
