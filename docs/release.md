@@ -9,13 +9,18 @@ process shared by the DSD Toolbox projects is in its
 ## Steps
 
 A maintainer tags the release; the workflow `.github/workflows/release.yml` then builds, tests and
-publishes it. Version tags (`v*`) are immutable, so a tag that went wrong is followed by a new
+publishes it. A release candidate's tag (`vX.Y.Z-rcN` or `vX.Y.Z-rc.N`) does not start it: a candidate is
+tested by the gate and by the dry run (step 3), and nothing of it is published. Version tags (`v*`) are immutable, so a tag that went wrong is followed by a new
 version, never moved.
 
 The tests of step 2 are run on the project's own hardware, because they need real
 discs, NAS systems and real players, which CI does not have. Their results go into
 [clients](clients.md), the "Tested" line of each install guide and the release notes.
 
+0. **Tell the users,** when the version changes something they have to prepare for (an option, a file
+   name, a tag, a format, an upgrade that takes a step): open an issue "Preparing for X.Y.Z" when the first
+   candidate is there. It says what changes, what to do, what to test, how to get the candidate, and until when
+   an answer counts for this version. [Before a new version](beta-testing.md#before-a-new-version) points there.
 1. **Before:** `main` is green, the scarletbook pin is the one meant for the release, and
    the docs describe the release (README, docs/).
 2. **Test:** run the [release test plan](test-plan.md) on a release candidate (a tag
@@ -89,7 +94,8 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    `.intoto.jsonl`, and `SHA256SUMS`; `ghcr.io/dsd-toolbox/sacdfs:X.Y.Z` and `:latest` exist (`ghcr.io/aclater/sacdfs` is frozen at 0.7.2
    for existing users). Check one asset with `gh attestation verify`. The workflow's last image step
    has already verified the image index, each architecture's image by its digest and each `-<arch>` tag. A version with a hyphen
-   (`0.2.0-rc.1`) is marked as a pre-release and doesn't move `:latest`.
+   that is no candidate (`0.2.0-beta.1`) is marked as a pre-release and doesn't move `:latest`; up to 0.10.0
+   candidates were published that way.
 7. **Image digest pin:** straight after the GitHub release, in one commit, pin
    `ghcr.io/dsd-toolbox/sacdfs:X.Y.Z@sha256:...` in `deploy/nas-compose.yaml`,
    `deploy/unraid/sacdfs.xml` and the `tag` in `deploy/truenas/sacdfs/ix_values.yaml`. The digest is
@@ -188,7 +194,7 @@ run it again.
 
 ## crates.io
 
-On a tag of a final version (no hyphen, so not `0.4.0-rc.1`), the `crates-publish` job runs after the GitHub release: it asks the crates.io API whether that
+On a tag of a final version (no hyphen, so not `0.4.0-beta.1`), the `crates-publish` job runs after the GitHub release: it asks the crates.io API whether that
 version is there already, and if so logs it and stops; otherwise it publishes with
 crates.io trusted publishing (`rust-lang/crates-io-auth-action`, no stored token). The crate
 holds only what `cargo install` and `cargo build` need (`include` in Cargo.toml): check
