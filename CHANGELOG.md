@@ -8,7 +8,7 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Changed
 
-- The WAV converter is dsd2pcm 0.3.0 (was 0.2.1). The bytes of the WAV files are unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+- The WAV converter is dsd2pcm 0.3.1 (was 0.2.1). The bytes of the WAV files are unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 
 ## [0.12.0] - 2026-12-24
 

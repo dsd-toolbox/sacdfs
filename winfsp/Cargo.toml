@@ -78,8 +78,3 @@ codegen-units = 1
 
 [profile.test]
 opt-level = 2
-
-# Until dsd2pcm 0.3.0 is on crates.io: its public source at version 0.3.0, pinned to a commit. Remove
-# this section then (see ../Cargo.toml). A patch counts only in the workspace that is built.
-[patch.crates-io]
-dsd2pcm = { git = "https://github.com/dsd-toolbox/dsd2pcm-rs.git", rev = "87f8a4f8c599e664d58fde00265fb4c6bd1ce657" }
