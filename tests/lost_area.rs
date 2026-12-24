@@ -294,6 +294,8 @@ fn a_lasting_read_error_in_all_master_copies_is_given_up_after_the_tries() {
         assert_eq!(areas_of(&s.tree), None);
         std::thread::sleep(Duration::from_millis(100));
     }
+    // The last try may still be closing its files when its line is logged: look from a quiet moment on.
+    std::thread::sleep(Duration::from_millis(1500));
     let opens = s.opens.load(Ordering::SeqCst);
     std::thread::sleep(Duration::from_secs(4));
     assert_eq!(areas_of(&s.tree), None);

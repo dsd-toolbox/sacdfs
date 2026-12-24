@@ -662,8 +662,10 @@ deletes, moves or changes a file. The statuses and the report are in
   table (a drive with a bad spot, a share that is away) the disc is not shown at all while the error
   lasts: sacdfs does not show half a disc as the whole one. It is looked at again after 1 s and then 2 s;
   if the read error is still there at the third try, the disc stays out until its file changes
-  or the mount restarts, and the log says so ("not shown ... not tried again until it changes"). See
-  [limits](limits.md).
+  or the mount restarts, and the log says so ("not shown ... not tried again until it changes"). The same
+  holds when all three copies of the master table of contents fail to read. An error that does not pass (a
+  stale handle on a share, a refused access) keeps the disc out at once until its file changes, as before.
+  See [limits](limits.md).
 
 ## Mounting at boot: fstab and systemd
 
