@@ -731,6 +731,24 @@ Multiples of real time per stereo stream:
 | Cold WAV seek, plain DSD stereo, mean (worst) | 0.40 ms (1.16) | 0.41 ms (0.93) | 0.38 ms (0.90) | 0.42 ms (1.11) |
 
 Everything is within the maintainer's 15 % leeway. The largest gap is the plain DSD WAV read, where conversion is the only CPU work: +10 %.
+## Read speed of 0.12.0 against 0.11.1
+
+2026-12-24, a quiet host with nothing else running: 8 CPUs of a Ryzen 9 5950X (16 cores), Linux, both builds made with rustc 1.99.1 and the same options. `scripts/read_speed_compare.sh v0.11.1 9`: each area read whole through a new mount (`--index-cache off`, default cache), 9 passes, the builds in turns. **The discs lay in memory (page cache), so these are sacdfs's own speeds, not those of a disk or a network.**
+
+| Disc | Files | 0.11.1, MB/s | 0.12.0, MB/s (slowest to fastest) | 0.12.0, times real time | 0.12.0 against 0.11.1 (range of the passes) |
+|---|---|---|---|---|---|
+| plain DSD, stereo | DSF | 2955 | 2911 (2857 to 2952) | 4125 | -1.9 % (-3.3 to +1.1) |
+| plain DSD, stereo | WAV | 830 | 823 (807 to 835) | 778 | -0.3 % (-4.2 to +0.3) |
+| DST, stereo | DSF | 244 | 246 (244 to 249) | 349 | +0.9 % (-1.2 to +3.1) |
+| DST, stereo | WAV | 262 | 263 (260 to 264) | 249 | +0.4 % (-1.7 to +2.0) |
+| DST, 6 channels | DSF | 257 | 257 (255 to 259) | 122 | +0.5 % (-0.8 to +1.2) |
+| DST, 6 channels | WAV | 261 | 262 (260 to 263) | 82 | +0.4 % (-0.6 to +1.2) |
+
+- **The discs are synthetic,** 20 minutes each, far more than the 32 MiB cache holds. The DST ones repeat the three frames of the test corpus that cost as much to decode as music: 0.43 of the size of plain DSD, where 16 areas of real discs have 0.35 to 0.48, and within 3 % of the instructions per byte of three real discs.
+- **DST and WAV:** no difference between the versions at this precision (all within 1 %).
+- **Plain DSD as DSF:** 1.9 % slower in the median, but not in every pass, so this run alone does not settle it. The release checks before it, another method on the same host, had 0.12.0 slower in this case every time, by 2.3 to 3.7 %. The cause is not found yet. At 2.9 GB/s no player notices it.
+- **Not measured:** a second read of the same file, which for a whole disc is the same as the first, since the cache holds only a few seconds of it; and other numbers of CPUs.
+
 ## Concurrency and memory
 
 The scenario of #6, for 30 s: four players each reading 128 KiB at a time in real time with a
