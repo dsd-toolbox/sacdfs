@@ -23,6 +23,10 @@ What sacdfs does not do, and how it behaves at the edges.
   converts every WAV file, so use `--format dsf` for those.
 - A damaged image shows up as missing directories or files, filled audio (with a warning in
   the log) or an I/O error on one file. It never stops the mount.
+- A disc whose first master table of contents copy (sector 510) is unusable is served from its
+  second or third copy, with a warning in the log. Damage behind an intact signature (area pointers,
+  the version field) is not repaired; a disc with no usable copy is not shown
+  ([damaged images](user-guide.md#images-that-change-and-damaged-images)).
 
 ## See also
 

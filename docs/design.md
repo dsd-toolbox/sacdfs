@@ -337,7 +337,13 @@ MOUNT/
   only when its folder is first listed. *Why at the walk:* the parents of a folder are listed
   before it, so they can only leave it out if the walk knows. *Alternative:* open each image
   when its parent is listed, which would read its TOCs in every parent listing; one small read
-  per image is far less. *Parallel walk:* the source's top-level folders are read on 16 scoped threads (joined before
+  per image is far less. *All three master TOC copies (#975):* the walk tries sectors 510, 520 and 530 in
+  that order (`disc::find_master_toc`), so that an image whose first copy is damaged still reaches
+  the library, which reads the backup copy and reports it (`master-toc-copy-used`); sacdfs logs that once per
+  image (`disc::note_master_toc_copy`). The good image costs the reads it always did. A read error
+  counts as a candidate, so the image is looked at again later. `sidecar_tags::toc_id` names the disc by the first
+  copy with a signature, and a sidecar is also accepted when it names a later copy's id, so that damage behind an intact signature
+  does not orphan it. *Parallel walk:* the source's top-level folders are read on 16 scoped threads (joined before
   the fork into the background, which needs one thread), so the probes of a network share
   overlap; the result is sorted by name as before. *Rescans:* the folder's non-SACD images, and those of the subfolders
   left out for holding no SACD, are on its watch list (`SourceDir::rejected`) with their

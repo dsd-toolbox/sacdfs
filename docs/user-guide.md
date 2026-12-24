@@ -642,6 +642,16 @@ deletes, moves or changes a file. The statuses and the report are in
 - **A damaged image** shows up as missing directories or files, filled audio (missing frames
   as 0x69, invalid DST frames as 0x55, with a warning in the log) or an I/O error on one
   file. It never stops the mount: every image is treated as untrusted input.
+- **A damaged master table of contents.** A disc holds three copies of its master table of
+  contents (at sectors 510, 520 and 530). When the first cannot be used (its signature is gone,
+  or its sectors are zeroed or garbage), sacdfs lists and serves the disc from the next usable
+  copy, and the files are the same as those of the undamaged image. The log has one warning per
+  image that names the copy used, for example
+  `disc.iso: the master table of contents at sector 510 is damaged; the disc is served from the copy at sector 520`.
+  A disc with no usable copy is not shown, as before. Not covered: a first copy that has its
+  signature but wrong area pointers or an unsupported version is refused, as the specification asks.
+  A read error (an unreachable network share, a loose drive) is not damage: the image is looked at
+  again at the next listing.
 
 ## Mounting at boot: fstab and systemd
 

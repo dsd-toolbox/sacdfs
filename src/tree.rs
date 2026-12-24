@@ -36,7 +36,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use scarletbook::{MASTER_TOC_LSN, SectorFormat, Slot};
+use scarletbook::Slot;
 
 use crate::disc::{Disc, Tuning};
 use crate::handles::Stamp as FileStamp;
@@ -580,9 +580,9 @@ thread_local! {
     static PROBES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether the image at `path` can be an SACD: it holds the master TOC signature where any
-/// sector format puts it (what opening the image checks first, with one small read per
-/// format tried). *Why here and not when the folder is listed:* the parents of a folder
+/// Whether the image at `path` can be an SACD: one of its master TOC copies has the signature
+/// where any sector format puts it ([`crate::disc::find_master_toc`], one small read per place
+/// tried). *Why here and not when the folder is listed:* the parents of a folder
 /// are listed before it, and must not show it if nothing below it is an SACD (#175). An image
 /// that cannot be read now counts as a candidate: opening it later reports why. An answer is kept
 /// while the image's size and time stay the same ([`LOOKED_AT`]).
@@ -602,22 +602,8 @@ fn may_be_sacd(path: &Path) -> bool {
     #[cfg(test)]
     PROBES.with(|c| c.set(c.get() + 1));
     let Ok(file) = crate::disc::open_image(path) else { return true };
-    let mut sig = [0u8; 8];
-    let mut answer = false;
-    for format in SectorFormat::DETECTION_ORDER {
-        let at = u64::from(MASTER_TOC_LSN) * format.stored_size() + format.data_offset();
-        if at + 8 > len {
-            continue;
-        }
-        match crate::platform::read_exact_at(&file, &mut sig, at) {
-            Ok(()) if &sig == b"SACDMTOC" => {
-                answer = true;
-                break;
-            }
-            Ok(()) => {}
-            Err(_) => return true,
-        }
-    }
+    let Ok(found) = crate::disc::find_master_toc(&file, len) else { return true };
+    let answer = found.is_some();
     with_map(&mut |m| {
         m.insert(path.to_owned(), (len, mtime, answer));
     });
@@ -3847,6 +3833,37 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         // Long enough for every sector format's signature position, holding no signature.
         fs::write(&path, vec![0u8; 600 * 2064]).unwrap();
+    }
+
+    #[test]
+    fn an_image_with_a_damaged_first_master_toc_is_still_a_candidate() {
+        // 975: the signature was looked for in the first of the disc's three copies only.
+        let dir = tempfile::tempdir().unwrap();
+        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+        let mut formats = 0;
+        for entry in fs::read_dir(images).unwrap() {
+            let image = entry.unwrap().path();
+            let file = fs::File::open(&image).unwrap();
+            let len = file.metadata().unwrap().len();
+            let Some((format, 510)) = crate::disc::find_master_toc(&file, len).unwrap() else { continue };
+            let mut data = fs::read(&image).unwrap();
+            let at = |lsn: u64| usize::try_from(lsn * format.stored_size() + format.data_offset()).unwrap();
+            // An image cut off inside its tables has no later copy to find.
+            if data.len() < at(531) || (520..=530).step_by(10).any(|l| &data[at(l)..at(l) + 8] != b"SACDMTOC")
+            {
+                continue;
+            }
+            let hurt = dir.path().join(image.file_name().unwrap());
+            for (lsn, candidate) in [(510, true), (520, true), (530, false)] {
+                data[at(lsn)..at(lsn) + 8].fill(0);
+                // Another length each time: the answer for an image is kept while it stays the same.
+                data.push(0);
+                fs::write(&hurt, &data).unwrap();
+                assert_eq!(may_be_sacd(&hurt), candidate, "{} without {lsn}", image.display());
+            }
+            formats |= 1 << format.data_offset().min(31);
+        }
+        assert!(u32::count_ones(formats) >= 2, "the corpus has images of several sector formats");
     }
 
     #[test]

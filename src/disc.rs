@@ -28,8 +28,8 @@ use std::time::{Duration, SystemTime};
 
 use scarletbook::audio::audio_sector_range;
 use scarletbook::{
-    AreaIndex, FrameContent, Image, IndexOptions, ReadAt, ReadAtReader, SeekPolicy, Slot, Speculation,
-    SpeculativeOptions, Toc, TrackCursor,
+    AreaIndex, FrameContent, Image, IndexOptions, MASTER_TOC_LSN, ReadAt, ReadAtReader, SectorFormat,
+    SeekPolicy, Slot, Speculation, SpeculativeOptions, Toc, TrackCursor,
 };
 
 use sha2::{Digest, Sha256};
@@ -50,11 +50,23 @@ pub fn open_image(path: &Path) -> io::Result<File> {
 /// Whether `e`, an image's open failing, is a passing condition of the process or the system
 /// (out of file descriptors or memory, an I/O error) rather than the image's own content: the
 /// image is not left out of its folder for good, its folder is listed again later.
+///
+/// With the recovery of a damaged master TOC (scarletbook 1.5.0, #975) the library goes on after a read that
+/// failed, and a network share that was away for a moment ends in a refusal of the image with
+/// the I/O error as its source, no longer in `Error::Io`. *Why the source counts:* the image would be left
+/// out for good otherwise.
 pub fn transient(e: &scarletbook::Error) -> bool {
-    match e {
-        scarletbook::Error::Io(e) => transient_io(e),
-        _ => false,
+    if let scarletbook::Error::Io(e) = e {
+        return transient_io(e);
     }
+    let mut cause = std::error::Error::source(e);
+    while let Some(c) = cause {
+        if let Some(io) = c.downcast_ref::<io::Error>() {
+            return transient_io(io);
+        }
+        cause = c.source();
+    }
+    false
 }
 
 /// [`transient`] for an I/O error.
@@ -302,6 +314,90 @@ impl Source {
     }
 }
 
+/// Opens the library's disc on `reader`. **The one place that asks the library for the recovery of a
+/// damaged master TOC (#975):** the library reads a backup copy, at sector 520 or 530, when the
+/// copy at 510 cannot be used, and says so in a warning ([`note_master_toc_copy`]). Only this body
+/// changes with the library's version; a disc whose first copy is good opens as it always did.
+fn open_library_disc<R: ReadAt>(
+    reader: ReadAtReader<R>,
+) -> Result<scarletbook::Disc<ReadAtReader<R>>, scarletbook::Error> {
+    scarletbook::Disc::open(reader)
+}
+
+/// The images that were already named in a warning about a master TOC copy (once per image, not
+/// at every open: a disc leaves the cache of open images and is opened again).
+static COPY_NOTED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Most images remembered in [`COPY_NOTED`]; past it the list starts again (a warning twice).
+const COPY_NOTED_MAX: usize = 1024;
+
+/// Whether `image` is named for the first time in [`COPY_NOTED`].
+fn first_sighting(image: &Path) -> bool {
+    let mut noted = COPY_NOTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if noted.iter().any(|p| p == image) {
+        return false;
+    }
+    if noted.len() >= COPY_NOTED_MAX {
+        noted.clear();
+    }
+    noted.push(image.to_owned());
+    true
+}
+
+/// A library warning of the code `master-toc-copy-used` (with the sector it read) becomes one
+/// warning in the log per image, naming the copy used: the disc's first master TOC copy is damaged,
+/// and it is served from a backup. Returns whether `code` was that warning (then it is not
+/// logged again as a debug line).
+pub(crate) fn note_master_toc_copy(image: &Path, code: &str, lsn: Option<u32>) -> bool {
+    if code != "master-toc-copy-used" {
+        return false;
+    }
+    if first_sighting(image) {
+        let copy = lsn.map_or_else(|| "a backup copy".to_owned(), |l| format!("the copy at sector {l}"));
+        log::warn!(
+            "{}: the master table of contents at sector {MASTER_TOC_LSN} cannot be used (damaged or not readable); the disc is served from {copy}",
+            image.display()
+        );
+    }
+    true
+}
+
+/// Sectors one copy of the master TOC takes.
+pub(crate) const MASTER_TOC_SECTORS: u32 = 10;
+
+/// Copies of the master TOC a disc holds, one after the other from `MASTER_TOC_LSN` on.
+const MASTER_TOC_COPIES: u32 = 3;
+
+/// The sector format of the image `file` of `len` bytes, and the first sector of its first
+/// master TOC copy that has the signature; none if no copy has it in any format.
+///
+/// *Why the copies too (#975):* a disc whose first copy is damaged was not listed at all. The
+/// first copy is tried in every format before the others, so an undamaged image costs the
+/// reads it always did. A copy that cannot be read is passed over; the error is returned only
+/// when no other copy has the signature.
+pub(crate) fn find_master_toc(file: &File, len: u64) -> io::Result<Option<(SectorFormat, u32)>> {
+    let mut sig = [0u8; 8];
+    let mut unreadable = None;
+    for copy in 0..MASTER_TOC_COPIES {
+        let lsn = MASTER_TOC_LSN + copy * MASTER_TOC_SECTORS;
+        for format in SectorFormat::DETECTION_ORDER {
+            let at = u64::from(lsn) * format.stored_size() + format.data_offset();
+            if at + 8 > len {
+                continue;
+            }
+            match crate::platform::read_exact_at(file, &mut sig, at) {
+                Ok(()) if &sig == b"SACDMTOC" => return Ok(Some((format, lsn))),
+                Ok(()) => {}
+                Err(e) => {
+                    unreadable.get_or_insert(e);
+                    break;
+                }
+            }
+        }
+    }
+    unreadable.map_or(Ok(None), Err)
+}
+
 /// The SHA-256 of the bytes of `file` in `ranges`, read in that order; an error if any of
 /// them is past the file's end.
 fn toc_digest(file: &File, ranges: &[(u64, usize)]) -> io::Result<[u8; 32]> {
@@ -438,7 +534,7 @@ impl Disc {
         let unreliable = crate::platform::unreliable_times(&file);
         crate::handles::global().insert(handle, file, stamp);
         let source = Source::new(handle, path, meta.len(), stamp, unreliable);
-        let mut lib = match scarletbook::Disc::open(ReadAtReader::new(source.clone())) {
+        let mut lib = match open_library_disc(ReadAtReader::new(source.clone())) {
             Ok(d) => d,
             Err(e) => {
                 crate::handles::global().remove(handle);
@@ -447,7 +543,9 @@ impl Disc {
         };
         source.toc_read();
         for w in lib.warnings() {
-            log::debug!("{}: {w}", path.display());
+            if !note_master_toc_copy(path, &w.code.to_string(), w.lsn) {
+                log::debug!("{}: {w}", path.display());
+            }
         }
         // The TOC stays in the library's disc, the one copy ([`Disc::toc`], #136).
         let sectors = lib.toc().sectors;
@@ -940,5 +1038,81 @@ fn log_unspecified_layouts(path: &Path, toc: &Toc) {
             path.display(),
             unspecified.join(", ")
         );
+    }
+}
+
+#[cfg(test)]
+mod copy_note_tests {
+    use super::*;
+
+    #[test]
+    fn a_master_toc_copy_is_named_once_per_image() {
+        let (a, b) = (Path::new("/note-test/a.iso"), Path::new("/note-test/b.iso"));
+        assert!(first_sighting(a));
+        assert!(!first_sighting(a));
+        assert!(first_sighting(b));
+        assert!(!first_sighting(b));
+    }
+
+    #[test]
+    fn only_the_copy_warning_is_taken_over() {
+        let image = Path::new("/note-test/c.iso");
+        assert!(!note_master_toc_copy(image, "master-toc-copies-differ", None));
+        assert!(note_master_toc_copy(image, "master-toc-copy-used", Some(520)));
+        assert!(note_master_toc_copy(image, "master-toc-copy-used", Some(520)));
+    }
+}
+
+#[cfg(test)]
+mod transient_tests {
+    use super::*;
+
+    /// An image whose reads fail from byte `from` on.
+    struct Fails {
+        data: Vec<u8>,
+        from: u64,
+        code: i32,
+    }
+
+    impl ReadAt for Fails {
+        fn read_at(&self, pos: u64, buf: &mut [u8]) -> io::Result<usize> {
+            if pos + buf.len() as u64 > self.from {
+                return Err(io::Error::from_raw_os_error(self.code));
+            }
+            let at = usize::try_from(pos).unwrap().min(self.data.len());
+            let n = buf.len().min(self.data.len() - at);
+            buf[..n].copy_from_slice(&self.data[at..at + n]);
+            Ok(n)
+        }
+
+        fn size(&self) -> io::Result<u64> {
+            Ok(self.data.len() as u64)
+        }
+    }
+
+    fn opened(from: u64, code: i32) -> Result<(), scarletbook::Error> {
+        let good = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/full-text.iso");
+        let data = std::fs::read(good).unwrap();
+        open_library_disc(ReadAtReader::new(Fails { data, from, code })).map(drop)
+    }
+
+    /// #975: whatever error the library makes of a source that is away for a moment, the image is tried again.
+    #[test]
+    fn a_source_that_is_away_for_a_moment_is_a_passing_error() {
+        let e = opened(0, crate::platform::IO_ERROR).unwrap_err();
+        assert!(transient(&e), "every read fails: {e:?}");
+        assert!(opened(u64::MAX, 0).is_ok(), "the same image, readable");
+    }
+
+    #[test]
+    fn an_image_that_is_no_disc_is_not_a_passing_error() {
+        let e = open_library_disc(ReadAtReader::new(Fails {
+            data: vec![0; 600 * 2048],
+            from: u64::MAX,
+            code: 0,
+        }))
+        .map(drop)
+        .unwrap_err();
+        assert!(!transient(&e), "{e:?}");
     }
 }
