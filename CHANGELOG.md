@@ -6,15 +6,34 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-24
+
 ### Changed
 
+- The decoding library is scarletbook 1.5.0 (was 1.4.0). The audio is unchanged: the DSF files, the WAV files and the upsampled view are byte for byte the same as in 0.12.2 for the whole test corpus. <!-- release-note: skip -- an internal version change, the output is the same -->
 - The upsampling engine is dsd-upsample 0.3.1 (was 0.2.0). The files of the upsampled view are unchanged: byte for byte the same at DSD128, DSD256 and DSD512 for every track of the test corpus. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+
+### Fixed
+
+- **A disc whose first master table of contents is damaged is listed and played from its backup copy.** Before, the image was missing from the mount (with `-v` the log said "not an SACD image: not listed"). The log has one warning per image that names the copy used. A disc with no usable copy is still not shown. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#975)
+- **A disc whose area lost its table of contents is not shown as the whole disc.** With scarletbook 1.5.0 an area whose table cannot be read is skipped. If that came from a read error of any kind, sacdfs refuses the open as before, and tries the image again later when the error is one that passes (a drive error, a share that was away for a moment), so such a disc does not stay without its multichannel or stereo folder; any other error (a stale handle, a refused access) keeps the image out until its file changes, as it did in 0.12.2. A file that is too short for an area's table is shown at once, with a warning that names the missing area. An area whose first table is damaged is read from its second copy, with one warning per image and area ([#1104](https://github.com/dsd-toolbox/sacdfs/issues/1104) is the rest: showing a disc whose table keeps failing, marked incomplete). See [limits](docs/limits.md).
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
 
 ## [0.12.2] - 2026-12-24
 
 ### Added
 
 - **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the settings](docs/deployment.md#settings).
+- **The system-call filter works on 64-bit ARM (aarch64) too.** Once sacdfs has mounted, it gives up the system calls it never needs and that an attacker would use to leave a container or gain rights, as it already did on x86. See [Privileges](docs/deployment.md#privileges). (#802)
 
 ### Fixed
 
@@ -2495,7 +2514,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.3...HEAD
+[0.12.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0

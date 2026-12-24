@@ -309,4 +309,7 @@ const GOLDEN_DSF_VERSION: u32 = 3;
 /// without sharing frames (`DEPARTURES`): two files fewer and two shorter, all on images
 /// with overlapping tracks. *Why not a new `DSF_VERSION`:* it would move the mtime of every
 /// file of every library, and no file of a disc whose tracks do not overlap changed.
-const GOLDEN_DSF: (usize, &str) = (455, "46055fa900a6f125b9c5a19231b44ea2");
+/// Taken again, at the same version, with scarletbook 1.5.0 (#975): its recovery of a damaged table
+/// lists the three stereo tracks of `master-toc1-garbage-toc2-ok` (`RECOVERIES`), whose bytes are those
+/// of the same tracks of `hostile-base`. No other file changed. *Red with scarletbook 1.4.0.*
+const GOLDEN_DSF: (usize, &str) = (458, "fbe9f6a448495e3f059ddc1c2bfe6a30");

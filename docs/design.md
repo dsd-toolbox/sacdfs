@@ -77,7 +77,7 @@ API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), 
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
 (`DstDecoder`, `audio::decode_frame`).
 
-- **The pin is scarletbook 1.4.0, from crates.io (`=1.4.0`)**. *Why:* a release ships against the newest scarletbook that
+- **The pin is scarletbook 1.5.0, from crates.io (`=1.5.0`)**. *Why:* a release ships against the newest scarletbook that
   passes the correctness tests, and the pin is then frozen so that the performance measurements
   are of the code that ships. Each move of the pin is a change of its own, tested like a
   release: all 93 DSF files of the real discs byte-identical to the reference extractor's, and
@@ -337,7 +337,13 @@ MOUNT/
   only when its folder is first listed. *Why at the walk:* the parents of a folder are listed
   before it, so they can only leave it out if the walk knows. *Alternative:* open each image
   when its parent is listed, which would read its TOCs in every parent listing; one small read
-  per image is far less. *Parallel walk:* the source's top-level folders are read on 16 scoped threads (joined before
+  per image is far less. *All three master TOC copies (#975):* the walk tries sectors 510, 520 and 530 in
+  that order (`disc::find_master_toc`), so that an image whose first copy is damaged still reaches
+  the library, which reads the backup copy and reports it (`master-toc-copy-used`); sacdfs logs that once per
+  image (`disc::note_master_toc_copy`). The good image costs the reads it always did. A read error
+  counts as a candidate, so the image is looked at again later. `sidecar_tags::toc_id` names the disc by the first
+  copy with a signature, and a sidecar is also accepted when it names a later copy's id, so that damage behind an intact signature
+  does not orphan it. *Parallel walk:* the source's top-level folders are read on 16 scoped threads (joined before
   the fork into the background, which needs one thread), so the probes of a network share
   overlap; the result is sorted by name as before. *Rescans:* the folder's non-SACD images, and those of the subfolders
   left out for holding no SACD, are on its watch list (`SourceDir::rejected`) with their
@@ -898,7 +904,7 @@ known routes out (the "shocker" file handle calls, mounting, tracing, BPF, modul
 ABI, which no honest process uses, is killed. *Why `umount2` only after the capability drop:* without it the
 daemon's own stop would fail (ARM, `SACDFS_KEEP_SYS_ADMIN`, no armed helper). *Why after the drop:* whether the daemon still
 may unmount decides the list, and `no_new_privs`, which the drop sets, is what lets the filter be installed without the capability.
-*What it does not do:* it is not installed on ARM until it has run on ARM hardware of our own.
+*Where it is installed:* on x86_64, 32-bit x86 and aarch64. Any other architecture gets no filter until the test has passed on it, because a filter that does not match kills the process.
 
 **Stopping a busy mount.** On SIGINT, SIGTERM or SIGHUP, a mount that cannot be unmounted (files open,
 or held by an NFS server) is detached (`MNT_DETACH`, or `fusermount3 -u -z`) with a warning (when sacdfs has an unmount helper, which starts with `SYS_ADMIN`, the helper always detaches with `MNT_DETACH`, through an `O_PATH` descriptor it opens at that moment and checks against the identity it recorded when the mount was made (unique mount ID; see `src/unmount_helper.rs`), and the warning is not logged. *Why `MNT_DETACH` only:* the helper's own descriptor holds the mount, so a plain unmount would always be refused as busy, and a stop with files still open has to succeed. *Accepted gap:* between the check and the unmount, replacing the mount takes the right to mount over that path, which is already root);
@@ -3170,8 +3176,9 @@ through the mount's images and calls the same code as `tags fetch` for each disc
   steps:* those decode nothing (the worker reads TOCs and makes at most 1 request per second), and
   they already matched 19 of the 21 discs without text in the real-disc sample, by number.
   Fingerprinting costs seconds of CPU per track and needs the user's own AcoustID application key
-  and `fpcalc`. *Not measured:* the real service and real discs. The switch was tested against a
-  mock service (`scripts/soak.py --acoustid-every`), and the [tags page](tags.md) says so.
+  and `fpcalc`. The switch was tested against a mock service (`scripts/soak.py --acoustid-every`).
+  The lookup itself also ran against the real service on real discs (2026-12-24, 0.12.0): the
+  [tags page](tags.md) has the results. *Not measured:* how often it finds a disc.
 - **Never in the FUSE path.** The worker shares no lock with the serving side. It reads TOCs with
   its own disc handles, without the seek index cache, and writes only the tags file, through the
   same atomic rename as `tags fetch`; the mount then picks the file up as it does a hand edit
@@ -3268,11 +3275,12 @@ hand or from cron. The mount's worker runs the same code with `--musicbrainz=aco
 - **Hostile input:** the AcoustID JSON response parser and error handler (`acoustid_response`),
   the `.acoustid-state` reader (`acoustid_state`), and the `fpcalc -json` output reader
   (`fpcalc_output`) are fuzzed with synthetic seeds ([fuzz/README.md](../fuzz/README.md)).
-- **Not tested:** a run against the real service with an application key, and a soak of 300 or
-  more discs while serving reads. Both need the key: a user key was tried, and AcoustID refuses it
-  for lookups (error code 4). The request's form follows AcoustID's documentation
-  (`meta=recordings+releaseids`); the parser reads `results[].recordings[].releases[].id` and was
-  tested on recorded answers of that shape only.
+- **Tested against the real service** on 2026-12-24 (0.12.0, an application key, real discs):
+  one disc was identified by sound alone and two were refused because no release had matching
+  durations ([tags page](tags.md)). It needs an application key: AcoustID refuses a user key for
+  lookups (error code 4). The soak over hundreds of discs while serving reads runs against the mock
+  service with synthetic discs, not against the real one, so as not to load it. *Not measured:* how
+  often the lookup finds a real disc.
 
 ## Verifying extracts (`sacdfs verify`)
 

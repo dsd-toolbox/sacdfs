@@ -1,6 +1,6 @@
 [package]
 name = "sacdfs"
-version = "0.12.2"
+version = "0.12.3"
 edition = "2024"
 rust-version = "1.85"
 description = "Read-only FUSE filesystem that shows SACD disc images as DSF files, decoded on demand"
@@ -23,7 +23,7 @@ include = [
 [dependencies]
 # The engine: SACD parsing, demultiplexing and DST decoding, from crates.io, pinned exactly
 # (published from the release tag).
-scarletbook = "=1.4.0"
+scarletbook = "=1.5.0"
 # The DSD-to-PCM converter behind the WAV files, from crates.io, pinned exactly. Without its FLAC
 # reader (default feature `flac`), which sacdfs does not use.
 dsd2pcm = { version = "=0.3.1", default-features = false }

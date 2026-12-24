@@ -540,7 +540,12 @@ jobs:
           cargo build --release --locked
           { echo "previous $prev $(git rev-parse "$prev^{commit}")"; echo "candidate $(git rev-parse HEAD)"; sha256sum "$HOME/prev/target/release/sacdfs" target/release/sacdfs; } | tee ../gate-out/builds.txt
       - name: Identity
-        run: bash ../gate/.forgejo/gate/audio-identity.sh "$HOME/prev/target/release/sacdfs" target/release/sacdfs tests/corpus/images ../gate-out/identity .github/scripts/hash-tree.sh 2>&1 | tee ../gate-out/identity.log; ! grep -q '^FAIL' ../gate-out/identity.log
+        run: |
+          # The list of the files that this version adds on purpose, from the candidate's own commit, if it has one for its version
+          # (the script uses it only for the pairs of versions it names).
+          ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          list=.forgejo/gate/identity-additions/$ver.txt; [ -f "$list" ] || list=
+          bash ../gate/.forgejo/gate/audio-identity.sh "$HOME/prev/target/release/sacdfs" target/release/sacdfs tests/corpus/images ../gate-out/identity .github/scripts/hash-tree.sh $list 2>&1 | tee ../gate-out/identity.log; ! grep -q '^FAIL' ../gate-out/identity.log
       - name: Read counts by phase against the previous release (scripts/read_phases.py, on the corpus)
         run: |
           mkdir -p "$HOME/lib"; for i in dsd-stereo-mch-2048 dst-features-2ch-6ch dst-features-4ch album-set-disc-2-of-3; do cp tests/corpus/images/$i.iso "$HOME/lib/"; done

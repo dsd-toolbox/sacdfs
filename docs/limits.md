@@ -23,6 +23,17 @@ What sacdfs does not do, and how it behaves at the edges.
   converts every WAV file, so use `--format dsf` for those.
 - A damaged image shows up as missing directories or files, filled audio (with a warning in
   the log) or an I/O error on one file. It never stops the mount.
+- A disc whose first master table of contents copy (sector 510) is unusable is served from its
+  second or third copy, with a warning in the log. Damage behind an intact signature (area pointers,
+  the version field) is not repaired; a disc with no usable copy is not shown
+  ([damaged images](user-guide.md#images-that-change-and-damaged-images)).
+- A disc with a lasting read error in the table of one of its areas (a bad spot on the drive exactly
+  there) is not shown, even if its other area would play: sacdfs shows no disc without an area that
+  it has, and a read error does not end by itself. A drive error (`EIO`) is looked at again, and after
+  three tries the disc stays out until its file changes or the mount restarts; an error that does not
+  pass (a stale handle or a refused access on a share) keeps it out at once, until its file changes. A file that is too short for an area's table has no read error: it is
+  shown at once with the area it can read, and a warning. Showing the readable areas of a disc whose
+  table keeps failing, marked as incomplete and looked at again later, is #1104.
 
 ## See also
 

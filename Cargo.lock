@@ -1276,7 +1276,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "sacdfs"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "async-trait",
  "byteorder",
@@ -1321,9 +1321,9 @@ dependencies = [
 
 [[package]]
 name = "scarletbook"
-version = "1.4.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccbd5ac8c8e3fc32bc75167dc3a23fcfb3f2987556e6fd8d0dc4d930fc81b1cb"
+checksum = "9e1df73ff2bfac05ec9ed40b6ec0b84227e901c10ad7c1693cd3e4f472fe078f"
 dependencies = [
  "thiserror",
 ]
