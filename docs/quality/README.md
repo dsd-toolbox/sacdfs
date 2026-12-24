@@ -26,7 +26,7 @@ A change of 0.01 dB or more, or a null that is no longer identical, is flagged, 
 regression blocks the release unless it is accepted and recorded in that version's page and its
 CHANGELOG entry.
 
-> **Status, 23 Dec 2026:** the Python dsd-measure is retired and nothing in this repository installs or starts it. `scripts/quality-upsample.sh` and `scripts/quality-dsd-input.py` are switched off or removed until the same measurement runs with the Rust dsd-measure and is compared with the stored figures. The figures of the released pages below stay as measured with 0.1.2. A release that changes the converter needs a measurement page, so the quality figures are missing until then and a release waits for them.
+> **Status, 23 Dec 2026:** the Python dsd-measure is retired and nothing here installs it. `scripts/quality-upsample.sh` builds the Rust dsd-measure from a pinned commit and runs the suite with `source = "dsd64"` devices; it stops until that commit is pinned. The figures of the released pages below are from the retired tool (0.1.2); the Rust level figures read 3.01 dB higher, the others are unchanged. Until the Rust figures are measured, the quality figures of a release are missing and a release waits for them.
 
 ## The upsampled view
 
@@ -34,8 +34,8 @@ The DSD128, DSD256 and DSD512 files of `--upsample` are made by a separate conve
 engine, and have a suite of their own, [suites/sacdfs-upsample.toml](../../suites/sacdfs-upsample.toml),
 with the same pinned dsd-measure. The example `dsf_upsample` runs the engine's file conversion
 with the view's options, which the test suite holds the view's files to byte for byte. dsd-measure
-has no device that is fed DSD and returns DSD, so the suite's wrapper
-(`scripts/quality-dsd-input.py`) first makes each test signal into DSD64 with dsd-measure's
+has no device class that is fed DSD and returns DSD, so the suite's devices use `source = "dsd64"` and
+(a `source = "dsd64"` device) first makes each test signal into DSD64 with dsd-measure's
 reference modulator; the figures (SINAD and THD of a 1 kHz tone at 0 dB SACD, A-weighted noise
 floor and dynamic range) include that DSD64 stage and compare two builds on equal input. They
 are not absolute figures of the upsampling step. A change of 0.1 dB or more between the previous

@@ -3,7 +3,7 @@
 #
 # Measurement suite: dsd-measure, https://github.com/dsd-toolbox/dsd-measure
 # Pinned: version 0.1.2, tag v0.1.2, commit 3eaec2df13634f3bfc3968326a1dd7604ddfaf08.
-#   (The Python dsd-measure is retired; the Rust dsd-measure replaces it, the figures below are from the pinned version.)
+#   dsd-measure 0.1.2 (commit 3eaec2d), the retired Python tool, made the stored figures; the Rust dsd-measure, built from the commit named in scripts/quality-upsample.sh, replaces it. Its level figures read 3.01 dB higher.
 #
 # What is measured: the conversion behind the WAV files of a mount (`sacdfs::pcm`: SACD
 # frames converted with their neighbours, gain 0 dB), through the example `dsf_to_wav`, which
