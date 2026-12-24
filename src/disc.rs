@@ -438,8 +438,15 @@ pub(crate) fn note_area_toc2(image: &Path, code: &str, slot: Option<Slot>) -> bo
     true
 }
 
+/// Whether a warning code says that a table of an area could not be read: `area-toc-unreadable` (both
+/// copies), or `area-toc1-unreadable` or `area-toc2-unreadable` (scarletbook 1.5.0 gives these two, with
+/// `area-signature-invalid`, when one table has no signature and the other cannot be read).
+fn unreadable_table(code: &str) -> bool {
+    matches!(code, "area-toc-unreadable" | "area-toc1-unreadable" | "area-toc2-unreadable")
+}
+
 /// The slots of areas that the master TOC names, with no area in the library's disc, and for which the
-/// library says that their table could not be read (`area-toc-unreadable`). *Why all three:* the
+/// library says that their table could not be read ([`unreadable_table`]). *Why all three:* the
 /// pointer is used and there is no area is also what a file too short for the table looks like
 /// ([`Disc::open_with`] serves that at once, with a warning), and the warning alone does not say
 /// whether the disc names the area. It never fires on an intact disc: one with no multichannel area
@@ -453,7 +460,7 @@ fn areas_lost<R: ReadAt>(lib: &scarletbook::Disc<ReadAtReader<R>>) -> Vec<Slot> 
                 && lib
                     .warnings()
                     .iter()
-                    .any(|w| w.slot == Some(slot) && w.code.to_string() == "area-toc-unreadable")
+                    .any(|w| w.slot == Some(slot) && unreadable_table(&w.code.to_string()))
         })
         .collect()
 }
