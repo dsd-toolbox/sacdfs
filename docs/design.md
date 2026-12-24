@@ -3121,7 +3121,9 @@ schedules it, or turns on `--musicbrainz`.
   release; `deny.toml` now allows ISC (rustls's and ring's parts) and CDLA-Permissive-2.0
   (webpki-roots's data), both compatible with GPL-3.0-or-later. *Why ring is named as rustls's
   provider:* since 3.6.0 ureq's own `rustls` feature brings aws-lc-rs instead, a far larger C library that every
-  platform's build would need; what it would add is a post-quantum key exchange. In a mount it runs only with `--musicbrainz`.
+  platform's build would need; what it would add is a post-quantum key exchange.
+  rustls marks its ring provider deprecated since 0.23.48 for lacking just that; the one call that names it
+  carries the exception. In a mount it runs only with `--musicbrainz`.
 
 ### Looking tags up in the background
 

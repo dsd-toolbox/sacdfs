@@ -111,9 +111,12 @@ impl Http {
     /// A new client. No connection is made until a request is.
     pub fn new() -> Http {
         // Named here because ureq is built without a provider of its own (Cargo.toml).
-        let tls = ureq::tls::TlsConfig::builder()
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .build();
+        // rustls 0.23.48 deprecated ring's provider only for having no post-quantum key exchange; that is
+        // accepted here (docs/design.md), and the exception covers this one call.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let tls =
+            ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(Arc::new(provider)).build();
         let config = ureq::Agent::config_builder()
             .tls_config(tls)
             // Plain HTTP only reaches the loopback stand-in of a `mock-endpoints` build ([`endpoint`]).
