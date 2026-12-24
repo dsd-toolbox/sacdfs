@@ -55,7 +55,7 @@ while IFS='|' read -r cfg opts; do
     n=$(wc -l < "$out/cand-$cfg.sha256")
     if [[ -n $list ]]; then
         sort "$out/prev-$cfg.sha256" > "$out/prev-$cfg.sorted"; sort "$out/cand-$cfg.sha256" > "$out/cand-$cfg.sorted"
-        if ! expected "$cfg" "$out/prev-$cfg.sha256" | sort > "$out/add-$cfg.sorted"; then echo "FAIL $cfg: the twin of a listed file is not in the previous release's tree"; fail=1; continue; fi
+        if ! expected "$cfg" "$out/prev-$cfg.sha256" > "$out/add-$cfg.txt" || ! sort "$out/add-$cfg.txt" > "$out/add-$cfg.sorted"; then echo "FAIL $cfg: the twin of a listed file is not in the previous release's tree"; fail=1; continue; fi
         comm -23 "$out/prev-$cfg.sorted" "$out/cand-$cfg.sorted" > "$out/lost-$cfg.txt"
         comm -13 "$out/prev-$cfg.sorted" "$out/cand-$cfg.sorted" > "$out/more-$cfg.txt"
         comm -13 "$out/add-$cfg.sorted" "$out/more-$cfg.txt" > "$out/unlisted-$cfg.txt"
