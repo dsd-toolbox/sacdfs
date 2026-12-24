@@ -13,7 +13,8 @@ fail() { echo "quality-upsample: FAIL: $*" >&2; exit 1; }
 check_programs() {
   for p in "$1" "$2"; do
     [ -f "$p" ] || fail "the program $p is missing, nothing was measured"
-    "$p" --help >/dev/null 2>&1 || "$p" >/dev/null 2>&1 || [ $? -ne 126 -a $? -ne 127 ] || fail "the program $p cannot be started, nothing was measured"
+    rc=0; "$p" --help >/dev/null 2>&1 || "$p" >/dev/null 2>&1 || rc=$?
+    case $rc in 126|127) fail "the program $p cannot be started, nothing was measured";; esac
   done
   [ "$(sha256sum < "$1")" != "$(sha256sum < "$2")" ] || fail "old and new are the same program file, so a build would be compared with itself"
 }
