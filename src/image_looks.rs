@@ -6,7 +6,7 @@
 //!
 //! *Why on a thread of its own:* the request for the root's attributes starts a look, and every path
 //! goes through the root. An image on a source that hangs would hold up requests for all others
-//! (#63). The request waits [`WAIT`] for the result, enough for a local library, and else the next one
+//! (#63). The request waits 100 ms for the result, enough for a local library, and else the next one
 //! passes on what was found. One look runs at a time, so a hung source holds one thread; nothing
 //! else is found until it answers.
 
