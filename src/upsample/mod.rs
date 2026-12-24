@@ -94,7 +94,7 @@ fn le64(b: &[u8], at: usize) -> u64 {
 }
 
 /// The engine's header for `samples` samples per channel, as `DsfWriter` patches it in at the
-/// end (dsd2pcm 0.1.2, `DsfWriter::finish`): reproduced here so that it is known up front.
+/// end (dsd2pcm 0.2.1, `DsfWriter::finish`): reproduced here so that it is known up front.
 fn header(
     channels: u16,
     rate: u32,

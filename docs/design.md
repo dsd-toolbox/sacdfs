@@ -2521,7 +2521,7 @@ so reads of one disc by several players, a tagger and read-ahead run at once.
 ## The upsampled view (`--upsample`)
 
 An opt-in view that shows each image's first stereo area as DSD128, DSD256 and DSD512 DSF files, made by the
-`dsd-upsample` crate (`=0.2.0`, from crates.io). Source: `src/upsample/`.
+`dsd-upsample` crate (pinned exactly, from crates.io). Source: `src/upsample/`.
 
 - **Opt-in, and nothing on the read path without it.** *Why:* a media server's scan must not be able to
   start a conversion that keeps a core busy for minutes; the view is `DirKind::Up` folders and
@@ -2563,7 +2563,7 @@ An opt-in view that shows each image's first stereo area as DSD128, DSD256 and D
   its real one. A held view file then gives the old bytes or an error, and a new open the new file
   (`tests/upsample_mount.rs`, on a real mount).
 - **Two copies of `dsd2pcm` are in the binary on purpose** (0.3.1 converts the WAV files; the engine's
-  0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
+  0.2.1 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
   (`cachefs`); only the engine call is Linux x86-64 and aarch64 today. The Windows equivalent of the no-follow,
