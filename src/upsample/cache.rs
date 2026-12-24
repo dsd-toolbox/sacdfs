@@ -1366,11 +1366,6 @@ mod tests {
         let hold = c.entry(&a).unwrap();
         f.wait_started();
         assert_eq!(c.read(&b, 100_000, 10), Err(Error::Timeout), "the second one is queued behind the first");
-        // The first one has its thread by now, but on a busy host not always its first step.
-        let t = Instant::now();
-        while f.started.load(Ordering::SeqCst) == 0 && t.elapsed() < Duration::from_secs(60) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
         assert_eq!(f.started.load(Ordering::SeqCst), 1);
         drop(hold);
         f.allow(u64::MAX);
