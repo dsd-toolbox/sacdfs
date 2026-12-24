@@ -374,31 +374,30 @@ fn stalled_wav_reads_hold_no_decoder_thread() {
     std::thread::sleep(ms(1500));
 
     // Reads of the stalled image, each on a thread of its own, wait or fail.
-    let wedged: Vec<_> = stalled
-        .into_iter()
-        .take(2)
-        .map(|f| {
-            std::thread::spawn(move || {
-                let _ = std::fs::read(&f);
-            })
-        })
-        .collect();
-    std::thread::sleep(ms(500));
-    assert!(wedged.iter().all(|t| !t.is_finished()), "the stalled image's reads did not stall");
-
-    // The other image reads on, in both formats, DST decoding included.
+    let wedged: Vec<_> =
+        stalled.into_iter().take(2).map(|f| std::thread::spawn(move || std::fs::read(&f))).collect();
+    // Waited for in the stalled filesystem, not for a fixed time: on a loaded machine the reads can
+    // start late, or fail on their timeout before this thread looks. An open stays blocked after that.
     let start = Instant::now();
+    while stall.state.lock().unwrap().opens.len() < 2 {
+        assert!(start.elapsed() < ms(30_000), "the stalled image's reads did not stall");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // The other image reads on, in both formats, DST decoding included. Each read is held to the
+    // timeout on its own: one that waited for the stalled image would take at least that long, and
+    // the sum of the four measures the host's speed (#689).
     for f in other_wav.iter().take(2).chain(other_dsf.iter().take(2)) {
         let f = f.clone();
         let shown = f.display().to_string();
         let (r, took) = timed(timeout() + slack(), move || std::fs::read(f)).expect("a healthy read hangs");
         assert!(r.is_ok_and(|d| d.len() > 92), "{shown}: a healthy read failed, after {took:?}");
+        assert!(took < timeout(), "{shown}: the other image waited: {took:?}");
     }
-    assert!(start.elapsed() < timeout(), "the other image waited: {:?}", start.elapsed());
 
     stall.release();
     for t in wedged {
-        t.join().unwrap();
+        assert!(t.join().unwrap().is_err(), "a read of the stalled image succeeded");
     }
     drop(m);
 }
