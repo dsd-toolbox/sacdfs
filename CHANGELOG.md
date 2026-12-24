@@ -6,10 +6,13 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-24
+
 ### Changed
 
 - The WAV converter is dsd2pcm 0.3.1 (was 0.2.1). The bytes of the WAV files are unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 - The decoding library is scarletbook 1.4.0 (was 1.3.4). The audio is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+- The tag lookups on MusicBrainz and AcoustID use another library for the encrypted connection, aws-lc-rs instead of ring, which is no longer recommended for this. There is nothing to set; the program is about 2 MB larger. See [looking tags up](docs/tags.md#looking-tags-up-sacdfs-tags-fetch). (#1073)
 
 ### Fixed
 
@@ -18,6 +21,16 @@ All notable changes to sacdfs are recorded here. The format follows
 - `install.sh`, container route: a second run also keeps which of SMB and NFS run. It stops before it changes anything when the Compose file has `SMB_PASSWORD_FILE` or a password with a single `$`, and says what to do. See [who can reach the shares](docs/install/installer.md#who-can-reach-the-shares).
 - The `.deb` packages name the C library they need, `libc6` 2.17 or later, next to `fuse3`. Their manual pages are compressed, and they carry a Debian changelog, as Debian's policy asks. See [the package details](docs/install/packages.md#details).
 - Opening a file no longer computes the disc's key when there are no tags for the disc, neither in a tags directory nor in a metadata sidecar. 0.12.0 did it for every file, which cost a few microseconds each. (#1034)
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
 
 ## [0.12.0] - 2026-12-24
 
@@ -2455,7 +2468,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...v0.11.0

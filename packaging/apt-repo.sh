@@ -123,7 +123,7 @@ How to use it: <a href="https://github.com/dsd-toolbox/sacdfs/blob/main/docs/ins
 <li><a href="https://github.com/dsd-toolbox/dsd-toolbox"><img src="family/dsdbox.svg" alt="" width="32" height="32">dsdbox</a></li>
 <li><a href="https://github.com/dsd-toolbox/dsd2pcm-rs"><img src="family/dsd2pcm-rs.svg" alt="" width="32" height="32">dsd2pcm-rs</a></li>
 <li><a href="https://github.com/dsd-toolbox/dsd-upsample-rs"><img src="family/dsd-upsample-rs.svg" alt="" width="32" height="32">dsd-upsample-rs</a></li>
-<li><a href="https://github.com/dsd-toolbox/dsd-measure"><img src="family/dsd-measure.svg" alt="" width="32" height="32">dsd-measure</a></li>
+<li><a href="https://github.com/dsd-toolbox/audioproof"><img src="family/audioproof.svg" alt="" width="32" height="32">audioproof</a></li>
 <li><a href="https://github.com/dsd-toolbox/ffmpeg-dsf"><img src="family/ffmpeg-dsf.svg" alt="" width="32" height="32">ffmpeg-dsf</a></li>
 <li><a href="https://github.com/dsd-toolbox/dsdup-gst"><img src="family/dsdup-gst.svg" alt="" width="32" height="32">dsdup-gst</a></li>
 </ul>

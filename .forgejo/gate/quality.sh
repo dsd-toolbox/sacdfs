@@ -4,7 +4,7 @@
 #  - converter path unchanged since PREVIOUS_TAG (src/pcm.rs, examples/dsf_to_wav.rs, and the locked versions of
 #    dsd2pcm and dsd-upsample): pass, the page may say "not measured".
 #  - changed: docs/quality/<version>.md must exist and carry a measurement (a results table, not "not measured").
-# The measurement itself (dsd-measure run suites/sacdfs.toml) is not run here yet; see issue 62.
+# The measurement itself (audioproof run suites/sacdfs.toml) is not run here yet; see issue 62.
 set -eu
 prev=${1:?usage: quality.sh PREVIOUS_TAG}
 ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1); ver=${ver%%-*}
