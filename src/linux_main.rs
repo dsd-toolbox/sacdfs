@@ -265,8 +265,6 @@ fn run(args: Args) -> io::Result<()> {
     let fs = SacdFs::new(tree, engine, serve::request_threads(sizing.threads), uid, gid)?
         .with_request_timeout(args.limits.request_timeout())?;
 
-    let notices = fs.notices();
-
     let mut config = Config::default();
     config.mount_options = vec![
         MountOption::RO,
@@ -303,7 +301,7 @@ fn run(args: Args) -> io::Result<()> {
         }
         return Ok(());
     }
-    let session = match Session::new(fs, &mountpoint, &config) {
+    let session = match sacdfs::fuse::mount(fs, &mountpoint, &config) {
         Ok(s) => s,
         Err(e) => {
             log::debug!("mount: {e}");
@@ -316,7 +314,6 @@ fn run(args: Args) -> io::Result<()> {
             return Err(e);
         }
     };
-    sacdfs::fuse::tell_kernel(notices, session.notifier());
     // This mount's identity: its device number, read from the mount table (which asks the
     // file system nothing; a stat would wait for the session), plus its FUSE connection,
     // which tells whether the number is still this mount's (#54).

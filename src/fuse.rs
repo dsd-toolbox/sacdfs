@@ -16,20 +16,21 @@
 use std::ffi::OsStr;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use fuser::{
-    AccessFlags, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
-    InitFlags, KernelConfig, LockOwner, Notifier, OpenAccMode, OpenFlags, ReplyAttr, ReplyData,
-    ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request,
+    AccessFlags, Config, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
+    InitFlags, KernelConfig, LockOwner, OpenAccMode, OpenFlags, ReplyAttr, ReplyData, ReplyDirectory,
+    ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request, Session,
 };
 
 use crate::engine::Engine;
 use crate::tree::Tree;
 use crate::vfs::{
-    self, Access, Attr, Caching, DataReply, DirOpen, Kind, Listing, ListingPlus, Lookup, Notices, Opened,
-    Reply, Volume,
+    self, Access, Attr, Caching, DataReply, DirOpen, Kind, Listing, ListingPlus, Lookup, Opened, Reply,
+    Volume,
 };
 use crate::watchdog::{Fail, Watchdog};
 
@@ -247,12 +248,16 @@ pub fn keeps_old_listings(release: &str) -> bool {
     matches!((parts.next(), parts.next()), (Some(Ok(6)), Some(Ok(9..=12))))
 }
 
-/// Lets the core tell the kernel, through `notifier`, to ask for a file's size and times again
-/// (#1115): `notices` is from [`SacdFs::notices`], taken before the session took the filesystem.
+/// Mounts `fs` at `mountpoint`, and lets its core tell the kernel to ask for a file's size and times
+/// again (#1115). A filesystem mounted without this reads files whose tags changed past the kernel's
+/// cache.
 ///
 /// The offset -1 leaves the file's cached pages alone. *Why:* dropping them waits for reads in
 /// progress, and the core calls this while it answers an open; the kernel drops them at that open.
-pub fn tell_kernel(notices: Notices, notifier: Notifier) {
+pub fn mount(fs: SacdFs, mountpoint: &Path, config: &Config) -> io::Result<Session<SacdFs>> {
+    let notices = fs.volume.notices();
+    let session = Session::new(fs, mountpoint, config)?;
+    let notifier = session.notifier();
     notices.connect(move |ino| match notifier.inval_inode(INodeNo(ino), -1, 0) {
         Ok(()) => true,
         Err(e) => {
@@ -260,6 +265,7 @@ pub fn tell_kernel(notices: Notices, notifier: Notifier) {
             false
         }
     });
+    Ok(session)
 }
 
 /// The filesystem, as fuser sees it.
@@ -301,11 +307,6 @@ impl SacdFs {
             #[cfg(test)]
             panic_in: self.panic_in,
         })
-    }
-
-    /// Where the session's notifier goes once mounted: see [`tell_kernel`].
-    pub fn notices(&self) -> Notices {
-        self.volume.notices()
     }
 
     /// The watchdog.
@@ -492,10 +493,9 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use std::os::unix::fs::MetadataExt;
-    use std::path::Path;
     use std::process::Command;
 
-    use fuser::{Config, MountOption, Session};
+    use fuser::MountOption;
 
     use super::*;
     use crate::tree::SourceDir;
