@@ -5,14 +5,15 @@
 # TerraMaster TOS Docker, Unraid's Compose plugin, OpenMediaVault's Compose plugin, ASUSTOR
 # Docker, and plain `docker compose` or `podman compose` (rootful, for NFS).
 #
-# The only line to edit is the path of your images (marked below). Then:
+# Two things to edit, both marked below: the path of your images, and who may reach the shares
+# (the container does not start without an answer; install.sh fills both in by itself). Then:
 #
 #   docker compose -f nas-compose.yaml up -d
 #
 # What each guide checked, and where, is in docs/install/. Every setting: docs/deployment.md.
 services:
   sacdfs:
-    image: ghcr.io/dsd-toolbox/sacdfs:0.11.2
+    image: ghcr.io/dsd-toolbox/sacdfs:0.12.1
     container_name: sacdfs
     # hostname: sacdfs   # keeps the SMB server identity across a recreate (docs/deployment.md#smb-and-restarts)
     restart: unless-stopped
@@ -60,8 +61,8 @@ services:
       SACDFS_FORMATS: dsf,wav
       # "1": one folder per disc instead of per area (see docs/deployment.md).
       SACDFS_FLATTEN: "0"
-      # SMB does not start without SMB_USER (and a password) or SMB_GUEST, and NFS not without
-      # NFS_CLIENTS: uncomment and change these before the first start.
+      # EDIT THESE: who may reach the shares. SMB does not start without SMB_USER (and a password)
+      # or SMB_GUEST, and NFS not without NFS_CLIENTS: uncomment and change what you want.
       # SMB_USER: music
       # SMB_PASSWORD: change-me
       # SMB_GUEST: "1"                # instead of SMB_USER: guest access on purpose

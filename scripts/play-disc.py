@@ -5,9 +5,14 @@ tracks, the first long enough to play for a while, the others long enough for th
 tails to be re-read. Its frames are the 35 DST frames of the conformance corpus's 6-channel
 area in tests/corpus/images/dst-features-2ch-6ch.iso (CC0, generated test signals), in turn, so
 decoding it costs about what a DST disc does. With --dsd the area is plain DSD of seeded noise
-instead, which costs only the PCM conversion.
+instead, which costs only the PCM conversion. With --stereo it is a stereo area of the same noise, for players that
+play no more than two channels.
 
-  scripts/play-disc.py OUT.iso [--first 60] [--others 10] [--tracks 12] [--dsd]
+For speed figures (#528), --music-like takes only the three frames of the corpus that cost as much to decode as real music
+(MUSIC_FRAMES says how that was measured). The others exercise features of the format, and most are 15 to 20 % cheaper.
+--dst-stereo takes the frames of the image's stereo area instead of the 6-channel one.
+
+  scripts/play-disc.py OUT.iso [--first 60] [--others 10] [--tracks 12] [--dsd|--stereo|--dst-stereo] [--music-like]
 
 The layout follows the image builder of dsd-toolbox/pysacd's tests (tests/sacdgen.py, same
 author, GPL-2.0-or-later): master TOC at sector 510 (copies at 520 and 530), then the area's
@@ -24,17 +29,21 @@ FIRST_AREA = 540
 FRAME_RATE = 75
 AREA_TOC_SECTORS = 6  # header, SACDTTxt, SACD_IGL x2, SACDTRL1, SACDTRL2
 FRAME_BYTES = 4704  # per channel
+# Which of the corpus's 35 DST frames decode like music. Measured in user-space instructions per byte of DSF read (24 December
+# 2026, x86-64): these three 365 to 369 with six channels and 358 to 365 in stereo; three real discs 368 to 379 and 356 to 358;
+# the other compressed frames mostly 300 to 312. Their mean size is 0.43 of plain DSD, that of 16 real discs' areas 0.35 to 0.48.
+MUSIC_FRAMES = (3, 10, 32)
 
 
 def tc(frames):
     return bytes([frames // (60 * FRAME_RATE), frames // FRAME_RATE % 60, frames % FRAME_RATE])
 
 
-def corpus_frames(path):
-    """The audio frames of the 6-channel area of a corpus image."""
+def corpus_frames(path, channels=6):
+    """The audio frames of the 6-channel (or the stereo) area of a corpus image."""
     with open(path, "rb") as f:
         img = f.read()
-    toc = struct.unpack_from(">I", img, MASTER_TOC * S + 72)[0]
+    toc = struct.unpack_from(">I", img, MASTER_TOC * S + (64 if channels == 2 else 72))[0]
     first, last = struct.unpack_from(">II", img, toc * S + 72)
     frames, cur = [], None
     for lsn in range(first, last + 1):
@@ -56,8 +65,8 @@ def corpus_frames(path):
 
 
 def mux(frame_count, frame, dst):
-    """Packs `frame_count` frames (`frame(i)`) into audio sectors; returns the sectors and, per
-    frame, the index of the sector it starts in."""
+    """Packs `frame_count` frames (`frame(i)`) into audio sectors; returns how many there are, an iterator over them (a full
+    disc of them does not fit in memory twice) and, per frame, the index of the sector it starts in."""
     layout, first = [], []
     fi, off = 0, 0
     while fi < frame_count:
@@ -85,31 +94,33 @@ def mux(frame_count, frame, dst):
     for packets, _ in layout:
         for f, _, _, _ in packets:
             nsec[f] += 1
-    sectors = []
-    for packets, space in layout:
-        pk = [(st, 2, n) for _, st, _, n in packets]
-        infos = [tc(f) + (bytes([nsec[f] << 2]) if dst else b"") for f, st, _, _ in packets if st]
-        payload = b"".join(frame(f)[o:o + n] for f, _, o, n in packets)
-        if space > 2 and len(pk) < 7:
-            pk.append((0, 7, space - 2))  # a padding packet fills the sector
-            payload += bytes(space - 2)
-        hdr = bytes([len(pk) << 5 | len(infos) << 2 | (1 if dst else 0)])
-        sec = hdr + b"".join(bytes([st << 7 | t << 3 | n >> 8, n & 0xFF]) for st, t, n in pk)
-        sec += b"".join(infos) + payload
-        assert len(sec) <= S
-        sectors.append(sec.ljust(S, b"\0"))
-    return sectors, first
+    return len(layout), (sector(p, space, nsec, frame, dst) for p, space in layout), first
 
 
-def master_toc(toc1, toc2):
+def sector(packets, space, nsec, frame, dst):
+    pk = [(st, 2, n) for _, st, _, n in packets]
+    infos = [tc(f) + (bytes([nsec[f] << 2]) if dst else b"") for f, st, _, _ in packets if st]
+    payload = b"".join(frame(f)[o:o + n] for f, _, o, n in packets)
+    if space > 2 and len(pk) < 7:
+        pk.append((0, 7, space - 2))  # a padding packet fills the sector
+        payload += bytes(space - 2)
+    hdr = bytes([len(pk) << 5 | len(infos) << 2 | (1 if dst else 0)])
+    sec = hdr + b"".join(bytes([st << 7 | t << 3 | n >> 8, n & 0xFF]) for st, t, n in pk)
+    sec += b"".join(infos) + payload
+    assert len(sec) <= S
+    return sec.ljust(S, b"\0")
+
+
+def master_toc(channels, toc1, toc2):
     m = bytearray(10 * S)
     m[0:8] = b"SACDMTOC"
     m[8:10] = bytes([1, 20])
     struct.pack_into(">HH", m, 16, 1, 1)
     m[24:40] = b"SACDFS-PLAY".ljust(16)
     m[40:44] = bytes([1, 0, 0, 25])
-    struct.pack_into(">IIII", m, 64, 0, 0, toc1, toc2)
-    struct.pack_into(">HH", m, 84, 0, AREA_TOC_SECTORS)
+    two = channels == 2
+    struct.pack_into(">IIII", m, 64, *((toc1, toc2, 0, 0) if two else (0, 0, toc1, toc2)))
+    struct.pack_into(">HH", m, 84, *((AREA_TOC_SECTORS, 0) if two else (0, AREA_TOC_SECTORS)))
     m[88:104] = b"SACDFS-PLAY-1".ljust(16)
     m[104:108] = bytes([1, 0, 0, 25])
     struct.pack_into(">HBB", m, 120, 2026, 11, 20)
@@ -129,14 +140,14 @@ def master_toc(toc1, toc2):
 
 def area_toc(channels, tracks, track_lsns, audio, dst):
     a = bytearray(AREA_TOC_SECTORS * S)
-    a[0:8] = b"MULCHTOC"
+    a[0:8] = b"TWOCHTOC" if channels == 2 else b"MULCHTOC"
     a[8:10] = bytes([1, 20])
     struct.pack_into(">H", a, 10, AREA_TOC_SECTORS)
     struct.pack_into(">I", a, 16, 2822400 * channels // 8)
     a[20] = 4  # 64 x 44.1 kHz
     a[21] = 0 if dst else 2  # DST, or plain DSD 3-in-14
     a[32] = channels
-    a[33] = 4  # 5.1
+    a[33] = 0 if channels == 2 else 4  # stereo, or 5.1
     a[34] = channels
     a[64:67] = tc(sum(tracks))
     a[69] = len(tracks)
@@ -173,28 +184,36 @@ def main():
     ap.add_argument("--others", type=int, default=10, help="seconds of each other track")
     ap.add_argument("--tracks", type=int, default=12)
     ap.add_argument("--dsd", action="store_true", help="plain DSD noise instead of the corpus's DST frames")
+    ap.add_argument("--stereo", action="store_true", help="a stereo area of plain DSD noise")
+    ap.add_argument("--dst-stereo", action="store_true", help="a stereo area of the corpus's DST frames")
+    ap.add_argument("--music-like", action="store_true", help="only the DST frames that decode like music")
     ap.add_argument("--corpus", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests",
                                                      "corpus", "images", "dst-features-2ch-6ch.iso"))
     a = ap.parse_args()
-    channels = 6
+    channels = 2 if a.stereo or a.dst_stereo else 6
+    dst = not (a.dsd or a.stereo)
     tracks = [a.first * FRAME_RATE] + [a.others * FRAME_RATE] * (a.tracks - 1)
-    if a.dsd:
+    if not dst:
         rng = random.Random(506)
         pool = [rng.randbytes(channels * FRAME_BYTES) for _ in range(61)]
     else:
-        pool = corpus_frames(a.corpus)
-    sectors, first = mux(sum(tracks), lambda i: pool[i % len(pool)], not a.dsd)
+        pool = corpus_frames(a.corpus, channels)
+        if a.music_like:
+            pool = [pool[i] for i in MUSIC_FRAMES]
+        mean = sum(map(len, pool)) / len(pool) / (channels * FRAME_BYTES)
+        print(f"{len(pool)} different DST frames, on average {mean:.3f} of the size of plain DSD")
+    count, sectors, first = mux(sum(tracks), lambda i: pool[i % len(pool)], dst)
     toc1 = FIRST_AREA
     audio_start = toc1 + AREA_TOC_SECTORS
-    audio_end = audio_start + len(sectors) - 1
+    audio_end = audio_start + count - 1
     toc2 = audio_end + 1
     starts, f = [], 0
     for n in tracks:
         starts.append(audio_start + first[f])
         f += n
     lsns = [(s, (starts[i + 1] if i + 1 < len(starts) else audio_end + 1) - s) for i, s in enumerate(starts)]
-    toc = area_toc(channels, tracks, lsns, (audio_start, audio_end), not a.dsd)
-    master = master_toc(toc1, toc2)
+    toc = area_toc(channels, tracks, lsns, (audio_start, audio_end), dst)
+    master = master_toc(channels, toc1, toc2)
     with open(a.out, "wb") as o:
         o.write(bytes(MASTER_TOC * S))
         o.writelines(master for _ in range(3))

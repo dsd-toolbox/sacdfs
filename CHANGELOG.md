@@ -6,27 +6,60 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- **Tag corrections from a metadata sidecar.** A foobar2000 metabase file next to an image, `Album.xml` for `Album.iso`, corrects the tags sacdfs serves for that disc: a field it sets replaces the disc's text, an empty value removes the field, and what it leaves out stays as on the disc. Genre, album artist, track and disc numbers, MusicBrainz IDs, ReplayGain, comments, other named fields and the front cover can be set. sacdfs only reads the file, the audio is never touched, an edit is served at once, and the file is not shown in the mount. A file that does not read, or belongs to another disc, is ignored with a warning. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#899)
-- `sacdfs --help-json` prints every option (name, type, default, allowed values, description) as JSON for front ends, from the same definitions as `--help`. See [options](docs/options.md#for-front-ends---help-json). (#808)
+## [0.12.1] - 2026-12-24
 
 ### Changed
 
-- **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
+- The WAV converter is dsd2pcm 0.3.1 (was 0.2.1). The bytes of the WAV files are unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+- The decoding library is scarletbook 1.4.0 (was 1.3.4). The audio is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+- The tag lookups on MusicBrainz and AcoustID use another library for the encrypted connection, aws-lc-rs instead of ring, which is no longer recommended for this. There is nothing to set; the program is about 2 MB larger. See [looking tags up](docs/tags.md#looking-tags-up-sacdfs-tags-fetch). (#1073)
 
-## [0.11.2] - 2026-12-19
+### Fixed
+
+- **sacdfs gives up `CAP_SYS_ADMIN` on systems with audit rules too, and starts there without a 10-second wait.** Where a system call rule was loaded (`auditctl -l` lists them), its unmount helper could not arm: the log said `cannot arm`, and sacdfs kept the capability. See [privileges](docs/deployment.md#privileges). (#1038)
+- **NFS clients of `sacdfs-nfs` see an image that was overwritten in place without a restart.** sacdfs now also looks at the image files, not only at their folders, and shows a new time on the folders above one that changed. Before, a client that had read the old disc kept its names and sound. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
+- `install.sh`, container route: a second run also keeps which of SMB and NFS run. It stops before it changes anything when the Compose file has `SMB_PASSWORD_FILE` or a password with a single `$`, and says what to do. See [who can reach the shares](docs/install/installer.md#who-can-reach-the-shares).
+- The `.deb` packages name the C library they need, `libc6` 2.17 or later, next to `fuse3`. Their manual pages are compressed, and they carry a Debian changelog, as Debian's policy asks. See [the package details](docs/install/packages.md#details).
+- Opening a file no longer computes the disc's key when there are no tags for the disc, neither in a tags directory nor in a metadata sidecar. 0.12.0 did it for every file, which cost a few microseconds each. (#1034)
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
+
+## [0.12.0] - 2026-12-24
+
+**Before you update a container:** it no longer starts with its shares open to every client. If you installed it with `install.sh`, run that again: it sets a user and a password. Otherwise set `SMB_USER` (with a password) or `SMB_GUEST=1`, and `NFS_CLIENTS`, first; see the first two entries under Changed. Version 0.11.2 was prepared but never published; its changes are in this release.
 
 ### Added
 
+- **Tag corrections from a metadata sidecar.** A foobar2000 metabase file next to an image, `Album.xml` for `Album.iso`, corrects the tags sacdfs serves for that disc: a field it sets replaces the disc's text, an empty value removes the field, and what it leaves out stays as on the disc. Genre, album artist, track and disc numbers, MusicBrainz IDs, ReplayGain, comments, other named fields and the front cover can be set. sacdfs only reads the file, the audio is never touched, an edit is served at once (the very first sidecar file added to a running mount may need a restart), and the file is not shown in the mount. A file that does not read, or belongs to another disc, is ignored with a warning. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#899)
+- `sacdfs --help-json` prints every option (name, type, default, allowed values, description) as JSON for front ends, from the same definitions as `--help`. See [options](docs/options.md#for-front-ends---help-json). (#808)
 - **Licence notices of the bundled crates.** Every archive, the .rpm and .deb packages, the Windows installer and the container image now carry `THIRD-PARTY-LICENSES`, the copyright and permission notices of the Rust crates inside the binaries. The .deb also has a `/usr/share/doc/sacdfs/copyright` file, and the source RPM's `License:` names the licences of the bundled crates as well as GPL-3.0-or-later. See [the package details](docs/install/packages.md#details).
 
 ### Changed
 
+- **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
+- **The installer gives the container's shares a login.** `install.sh` with Docker or Podman now sets the SMB user `sacdfs` with a password it makes and shows once, and lets the computer's own private network use NFS. Choose otherwise with `--smb-user`, `--smb-guest` and `--nfs-clients`. A second run keeps what is set. **Updating with the installer from 0.11 or earlier,** where the shares were open: your players need the new user and password, or run it with `--smb-guest --nfs-clients '*'` to keep them open. The Compose file is now readable by root only. The TrueNAS and Unraid forms ask for the same choices. See [who can reach the shares](docs/install/installer.md#who-can-reach-the-shares).
 - The decoding library is scarletbook 1.3.4 (was 1.3.2). Both releases fix `AreaIndex::absorb` for an index the caller holds; sacdfs uses only the disc's own index, so its behaviour is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
+- When the helper process that unmounts for sacdfs cannot take over the mount, so that sacdfs keeps `CAP_SYS_ADMIN`, the log now says why: `no answer in 5 s` instead of `Resource temporarily unavailable`, what the helper was doing, and how long each step took. A slow start of the helper is logged too. (#1038) <!-- release-note: skip -- a clearer log line; nothing to set or to do -->
+- A cover picture embedded through a tags file or a metadata sidecar is held in memory once per disc, not once or twice per track file. The files served are the same. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#798)
 
 ### Fixed
 
+- Images on a drive or share that hangs no longer keep other folders from opening: before, eight such images were enough to make every later folder listing wait and then fail.
+- **An image that is replaced while sacdfs runs is picked up, however it was replaced.** The new disc appears by itself about a second later on a local mount, and within a minute for clients of the container's NFS share, which keep folders in a cache. With `sacdfs-nfs`, and so on a Mac, this holds for an image renamed into place; after one is overwritten in place, restart sacdfs. (#1037)
+  - An image copied over an old one appears when the copy is complete. With `--flatten`, looking at the folder during the copy left it empty until a restart. An image that could be recognised but not opened yet was not looked at again either.
+  - With a single image as `SOURCE`, another disc put in its place appears when a file is next opened on a local mount. Before, every read failed until a restart. Over NFS it appears within a minute, as with a folder.
+  - Names of the old disc no longer stay reachable for up to a day.
+
+  See [images that change](docs/user-guide.md#images-that-change-and-damaged-images).
+- An image file that is a symbolic link into the mount point is skipped, with a warning that names it. Listing it made sacdfs wait for itself. (#796)
 - Giving cache memory back to the system, or taking a new block of it, no longer makes other reads wait. (#712)
 
 <!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
@@ -2435,8 +2468,9 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.2...HEAD
-[0.11.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.11.2
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1
+[0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.10.3...v0.10.4

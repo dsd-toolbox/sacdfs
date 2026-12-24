@@ -4,7 +4,7 @@
      store listing: docs/install/store-apps.md. -->
 <Container version="2">
   <Name>sacdfs</Name>
-  <Repository>ghcr.io/dsd-toolbox/sacdfs:0.11.2</Repository>
+  <Repository>ghcr.io/dsd-toolbox/sacdfs:0.12.1</Repository>
   <Registry>https://github.com/dsd-toolbox/sacdfs/pkgs/container/sacdfs</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -14,7 +14,7 @@
   <Project>https://github.com/dsd-toolbox/sacdfs</Project>
   <Overview>sacdfs serves SACD disc images (ISO files) as DSF and WAV files over SMB and NFS, so music servers and players can read them like ordinary albums. The images are mounted read-only and stay untouched.&#xD;
 &#xD;
-Unraid's own SMB and NFS services hold ports 445 and 2049, so this container publishes 10445 (SMB) and 12049 (NFS). Without a user name and password the share is open, read-only, to everyone on your network.&#xD;
+Unraid's own SMB and NFS services hold ports 445 and 2049, so this container publishes 10445 (SMB) and 12049 (NFS). The SMB share asks for the user and password of this form, and NFS answers only the network you name; open access is a choice you make below.&#xD;
 &#xD;
 Needs the FUSE device and a short list of capabilities (SYS_ADMIN to mount, DAC_READ_SEARCH for NFS, and five that Samba and the entry point need), set in Extra Parameters with all others dropped; the container is not privileged. See https://github.com/dsd-toolbox/sacdfs/blob/main/docs/install/store-apps.md</Overview>
   <Category>MediaServer:Music Tools:</Category>
@@ -34,7 +34,8 @@ Needs the FUSE device and a short list of capabilities (SYS_ADMIN to mount, DAC_
   <Config Name="NFS port" Target="2049" Default="12049" Mode="tcp" Description="NFS export. Not 2049: Unraid's own NFS service holds that." Type="Port" Display="always" Required="true" Mask="false">12049</Config>
   <Config Name="Formats" Target="SACDFS_FORMATS" Default="dsf,wav" Mode="" Description="dsf,wav, dsf or wav. DSF alone for Roon or MPD." Type="Variable" Display="always" Required="true" Mask="false">dsf,wav</Config>
   <Config Name="One folder per disc" Target="SACDFS_FLATTEN" Default="0" Mode="" Description="1: one folder per disc instead of one per area (stereo, multichannel)." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
-  <Config Name="SMB user" Target="SMB_USER" Default="" Mode="" Description="User name for the SMB share. Set this and the password, or SMB does not start (add a variable SMB_GUEST=1 for open guest access on purpose)." Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="SMB password" Target="SMB_PASSWORD" Default="" Mode="" Description="Password for the SMB user." Type="Variable" Display="always" Required="false" Mask="true"/>
-  <Config Name="NFS clients" Target="NFS_CLIENTS" Default="" Mode="" Description="Who may mount over NFS: hosts or networks, comma-separated (YOUR-NETWORK/24). NFS has no passwords; NFS does not start while this is empty (* allows every host on purpose)." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="SMB user" Target="SMB_USER" Default="sacdfs" Mode="" Description="User name for the SMB share, in lower case. For guest access see Open SMB share." Type="Variable" Display="always" Required="false" Mask="false">sacdfs</Config>
+  <Config Name="SMB password" Target="SMB_PASSWORD" Default="" Mode="" Description="Choose a password for the SMB user. (Not used for an open share: type anything then.)" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Open SMB share" Target="SMB_GUEST" Default="0|1" Mode="" Description="1: everyone on your network may read the share, without a password. For that, also empty SMB user. Windows 11 refuses such shares." Type="Variable" Display="always" Required="false" Mask="false">0</Config>
+  <Config Name="NFS clients" Target="NFS_CLIENTS" Default="" Mode="" Description="Who may mount over NFS: hosts or networks, comma-separated (YOUR-NETWORK/24). NFS has no passwords, so the list is needed; * allows every host on purpose." Type="Variable" Display="always" Required="true" Mask="false"/>
 </Container>

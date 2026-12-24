@@ -38,7 +38,8 @@ WAV files, decoded on demand. It writes nothing to the images.
 %autosetup -n %{name}-%{upstream_version}
 tar -xJf %{SOURCE1}
 mkdir -p .cargo
-cat > .cargo/config.toml <<'CFG'
+# Added to the source's own settings, which v0.12.0 and older do not have.
+cat >> .cargo/config.toml <<'CFG'
 [source.crates-io]
 replace-with = "vendored-sources"
 

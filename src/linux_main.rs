@@ -321,7 +321,8 @@ fn run(args: Args) -> io::Result<()> {
         dev: top_mount_device(&mountpoint),
         conn: session.as_fd().try_clone_to_owned()?,
     });
-    unmounter.mounted();
+    // Serves from here on only if the helper needs that to arm; else below, once everything is set up.
+    let serving = Serving::arm(session, &unmounter)?;
     // With the helper armed, nothing below needs CAP_SYS_ADMIN (src/privs.rs).
     unmounter.drop_caps();
     // Then the deny-list (src/deny_list.rs): umount2 is on it only where the capability is gone.
@@ -422,7 +423,7 @@ fn run(args: Args) -> io::Result<()> {
     }
     sd_notify_ready();
     log::info!("mounted {} on {}", source.display(), mountpoint.display());
-    let result = serve(session);
+    let result = serving.wait();
     let failed = result.as_ref().err().filter(|e| e.raw_os_error() != Some(libc::ECONNABORTED));
     if let Some(e) = failed.filter(|_| own.is_on_top(&mountpoint)) {
         // The session failed while still mounted (an error, not an unmount): don't leave a
@@ -500,20 +501,61 @@ impl Unmounter {
     /// Arms the helper for the mount, which it checks by itself (type, identity), and logs the
     /// proof level once. A helper that cannot be armed (an old kernel without `statx`, a mount
     /// that is not FUSE) is let go: the daemon unmounts by itself.
-    fn mounted(&self) {
+    ///
+    /// False: no answer yet. The helper may be waiting for this daemon: where the kernel audits system
+    /// calls, opening the mount point asks the file system (#1038). Serve, then call
+    /// [`Self::mounted_late`].
+    fn mounted(&self) -> bool {
+        let mut slot = self.lock();
+        let Some(h) = slot.as_mut() else { return true };
+        match h.begin_arming() {
+            Ok(None) => {
+                log::debug!("unmount helper: no answer yet; serving the mount before it is armed");
+                false
+            }
+            Ok(Some(level)) => {
+                Self::armed(&mut slot, Ok(level));
+                true
+            }
+            Err(e) => {
+                Self::armed(&mut slot, Err(e));
+                true
+            }
+        }
+    }
+
+    /// The rest of [`Self::mounted`], once the mount is served.
+    fn mounted_late(&self) {
         let mut slot = self.lock();
         let Some(h) = slot.as_mut() else { return };
-        match h.mounted() {
-            Ok(level) => log::info!(
-                "unmount helper armed, identity proof level {level}: {}",
-                match level {
-                    3 => "unique mount ID",
-                    2 => "mount ID and device number",
-                    _ => "device number with the mount table's mount ID and type",
+        let r = h.finish_arming();
+        Self::armed(&mut slot, r);
+    }
+
+    /// Logs how the arming ended, and lets a helper go that is not armed.
+    fn armed(slot: &mut Option<UnmountHelper>, result: io::Result<u8>) {
+        let Some(h) = slot.as_mut() else { return };
+        let r = h.arm_report();
+        match result {
+            Ok(level) => {
+                log::info!(
+                    "unmount helper armed, identity proof level {level}: {}",
+                    match level {
+                        3 => "unique mount ID",
+                        2 => "mount ID and device number",
+                        _ => "device number with the mount table's mount ID and type",
+                    }
+                );
+                // Arming takes a few milliseconds. A slow one is on its way to the time limit (#1038).
+                if r.total >= std::time::Duration::from_secs(1) {
+                    log::info!("unmount helper: arming was slow: {r}");
+                } else {
+                    log::debug!("unmount helper: arming: {r}");
                 }
-            ),
+            }
             Err(e) => {
-                log::warn!("unmount helper: cannot arm: {e}; unmounting from here");
+                let at = r.last_step().map_or("before its first step".to_owned(), |s| format!("while {s}"));
+                log::warn!("unmount helper: cannot arm: {e}, {at} ({r}); unmounting from here");
                 if let Some(mut h) = slot.take() {
                     h.stand_down();
                 }
@@ -526,7 +568,13 @@ impl Unmounter {
     /// `SACDFS_KEEP_SYS_ADMIN` is not set (an escape hatch for one release). Says which, once.
     fn drop_caps(&self) {
         use std::sync::atomic::Ordering;
-        let Ok((has, _)) = privs::own_permitted() else { return };
+        let has = match privs::own_permitted() {
+            Ok((has, _)) => has,
+            Err(e) => {
+                log::error!("keeping CAP_SYS_ADMIN: cannot read this process's own capabilities: {e}");
+                return;
+            }
+        };
         if !has {
             log::debug!("no CAP_SYS_ADMIN to drop");
             return;
@@ -1059,6 +1107,33 @@ fn unescape_mountinfo(s: &str) -> Vec<u8> {
 /// a signal itself, by path but only after checking that the mount there is its own.
 fn serve(session: Session<SacdFs>) -> io::Result<()> {
     session.run()
+}
+
+/// When the session is served: once everything is set up, on the main thread (the rule), or already
+/// now, on a thread of its own, because the unmount helper needs answers to arm (#1038).
+enum Serving {
+    Later(Box<Session<SacdFs>>),
+    Now(std::thread::JoinHandle<io::Result<()>>),
+}
+
+impl Serving {
+    /// Arms the unmount helper for the session's mount, and serves the session for that if need be.
+    fn arm(session: Session<SacdFs>, unmounter: &Unmounter) -> io::Result<Self> {
+        if unmounter.mounted() {
+            return Ok(Self::Later(Box::new(session)));
+        }
+        let t = std::thread::Builder::new().name("sacdfs-serve".to_owned()).spawn(|| serve(session))?;
+        unmounter.mounted_late();
+        Ok(Self::Now(t))
+    }
+
+    /// Serves, or waits for the thread that does, until the kernel ends the session.
+    fn wait(self) -> io::Result<()> {
+        match self {
+            Self::Later(session) => serve(*session),
+            Self::Now(t) => t.join().unwrap_or_else(|_| Err(io::Error::other("the serving thread panicked"))),
+        }
+    }
 }
 
 /// Unmounts the file system at `at`: `umount`, or `fusermount3 -u -z` (`fusermount -u -z` where

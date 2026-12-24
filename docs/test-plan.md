@@ -101,7 +101,7 @@ Each client has a tier, which says what a failure means:
 | MPD (so moOde, Volumio) | 1 | rslave bind | Scripted container | 0.4.1-rc.1, against 0.4.0 |
 | MinimServer | 1 | rslave bind | Scripted container | 0.4.1-rc.1, against 0.4.0 |
 | Windows 11 Explorer, PowerShell, Robocopy | 1 | SMB 3 | Unattended VM, not a physical client | 0.4.1-rc.1 |
-| Windows 11, native: `sacdfs-win` on WinFsp (Explorer as a normal user, Robocopy, files over 4 GiB, WinFsp.Launcher) | 2 | Local drive letter (WinFsp) | `windows` workflow on every pull request (corpus bytes against Linux); the rest in a Windows 11 VM by hand | 0.6.5-rc.1: guide followed, 186 of 186 files identical to Linux ([results](notes/test-results.md#results-065-gate)); not in 0.4.1 or 0.5.0 |
+| Windows 11, native: `sacdfs-win` on WinFsp (Explorer as a normal user, Robocopy, files over 4 GiB, WinFsp.Launcher) | 2 | Local drive letter (WinFsp) | `windows` workflow on every pull request (corpus bytes against Linux); Robocopy (copy, bytes, times, a second pass that copies nothing: `winfsp/ci/robocopy.ps1`) and WinFsp.Launcher (`winfsp/ci/launcher.ps1`) in the candidate gate's `windows` job; Explorer as a normal user and files over 4 GiB in a Windows 11 VM by hand | 0.6.5-rc.1: guide followed, 186 of 186 files identical to Linux ([results](notes/test-results.md#results-065-gate)); not in 0.4.1 or 0.5.0 |
 | Linux NFS and SMB mounts (Fedora, RHEL, Debian, Ubuntu) | 1 | NFSv4, SMB 3 | VMs and containers | 0.4.1-rc.1 on seven distributions |
 | beets-pysacd | 1 | Local mount | Its CI, plus an import run | sacdfs main, each change |
 | FFmpeg, sox, mediainfo, ExifTool, mpv, VLC | 2 | Mount and shares | Script: tags, duration, format, seek | 0.4.1-rc.1 |
@@ -118,11 +118,13 @@ version at each candidate; a result that changes after a client update is report
 
 ## Player check
 
-The candidate gate's `players` job (`.forgejo/gate/players.sh`, `scripts/player_check.py`) mounts the test corpus with the candidate (`--format dsf`), starts Jellyfin, Navidrome, Lyrion and MPD in containers with the mount bound `ro,rslave`, lets each import it, and compares what the player shows with the files' own tags: tracks found against expected, titles, artists, albums, art, and that a stereo and a multichannel area stay separate albums. A field a player cannot report (MPD gives no art and no album id) is "not checked". The job writes one result file per player and a generated page in its `players` artifact; a Developer copies that page into [compatibility.md](compatibility.md) by pull request (the job does not push). The job is not yet part of the verdict.
+The candidate gate's `players` job (`.forgejo/gate/players.sh`, `scripts/player_check.py`) mounts the test corpus with the candidate (`--format dsf`), starts Jellyfin, Navidrome, Lyrion and MPD in containers with the mount bound `ro,rslave`, lets each import it, and compares what the player shows with the files' own tags: tracks found against expected, titles, artists, albums, art, and that a stereo and a multichannel area stay separate albums. A field a player cannot report (MPD gives no art and no album id) is "not checked", and so is a field the file leaves empty, where players show a placeholder. Discs with the same tags may be shown as one album. The job writes one result file per player and a generated page in its `players` artifact; a Developer copies that page into [compatibility.md](compatibility.md) by pull request (the job does not push). A player that could not run makes the job red (exit code 3, "not run" with the reason), and never counts as a pass. The job is not yet part of the verdict.
+
+**The mount against a plain copy, covers included** (`scripts/player_mount_copy.py`, part of the same job). The test corpus has no covers, so this check gives every disc a picture of its own through a tags folder, shared by all files of the disc. It copies all files off the mount and gives the mount and the copy to a Jellyfin each. Title, artist, album, album artist, track number, length and the bytes of the shown cover must be equal for every file, DSF and WAV; title, artist and album must also be what the file says, and no disc may show another disc's cover. Two servers and not two libraries in one, because Jellyfin can keep one embedded cover for an album and artist, which would hide a wrong one. The servers cannot reach the network, so nothing from the web replaces what the files hold. `--spoil title` and `--spoil cover` change one file of the copy; the check must then fail and name that file. Not covered: covers from a metadata sidecar, and pictures near the size limit.
 
 The candidate gate's `acoustid-soak` job runs the soak with fingerprinting against a mock service (`scripts/soak.py --acoustid-every`, see [development.md](development.md)): `tags fetch --acoustid` over every corpus image, again and again, for one hour while the mount serves reads. It fails on a failed fingerprinting run, a peak resident size over 64 MiB, or seek reads slowed while fingerprinting. It does not reach AcoustID or MusicBrainz and uses no real discs; the binary is built with the `mock-endpoints` feature, which no release has. The job is not yet part of the verdict.
 
-The four container images are pinned by digest in `players.sh`, and the digest each run used is written into its result file (`image`); the MPD package version is pinned as well, and when the mirror no longer holds it MPD shows as "not run". Updating a player means changing the digest in a pull request. The job holds one `lab-fuse` slot for up to 150 minutes, so it runs after the other FUSE jobs of the gate (it still runs when one of them failed) and does not compete with them for a slot.
+The container images are pinned by digest in `players.sh`, and the digest each run used is written into its result file (`image`); the MPD package version is pinned as well, and when the mirror no longer holds it MPD shows as "not run". Updating a player means changing the digest in a pull request. The job holds one `lab-fuse` slot for up to 150 minutes, so it runs after the other FUSE jobs of the gate (it still runs when one of them failed) and does not compete with them for a slot.
 
 Still outside it: MinimServer (its library is read over UPnP; no driver yet), Windows Explorer (the Windows jobs), and Plex and Roon (they need an account or a licence, so they stay hand runs with the owner's accounts). Each shows as "not run" on the page, with the reason.
 
@@ -152,6 +154,20 @@ permissions. It counts no requests (the NFS front end logs none).
 
 A second player can be added as one
 function in `player_import.py`; a player that imports DSF is the useful next one.
+
+## macOS: the first read after a restart
+
+`tests/macos-smb-restart-read.sh OUT` checks that a macOS SMB client's first read after a
+container restart gives the file's bytes or an error, never a short read with no error
+(public issue 583). It runs from a Linux machine with `VM`, `SHARE`, `HOST` (the server as the VM
+reaches it), `RESTART` (a command that restarts the container) and, optionally, `SERVER_LOG`; run
+the server with `SMB_LOG_LEVEL=3` so that its log shows the client's reopen and read requests.
+Each of `ROUNDS` (default 20) restarts waits from the VM until port 445 answers and then reads one
+DSF file at once, with the size the client shows before and after and `smbutil statshares`. A
+round is ok, an error, or a drop of the mount (the known one, mounted again for the next round);
+it fails on a read of no data, or of other data, with no error, and when port 445 does not answer
+within 60 seconds or the probe gives no result. Run it in the macOS run of each release, on
+macOS 27.2 and macOS 15.
 
 ## Behaviour: every client
 
@@ -250,7 +266,7 @@ Run on the release they describe, following the docs as written, in a clean envi
 - **Container,** x86-64 and arm64, anonymous pull, under Docker and rootful and rootless Podman.
   Rootless Podman runs SMB only (NFS needs a rootful container, documented). Podman has no
   health check from the published OCI image: give it `--health-*` options. Docker reads it from the
-  image. arm64 runs natively under CI and, once the project's arm64 test machine runs CI jobs, there ([arm64 plan](arm64-test-plan.md)); there is no arm64 NAS to test on, and the docs say so;
+  image. arm64 runs natively under CI, and a smoke build runs on the project's own arm64 board ([arm64 plan](arm64-test-plan.md)); there is no arm64 NAS to test on, and the docs say so;
   on an x86-64 host with `qemu-user` binfmt, `podman run --platform linux/arm64` can start the
   arm64 image for a smoke test of SMB.
 - **crates.io:** `cargo install --locked sacdfs` in a clean container; confirm the published
@@ -339,7 +355,7 @@ fail, to show that the check can fail.
 **In process, exact (`tests/upsample_memory.rs`, in the normal test run, about a minute).** It
 measures with `dhat`, which counts every live byte of the process.
 
-- The test file is pinned by its hash: sha256 `3d201ee05ef55c2b502fe549acabb08fb955d42f6a2ae004788162d385c1a619`.
+- The test file is pinned by its hash: sha256 `2939acc7861419518427d961c4b477918f017077cfe15e42fd779c5ce217176a`.
   A release candidate records the hash of the file it ran; a changed hash is a changed check, to be reviewed
   again (the history of the hash is in [the record](notes/test-results.md#memory-of-the-upsampled-view-measurements)).
 - *Cycles:* 8 cycles of a tree, cache and engine doing everything the view does, including a failing

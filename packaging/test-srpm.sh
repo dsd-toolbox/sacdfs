@@ -12,8 +12,9 @@ dnf -y -q --setopt=install_weak_deps=False install rpm-build 'dnf-command(buildd
 dnf -y -q builddep "$srpm" >/dev/null
 rustc --version
 start=$(date +%s)
-unshare --net rpmbuild --rebuild --define "_topdir /root/rpmbuild" "$srpm" > /tmp/rpmbuild.log 2>&1 ||
-    { tail -n 60 /tmp/rpmbuild.log; exit 1; }
+# The limit is below the job's own, which would end the container without showing where the build stood.
+timeout --kill-after=10 1500 unshare --net rpmbuild --rebuild --define "_topdir /root/rpmbuild" "$srpm" > /tmp/rpmbuild.log 2>&1 ||
+    { rc=$?; tail -n 60 /tmp/rpmbuild.log; [[ $rc != 124 ]] || echo "FAIL: the build did not end within 25 minutes"; exit 1; }
 echo "rpmbuild: $(( $(date +%s) - start )) s, offline"
 rpm=$(find /root/rpmbuild/RPMS -name 'sacdfs-*.rpm')
 rpm -qpl "$rpm"

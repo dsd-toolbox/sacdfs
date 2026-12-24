@@ -14,7 +14,7 @@ Config on the base branch: .forgejo/pipeline.json
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
-import base64, datetime, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, ssl
+import base64, datetime, json, os, re, shlex, sys, time, urllib.error, urllib.parse, urllib.request, ssl
 
 
 # the host name is written in parts so the copy in a product does not carry it (the products' private-names check; devsys issue 1786)
@@ -64,83 +64,214 @@ def path_hits(files, patterns):
 
 
 # ---- new dependency detector ----------------------------------------------------------------------
-LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*requirements[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
-MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml)$")
-NOT_DEPS = {"classifiers", "keywords", "authors", "maintainers", "license-files", "requires-python", "readme", "description", "urls", "scripts", "gui-scripts", "entry-points"}
+LOCK_NAMES = re.compile(r"(^|/)(Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|[^/]*(?:requirements|constraints)[^/]*\.(txt|in)|requirements/[^/]*\.(txt|in)|[^/]*\.lock)$|(^|/)locks/")
+# the lock files pip reads: any requirement form counts there; in the others only a pinned `name==` line does
+PIP_NAMES = re.compile(r"(^|/)([^/]*(?:requirements|constraints)[^/]*\.(txt|in|lock)|requirements/[^/]*\.(txt|in)|locks/.*\.(txt|in))$")
+MANIFESTS = re.compile(r"(^|/)(Cargo\.toml|pyproject\.toml|uv\.toml)$")
+REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._\-]*)\s*(?:\[[^\]]*\])?\s*(?:@\s*(\S+)|(?=[<>=!~]=|[<>;,(]|--|$))")
+# the options of a requirements file that change no package source, with "does it take a value"; every other option is named (issue 3158)
+PIP_HARMLESS = {"--hash": True, "--require-hashes": False, "--only-binary": True, "--no-binary": True, "--pre": False}
+# options whose value is a package source or another file of requirements: named by the value alone. pip takes any clear short form of the long ones
+PIP_SOURCE = re.compile(r"-[ifer]|--(?:in|ex|ed|f|requirem)[a-z\-]*")
+PIP_CODING = re.compile(r"coding[:=]\s*([-\w.]+)", re.ASCII)       # pip's own rule for an encoding declaration
+
+
+def pip_options(text):
+    """Sources named by the option part of a requirements line. pip splits it with shell quoting (`--"index-url"` is --index-url), so this does too."""
+    try:
+        words = shlex.split(text)
+    except ValueError:          # an open quote: nothing here can be trusted to be harmless
+        return {"source:" + text}
+    out = set()
+    while words:
+        word = words.pop(0)
+        if not word.startswith("-"):
+            out.add("source:" + word)
+            continue
+        opt, eq, value = word.partition("=") if word.startswith("--") else (word[:2], word[2:], word[2:].lstrip("="))
+        takes = PIP_HARMLESS.get(opt)
+        if not eq and takes is not False and words and not words[0].startswith("-"):
+            value = words.pop(0)
+        if takes is None:
+            out.add("source:" + (value if value and PIP_SOURCE.fullmatch(opt) else opt + (":" + value if value else "")))
+    return out
+
+
+def requirement(text):
+    """Package name and sources of one requirement (PEP 508, or a line of a requirements file). Text that is neither a requirement nor an
+    option (a URL, a path, anything not understood) counts as a source, so it is named and not passed over."""
+    text = re.sub(r"(^|\s)#.*", "", text, flags=re.S).strip().rstrip("\\").strip()
+    if not text:
+        return set()
+    options = re.search(r"(?:^|\s)-", text)        # as pip does: the options start at the first word with a dash
+    out = pip_options(text[options.start():]) if options else set()
+    if text.startswith("-"):
+        return out
+    m = REQUIREMENT.match(text)
+    if not m:
+        return out | {"source:" + text.split()[0]}
+    name = re.sub(r"[-_.]+", "-", m.group(1)).lower()
+    return out | {name} | ({"source:%s:%s" % (name, m.group(2))} if m.group(2) else set())
+
+
+def pip_other_encoding(text):
+    """True when pip does not read this requirements file (whole text, decoded as UTF-8 with replacement) as UTF-8, so pip may see other lines
+    than this program does (issue 3162). As in pip, a declaration counts in the first two lines, when the line starts with `#`. A replacement
+    character stands for bytes that are not UTF-8: the byte order mark of UTF-16, or a file pip decodes with the locale's encoding."""
+    if "\ufffd" in text:
+        return True
+    if text.startswith("\ufeff"):       # the UTF-8 byte order mark: pip then looks at no declaration
+        return False
+    for line in text.split("\n")[:2]:
+        m = PIP_CODING.search(line) if line.startswith("#") else None
+        if m:       # pip takes the first one
+            return m.group(1).lower().replace("_", "-") not in ("utf-8", "utf8", "ascii", "us-ascii")
+    return False
 
 
 def lock_additions(diff):
-    """New package names or package sources in the lock files of a unified diff. Version changes do not count."""
-    add, rem, cur = set(), set(), None
-    for line in diff.splitlines():
+    """New package names or package sources in the lock files of a unified diff. Version changes do not count.
+    The diff is cut at \\n only: splitlines() also cuts at U+2028, U+0085, form feeds and the like, so text inside a changed line could pass as
+    a file header (issues 3134, 3135). An added line is then read in the pieces splitlines() gives, because pip cuts a requirements file that
+    way; a removed line is read whole, so a piece of one never cancels an addition.
+    A lock file whose new content the diff does not show (binary, a symbolic link, renamed or copied from a file that is not read the same way)
+    is named as `unreadable:<path>` (issue 3140)."""
+    add, rem, hidden = set(), set(), set()
+    lock = pip = body = deleted = False
+    path = ""
+    for line in diff.split("\n"):
         if line.startswith("diff --git "):
-            cur = line.split(" b/", 1)[-1]
+            # the whole header is searched: both names stand in it, and git quotes a name with unusual characters ("b/...")
+            head = line.rstrip('\r"')
+            lock, pip, body, deleted = bool(LOCK_NAMES.search(head)), bool(PIP_NAMES.search(head)), False, False
+            path = re.split(r' "?b/', head)[-1]
             continue
-        if cur is None or not LOCK_NAMES.search(cur) or line.startswith(("+++", "---")) or line[:1] not in ("+", "-"):
+        if not lock:
+            continue
+        if line.startswith("@@"):
+            body = True
+        if not body:        # the lines git writes between the file header and the first hunk
+            deleted = deleted or line.startswith("deleted file mode")
+            m = re.match(r'(?:rename|copy) from "?(.*?)"?\r?$', line)
+            if m and not (PIP_NAMES if pip else LOCK_NAMES).search(m.group(1)):
+                hidden.add("unreadable:" + path)
+            if not deleted and re.match(r"Binary files |GIT binary patch|new (file )?mode 1[26]0000", line):
+                hidden.add("unreadable:" + path)
+        # `+++` is a file header only before the first hunk; in a hunk it is an added line that starts with `++` (issue 3164). A removed line that
+        # starts with `--` stays unread: it could only cancel an addition, so leaving it out names more, never less.
+        if line[:1] not in ("+", "-") or line.startswith("---") or (line.startswith("+++") and not body):
             continue
         tgt = add if line[0] == "+" else rem
-        m = re.match(r'^[+-]name = "([^"]+)"', line)
-        if m:
-            tgt.add(m.group(1))
-        m = re.match(r'^[+-]source = "([^"]+)"', line)
-        if m:
-            tgt.add("source:" + m.group(1))
-        m = re.match(r"^[+-]([A-Za-z0-9][A-Za-z0-9_.\-]*)(\[[^\]]*\])?==", line)
-        if m:
-            tgt.add(m.group(1).lower().replace("_", "-"))
-        m = re.match(r"^[+-]\s*(--index-url|--extra-index-url|-i|--find-links|-f)[ =]+(\S+)", line)
-        if m:
-            tgt.add("source:" + m.group(2))
-    return sorted(add - rem)
+        for text in line[1:].splitlines() if tgt is add else [line[1:]]:
+            m = re.match(r'^name = "([^"]+)"', text)
+            if m:
+                tgt.add(m.group(1))
+                continue
+            # `source` in Cargo.lock; the others stand in a [package.source] table (poetry.lock)
+            m = re.match(r'^(?:source|url|git|registry) = "([^"]+)"', text)
+            if m:
+                tgt.add("source:" + m.group(1))
+                continue
+            m = re.match(r"^source\s*=\s*(\{.*)", text)         # uv.lock: source = { git = "..." }; named whole, so no form of the table is passed over
+            if m:
+                tgt.add("source:" + m.group(1).strip())
+                continue
+            if pip:
+                tgt |= requirement(text)
+                continue
+            m = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.\-]*)(\[[^\]]*\])?==", text)
+            if m:
+                tgt.add(m.group(1).lower().replace("_", "-"))
+            m = re.match(r"^\s*(--index-url|--extra-index-url|-i|--find-links|-f)[ =]+(\S+)", text)
+            if m:
+                tgt.add("source:" + m.group(2))
+    return sorted((add - rem) | hidden)
+
+
+def dependency_table(table):
+    """Names and sources of one table {name: version or details} (Cargo, Poetry) or {group: [requirement, ...]} (Python)."""
+    out = set()
+    for name, spec in table.items():
+        specs = spec if isinstance(spec, list) else [spec]
+        for d in specs:
+            if isinstance(d, str) and isinstance(spec, list):
+                out |= requirement(d)
+                continue
+            if isinstance(d, dict) and "include-group" in d:        # a group that takes in another group of the same file
+                continue
+            out.add(name)
+            if isinstance(d, dict):
+                if isinstance(d.get("package"), str):       # Cargo: the real name of a renamed dependency
+                    out.add(d["package"])
+                out |= {"source:%s:%s" % (name, d[k]) for k in ("git", "registry", "url", "source") if isinstance(d.get(k), str)}
+    return out
+
+
+# the keys of a [tool.uv.sources] entry that do not say where the package comes from: a version (as for Cargo), or when the entry applies
+UV_NO_SOURCE = {"rev", "tag", "branch", "marker", "extra", "group", "editable", "package"}
+
+
+def index_entry(entry):
+    """One package index ([[tool.uv.index]], [[tool.poetry.source]], [[tool.pdm.source]]) as a source. Its name and its other keys (explicit,
+    default, priority) count too: they decide which packages come from it."""
+    rest = ["%s=%s" % (k, v) for k, v in sorted(entry.items()) if k not in ("name", "url")]
+    return "source:" + " ".join([":".join(str(entry[k]) for k in ("name", "url") if k in entry), *rest])
+
+
+def python_sources(tool):
+    """Where packages come from, as set in the [tool] tables of a pyproject.toml (issue 3163)."""
+    out, uv = set(), tool.get("uv", {})
+    for name, spec in uv.get("sources", {}).items():
+        for d in spec if isinstance(spec, list) else [spec]:
+            out |= {"source:%s:%s" % (name, v if isinstance(v, str) else "%s=%s" % (k, v)) for k, v in d.items() if k not in UV_NO_SOURCE}
+    for table in (uv, uv.get("pip", {})):
+        for key in ("index-url", "extra-index-url", "find-links"):
+            value = table.get(key, [])
+            out |= {"source:%s" % v for v in (value if isinstance(value, list) else [value])}
+    for entries in (uv.get("index", []), tool.get("poetry", {}).get("source", []), tool.get("pdm", {}).get("source", [])):
+        out |= {index_entry(e) for e in entries}
+    return out
 
 
 def manifest_deps(text, path):
-    """Dependency names (and git/registry sources) declared in a Cargo.toml or pyproject.toml."""
-    out, sec, key, cargo = set(), "", None, path.endswith("Cargo.toml")
-    for raw in text.splitlines():
-        s = raw.strip()
-        m = re.match(r"^\[([^\[\]]+)\]$", s)
-        if m:
-            sec, key = m.group(1).strip(), None
-            mm = re.match(r".*dependencies\.([^.\s]+)$", sec)
-            if mm:
-                out.add(mm.group(1))
-            continue
-        if cargo:
-            if sec.endswith("dependencies") and not sec.endswith("dependencies."):
-                mm = re.match(r"^([A-Za-z0-9_\-]+)\s*=\s*(.*)$", s)
-                if mm:
-                    out.add(mm.group(1))
-                    for k in ("git", "registry"):
-                        sm = re.search(k + r'\s*=\s*"([^"]+)"', mm.group(2))
-                        if sm:
-                            out.add("source:%s:%s" % (mm.group(1), sm.group(1)))
-            elif re.match(r".*dependencies\.[^.\s]+$", sec):
-                for k in ("git", "registry"):
-                    sm = re.match(r'^%s\s*=\s*"([^"]+)"' % k, s)
-                    if sm:
-                        out.add("source:%s:%s" % (sec.rsplit(".", 1)[-1], sm.group(1)))
-            continue
-        # pyproject
-        mm = re.match(r"^([A-Za-z0-9_\-]+)\s*=\s*\[", s)
-        if mm:
-            key = mm.group(1)
-        elif re.match(r"^[A-Za-z0-9_\-\"]+\s*=", s):
-            key = None
-        is_dep_array = sec in ("project", "build-system", "dependency-groups") or sec.startswith(("project.optional-dependencies", "dependency-groups"))
-        if key and key not in NOT_DEPS and is_dep_array and (sec != "project" or key == "dependencies") and (sec != "build-system" or key == "requires"):
-            for q in re.findall(r'"([^"]+)"', s):
-                dm = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*(\[[^\]]*\])?\s*(?:[<>=!~;@ ,(]|$)", q)
-                if dm and (q == s.strip('",') or s.startswith('"') or "= [" in s or "=[" in s):
-                    out.add(dm.group(1).lower().replace("_", "-"))
-                    um = re.search(r"@\s*(\S+)", q)
-                    if um:
-                        out.add("source:%s:%s" % (dm.group(1).lower(), um.group(1)))
-        if s.endswith("]") and not s.startswith('"') and "= [" not in s:
-            key = None
-        elif s == "]":
-            key = None
+    """Dependency names and sources declared in a Cargo.toml, a pyproject.toml or a uv.toml. Raises when the text is not TOML."""
+    import tomllib      # here, not at the top: a Python older than 3.11 then fails this check only (closed), not the release steps of this program
+    out, cargo = set(), path.endswith("Cargo.toml")
+
+    def walk(node):
+        for key, value in node.items():
+            if key.endswith("dependencies") and isinstance(value, dict):
+                out.update(dependency_table(value))
+            elif key.endswith("dependencies") and isinstance(value, list):
+                out.update(dependency_table({key: value}))
+            elif isinstance(value, dict):
+                walk(value)
+
+    doc = tomllib.loads(text)
+    if path.endswith("uv.toml"):        # the [tool.uv] table in a file of its own; uv reads it instead of that table
+        doc = {"tool": {"uv": doc}}
+    walk(doc)
+    if cargo:
+        for table in [*doc.get("patch", {}).values(), doc.get("replace", {})]:      # another source for a package
+            out |= dependency_table(table)
+    else:
+        out |= dependency_table({"requires": doc.get("build-system", {}).get("requires", [])}) | dependency_table(doc.get("dependency-groups", {}))
+        out |= python_sources(doc.get("tool", {}))
     return out
+
+
+def manifest_additions(old, new, path):
+    """What the new text of a manifest declares and the old one does not. A new text that cannot be read is named (fail closed); an old one that
+    cannot be read declares nothing, so the change that repairs it names all its dependencies and can still be approved."""
+    try:
+        now = manifest_deps(new, path)
+    except (ValueError, TypeError, AttributeError, RecursionError):       # not TOML, or a table that is not one
+        return ["unreadable:" + path]
+    try:
+        before = manifest_deps(old, path)
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        before = set()
+    return sorted(now - before)
 
 
 # ---- review class (devsys issue 405, part 2) -----------------------------------------------------
@@ -261,7 +392,7 @@ def manifest_version(texts):
     for path in ("Cargo.toml", "pyproject.toml"):
         sections = ("package", "workspace.package") if path == "Cargo.toml" else ("project",)
         sec = None
-        for line in (texts.get(path) or "").splitlines():
+        for line in (texts.get(path) or "").split("\n"):
             s = re.match(r"^\[([^\]]+)\]\s*$", line)
             if s:
                 sec = s.group(1)
@@ -279,6 +410,8 @@ def changelog_names(text, version):
 RC_BUDGET = 3   # candidates per release (docs/release-owner.md); closing the budget issue of the version allows one more (rc_allowance)
 
 
+FAILED_TITLE = re.compile(r"^Candidate gate failed for v(\d+\.\d+\.\d+) on [0-9a-f]{8}$")
+FAILED_BODY = "The candidate gate verdict is red for "      # the start of the text of every such issue (close_failed_issues knows its own issues by it)
 BUDGET_TITLE = "Release budget for v%s"      # one standing issue per version, updated in place, never re-created (devsys#2104)
 LOST_TITLE = re.compile(r"^Candidate lost to the pipeline: (v\S+?-rc\.?\d+)\b")   # names a candidate the pipeline lost (gate/test fault, cancelled waiter)
 
@@ -335,7 +468,8 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     kind = "major" if (major_forced or owner_started) else classify(commits)
     prepared = None     # a prepared release: the manifest is ahead of the last tag and CHANGELOG names it (the commits since the tag may be docs/chore only)
     mm = STABLE.match("v%s" % manifest) if manifest else None
-    if mm and tuple(int(x) for x in mm.groups()) > last and changelog_names(changelog, manifest):
+    # A prepared version never starts a new major: a major is the owner's (a breaking change asks him; release-major.yml starts it).
+    if mm and tuple(int(x) for x in mm.groups()) > last and changelog_names(changelog, manifest) and (kind == "major" or int(mm.group(1)) == last[0]):
         prepared = manifest
     if kind is None and prepared is None:
         if freeze:      # an open freeze must not meet a silent "none": cmd_tag says it on the freeze item
@@ -344,6 +478,11 @@ def decide(commits, tags, tip_tags, manifest, changelog, verdict, major_forced=F
     if kind == "breaking":
         return "issue-major", "breaking change since v%d.%d.%d: the owner starts the major release" % last
     version = prepared if kind is None else "%d.%d.%d" % bump(last, kind)
+    # A release prepared further ahead than the commits ask for (for example 0.3.0 after fix commits, which
+    # alone would give 0.2.2) is the version: otherwise the rule asks for 0.2.2 again on every run (devsys PR 2515).
+    # Not for a major: that one is the owner's (the candidate he started); a manifest prepared at a higher major does not replace it.
+    if prepared and kind not in (None, "major") and tuple(int(x) for x in prepared.split(".")) > bump(last, kind):
+        version = prepared
     if manifest != version or not changelog_names(changelog, version):
         return "issue-prep", "release v%s: the manifest says %s and CHANGELOG %s v%s" % (version, manifest, "names" if changelog_names(changelog, version) else "does not name", version)
     if verdict == "success":
@@ -398,6 +537,10 @@ def github_from_status(statuses, account=MIRROR_ACCOUNT_DEFAULT):
 
 
 # ---- Forgejo API ------------------------------------------------------------------------------------
+class CutContent(ValueError):
+    """The server answered with other content than the file has (a file above its API size limit: 200 with an empty `content`)."""
+
+
 class Api:
     def __init__(self, base, token):
         self.base, self.token = base, token
@@ -408,7 +551,8 @@ class Api:
         try:
             with urllib.request.urlopen(rq, timeout=60, context=_tls(rq.full_url)) as r:
                 t = r.read()
-                return r.status, (t.decode() if raw else (json.loads(t) if t else None))
+                # raw = a diff: git shows a file without a zero byte as text, so it need not be UTF-8; \xNN keeps two different names different
+                return r.status, (t.decode("utf-8", "backslashreplace") if raw else (json.loads(t) if t else None))
         except urllib.error.HTTPError as e:
             t = e.read()
             try:
@@ -443,7 +587,21 @@ class Api:
             return None
         if c != 200:
             raise RuntimeError("GET contents/%s -> %s" % (path, c))
-        return base64.b64decode(j["content"]).decode(errors="replace") if j and j.get("content") is not None else None
+        if not j or j.get("content") is None:
+            return None
+        data = base64.b64decode(j["content"])
+        if len(data) != j.get("size"):      # raised, not None: a list or config file read as absent would fail open (issue 3170)
+            raise CutContent("contents/%s: %d bytes read, size %s" % (path, len(data), j.get("size")))
+        return data.decode(errors="replace")
+
+
+def file_or_none(api, repo, path, ref):
+    """A lock or manifest file for the security check; None also when the server cuts its content, so it is named as unreadable and can be approved."""
+    try:
+        return api.file(repo, path, ref)
+    except CutContent as e:
+        print(e)
+        return None
 
 
 def cmd_security(env):
@@ -462,9 +620,15 @@ def cmd_security(env):
         diff = api.get("/repos/%s/pulls/%s.diff" % (repo, pr_no), raw=True)
         check_files(files, diff)
         deps = lock_additions(diff)
-        for n in sorted({f["filename"] for f in files if MANIFESTS.search(f["filename"]) and f.get("status") != "removed"}):
-            old = api.file(repo, n, pr.get("merge_base") or base_sha) or ""
-            deps += [d for d in sorted(manifest_deps(api.file(repo, n, head) or "", n) - manifest_deps(old, n))]
+        present = sorted({f["filename"] for f in files if f.get("status") not in ("removed", "deleted")})
+        for n in filter(PIP_NAMES.search, present):     # the whole file, not the diff: the declaration may stand in the base already
+            new = file_or_none(api, repo, n, head)
+            if (new is None or pip_other_encoding(new)) and "unreadable:" + n not in deps:
+                deps.append("unreadable:" + n)
+        for n in filter(MANIFESTS.search, present):
+            old = file_or_none(api, repo, n, pr.get("merge_base") or base_sha) or ""     # cut in the base: read as empty, which names more, never less
+            new = file_or_none(api, repo, n, head)      # None: the server gives no content (a symbolic link) or cuts it (too large); that is not an empty manifest
+            deps += ["unreadable:" + n] if new is None else manifest_additions(old, new, n)
         seen["deps"] = deps
         reviews = api.pages("/repos/%s/pulls/%s/reviews" % (repo, pr_no))
         state, desc = evaluate(touched, deps, reviews, head, author, cfg.get("reviewers", []), int(cfg.get("need", 2)))
@@ -553,6 +717,25 @@ def budget_issue(api, repo, version, used, allowed, evidence, issues):
         return      # the decision is pending; no second item, no new text
     api.call("PATCH", "/repos/%s/issues/%d" % (repo, i["number"]), {"state": "open", "body": body + FOOT})
     print("issue reopened:", title)
+
+
+def close_failed_issues(api, repo, version):
+    """The final tag of `version` exists: close the open "Candidate gate failed for vX on <sha>" issues of this and every lower version (devsys#2786).
+    Only issues this pipeline wrote (title and text). A fault here never fails the tag run; the next final tag closes what was left."""
+    done = tuple(int(x) for x in version.split("."))
+    try:
+        found = api.pages("/repos/%s/issues?state=open&type=issues" % repo)
+    except RuntimeError as e:
+        print("failed-gate issues not read:", e)
+        return
+    for i in found:
+        m = FAILED_TITLE.match(i.get("title") or "")
+        if not m or not (i.get("body") or "").startswith(FAILED_BODY) or tuple(int(x) for x in m.group(1).split(".")) > done:
+            continue
+        c, _ = api.call("PATCH", "/repos/%s/issues/%d" % (repo, i["number"]), {"state": "closed"})
+        print("issue #%d closed: v%s is tagged (http %s)" % (i["number"], version, c))
+        if c in (200, 201):
+            api.call("POST", "/repos/%s/issues/%d/comments" % (repo, i["number"]), {"body": "v%s is tagged on a commit with a green candidate gate; this red candidate no longer matters." % version + FOOT})
 
 
 def gate_verdict(statuses, gate, account):
@@ -663,11 +846,17 @@ def cmd_tag(env, major=False):
         return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used, silent), gh, allowed, used, evidence
 
     # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
+    # A red one is the reason for the commits after it: it opens its issue, and then the tip is judged, so that the repair gets a candidate of its own
+    # (23 Dec 2026, sacdfs: a red v0.11.2-rc1 held every later candidate back for two days). The budget still counts the red one.
     target = tip
+    red_cand = None
     cand = candidate_commit(api, repo, branch, tags, tip, last)
     if cand:
         (c_action, c_detail), c_gh, c_allowed, c_used, c_evidence = evaluate(cand, False)
-        if c_action in ("tag", "issue-failed", "issue-ghred"):
+        if c_action == "issue-failed":
+            red_cand = c_detail
+            print("candidate commit %s of an older tip is red for v%s: the tip is judged" % (cand[:8], c_detail))
+        elif c_action in ("tag", "issue-ghred"):
             action, detail, gh, allowed, used, evidence, target = c_action, c_detail, c_gh, c_allowed, c_used, c_evidence, cand
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
@@ -676,6 +865,12 @@ def cmd_tag(env, major=False):
     print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
         return
+    if red_cand:
+        # Said once, also when the item is closed by now, and not for a version that main has given up.
+        title = "Candidate gate failed for v%s on %s" % (red_cand, cand[:8])
+        now_at = manifest_version({f: api.file(repo, f, tip) for f in ("Cargo.toml", "pyproject.toml")})
+        if red_cand == now_at and not any(i.get("title") == title for i in (issues if issues is not None else api.pages("/repos/%s/issues?state=all&type=issues" % repo))):
+            issue_once(api, repo, title, FAILED_BODY + "an older candidate of %s. Find the cause, fix it, merge; the next candidate follows from the tip." % branch, ["agent: go"])
     if action == "freeze-none":      # not silent: tell the release freeze item once per tip
         for i in issues or []:
             if i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])):
@@ -689,7 +884,7 @@ def cmd_tag(env, major=False):
     elif action == "issue-ghred":
         issue_once(api, repo, "GitHub checks red on %s: %s" % (tip[:8], ", ".join(gh[1])[:120]), detail + ". The commit is public; fix it with an internal pull request. No tag is made for a commit with red GitHub checks.", ["agent: go"])
     elif action == "issue-failed":
-        issue_once(api, repo, "Candidate gate failed for v%s on %s" % (detail, tip[:8]), "The candidate gate verdict is red for the tip of %s. Find the cause, fix it, merge." % branch, ["agent: go"])
+        issue_once(api, repo, "Candidate gate failed for v%s on %s" % (detail, tip[:8]), FAILED_BODY + "the tip of %s. Find the cause, fix it, merge." % branch, ["agent: go"])
     elif action == "issue-budget":
         budget_issue(api, repo, detail, used, allowed, evidence, issues or [])
     elif action == "rc":
@@ -703,6 +898,7 @@ def cmd_tag(env, major=False):
         print("tag v%s http %s" % (detail, c))
         if c not in (201, 409):
             sys.exit(1)
+        close_failed_issues(api, repo, detail)
 
 
 def main(argv):

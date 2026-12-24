@@ -6,6 +6,9 @@
 # - Tracked files: home.arpa names and $PRIVATE_NAMES. Generic paths such as /mnt/smb and
 #   private example addresses are normal in a filesystem's docs and tests, so they aren't
 #   flagged here; real addresses belong in $PRIVATE_NAMES.
+# - Lines added by each commit from $BASE_SHA to HEAD, with the patterns of the tracked files:
+#   every commit is published, so a line that a later commit removes again still counts.
+#   Only the place is printed. Without a usable $BASE_SHA this part is skipped (it says so).
 # Commits listed in scripts/private-names-known-commits are already public in main's
 # history (and in an immutable tag), so they are skipped. Never add new ones there.
 # Commits are checked from $BASE_SHA (exclusive) to HEAD, or all of history.
@@ -46,6 +49,49 @@ if [ -n "${BASE_SHA:-}" ] && [ "${BASE_SHA}" != "0000000000000000000000000000000
         && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
     range="${BASE_SHA}..HEAD"
 fi
+
+if [ "$range" = HEAD ]; then
+    echo "no usable BASE_SHA: the lines added by each commit are not scanned"
+else
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    # -c shows a merge commit as a combined diff, where a line that no parent has carries one + per parent
+    git -c diff.noprefix=false -c diff.mnemonicPrefix=false log -c -p --no-color --no-ext-diff --no-textconv \
+        --format='commit %h' "$range" -- . ':(exclude)scripts/check-private-names.sh' \
+        ':(exclude)scripts/private-names-known-commits' \
+        ':(exclude)scripts/test-check-private-names.sh' > "$tmp/log" || failed "git log $?"
+    # Line N of "places" says where line N of "added" comes from, so that only the text is searched
+    : > "$tmp/places"
+    : > "$tmp/added"
+    LC_ALL=C awk -v places="$tmp/places" -v added="$tmp/added" '
+        /^commit / { commit = $2; parents = 0; next }
+        /^diff / { parents = 0; next }
+        /^@@/ {
+            match($0, /^@+/); parents = RLENGTH - 1
+            plus = ""; for (i = 0; i < parents; i++) plus = plus "+"
+            match($0, /\+[0-9]+/); line = substr($0, RSTART + 1, RLENGTH - 1) + 0
+            next
+        }
+        !parents { if (/^\+\+\+ /) { path = substr($0, 5); sub(/^b\//, "", path) } next }
+        /^\\/ { next }
+        {
+            mark = substr($0, 1, parents)
+            if (mark == plus) {
+                print commit " " path ":" line > places
+                print substr($0, parents + 1) > added
+            }
+            if (mark !~ /-/) line++
+        }' "$tmp/log" || failed "awk $?"
+    rc=0
+    grep -naiE -e "$files" "$tmp/added" > "$tmp/hits" || rc=$?
+    [ "$rc" -le 1 ] || failed "$rc"
+    if [ "$rc" -eq 0 ]; then
+        cut -d: -f1 "$tmp/hits" | awk 'NR == FNR { hit[$1]; next } FNR in hit' - "$tmp/places"
+        echo "::error::private details in lines a commit adds (places above); a later commit that removes them does not help, the commit itself must change"
+        status=1
+    fi
+fi
+
 # An empty or missing list is fine (grep exits 1); the list is data, not a search for a private name
 known=$({ grep -oE '^[0-9a-f]{7,40}' scripts/private-names-known-commits 2>/dev/null || true; } | tr '\n' '|' | sed 's/|$//')
 if git rev-parse --verify -q HEAD >/dev/null; then

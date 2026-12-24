@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::safe_file;
+use crate::tag_bytes::TagBytes;
 use crate::verify::id3;
 
 /// The names of the TagSet items a tags file can set, with the ID3 frame each is written as.
@@ -514,10 +515,10 @@ impl DiscTags {
     }
 }
 
-/// Pictures read last, the only ones kept (#237). *Why not all:* a tag copies its picture, so the
-/// picture is needed only while a disc's files are being made, one after another, and each disc's
-/// own cover kept for good would add a few GiB to a large library, outside the bound on listings.
-/// A disc listed again reads its picture again.
+/// Pictures read last, the only ones kept here (#237); the listed files that embed a picture share
+/// it and keep it for as long as they are listed (#798). *Why not all:* each disc's own cover kept
+/// for good would add a few GiB to a large library, outside the bound on listings. A disc listed
+/// again after its files went reads its picture again.
 static RECENT_PICTURES: Mutex<VecDeque<Arc<Vec<u8>>>> = Mutex::new(VecDeque::new());
 
 /// How many pictures [`RECENT_PICTURES`] keeps: more than the discs listed at once, in practice.
@@ -550,6 +551,12 @@ pub fn picture_mime(b: &[u8]) -> Option<&'static str> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many disc keys this thread has made.
+    static KEYS_MADE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// The identity of a disc, from its TOC only: 32 hex digits of a SHA-256 of the master and
 /// area TOCs' numbers (catalogue numbers, set position, date, flags, area and track
 /// positions and lengths). *Why the TOC and not the path:* edits must survive renaming and
@@ -557,6 +564,8 @@ pub fn picture_mime(b: &[u8]) -> Option<&'static str> {
 /// the TOC sectors' bytes:* the library hands over the parsed TOC; these fields are read
 /// from fixed offsets of the specification, so a newer library gives the same key.
 pub fn disc_key(toc: &Toc) -> String {
+    #[cfg(test)]
+    KEYS_MADE.with(|c| c.set(c.get() + 1));
     let m = &toc.master;
     let mut h = Sha256::new();
     h.update(b"sacdfs disc v1\0");
@@ -622,14 +631,21 @@ impl Store {
     /// (#899). A file that does not parse is logged and ignored: the disc's files are then as
     /// without it.
     pub fn get(&self, toc: &Toc, image: Option<&Path>) -> Option<Arc<DiscTags>> {
-        let key = disc_key(toc);
-        let path = self.path(&key);
-        let tmeta =
-            if self.has_dir { fs::symlink_metadata(&path).ok().filter(fs::Metadata::is_file) } else { None };
+        // The sidecar is looked for first, and without either the key is not made. *Why:* this is
+        // asked for every track, and the key is a hash over all of the disc's tracks. Without
+        // tags of any kind, the usual case, it was made for nothing, and the work grew with the
+        // square of the number of tracks (#1034).
         let image = image.filter(|_| crate::sidecar_tags::enabled());
         let smeta = image.and_then(|i| {
             fs::symlink_metadata(crate::sidecar_tags::path_for(i)).ok().filter(fs::Metadata::is_file)
         });
+        if !self.has_dir && smeta.is_none() {
+            return None;
+        }
+        let key = disc_key(toc);
+        let path = self.path(&key);
+        let tmeta =
+            if self.has_dir { fs::symlink_metadata(&path).ok().filter(fs::Metadata::is_file) } else { None };
         if tmeta.is_none() && smeta.is_none() {
             return None;
         }
@@ -948,15 +964,25 @@ impl Watch {
 
 /// An ID3v2.4 frame: `id`, a body of `body`.
 fn frame(out: &mut Vec<u8>, id: [u8; 4], body: &[u8]) {
-    out.extend_from_slice(&id);
-    out.extend_from_slice(&id3::to_syncsafe(body.len() as u32));
-    out.extend_from_slice(&[0, 0]);
+    frame_header(out, id, body.len());
     out.extend_from_slice(body);
+}
+
+/// The header of a frame `id` with a body of `len` bytes.
+fn frame_header(out: &mut Vec<u8>, id: [u8; 4], len: usize) {
+    out.extend_from_slice(&id);
+    out.extend_from_slice(&id3::to_syncsafe(len as u32));
+    out.extend_from_slice(&[0, 0]);
 }
 
 /// `tag` (an ID3v2.4 tag without footer, or empty) with the frames and the picture of `o`
 /// appended; `None` if the result would pass scarletbook's limit.
 pub fn append_frames(tag: &[u8], o: &Overrides) -> Option<Vec<u8>> {
+    append_shared(tag, o).map(|t| t.to_vec())
+}
+
+/// [`append_frames`], with the picture shared, not copied (#798).
+pub fn append_shared(tag: &[u8], o: &Overrides) -> Option<TagBytes> {
     let mut out = if tag.len() >= 10 && tag.starts_with(b"ID3\x04") {
         tag.to_vec()
     } else {
@@ -991,16 +1017,22 @@ pub fn append_frames(tag: &[u8], o: &Overrides) -> Option<Vec<u8>> {
         let mut body = vec![3];
         body.extend_from_slice(mime.as_bytes());
         body.extend_from_slice(&[0, 3, 0]); // front cover, empty description
-        body.extend_from_slice(data);
-        frame(&mut out, *b"APIC", &body);
+        // The frame's last bytes are the picture: only what comes before them is written here.
+        frame_header(&mut out, *b"APIC", body.len() + data.len());
+        out.extend_from_slice(&body);
     }
-    if out.len() > MAX_TAG_BYTES {
+    let picture = o.art.as_ref().map(|(_, data)| data);
+    let len = out.len() + picture.map_or(0, |p| p.len());
+    if len > MAX_TAG_BYTES {
         return None;
     }
-    let size = id3::to_syncsafe((out.len() - 10) as u32);
+    let size = id3::to_syncsafe((len - 10) as u32);
     out[6..10].copy_from_slice(&size);
     out[5] &= !id3::TAG_FOOTER; // no footer
-    Some(out)
+    Some(match picture {
+        Some(p) => TagBytes::with_picture(out, p.clone()),
+        None => out.into(),
+    })
 }
 
 /// What the tag layer changed in a file: shown in its mtime and generation (#64).
@@ -1014,8 +1046,12 @@ pub struct Stamp {
 
 impl Stamp {
     /// The stamp of a tag `tag` from a tags file modified at `mtime`.
-    pub fn new(mtime: SystemTime, tag: &[u8]) -> Stamp {
-        let d = Sha256::digest(tag);
+    pub fn new(mtime: SystemTime, tag: &TagBytes) -> Stamp {
+        let mut h = Sha256::new();
+        for part in tag.parts() {
+            h.update(part);
+        }
+        let d = h.finalize();
         let mut b = [0u8; 8];
         b.copy_from_slice(&d[..8]);
         Stamp { mtime, hash: u64::from_be_bytes(b) }
@@ -1055,6 +1091,32 @@ TIT2 = "Three (stereo)"
         assert_eq!(f.fields_for(Slot::TwoChannel, 1).len(), 2);
         // Written and read again: the same.
         assert_eq!(TagsFile::parse(&f.to_text()).unwrap(), f);
+    }
+
+    #[test]
+    fn no_key_is_made_without_tags() {
+        // 1034: asked for every track, and the key is a hash over all of the disc's tracks.
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("disc.iso");
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/full-text.iso");
+        std::fs::copy(corpus, &image).unwrap();
+        let disc = crate::disc::Disc::open(&image, 1, crate::disc::Tuning::default()).unwrap();
+        let keys = |store: &Store| {
+            let before = KEYS_MADE.with(std::cell::Cell::get);
+            let found = store.get(disc.toc(), Some(&image)).is_some();
+            (KEYS_MADE.with(std::cell::Cell::get) - before, found)
+        };
+        let alone = Store::sidecars_only();
+        assert_eq!(keys(&alone), (0, false), "neither a tags directory nor a sidecar");
+        // With a tags directory the key names the file that is looked for.
+        let tags = tempfile::tempdir().unwrap();
+        let with_dir = Store::new(tags.path());
+        assert_eq!(keys(&with_dir), (1, false), "a tags directory without a file for the disc");
+        std::fs::write(with_dir.path(&disc_key(disc.toc())), "[album]\ngenre = \"Jazz\"\n").unwrap();
+        assert_eq!(keys(&with_dir), (1, true), "a tags file");
+        // The first sidecar is noticed by the store that has found none before.
+        std::fs::write(crate::sidecar_tags::path_for(&image), "<not a store>").unwrap();
+        assert_eq!(keys(&alone).0, 1, "a file that may be a sidecar");
     }
 
     #[test]

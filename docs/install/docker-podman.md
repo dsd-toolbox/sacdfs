@@ -46,7 +46,7 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
      -v sacdfs-cache:/cache \
      --health-cmd /usr/local/bin/healthcheck.sh --health-interval 30s \
      --health-timeout 10s --health-start-period 300s --health-retries 3 \
-     ghcr.io/dsd-toolbox/sacdfs:0.11.2
+     ghcr.io/dsd-toolbox/sacdfs:0.12.1
    # /facts
    ```
 
@@ -66,7 +66,7 @@ NFS, so any player on your network can see them as DSF and WAV files. About 10 m
      -e NFS_CLIENTS=YOUR-NETWORK/24 \
      -v /srv/music:/images:ro \
      -v sacdfs-cache:/cache \
-     ghcr.io/dsd-toolbox/sacdfs:0.11.2
+     ghcr.io/dsd-toolbox/sacdfs:0.12.1
    # /facts
    ```
 
@@ -195,14 +195,14 @@ Clients then name the ports when they mount: see [linux-client.md](linux-client.
 
 [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml) is the same container as a Compose file, for any
 host with Docker Compose or `podman compose`, and the file every NAS guide points to. It uses the published
-image and publishes ports 10445 (SMB) and 12049 (NFS). Edit the one marked line, the path of your images; a
+image and publishes ports 10445 (SMB) and 12049 (NFS). Edit the two marked places, the path of your images and who may reach the shares; a
 comment on each setting says what it is for. It carries the health check, so Podman needs no `--health-*`
 options. On SELinux hosts, uncomment `label=disable`.
 
 <!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
 ```sh
 curl -fLO https://raw.githubusercontent.com/dsd-toolbox/sacdfs/main/deploy/nas-compose.yaml
-# edit the marked line (the path of your images), then:
+# edit the marked places (the path of your images, and SMB_USER, SMB_PASSWORD, NFS_CLIENTS), then:
 docker compose -f nas-compose.yaml up -d      # or: sudo podman compose -f nas-compose.yaml up -d
 docker compose -f nas-compose.yaml ps         # healthy, within a minute
 ```

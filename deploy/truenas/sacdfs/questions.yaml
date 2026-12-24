@@ -59,13 +59,38 @@ questions:
       schema:
         type: boolean
         default: true
+    - variable: smb_access
+      label: SMB Access
+      description: Who may open the app's SMB share. Guests are everyone on your network; Windows 11
+        refuses guest shares.
+      schema:
+        type: string
+        default: user
+        required: true
+        show_if:
+        - - share_smb
+          - '='
+          - true
+        enum:
+        - value: user
+          description: A User And A Password
+        - value: guest
+          description: Guests, Without A Password
     - variable: smb_user
       label: SMB User
-      description: User name for the SMB share. Set this and the password, or SMB does not start
-        (for guest access on purpose, add the environment variable SMB_GUEST=1 below).
+      description: User name for the SMB share, in lower case.
       schema:
         type: string
         default: ''
+        required: true
+        min_length: 1
+        show_if:
+        - - share_smb
+          - '='
+          - true
+        - - smb_access
+          - '='
+          - user
     - variable: smb_password
       label: SMB Password
       description: Password for the SMB user.
@@ -74,17 +99,28 @@ questions:
         default: ''
         private: true
         show_if:
-        - - smb_user
-          - '!='
-          - ''
+        - - share_smb
+          - '='
+          - true
+        - - smb_access
+          - '='
+          - user
         required: true
+        min_length: 1
     - variable: nfs_clients
       label: NFS Clients
       description: 'Who may mount over NFS: a comma-separated list of hosts or networks, for example 192.168.1.0/24.
-        NFS has no passwords; NFS does not start while this is empty (* allows every host on purpose).'
+        NFS has no passwords, so the list is needed; * allows every host on purpose. Without NFS clients,
+        turn NFS Export From The App off above.'
       schema:
         type: string
         default: ''
+        required: true
+        min_length: 1
+        show_if:
+        - - share_nfs
+          - '='
+          - true
     - variable: additional_envs
       label: Additional Environment Variables
       schema:

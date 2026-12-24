@@ -71,4 +71,16 @@ jobs:
       - fedora-all-aarch64
       - epel-10
       - epel-10-aarch64
-    tmt_plan: /plans/main
+    # The plan in plans/main.fmf is called /plans: a file named main.fmf names its folder.
+    tmt_plan: ^/plans$
+
+  # FUSE mount tests (plans-fuse/main.fmf). One Fedora and one Enterprise Linux kernel: the other
+  # systems of the plan above have a working /dev/fuse too (docs/packit.md).
+  - job: tests
+    identifier: fuse
+    trigger: commit
+    branch: main$
+    targets:
+      - fedora-44-x86_64
+      - epel-10-x86_64
+    tmt_plan: ^/plans-fuse$

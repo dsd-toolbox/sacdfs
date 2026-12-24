@@ -1,32 +1,78 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Measure the upsampled view with dsd-measure (suites/sacdfs-upsample.toml, docs/quality/README.md).
-# usage: scripts/quality-upsample.sh PREVIOUS_TAG [DSD_MEASURE_REF]
-# Run from the top of the repository, on a runner (it builds twice and runs the suite: minutes, not for a small host).
-# DSD_MEASURE_REF is the dsd-measure tag or commit to install (default: the commit pinned in the suite file).
-# Prints one line per device with the metrics the page carries, from each device's results.json.
+# Measure the upsampled view with audioproof (suites/sacdfs-upsample.toml, docs/quality/README.md).
+# usage: scripts/quality-upsample.sh PREVIOUS_TAG
+# Run from the top of the repository, on a runner (it builds three programs and runs the suite: minutes, not for a small host).
+# audioproof (dsd-measure until 0.1.4) is built from the pinned commit below (no pip). The commit is the one the audioproof lead proves for
+# `source = "dsd64"` devices; until it is set to that commit the script stops (fail closed).
 set -eu
-prev=${1:?usage: quality-upsample.sh PREVIOUS_TAG [DSD_MEASURE_REF]}
-pin=${2:-$(sed -n 's/^#   pipx install git+.*@\([0-9a-f]\{40\}\)$/\1/p' suites/sacdfs-upsample.toml)}
+# Checks that make the script end red, with one sentence, instead of printing figures nobody measured:
+#   quality-upsample.sh check-programs OLD NEW   both programs exist, start, and are not the same file
+#   quality-upsample.sh check-results DIR        every device has results.json with no errors, nothing not run, all five figures
+fail() { echo "quality-upsample: FAIL: $*" >&2; exit 1; }
+check_programs() {
+  for p in "$1" "$2"; do
+    [ -f "$p" ] || fail "the program $p is missing, nothing was measured"
+    rc=0; "$p" --help >/dev/null 2>&1 || "$p" >/dev/null 2>&1 || rc=$?
+    case $rc in 126|127) fail "the program $p cannot be started, nothing was measured";; esac
+  done
+  [ "$(sha256sum < "$1")" != "$(sha256sum < "$2")" ] || fail "old and new are the same program file, so a build would be compared with itself"
+}
+check_results() {
+  python3 -I - "$1" <<'PY' || exit 1
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+want = [f"{b}-DSD{r}" for b in ("old", "new") for r in (128, 256)]
+figs = {"SINAD": ("tone_0dbsacd", "sinad_db"), "THD": ("tone_0dbsacd", "thd_db"), "noise floor A-weighted": ("noise", "a_weighted_dbfs"),
+        "dynamic range A-weighted": ("dynamic_range", "dr_a_db"), "gain error": ("gain_error_db",)}
+def bad(msg):
+    print("quality-upsample: FAIL: " + msg, file=sys.stderr); sys.exit(1)
+for d in want:
+    p = root / d / "results.json"
+    if not p.is_file():
+        bad(f"device {d} has no results.json, so it was not measured")
+    j = json.loads(p.read_text())
+    if j.get("errors") or j.get("not_run"):
+        bad(f"device {d} reports errors or tests not run, so its figures are not complete")
+    for name, path in figs.items():
+        v = j.get("metrics", {})
+        for k in path:
+            v = v.get(k) if isinstance(v, dict) else None
+        if not isinstance(v, (int, float)):
+            bad(f"device {d} has no {name}, one of the ten figures is missing")
+PY
+}
+case "${1:-}" in check-programs) shift; check_programs "$@"; exit 0;; check-results) shift; check_results "$@"; exit 0;; esac
+prev=${1:?usage: quality-upsample.sh PREVIOUS_TAG}
+AUDIOPROOF_COMMIT=9a7e011334e3efca22c4ad223bcd0552970d01ff
+[ "$AUDIOPROOF_COMMIT" != UNSET ] || { echo "quality-upsample.sh: AUDIOPROOF_COMMIT is not pinned yet (waiting for the proven audioproof commit)" >&2; exit 1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-PIPX_HOME=$work/pipx PIPX_BIN_DIR=$work/bin pipx install "git+https://github.com/dsd-toolbox/dsd-measure@$pin" >/dev/null
-PATH=$work/bin:$PATH; export PATH
-dsd-measure --version 2>&1 | head -n 1 || true
+git init -q "$work/ap"
+git -C "$work/ap" fetch -q --depth 1 https://github.com/dsd-toolbox/audioproof "$AUDIOPROOF_COMMIT"
+git -C "$work/ap" checkout -q FETCH_HEAD
+[ "$(git -C "$work/ap" rev-parse HEAD)" = "$AUDIOPROOF_COMMIT" ]
+(cd "$work/ap" && CARGO_TARGET_DIR=$work/ap-target cargo build --locked --release -p audioproof)
+AP=$work/ap-target/release/audioproof
+$AP --version
 cargo build --locked --release --example dsf_upsample
 mkdir -p target/quality/new target/quality/old
 cp target/release/examples/dsf_upsample target/quality/new/
-git rev-parse -q --verify "$prev^{commit}" >/dev/null || git fetch -q --depth 1 origin "refs/tags/$prev:refs/tags/$prev"
+printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "quality-upsample.sh: the previous release must be a vX.Y.Z tag, not $prev" >&2; exit 1; }
+# Same source as the gate's quality job: the public repository, no login (a job checkout keeps none).
+git rev-parse -q --verify "$prev^{commit}" >/dev/null || git fetch -q --depth 1 https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+[ "$(git show "$prev:Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)" = "${prev#v}" ] || { echo "quality-upsample.sh: tag $prev does not carry version ${prev#v} in Cargo.toml, so it is not the release to measure" >&2; exit 1; }
 git worktree add --detach "$work/old" "$prev" >/dev/null 2>&1
 [ -f "$work/old/examples/dsf_upsample.rs" ] || cp examples/dsf_upsample.rs "$work/old/examples/"
 (cd "$work/old" && CARGO_TARGET_DIR=$work/old-target cargo build --locked --release --example dsf_upsample)
 cp "$work/old-target/release/examples/dsf_upsample" target/quality/old/
+check_programs target/quality/old/dsf_upsample target/quality/new/dsf_upsample
 git worktree remove --force "$work/old"
-dsd-measure run suites/sacdfs-upsample.toml --only reference_floor levels noise
+$AP run suites/sacdfs-upsample.toml --only reference_floor,levels,noise -o target/quality/report-upsample
+check_results target/quality/report-upsample
 python3 -I - <<'PY'
 import json, pathlib
 for p in sorted(pathlib.Path("target/quality/report-upsample").rglob("results.json")):
     m = json.loads(p.read_text()).get("metrics", {})
-    g = lambda *k: next(iter([m[k[0]]] if len(k) == 1 and k[0] in m else []), None)
     t = m.get("tone_0dbsacd", {})
     print(p.parent.name, "SINAD", t.get("sinad_db"), "THD", t.get("thd_db"),
           "noise", m.get("noise", {}).get("a_weighted_dbfs"), "DR", m.get("dynamic_range", {}).get("dr_a_db"),

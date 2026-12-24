@@ -374,32 +374,79 @@ fn stalled_wav_reads_hold_no_decoder_thread() {
     std::thread::sleep(ms(1500));
 
     // Reads of the stalled image, each on a thread of its own, wait or fail.
-    let wedged: Vec<_> = stalled
-        .into_iter()
-        .take(2)
-        .map(|f| {
-            std::thread::spawn(move || {
-                let _ = std::fs::read(&f);
-            })
-        })
-        .collect();
-    std::thread::sleep(ms(500));
-    assert!(wedged.iter().all(|t| !t.is_finished()), "the stalled image's reads did not stall");
-
-    // The other image reads on, in both formats, DST decoding included.
+    let wedged: Vec<_> =
+        stalled.into_iter().take(2).map(|f| std::thread::spawn(move || std::fs::read(&f))).collect();
+    // Waited for in the stalled filesystem, not for a fixed time: on a loaded machine the reads can
+    // start late, or fail on their timeout before this thread looks. An open stays blocked after that.
     let start = Instant::now();
+    while stall.state.lock().unwrap().opens.len() < 2 {
+        assert!(start.elapsed() < ms(30_000), "the stalled image's reads did not stall");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // The other image reads on, in both formats, DST decoding included. Each read is held to the
+    // timeout on its own: one that waited for the stalled image would take at least that long, and
+    // the sum of the four measures the host's speed (#689).
     for f in other_wav.iter().take(2).chain(other_dsf.iter().take(2)) {
         let f = f.clone();
         let shown = f.display().to_string();
         let (r, took) = timed(timeout() + slack(), move || std::fs::read(f)).expect("a healthy read hangs");
         assert!(r.is_ok_and(|d| d.len() > 92), "{shown}: a healthy read failed, after {took:?}");
+        assert!(took < timeout(), "{shown}: the other image waited: {took:?}");
     }
-    assert!(start.elapsed() < timeout(), "the other image waited: {:?}", start.elapsed());
 
     stall.release();
     for t in wedged {
-        t.join().unwrap();
+        assert!(t.join().unwrap().is_err(), "a read of the stalled image succeeded");
     }
+    drop(m);
+}
+
+/// The periodic look at the images opened so far (#1045) opens a file that changed. When that open
+/// hangs, the root's attributes, for which every request may wait, answer all the same.
+#[test]
+fn a_look_at_a_stalled_image_does_not_hold_up_the_root() {
+    common::skip_without_fuse!();
+    let corpus = common::corpus().join("images");
+    let base = tempfile::tempdir().unwrap();
+    let (src, links) = (base.path().join("src"), base.path().join("links"));
+    std::fs::create_dir_all(&links).unwrap();
+    for (dir, id) in [("Stalled", "dsd-stereo-mch-2048"), ("Other", "dsd-1ch")] {
+        std::fs::create_dir_all(src.join(dir)).unwrap();
+        let outer = links.join(format!("{dir}.iso"));
+        std::os::unix::fs::symlink(corpus.join(format!("{id}.iso")), &outer).unwrap();
+        std::os::unix::fs::symlink(&outer, src.join(dir).join(format!("{id}.iso"))).unwrap();
+    }
+    let secs = timeout().as_secs().to_string();
+    let m = Mount::new(&src, &["--request-timeout", &secs, "--index-cache", "off"]);
+    // Both images are opened while all is well.
+    first_dsf(&m.path.join("Stalled"));
+    let other = first_dsf(&m.path.join("Other"));
+
+    let stall = Stall::new();
+    stall.stall(&links.join("Stalled.iso"));
+
+    // Nothing but the root's attributes is asked for, so the open that hangs is the look's. Asked
+    // on for longer than the kernel keeps the attributes (2 s), so that sacdfs answers some.
+    let start = Instant::now();
+    let mut hung: Option<Instant> = None;
+    while hung.is_none_or(|h| h.elapsed() < ms(5000)) {
+        let root = m.path.clone();
+        let (r, took) = timed(timeout() + slack(), move || std::fs::metadata(root)).expect("the root hangs");
+        assert!(r.is_ok(), "the root's attributes failed after {took:?}: {r:?}");
+        assert!(took < timeout() / 2, "the root's attributes waited for the stalled image: {took:?}");
+        if hung.is_none() && !stall.state.lock().unwrap().opens.is_empty() {
+            hung = Some(Instant::now());
+        }
+        assert!(hung.is_some() || start.elapsed() < ms(30_000), "no look opened the stalled image");
+        std::thread::sleep(ms(50));
+    }
+
+    // The other image reads while the look hangs.
+    let (r, took) = timed(timeout() + slack(), move || std::fs::read(other)).expect("a healthy read hangs");
+    assert!(r.is_ok_and(|d| d.len() > 92), "a healthy read failed, after {took:?}");
+
+    stall.release();
     drop(m);
 }
 

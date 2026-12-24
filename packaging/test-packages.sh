@@ -82,12 +82,17 @@ for f in /usr/bin/sacdfs-ctl /usr/lib/systemd/system/sacdfs.service "$conf"; do
 done
 # The documents as listed by the package (Debian's container images don't install docs).
 [[ $fmt == rpm ]] && docdir=/usr/share/licenses/sacdfs || docdir=/usr/share/doc/sacdfs
+[[ $fmt == rpm ]] && gz='' || gz=.gz # the .deb's manual pages are compressed
 copying=$docdir/COPYING
 if [[ $fmt == rpm ]]; then files=$(rpm -qlp "${cur[0]}"); else files=$(dpkg-deb -c "${cur[0]}" | awk '{print substr($6, 2)}'); fi
-for f in "$copying" "$docdir/THIRD-PARTY-LICENSES" /usr/share/man/man1/sacdfs.1 /usr/share/man/man8/sacdfs-ctl.8 /usr/share/doc/sacdfs/README.md /usr/share/doc/sacdfs/CHANGELOG.md; do
+for f in "$copying" "$docdir/THIRD-PARTY-LICENSES" "/usr/share/man/man1/sacdfs.1$gz" "/usr/share/man/man8/sacdfs-ctl.8$gz" /usr/share/doc/sacdfs/README.md /usr/share/doc/sacdfs/CHANGELOG.md; do
     grep -qx "$f" <<<"$files" || fail "$f not in the package"
 done
 [[ $fmt == rpm ]] || grep -qx /usr/share/doc/sacdfs/copyright <<<"$files" || fail "/usr/share/doc/sacdfs/copyright not in the package"
+if [[ $fmt == deb ]]; then
+    grep -qx /usr/share/doc/sacdfs/changelog.Debian.gz <<<"$files" || fail "/usr/share/doc/sacdfs/changelog.Debian.gz not in the package"
+    [[ $(dpkg-deb -f "${cur[0]}" Depends) == "fuse3, libc6 (>= 2.17)" ]] || fail "Depends: $(dpkg-deb -f "${cur[0]}" Depends)"
+fi
 grep -qx "EnvironmentFile=$conf" /usr/lib/systemd/system/sacdfs.service || fail "unit's EnvironmentFile"
 grep -qx "CacheDirectory=sacdfs" /usr/lib/systemd/system/sacdfs.service || fail "unit's CacheDirectory"
 grep -q '^ExecStart=/usr/bin/sacdfs ' /usr/lib/systemd/system/sacdfs.service || fail "unit's ExecStart"

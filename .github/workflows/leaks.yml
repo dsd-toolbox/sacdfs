@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 180
     container:
       # UBI 10 (ubi10/ubi 10.3), pinned by digest. See .github/scripts/ci-container-setup.sh. FUSE: the device and the right to mount.
-      image: registry.access.redhat.com/ubi10/ubi@sha256:9eb2c13b59afb3323196fce465fdb9a5c36234f6de3cf3c687798f16fe995184
+      image: registry.access.redhat.com/ubi10/ubi@sha256:ed981255cbea5a1bab30f599846805f28e16c15eb56a8c3d780978cf2fa0c552
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
     defaults:
       run:
@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Packages
         shell: bash
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 valgrind procps-ng && dnf clean all
+        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 valgrind procps-ng rsync && dnf clean all
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false

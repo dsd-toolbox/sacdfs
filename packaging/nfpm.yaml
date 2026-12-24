@@ -15,10 +15,18 @@ homepage: https://github.com/dsd-toolbox/sacdfs
 license: GPL-3.0-or-later
 description: |-
   Read-only FUSE filesystem that shows SACD disc images as DSF files
-  sacdfs mounts a folder of SACD disc images (ISO) and shows each disc's tracks as DSF and
-  WAV files, decoded on demand. It writes nothing to the images.
+  sacdfs mounts a folder of SACD disc images (ISO) and shows each disc's
+  tracks as DSF and WAV files, decoded on demand. It writes nothing to the
+  images.
 depends:
   - fuse3
+# A list here replaces the one above. The binary links glibc 2.17 or later (nfpm finds no
+# library dependencies itself; lintian missing-dependency-on-libc).
+overrides:
+  deb:
+    depends:
+      - fuse3
+      - libc6 (>= 2.17)
 contents:
   - src: ./sacdfs
     dst: /usr/bin/sacdfs
@@ -42,9 +50,19 @@ contents:
   - src: ./man/sacdfs.1
     dst: /usr/share/man/man1/sacdfs.1
     file_info: {mode: 0644}
+    packager: rpm
+  - src: ./man/sacdfs.1.gz
+    dst: /usr/share/man/man1/sacdfs.1.gz
+    file_info: {mode: 0644}
+    packager: deb
   - src: ./man/sacdfs-ctl.8
     dst: /usr/share/man/man8/sacdfs-ctl.8
     file_info: {mode: 0644}
+    packager: rpm
+  - src: ./man/sacdfs-ctl.8.gz
+    dst: /usr/share/man/man8/sacdfs-ctl.8.gz
+    file_info: {mode: 0644}
+    packager: deb
   # The settings, kept on upgrade once changed (rpm: a new default lands as .rpmnew).
   - src: ./rpm/sacdfs.conf
     dst: /etc/sysconfig/sacdfs
@@ -86,6 +104,11 @@ contents:
   # Debian policy: /usr/share/doc/sacdfs/copyright names the licences (lintian no-copyright-file).
   - src: ./copyright
     dst: /usr/share/doc/sacdfs/copyright
+    file_info: {mode: 0644}
+    packager: deb
+  # The package's own changelog (lintian no-changelog), written by pack-linux.sh.
+  - src: ./changelog.Debian.gz
+    dst: /usr/share/doc/sacdfs/changelog.Debian.gz
     file_info: {mode: 0644}
     packager: deb
   - src: ./README.md

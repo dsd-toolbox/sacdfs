@@ -31,6 +31,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -40,12 +41,15 @@ import player_import
 
 USER, PASSWORD = "gate", "gate-pass-0"
 USERS_API = "Users"  # Jellyfin API path segment
+JELLYFIN_READY = f"/{USERS_API}/Public"  # answers only when the whole API does
+ONLINE = ["MusicBrainz", "TheAudioDB"]  # Jellyfin's names of its online sources for music
+EMBEDDED = ["Image Extractor"]  # and of its reader of the pictures inside the files
 MUSIC = "/music/"  # where the containers see the share
 ART_NAMES = ("cover", "folder", "front", "albumart")
 PLAYERS = ["Jellyfin", "Navidrome", "Lyrion (LMS)", "MPD", "MinimServer", "Windows Explorer", "Plex", "Roon"]
 NOT_RUN = {
-    "Plex": "needs a plex.tv account; run by hand with the owner's account",
-    "Roon": "needs a licence and a NAS install; run by hand",
+    "Plex": "not tested here: needs a plex.tv account, which the automatic checks do not have; earlier hand runs: [clients.md](clients.md#plex)",
+    "Roon": "not tested here: needs a licence and a NAS install; earlier hand runs: [clients.md](clients.md#roon)",
     "Windows Explorer": "runs in the Windows jobs of the gate, not here",
     "MinimServer": "no driver yet: the library is read over UPnP",
 }
@@ -93,6 +97,30 @@ def settle(count, interval=10.0, stable=3, limit=1800.0, sleep=time.sleep, clock
     raise TimeoutError(f"the library did not settle (last count {last})")
 
 
+def wait_ready(base, limit=600.0, interval=2.0, sleep=time.sleep, clock=time.monotonic):
+    """Wait until the player itself answers. An open port is no proof: podman's port forwarder accepts a
+    connection before the program in the container listens, and then closes it."""
+    end = clock() + limit
+    while True:
+        try:
+            if base.startswith("mpd://"):
+                host, _, port = base.removeprefix("mpd://").partition(":")
+                with socket.create_connection((host, int(port or 6600)), timeout=10) as s:
+                    if s.makefile("rb").readline().startswith(b"OK MPD"):
+                        return
+            else:
+                with urllib.request.urlopen(base, timeout=10):
+                    return
+        except urllib.error.HTTPError as e:
+            if e.code < 500:  # 5xx: still starting (Jellyfin answers 503)
+                return
+        except (OSError, HTTPException):
+            pass
+        if clock() >= end:
+            raise TimeoutError(f"{base} did not answer within {limit:.0f} s")
+        sleep(interval)
+
+
 # --- drivers: each returns {relpath: {title, artist, album, album_id, art}} ---------------------
 
 
@@ -123,31 +151,74 @@ def navidrome(base):
     }
 
 
-def jellyfin(base):
+def jellyfin_scanned(base):
+    """Sets a fresh Jellyfin up, lets it read MUSIC to the end, and returns (request headers, its audio items)."""
     auth = 'MediaBrowser Client="gate", Device="gate", DeviceId="gate", Version="1"'
-    h = {"X-Emby-Authorization": auth}
+    h = {"Authorization": auth}
     # first-run wizard; refused on a configured server
     attempt(
         f"{base}/Startup/Configuration",
         {"UICulture": "en-US", "MetadataCountryCode": "US", "PreferredMetadataLanguage": "en"},
         h,
     )
+    attempt(f"{base}/Startup/User", headers=h)  # makes the first user, which the next call renames
     attempt(f"{base}/Startup/User", {"Name": USER, "Password": PASSWORD}, h)
     attempt(f"{base}/Startup/Complete", {}, h, method="POST")
     tok = http(f"{base}/{USERS_API}/AuthenticateByName", {"Username": USER, "Pw": PASSWORD}, h)
-    h = {"X-Emby-Authorization": f'{auth}, Token="{tok["AccessToken"]}"'}
+    h = {"Authorization": f'{auth}, Token="{tok["AccessToken"]}"'}
     uid = tok["User"]["Id"]
+    # No online source: it would show the web's titles in place of the files' own, and it makes the scan slow. Artists have
+    # no folder here, so theirs is a setting of the server, not of the library.
+    config = http(f"{base}/System/Configuration", headers=h)
+    kinds = ("MusicArtist", "MusicAlbum", "Audio")
+    config["MetadataOptions"] = [o for o in config.get("MetadataOptions", []) if o.get("ItemType") not in kinds] + [
+        {"ItemType": k, "DisabledMetadataFetchers": ONLINE, "DisabledImageFetchers": ONLINE} for k in kinds
+    ]
+    http(f"{base}/System/Configuration", config, h, method="POST")
+    offline = [
+        {
+            "Type": t,
+            "MetadataFetchers": [],
+            "MetadataFetcherOrder": [],
+            "ImageFetchers": EMBEDDED,
+            "ImageFetcherOrder": EMBEDDED,
+        }
+        for t in kinds
+    ]
+    path = MUSIC.rstrip("/")
+    options = {"PathInfos": [{"Path": path}], "EnableRealtimeMonitor": False, "TypeOptions": offline}
     attempt(
-        f"{base}/Library/VirtualFolders?name=Music&collectionType=music&refreshLibrary=true",
-        {"LibraryOptions": {"PathInfos": [{"Path": MUSIC.rstrip("/")}], "EnableRealtimeMonitor": False}},
+        f"{base}/Library/VirtualFolders?name=Music&collectionType=music&refreshLibrary=false",
+        {"LibraryOptions": options},
         h,
     )
+    folders = http(f"{base}/Library/VirtualFolders", headers=h)
+    if not any(path in f.get("Locations", []) for f in folders):
+        raise RuntimeError(f"Jellyfin did not take the music folder {path}; it has {[f.get('Locations') for f in folders]}")
 
     def items():
         r = http(f"{base}/Users/{uid}/Items?Recursive=true&IncludeItemTypes=Audio&Fields=Path&Limit=100000", headers=h)
         return r.get("Items", [])
 
+    # Jellyfin lists every file under its file name first and reads the tags later in the same scan, so a steady number of
+    # files proves nothing: a scan of our own is started, and the library is read when it has ended.
+    def scanning():
+        return next(t["State"] for t in http(f"{base}/ScheduledTasks", headers=h) if t["Key"] == "RefreshLibrary") != "Idle"
+
+    def wait_idle():
+        while scanning():
+            time.sleep(5)
+
+    time.sleep(5)
+    wait_idle()  # a scan from the start of the server may still run, and a second one would not be queued
+    http(f"{base}/Library/Refresh", {}, h, method="POST")
+    time.sleep(5)
+    wait_idle()
     settle(lambda: len(items()))
+    return h, items()
+
+
+def jellyfin(base):
     return {
         rel(i["Path"]): {
             "title": i.get("Name", ""),
@@ -156,7 +227,7 @@ def jellyfin(base):
             "album_id": i.get("AlbumId"),
             "art": bool(i.get("AlbumPrimaryImageTag") or (i.get("ImageTags") or {}).get("Primary")),
         }
-        for i in items()
+        for i in jellyfin_scanned(base)[1]
     }
 
 
@@ -170,13 +241,14 @@ def lms(base):
         time.sleep(5)
 
     def titles():
-        return rpc("titles", 0, 100000, "tags:alKu").get("titles_loop", [])
+        return rpc("titles", 0, 100000, "tags:AelKu").get("titles_loop", [])
 
     settle(lambda: len(titles()))
     return {
         rel(t["url"]): {
             "title": t.get("title", ""),
-            "artist": t.get("artist", ""),
+            # by role: "artist" alone would be any one of the performer, the composer and the album's artist
+            "artist": t.get("trackartist") or t.get("artist", ""),
             "album": t.get("album", ""),
             "album_id": t.get("album_id"),
             "art": bool(t.get("artwork_url") or t.get("coverid")),
@@ -241,29 +313,63 @@ def folder_art(mount, key):
     )
 
 
+# Characters after which a player cuts a text (seen on the corpus's discs with texts of about 2000 characters).
+TEXT_LIMIT = {"Navidrome": 1024}
+
+
 def judge(want: dict, got: dict, player: str, version: str = "", release: str = "") -> dict:
     """Compare the share's tags (want) with what the player shows (got); returns the result record."""
     diffs = {"title": [], "artist": [], "album": [], "art": []}
+    empty = {"title": 0, "artist": 0, "album": 0}
+    limit, cut = TEXT_LIMIT.get(player), 0
     missing = sorted(set(want) - set(got))
     extra = sorted(set(got) - set(want))
     checked = {f: any(got[k].get(f) is not None for k in got) for f in ("art",)}
     for k in sorted(set(want) & set(got)):
         for f in ("title", "artist", "album"):
-            if want[k][f] != player_import.nfc(got[k].get(f, "")):
+            shown = got[k].get(f) or ""
+            w, g = want[k][f], player_import.nfc(shown)
+            if not w:  # the file says nothing, and a player may show what it likes ("Unknown Artist")
+                empty[f] += 1
+            elif limit and len(shown) == limit:  # cut by the player: the length is the player's, the start is ours
+                cut += 1
+                if not w.startswith(g.strip()) and g.strip():
+                    diffs[f].append(k)
+            elif w != g:
                 diffs[f].append(k)
-        if checked["art"] and want[k]["art"] != bool(got[k].get("art")):
+        if checked["art"] and want[k]["art"] and not got[k].get("art"):
             diffs["art"].append(k)
-    # an album the player holds as one thing but whose tracks sit in more than one folder
+    # one album of the player that holds tracks of more than one folder: wrong when the folders belong to one disc (its
+    # stereo and multichannel areas) or carry different album tags; right when two images carry the same tags
     by_id = {}
     for k, v in got.items():
         if v.get("album_id"):
             by_id.setdefault(v["album_id"], set()).add(os.path.dirname(k))
-    merged = None if not by_id else sorted(i for i, d in by_id.items() if len(d) > 1)
+    album_of = {}
+    for k, v in want.items():
+        album_of.setdefault(os.path.dirname(k), set()).add(v["album"])
+
+    def wrong(dirs):
+        full = set().union(*(album_of.get(d, set()) for d in dirs))
+        tags = {t[:limit] for t in full}
+        if len(tags) == 1 and len(full) > 1:
+            return False  # the names differ only in what the player cuts off
+        return len({os.path.dirname(d) for d in dirs}) < len(dirs) or len(tags) > 1
+
+    several = [i for i, d in by_id.items() if len(d) > 1]
+    merged = None if not by_id else sorted(i for i in several if wrong(by_id[i]))
     albums_share = len({(os.path.dirname(k), v["album"]) for k, v in want.items()})
     albums_player = len(by_id) if by_id else None
     notes = []
     if not checked["art"]:
         notes.append("art not checked: the player does not report it")
+    elif want and not any(v["art"] for v in want.values()):
+        notes.append("no file has a cover, so covers were not tested")
+    notes += [f"{n} files have no {f}, which is not compared" for f, n in empty.items() if n]
+    if cut:
+        notes.append(f"{cut} very long texts are cut by the player at {limit} characters")
+    if merged is not None and len(several) > len(merged):
+        notes.append(f"{len(several) - len(merged)} times discs with the same tags are shown as one album")
     if merged is None:
         notes.append("albums not checked: the player gives no album id")
     bad = bool(missing or extra or any(diffs.values()) or merged or not want)
@@ -388,6 +494,8 @@ def main() -> int:
     p.add_argument("--previous")
     a = ap.parse_args()
     if a.cmd == "fetch":
+        # Jellyfin's start page and /System/Info/Public answer 200 while the rest of its API still answers 503
+        wait_ready(a.url + (JELLYFIN_READY if a.player == "jellyfin" else ""))
         json.dump(DRIVERS[a.player](a.url), sys.stdout, indent=1, ensure_ascii=False)
         return 0
     if a.cmd == "page":

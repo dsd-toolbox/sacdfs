@@ -25,10 +25,15 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 - **DSF and WAV, side by side.** DSF tracks whose audio is byte-identical to the reference
   extractors, and the same tracks as gapless 24-bit WAV for players that cannot play DSD, with
   the disc's speaker layout for 5.0 and 5.1 ([what the mount shows](docs/layout.md)).
+- **Fast.** On 8 CPUs of a desktop from 2020 (Ryzen 9 5950X), with the image in memory, DSF files read at
+  about 2.9 GB/s from a plain DSD disc and about 250 MB/s from a DST disc, which is 120 times real time
+  for six channels ([performance](docs/performance.md)).
 - **DSD128, DSD256 and DSD512 when you ask.** `--upsample` also shows each stereo disc at those rates
   ([user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
 - **One area of each disc.** `--areas stereo` (or `multichannel`) shows each disc once in
   players that scan both folders ([`--areas`](docs/user-guide.md#one-area-of-each-disc---areas)).
+- **Shares with a login.** With Docker or Podman, the installer makes a password for the SMB share
+  and shows it once ([who can reach the shares](docs/install/installer.md#who-can-reach-the-shares)).
 - **The whole library in one mount.** `--sidecars all` also shows the folders and files that
   are not images, read-only ([the whole library](docs/user-guide.md#the-whole-library---sidecars-all)).
 - **A Windows setup program.** One installer for WinFsp and sacdfs
@@ -56,8 +61,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 |---|---|---|---|
 | Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Every change, in CI | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [apt repository](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt) · [container](docs/install/docker-podman.md) |
 | 32-bit x86 NAS | Static `.tar.gz` (from 0.7.1) | Every change, in CI. Stereo discs play; multichannel DST is slow | [32-bit x86](docs/install/binary.md#32-bit-x86) |
-| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.11.2-x86_64-windows-setup.exe`<!-- /facts --> or <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.11.2-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
-| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.11.2-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
+| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.1-x86_64-windows-setup.exe`<!-- /facts --> or <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.12.1-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
+| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.1-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
 
 A failure on Linux, a NAS or 32-bit x86 holds up a release; one on Windows or macOS is reported
 and fixed, but does not hold one up ([test plan](docs/test-plan.md)).
@@ -115,13 +120,16 @@ All documents are listed in [docs/README.md](docs/README.md). The main ones:
 - [User guide](docs/user-guide.md): mounting, the options in use, sidecar files (art, scans,
   playlists), mounting at boot, [troubleshooting](docs/user-guide.md#troubleshooting)
 - [Tags](docs/tags.md): your own tags, [MusicBrainz lookup](docs/tags.md#looking-tags-up-sacdfs-tags-fetch)
-  and [lookup by audio fingerprint](docs/tags.md#by-audio-fingerprint---acoustid)
+  and [lookup by audio fingerprint](docs/tags.md#by-audio-fingerprint---acoustid), and
+  [corrections from a foobar2000 sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file)
 - [Before you delete extracts](docs/verify.md): `sacdfs verify` checks them against the images
 - [Listening in DSD128, DSD256 and DSD512](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample):
   `--upsample` also shows each stereo disc at those rates; off unless you ask for it
 - [Clients](docs/clients.md): players and music servers, with the settings for each
-- [Options](docs/options.md) · [what the mount shows](docs/layout.md) · [limits](docs/limits.md)
-- [Deployment](docs/deployment.md): the container and its shares ·
+- [Options](docs/options.md) ([as JSON for front ends](docs/options.md#for-front-ends---help-json)) ·
+  [what the mount shows](docs/layout.md) · [limits](docs/limits.md)
+- [Deployment](docs/deployment.md): the container and its shares,
+  [who can reach them](docs/deployment.md#who-can-reach-the-shares) ·
   [small NAS sizing](docs/deployment.md#small-nas-sizing) ·
   [container troubleshooting](docs/troubleshooting.md)
 - [Changelog](CHANGELOG.md) · [releases](https://github.com/dsd-toolbox/sacdfs/releases) ·

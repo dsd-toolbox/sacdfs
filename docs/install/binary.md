@@ -41,8 +41,8 @@ instead; to share the discs with other computers, use [Docker or Podman](docker-
    ```sh
    cd ~
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs-0.11.2-x86_64-linux.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.11.2/sacdfs-0.11.2-x86_64-linux.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.1/sacdfs-0.12.1-x86_64-linux.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.1/sacdfs-0.12.1-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
@@ -51,27 +51,27 @@ instead; to share the discs with other computers, use [Docker or Podman](docker-
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   sha256sum -c sacdfs-0.11.2-x86_64-linux.tar.gz.sha256
+   sha256sum -c sacdfs-0.12.1-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.11.2-x86_64-linux.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.1-x86_64-linux.tar.gz: OK`<!-- /facts -->.
 
 4. **Unpack it and put the program in your own `bin` folder.**
 
    <!-- docs-run: expect="sacdfs {version}" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz'
-   tar -xzf sacdfs-0.11.2-x86_64-linux.tar.gz
+   tar -xzf sacdfs-0.12.1-x86_64-linux.tar.gz
    # /facts
    mkdir -p ~/.local/bin
    # facts:release repo=dsd-toolbox/sacdfs fmt='install -m 0755 sacdfs-{version}-x86_64-linux/sacdfs ~/.local/bin/'
-   install -m 0755 sacdfs-0.11.2-x86_64-linux/sacdfs ~/.local/bin/
+   install -m 0755 sacdfs-0.12.1-x86_64-linux/sacdfs ~/.local/bin/
    # /facts
    ~/.local/bin/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.11.2`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.1`<!-- /facts -->.
 
 5. **Make an empty folder to mount on, and start sacdfs.** While it runs, this folder shows the
    DSF and WAV files; anything already in it is hidden.
@@ -154,9 +154,9 @@ helper. Kernels older than 4.18 (RHEL 7's 3.10, for instance) are untested.
 <!-- docs-run: skip="needs the GitHub CLI signed in, or a personal API key" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='gh release download {tag} -R dsd-toolbox/sacdfs -p '"'"'sacdfs-{version}-x86_64-linux.tar.gz*'"'"'\nsha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256\ngh attestation verify sacdfs-{version}-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs'
-gh release download v0.11.2 -R dsd-toolbox/sacdfs -p 'sacdfs-0.11.2-x86_64-linux.tar.gz*'
-sha256sum -c sacdfs-0.11.2-x86_64-linux.tar.gz.sha256
-gh attestation verify sacdfs-0.11.2-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs
+gh release download v0.12.1 -R dsd-toolbox/sacdfs -p 'sacdfs-0.12.1-x86_64-linux.tar.gz*'
+sha256sum -c sacdfs-0.12.1-x86_64-linux.tar.gz.sha256
+gh attestation verify sacdfs-0.12.1-x86_64-linux.tar.gz -R dsd-toolbox/sacdfs
 # /facts
 ```
 
@@ -190,15 +190,19 @@ static program can crash the kernel (CVE-2014-4508), and sacdfs is no exception:
 
 ### From source
 
-sacdfs needs Rust 1.85 or later and nothing else: it talks to the kernel through `/dev/fuse` and, as
+sacdfs needs Rust 1.85 or later, a C compiler (`gcc` or `clang`) and nothing else: it talks to the kernel through `/dev/fuse` and, as
 a user other than root, mounts with `fusermount3` (or FUSE 2's `fusermount`), without linking libfuse.
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh
-cargo install --locked sacdfs     # from crates.io
+# from crates.io:
+AWS_LC_SYS_USE_SYSTEM=0 AWS_LC_SYS_NO_JITTER_ENTROPY=1 cargo install --locked sacdfs
 # or, in a clone:
 cargo build --release && target/release/sacdfs --help
 ```
+
+The two variables build the TLS library of `sacdfs tags fetch` as the released binaries have it
+([why](../design.md#looking-tags-up)); a clone sets them itself.
 
 Running the tests: [CONTRIBUTING.md](../../CONTRIBUTING.md).
 Options: [options.md](../options.md).

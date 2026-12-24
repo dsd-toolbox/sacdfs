@@ -626,6 +626,47 @@ mod tests {
         assert_eq!(c.requests(), 1);
     }
 
+    /// The client's TLS has a cryptographic provider (ureq panics at the first request without one):
+    /// what reaches a server is a TLS handshake record, and its closing the connection is an error.
+    #[test]
+    #[cfg_attr(miri, ignore = "opens a socket and calls aws-lc's C code")]
+    fn a_request_starts_a_tls_handshake() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        // A package build without any network (COPR, `unshare --net`) has no loopback either: nothing can
+        // connect there, and the server below would wait for ever.
+        match std::net::TcpStream::connect(addr) {
+            Ok(_) => drop(server.accept().unwrap()),
+            Err(e) if e.kind() == std::io::ErrorKind::NetworkUnreachable => {
+                eprintln!("SKIPPED a_request_starts_a_tls_handshake: no loopback address: {e}");
+                return;
+            }
+            Err(e) => panic!("cannot connect to the loopback address: {e}"),
+        }
+        let url = format!("https://{addr}/");
+        server.set_nonblocking(true).unwrap();
+        let first = thread::spawn(move || {
+            let begun = std::time::Instant::now();
+            let mut s = loop {
+                match server.accept() {
+                    Ok((s, _)) => break s,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(begun.elapsed() < Duration::from_secs(10), "no connection within 10 s");
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("accept: {e}"),
+                }
+            };
+            s.set_nonblocking(false).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut b = [0u8; 2];
+            s.read_exact(&mut b).unwrap();
+            b
+        });
+        assert!(Http::new().get(&url).is_err());
+        assert_eq!(first.join().unwrap(), [0x16, 0x03], "a TLS handshake record");
+    }
+
     #[test]
     fn a_disc_without_an_answer_is_followed_by_longer_waits() {
         let c = Client::new(Http::new());

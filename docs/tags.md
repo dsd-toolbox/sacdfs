@@ -71,8 +71,8 @@ album = "Album Name (5.1)"
 - **Art** is embedded only when the file names a picture with `art`, up to 960 KiB (the
   tag's limit is 1 MiB). The name is a plain file name, with no folder or drive, in the tags
   directory. Folder art passes through either way ([Sidecar
-  files](user-guide.md#sidecar-files-art-scans-playlists)). Every DSF and WAV file of the disc
-  then holds its own copy of the cover, which costs memory: under a
+  files](user-guide.md#sidecar-files-art-scans-playlists)). While a disc is
+  listed, its cover stays in memory once, shared by its DSF and WAV files: under a
   [memory limit](deployment.md#under-a-memory-limit) fewer images stay listed, and going
   through the library takes longer. A cover picture you replace while mounted is sure to show
   only once you also edit the tags file, or remount.
@@ -118,9 +118,12 @@ The sidecar sits between the text on the disc and a [tags file](#your-own-tags--
   elements and any other name are written as user-defined frames. A name given twice is joined with `; `: sacdfs keeps a value as one
   text and does not split it at `;`.
 - **Picture.** The front cover (`albumart id="3"`, a JPEG or PNG) is embedded, up to the size a tags file's picture may
-  have; others are ignored.
+  have; others are ignored. It stays in memory until sacdfs stops, once per disc, also when the disc is no longer
+  listed: a large library with such covers needs memory for all of them.
 - **Edits** are served at once: the files of the disc get a new size, modification time and file generation, and the
-  directories above move their modification time, so that NFS and SMB clients and media servers look again.
+  directories above move their modification time, so that NFS and SMB clients and media servers look again. One exception:
+  if no image had a sidecar file yet, the first one you add while mounted can take up to a day to show on files that
+  were looked at before. Restart sacdfs to see it at once.
 - **Not shown.** When `--sidecars` would show it (`all`, or `xml` in the list), the `<image name>.xml` of an image that
   is a metabase file is left out of the listing.
 - **Hostile files.** The file is read by a strict reader of its own: at most 4 MiB, nesting at most 4 deep, 255 tracks per area,

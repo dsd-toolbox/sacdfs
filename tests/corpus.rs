@@ -255,7 +255,7 @@ fn tags_carry_text() {
     let toc = &case["expected"]["toc"];
     let tag = f.tag();
     assert_eq!(&tag[..4], b"ID3\x04");
-    let text = String::from_utf8_lossy(tag);
+    let text = String::from_utf8_lossy(&tag);
     let title = toc["areas"][0]["tracks"][0]["text"]["title"].as_str().unwrap();
     let album = toc["text"]["album_title"].as_str().unwrap();
     assert!(text.contains(title.trim()), "title {title:?} in tag");

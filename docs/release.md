@@ -52,6 +52,15 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    fails while any of them names another version. Leave the `@sha256:...` digest out of those
    three files here: the previous release's digest is stale, and the check fails on a digest
    for a version that is not published yet (step 7 adds the new one). Merge it once its checks pass.
+
+   **Between the merge and the published release,** the weekly `docs` jobs `facts`, `links` (external
+   links, `compare/vX.Y.Z`) and `commands` are red on `main`: they read the latest published release,
+   the release assets and the tag, none of which exist yet. This is expected and no gate is to be
+   loosened for it. The required `docs version drift` check needs the new version in the guides in
+   this pull request, so the docs cannot wait for the release. Keep the window short: tag straight
+   after the merge, and do not leave a merged release pull request untagged over a weekly run
+   (Monday). The jobs go green once the release is published; a red weekly run inside the window
+   needs no fix.
 5. **Tag** the merge commit on `main`: `git tag -a vX.Y.Z -m "sacdfs X.Y.Z" && git push origin vX.Y.Z`.
    The workflow stops before building anything if the tag isn't `v` plus Cargo.toml's
    version, if CHANGELOG.md has no section for it, or if the tagged commit is on neither `main`
@@ -60,7 +69,7 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    there.
 
    **Signing:** the signing jobs read their secrets from the environment `release` (only `v*`
-   tags may use it, and its reviewer approves each run): `macos-sign` signs and notarises both
+   tags may use it, 10 minutes after the job is ready): `macos-sign` signs and notarises both
    macOS archives (`MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`,
    `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER`, `MACOS_NOTARY_KEY_P8_BASE64`), and, when the
    repository variable `WINDOWS_SIGNING` is `required`, `windows-sign` signs `sacdfs-win.exe`
@@ -69,7 +78,9 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    `sacdfs.msi`, the bundle's engine and the bundle the same way; the signed setup is
    published in place of the unsigned one. The setup's signing has not run yet: its first
    run is the first tag with `WINDOWS_SIGNING` set to `required`, so make that tag a release
-   candidate. The run waits for that approval; nothing else does. A missing secret
+   candidate. Nobody has to approve the run: after the tag it signs and publishes by itself.
+   Read the checks of the tagged commit before the tag, or in those 10 minutes, and cancel the run
+   if one is red. A missing secret
    stops the release before anything is published. `WINDOWS_SIGNING` is `off` (the zip and the setup are
    published unsigned) until the certificate is in place; any value other than `off` or
    `required` stops the run in preflight. Dry runs never sign: their macOS archives are named
@@ -123,7 +134,7 @@ macOS assets": delete the macOS assets it uploaded (`gh release delete-asset`), 
 
 ## Linux aarch64 files that follow the release
 
-> **ARM is back (18 Dec 2026).** The candidate gate has an ARM release check on the lab's aarch64 board (legs `arm64-tests`, `arm64-soak` and `arm64-image`, in sequence), and the aarch64 files are listed in the release checklist again. The nightly ARM run stays off. The verdict does not read these legs: they show in their own jobs of the gate run, and a red or queued one neither delays nor fails the verdict.
+> **ARM is back (18 Dec 2026).** Each candidate tag also starts an ARM release check (workflow `candidate-gate-arm64.yml`, a run of its own so that a queued ARM job cannot hold the next candidate's gate) on the lab's aarch64 board (legs `arm64-tests`, `arm64-soak`, `arm64-image`, `arm64-packages` and `arm64-guests`, in sequence), and the aarch64 files are listed in the release checklist again. The nightly ARM run stays off. The verdict does not read these legs: they show in the jobs of the ARM run, and a red or queued one neither delays nor fails the verdict.
 
 The release does not wait for any Linux aarch64 job (jobs with the suffix `-arm` in
 `release.yml`), and a red one does not stop it: the other platforms' files are published, and the

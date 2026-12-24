@@ -46,6 +46,7 @@ use sha2::{Digest, Sha256};
 
 use super::cachefs::{self, CacheDir, DATA, PART, SUM, read_at, read_exact_at, write_all_at};
 use super::{Error as RenderError, HEADER_LEN, Plan};
+use crate::tag_bytes;
 
 /// A file that fails this many times within [`COOLING`] is refused (EIO) for [`COOLING`].
 pub const FAILS: usize = 3;
@@ -446,15 +447,8 @@ impl Cache {
         let end = offset.saturating_add(len).min(plan.size);
         out.resize((end - offset) as usize, 0);
         // The header and the tag are precomputed; only [HEADER_LEN, data_end) needs the file.
-        let put = |out: &mut [u8], from: u64, bytes: &[u8], at: u64| {
-            let (a, b) = (from.max(at), end.min(at.saturating_add(bytes.len() as u64)));
-            if a < b {
-                out[(a - offset) as usize..(b - offset) as usize]
-                    .copy_from_slice(&bytes[(a - at) as usize..(b - at) as usize]);
-            }
-        };
-        put(out, offset, &plan.header, 0);
-        put(out, offset, &plan.tag, plan.data_end);
+        tag_bytes::put(out, offset, &plan.header, 0);
+        plan.tag.put(out, offset, plan.data_end);
         let (a, b) = (offset.max(HEADER_LEN), end.min(plan.data_end));
         if a < b {
             // The entry can go away under a read (dropped, abandoned, failed verification): ask again.
@@ -850,7 +844,7 @@ impl Cache {
         }
         let mut tag = vec![0u8; entry.view.plan.tag.len()];
         read_exact_at(&file, &mut tag, entry.view.plan.data_end).map_err(|e| e.to_string())?;
-        if tag != entry.view.plan.tag {
+        if entry.view.plan.tag.slice(0..tag.len())[..] != tag[..] {
             return Err("the rendered tag differs from the plan's (a bug)".into());
         }
         Ok(())
@@ -1042,7 +1036,7 @@ mod tests {
             in_samples: 0,
             out_samples: 0,
             header,
-            tag: (0..tag).map(|i| 0x50 ^ i as u8).collect(),
+            tag: (0..tag).map(|i| 0x50 ^ i as u8).collect::<Vec<u8>>().into(),
             size: data_end + tag as u64,
             data_end,
         }
@@ -1062,7 +1056,7 @@ mod tests {
     fn expected(v: &View) -> Vec<u8> {
         let mut out = v.plan.header.to_vec();
         out.extend((92..v.plan.data_end).map(|i| byte(&v.key, i)));
-        out.extend_from_slice(&v.plan.tag);
+        out.extend_from_slice(&v.plan.tag.to_vec());
         out
     }
 
@@ -1091,6 +1085,15 @@ mod tests {
         }
         fn allow(&self, n: u64) {
             *self.allowed.lock().unwrap() = n;
+        }
+        /// Waits until a render runs. A slot is given at once, but the render's thread may be scheduled
+        /// later than a short wait of the cache lasts, so a test that counts starts waits here first.
+        fn wait_started(&self) {
+            let t = Instant::now();
+            while self.started.load(Ordering::SeqCst) < 1 {
+                assert!(t.elapsed() < Duration::from_secs(60), "no render started");
+                std::thread::sleep(Duration::from_millis(2));
+            }
         }
     }
 
@@ -1123,7 +1126,7 @@ mod tests {
                 let block: Vec<u8> = (0..STEP).map(|i| byte(&v.key, 92 + k * STEP + i)).collect();
                 sink.write_all(&block).map_err(w)?;
             }
-            sink.write_all(&v.plan.tag).map_err(w)?;
+            sink.write_all(&v.plan.tag.to_vec()).map_err(w)?;
             if self.wrong_size.load(Ordering::SeqCst) {
                 sink.write_all(b"x").map_err(w)?;
             }
@@ -1209,7 +1212,7 @@ mod tests {
         let v = view("a", 4);
         assert_eq!(c.read(&v, 0, 92).unwrap(), v.plan.header);
         assert_eq!(c.read(&v, 0, 10).unwrap(), v.plan.header[..10]);
-        assert_eq!(c.read(&v, v.plan.data_end, 1000).unwrap(), v.plan.tag);
+        assert_eq!(c.read(&v, v.plan.data_end, 1000).unwrap(), v.plan.tag.to_vec());
         assert_eq!(c.read(&v, v.plan.size, 10).unwrap(), Vec::<u8>::new());
         assert_eq!(c.read(&v, v.plan.size + 5, 10).unwrap(), Vec::<u8>::new());
         assert_eq!(f.started.load(Ordering::SeqCst), 0, "a header or tag read rendered");
@@ -1361,6 +1364,7 @@ mod tests {
         f.allow(0);
         // A reader stays on `a`: its render has the slot, and the second file is queued behind it.
         let hold = c.entry(&a).unwrap();
+        f.wait_started();
         assert_eq!(c.read(&b, 100_000, 10), Err(Error::Timeout), "the second one is queued behind the first");
         assert_eq!(f.started.load(Ordering::SeqCst), 1);
         drop(hold);
@@ -1652,11 +1656,7 @@ mod tests {
         f.allow(1);
         let hold = c.entry(&a).unwrap();
         let entry = hold.entry.clone();
-        let started = Instant::now();
-        while f.started.load(Ordering::SeqCst) < 1 {
-            assert!(started.elapsed() < Duration::from_secs(10), "A never started");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        f.wait_started();
         drop(hold);
         // A's last reader left ten seconds ago (the grace is five); B waits for the slot.
         *lock(&entry.wanted) =
@@ -1696,11 +1696,7 @@ mod tests {
         let (a, b) = (view("a", 8), view("b", 8));
         f.allow(1);
         let hold = c.entry(&a).unwrap();
-        let started = Instant::now();
-        while f.started.load(Ordering::SeqCst) < 1 {
-            assert!(started.elapsed() < Duration::from_secs(10), "A never started");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        f.wait_started();
         drop(hold);
         // B waits for the slot, which A (gated: it stays running) holds, and gives up after its wait; A,
         // read from a moment ago, is never given up for it.
@@ -1727,6 +1723,7 @@ mod tests {
         .unwrap();
         // A reader stays on file A, whose render is gated: the slot is wanted, A is not given up.
         let hold = c.entry(&view("a", 8)).unwrap();
+        f.wait_started();
         // Fifty files are read once each and the readers give up (20 ms): queued behind A, unwanted.
         for i in 0..50 {
             assert_eq!(c.read(&view(&format!("q{i:02}"), 8), 100_000, 10), Err(Error::Timeout));

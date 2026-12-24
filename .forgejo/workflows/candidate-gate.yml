@@ -24,7 +24,8 @@ on:
 # most, so candidates are rare: a newer one waits in the group until the running gate has its verdict (before,
 # every merge made a candidate and a newer one cancelled the older gate; 4 Dec 2026: rc1, rc2 and rc3 within
 # 25 minutes). A run started by hand (a ref to test, or single jobs with `only`) has a group of its own (its run
-# id): it waits for nothing and nothing waits for it.
+# id): it waits for nothing and nothing waits for it. The ARM legs are not here: they are in candidate-gate-arm64.yml,
+# so a stuck ARM job cannot hold this group (issue 930).
 concurrency:
   group: candidate-gate-${{ github.repository }}-${{ github.event_name == 'push' && 'rc' || format('dispatch-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -37,7 +38,6 @@ jobs:
     runs-on: lab-container
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
-      is_rc: ${{ steps.rc.outputs.is_rc }}
     steps:
       - name: Resolve the ref to a full commit SHA, once (no repository code is checked out in this job)
         id: resolve
@@ -51,14 +51,6 @@ jobs:
           else sha=$(node -e 'const r=process.env;fetch(`${r.API}/repos/${r.REPO}/commits?sha=${encodeURIComponent(r.REF)}&limit=1&stat=false&verification=false&files=false`,{headers:{Authorization:"token "+r.READ}}).then(x=>x.json()).then(j=>console.log(j[0].sha))'); fi
           printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$' || { echo "could not resolve $REF to a commit"; exit 1; }
           echo "tested commit: $sha"; echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - name: Is this a release candidate (owner rule of 20 Dec 2026, lab ARM jobs run for release candidates only)
-        id: rc
-        env:
-          # A tag push names its tag; a hand run is a candidate only when its `ref` input names an rc tag.
-          NAME: ${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
-        run: |
-          if printf '%s\n' "$NAME" | grep -Eq '^(refs/tags/)?v[0-9]+\.[0-9]+\.[0-9]+-rc\.?[0-9]+$'; then v=true; else v=false; fi
-          echo "is_rc=$v (from '$NAME')"; echo "is_rc=$v" >> "$GITHUB_OUTPUT"
   tests:
     needs: [pin]
     name: tests (full suite, FUSE, nfs feature)
@@ -241,6 +233,9 @@ jobs:
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' memcheck ') }}
     # The server ends a task after 3 hours whatever this says, and keeps nothing of it: each part
     # runs a shard of the tests of its binaries (SHARD=K/N, by test), and each binary has its own timeout inside leak-check.sh.
+    # Worst case: the per-test limit is 4800 s (memcheck.sh) and the longest shard takes 83 minutes, so one hung test (+80 minutes)
+    # still ends inside the 170; two hung tests in one shard can pass it, and the runner then cuts the job off: the verdict
+    # job runs on always(), so that is a red gate, not a stall. The limit cannot go up (the server's 3 hours).
     timeout-minutes: 170
     strategy:
       fail-fast: false
@@ -376,127 +371,6 @@ jobs:
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: acoustid-soak, path: gate-out, if-no-files-found: warn}
-
-  # The ARM release check on the lab's aarch64 board (owner, 18 Dec 2026): native build, the full suite with the
-  # FUSE tests, a short soak, the image smoke test, in sequence (`needs:`) because the board has one slot, 6 cores
-  # and 7 GiB. Measured on 18 Dec (arm64.yml run 19745): tests 38.5 min, image 13.5 min. Only the aarch64
-  # labels are used here. No valgrind, fuzzing or Miri on ARM (x86 covers them), no emulation. Skipped, not
-  # queued, while the repository variable LAB_ARM64 is not "1" or the run is not for a release candidate (`pin` output is_rc). The verdict does not read these legs (owner rule of 11 Dec:
-  # nothing waits for ARM): a queued leg cannot hold it, and a red leg does not make it a failure. They report in
-  # their own jobs of this run; a red one goes to the ARM issue path (docs/release.md).
-  arm64-tests:
-    needs: [pin]
-    name: tests (arm64, full suite, FUSE)
-    runs-on: lab-arm64-fuse
-    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-tests ')) }}
-    timeout-minutes: 90
-    container:
-      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
-      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
-    defaults:
-      run:
-        shell: runuser -u ci -- bash --noprofile --norc -eo pipefail {0}
-        working-directory: src
-    steps:
-      - name: Packages
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs && dnf clean all
-      - uses: actions/checkout@v4
-        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
-      - name: Rust and the build user
-        shell: bash
-        working-directory: src
-        run: |
-          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
-      - run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
-        shell: bash
-        working-directory: src
-      - name: Kernel and capabilities (diagnostics)
-        shell: bash
-        run: uname -r; uname -m; id; grep -E '^(Cap|NoNewPrivs|Seccomp)' /proc/self/status; ls -l /dev/fuse || true
-      - name: Tests (FUSE tests required)
-        env: {SACDFS_FUSE_TESTS: "1"}
-        run: |
-          set -o pipefail
-          cargo test --locked 2>&1 | tee "$HOME/test-output.txt"
-      - name: Only the expected tests skipped
-        run: python3 -I scripts/check_skips.py --job tests-arm64 "$HOME/test-output.txt"
-
-  arm64-soak:
-    needs: [pin, arm64-tests]
-    name: soak (arm64, 30 minutes, induced stalls)
-    runs-on: lab-arm64-fuse
-    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-soak ')) }}
-    timeout-minutes: 75
-    container:
-      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
-      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
-    defaults:
-      run:
-        shell: runuser -u ci -- bash --noprofile --norc -eo pipefail {0}
-        working-directory: src
-    steps:
-      - name: Packages
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core gcc fuse3 python3 rsync nodejs procps-ng && dnf clean all
-      - uses: actions/checkout@v4
-        with: {ref: "${{ needs.pin.outputs.sha }}", path: src, fetch-depth: 0, persist-credentials: false}
-      - name: Rust and the build user
-        shell: bash
-        working-directory: src
-        run: |
-          .github/scripts/ci-container-setup.sh "$(sed -n 's/^ *RUST_STABLE: *//p' .github/workflows/ci.yml | head -n1 | tr -d "\"'")"
-      - run: chown -R ci "$GITHUB_WORKSPACE" "$HOME"
-        shell: bash
-        working-directory: src
-      - run: python3 -I scripts/test_soak.py
-      - run: cargo build --locked --release --bins --example stallfs
-      - name: Soak, 30 minutes (scripts/soak.py; the 2-hour soak stays on x86-64)
-        run: |
-          mkdir -p target/soak-images ../gate-out
-          for i in dsd-stereo-mch-2048 dst-features-2ch-6ch dst-features-4ch album-set-disc-2-of-3; do ln -sf "$PWD/tests/corpus/images/$i.iso" target/soak-images/; done
-          python3 -I scripts/soak.py --sacdfs target/release/sacdfs --images target/soak-images --work "$HOME/soak-work" \
-            --sample-paths --hours 0.5 --interval 30 --warmup 300 --out ../gate-out/soak.tsv 2>&1 | tee ../gate-out/soak.log
-      - uses: actions/upload-artifact@v3
-        if: always()
-        with: {name: arm64-soak, path: gate-out, if-no-files-found: warn}
-
-  arm64-image:
-    needs: [pin, arm64-soak]
-    name: container image (arm64, smoke build)
-    runs-on: lab-arm64
-    if: ${{ vars.LAB_ARM64 == '1' && needs.pin.outputs.is_rc == 'true' && (inputs.only == '' || contains(format(' {0} ', inputs.only), ' arm64-image ')) }}
-    timeout-minutes: 40
-    container:
-      image: registry.access.redhat.com/ubi10/ubi@sha256:ded6adfa7b51d83bb97f5584dca763f72f4a9c3aa2fb3a210f17c3195159ad07
-      options: --privileged --security-opt apparmor=unconfined --tmpfs /var/tmp:exec,mode=1777,size=4g
-    steps:
-      - name: Packages
-        run: dnf -y -q --setopt=install_weak_deps=False install git-core nodejs podman && dnf clean all
-      - uses: actions/checkout@v4
-        with: {ref: "${{ needs.pin.outputs.sha }}", persist-credentials: false}
-      - name: Build the image, then ask the binary for its version (the steps of arm64.yml, leg image-arm64)
-        run: |
-          set -o pipefail
-          export BUILDAH_ISOLATION=chroot
-          pod() { podman --storage-driver vfs --storage-opt vfs.ignore_chown_errors=true "$@"; }
-          ctx=$(mktemp -d /var/tmp/sacdfs-ctx.XXXXXX)
-          trap 'rm -rf "$ctx" "$ctx.seccomp.json"' EXIT
-          cp -a . "$ctx/"
-          cat > "$ctx.seccomp.json" <<'JSON'
-          {"defaultAction": "SCMP_ACT_ALLOW",
-           "syscalls": [{"names": ["chown", "fchown", "lchown", "fchownat"], "action": "SCMP_ACT_ERRNO", "errnoRet": 0}]}
-          JSON
-          pod build --userns=host --cap-add=all --security-opt seccomp="$ctx.seccomp.json" -t sacdfs-arm64-smoke -f "$ctx/Containerfile" "$ctx"
-          pod create --name sacdfs-arm64-smoke-ctr --entrypoint /usr/local/bin/sacdfs sacdfs-arm64-smoke >/dev/null
-          root=$(mktemp -d /var/tmp/sacdfs-root.XXXXXX)
-          trap 'rm -rf "$ctx" "$ctx.seccomp.json" "$root"' EXIT
-          pod export sacdfs-arm64-smoke-ctr | tar -x -C "$root"
-          pod rm sacdfs-arm64-smoke-ctr >/dev/null
-          chroot "$root" /usr/local/bin/sacdfs --version
-          pod rmi sacdfs-arm64-smoke
 
   fuzz:
     needs: [pin]
@@ -659,7 +533,8 @@ jobs:
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          # Our own tag, which the checkout brings along: the public one names another commit (same files), and git refuses to replace a tag.
+          git rev-parse -q --verify "refs/tags/$prev^{commit}" >/dev/null || { echo "FAIL: the tag $prev of the previous release is not in this checkout"; exit 1; }
           git worktree add -f "$HOME/prev" "$prev"
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
@@ -709,6 +584,7 @@ jobs:
     runs-on: lab-perf-fuse
     if: ${{ inputs.only == '' || contains(format(' {0} ', inputs.only), ' perf ') }}
     timeout-minutes: 270
+    env: {PERF_REQUEST_ID: "${{ github.run_id }}-perf"}   # names this job's request to the host; "wait" and "done" need the same one
     defaults: {run: {shell: "bash -eo pipefail {0}", working-directory: src}}
     outputs:
       stopped: ${{ steps.early.outputs.stopped }}
@@ -770,35 +646,34 @@ jobs:
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
           echo "previous release: $prev"; mkdir -p ../gate-out
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          # Our own tag, which the checkout brings along: the public one names another commit (same files), and git refuses to replace a tag.
+          git rev-parse -q --verify "refs/tags/$prev^{commit}" >/dev/null || { echo "FAIL: the tag $prev of the previous release is not in this checkout"; exit 1; }
           git worktree add -f "$HOME/prev" "$prev"
           (cd "$HOME/prev" && cargo build --release --locked)
           cargo build --release --locked
           { echo "previous $prev $(git rev-parse "$prev^{commit}")"; echo "candidate $(git rev-parse HEAD)"; sha256sum "$HOME/prev/target/release/sacdfs" target/release/sacdfs; uname -r; grep -m1 'model name' /proc/cpuinfo; } | tee ../gate-out/builds.txt
-      - name: Wait until the host has drained its other runners (bounded, 90 min)
-        shell: bash
+      - name: Ask the host to stop its other runners and wait until it has (bounded, 90 min)
         working-directory: ${{ github.workspace }}
-        env:
-          DRAIN_STATE: /perf-drain/state
-          DRAIN_BOUND: "5400"
-          DRAIN_POLL: "30"
         run: |
-          # Read-only poll of the drain state file; no script from the workspace or the mount is run.
-          if [ ! -r "$DRAIN_STATE" ]; then echo "no drain state on this host ($DRAIN_STATE)"; exit 0; fi
-          t0=$SECONDS
-          while :; do
-            st=$(grep -m1 -E '^state=' "$DRAIN_STATE" 2>/dev/null || true)
-            echo "$(( SECONDS - t0 ))s: ${st:-state=(unreadable)}"
-            case "$st" in
-              state=drained|state=cap-reached) echo "drain wait ended: $st"; exit 0 ;;
-            esac
-            if [ $(( SECONDS - t0 )) -ge "$DRAIN_BOUND" ]; then
-              echo "::warning::drain wait bound of ${DRAIN_BOUND}s reached at ${st:-state=(unreadable)}; the measurement decides"; exit 0
-            fi
-            sleep "$DRAIN_POLL"
-          done
+          # The script is the host's own copy, mounted read-only.
+          if [ -f /perf-drain/perf-drain.sh ]; then
+            # The host works on request when it gives the job this directory; without it the script only reads the state.
+            if [ -d /perf-drain-request ]; then export PERF_REQUEST_DIR=/perf-drain-request; fi
+            PERF_WAIT_MAX=5400 PERF_DRAIN_STATE=/perf-drain/state bash /perf-drain/perf-drain.sh wait || echo "::warning::host not fully drained, the measurement decides"
+          else
+            echo "no drain on this host"
+          fi
       - name: Reads, 11 alternating rounds, medians, host load recorded; waits for a quiet host and measures again when it turned busy; INVALID when no attempt was quiet
         run: python3 -I ../gate/.forgejo/gate/perf.py "$HOME/prev/target/release/sacdfs" target/release/sacdfs ../gate-out/perf.json 2>&1 | tee ../gate-out/perf.log
+      - name: Give the host its other runners back
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: |
+          # Without a request directory (or with an older script) "done" only prints a refusal; the host comes back when the job ends.
+          if [ -f /perf-drain/perf-drain.sh ]; then
+            if [ -d /perf-drain-request ]; then export PERF_REQUEST_DIR=/perf-drain-request; fi
+            PERF_DRAIN_STATE=/perf-drain/state bash /perf-drain/perf-drain.sh done || true
+          fi
       - uses: actions/upload-artifact@v3
         if: always()
         with: {name: perf, path: gate-out, if-no-files-found: warn}
@@ -821,7 +696,8 @@ jobs:
         run: |
           prev=$PREVIOUS; [ -n "$prev" ] || prev=$(sh ../gate/.forgejo/gate/prev-release.sh)
           printf '%s\n' "$prev" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "previous release is not a vX.Y.Z tag"; exit 1; }
-          git fetch -q https://github.com/dsd-toolbox/sacdfs "refs/tags/$prev:refs/tags/$prev"
+          # Our own tag, which the checkout brings along: the public one names another commit (same files), and git refuses to replace a tag.
+          git rev-parse -q --verify "refs/tags/$prev^{commit}" >/dev/null || { echo "FAIL: the tag $prev of the previous release is not in this checkout"; exit 1; }
           mkdir -p ../gate-out; sh ../gate/.forgejo/gate/quality.sh "$prev" 2>&1 | tee ../gate-out/quality.txt
           ! grep -q '^FAIL' ../gate-out/quality.txt
       - uses: actions/upload-artifact@v3

@@ -8,12 +8,13 @@ What speed to expect from sacdfs on which kind of machine, the targets it is hel
 
 Nothing is decoded until a file's audio is read, so mounting and listing cost almost nothing. What you feel is the first read of a track, and how fast a track can be read after that. Plain DSD needs no decoding; DST needs decoding, and WAV adds a conversion on top.
 
-Each row names the release it was measured on; most are from 0.1.0, and the record has the re-measurements of later releases. The figures are a guide to the class of machine, not a promise.
+Each row names the release it was measured on; most are from 0.1.0, and the record has the re-measurements of later releases, such as [the read speed of 0.12.0](notes/performance-measurements.md#read-speed-of-0120-against-0111). Against 0.11.1, 0.12.0 reads as fast, and takes about 45 µs longer for a fresh mount, most likely the price of noticing replaced images in more cases, and about 15 µs for each file; the avoidable part of that is repaired after 0.12.0, and the time was not measured again ([the figures](notes/performance-measurements.md#what-0120-costs-more-per-mount-and-per-file)). The figures are a guide to the class of machine, not a promise.
 
 | Machine | Measured on | What it did |
 |---|---|---|
 | A 16-core desktop (Zen 5) with the images on NVMe | 0.1.0 | A cold seek in a DSF file takes 1.5 ms (plain DSD) to 2 ms (DST stereo), in a WAV file about 3 ms. A whole area's DSF files read at about 490 MB/s for DST stereo and 2.1 GB/s for plain DSD. |
-| The same machine, sacdfs in a container, a client over SMB on an emulated gigabit LAN | 0.1.0 | A cold seek takes 5 to 6 ms: sacdfs's own few milliseconds plus one round trip. |
+| 8 CPUs of a 16-core desktop (Ryzen 9 5950X), the image in memory, so without the time of a disk | 0.12.0 | A whole area's DSF files read at about 2.9 GB/s for plain DSD stereo (4,100 times real time), 246 MB/s for DST stereo (350 times) and 257 MB/s for DST with 6 channels (120 times). The WAV files (176.4 kHz, 24-bit) read at 823, 263 and 262 MB/s (780, 250 and 80 times). |
+| The first machine, sacdfs in a container, a client over SMB on an emulated gigabit LAN | 0.1.0 | A cold seek takes 5 to 6 ms: sacdfs's own few milliseconds plus one round trip. |
 | A NAS with hard disks (Core i5-1235U), sacdfs in a container on it | 0.1.0 | A cold seek over NFS and SMB takes 15 to 22 ms when the NAS has that part of the image cached, and 31 to 61 ms (worst 92 ms) when it must read it from its disks. 6-channel DST reads at about 40 times real time. |
 | A Linux client reading images from an NFS share on a NAS with hard disks | 0.1.0 | The first cold seek takes about 22 ms for plain DSD and 37 ms for DST, and about 2 ms once the seek index knows that part of the disc. Once a player plays, its reads are fast; what the disks slow down is starting playback. |
 | Two cores of an AMD Ryzen AI Max+ 395, one decoding thread, WAV at 176.4 kHz, default `precise` filter | 0.9.0, on a busy desktop, so indicative | Plain DSD stereo converts at about 214 times real time, DST stereo at about 54, 5.1 DST at about 18. |
@@ -71,7 +72,7 @@ cargo run --release --example seek_latency -- --seeks 200 --cache /tmp/idx IMAGE
 RUSTFLAGS="-C target-cpu=x86-64" cargo bench --bench pcm
 ```
 
-A seek is one `pread` of 128 KiB on a fresh mount (with `--index-cache off` for cold seeks). Take means of several runs, with nothing else running on the machine, and with the images in the page cache unless you are measuring a disk. To compare two builds, `scripts/bench_compare.py` alternates them and reports medians and their ratio; CI runs it on pull requests as an informational check, and a stall check (`scripts/stall-gate.py`) fails a pull request that makes a player wait longer to start a track on a slow CPU. Both are described, with how to run them by hand, in [the measurement record](notes/performance-measurements.md#the-ci-benchmark).
+A seek is one `pread` of 128 KiB on a fresh mount (with `--index-cache off` for cold seeks). Take means of several runs, with nothing else running on the machine, and with the images in the page cache unless you are measuring a disk. `scripts/read_speed_compare.sh v0.11.1` measures the read speed of a release and of your checkout in one go, on synthetic discs it writes itself. To compare two builds, `scripts/bench_compare.py` alternates them and reports medians and their ratio; CI runs it on pull requests as an informational check, and a stall check (`scripts/stall-gate.py`) fails a pull request that makes a player wait longer to start a track on a slow CPU. Both are described, with how to run them by hand, in [the measurement record](notes/performance-measurements.md#the-ci-benchmark).
 
 ## See also
 

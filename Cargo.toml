@@ -1,6 +1,6 @@
 [package]
 name = "sacdfs"
-version = "0.11.2"
+version = "0.12.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Read-only FUSE filesystem that shows SACD disc images as DSF files, decoded on demand"
@@ -23,10 +23,10 @@ include = [
 [dependencies]
 # The engine: SACD parsing, demultiplexing and DST decoding, from crates.io, pinned exactly
 # (published from the release tag).
-scarletbook = "=1.3.4"
+scarletbook = "=1.4.0"
 # The DSD-to-PCM converter behind the WAV files, from crates.io, pinned exactly. Without its FLAC
 # reader (default feature `flac`), which sacdfs does not use.
-dsd2pcm = { version = "=0.2.1", default-features = false }
+dsd2pcm = { version = "=0.3.1", default-features = false }
 clap = { version = "4.5", features = ["derive"] }
 clap_mangen = { version = "0.3", optional = true }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
@@ -41,7 +41,8 @@ serde = { version = "1", features = ["derive"] }
 toml = { version = "1.1", default-features = false, features = ["parse", "display", "serde"] }
 # `sacdfs tags fetch` (#185) only: HTTPS to MusicBrainz and its JSON. rustls with its bundled
 # roots, so that the release's binary depends on no system TLS library or CA store.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Since 3.6.0 the `rustls` feature brings aws-lc-rs as the cryptographic provider (docs/design.md).
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 serde_json = "1"
 # The NFS front end (#420, feature `nfs`): the protocol layer vendored from nfsserve 0.11.0 in
 # src/nfs/proto (BSD-3-Clause) needs these.
@@ -59,7 +60,7 @@ nfs3_server = { version = "0.12.0", optional = true }
 [target.'cfg(unix)'.dependencies]
 # statvfs of SOURCE for statfs (#62), `openat` for sidecars, without `unsafe` in sacdfs.
 # Already in the graph through fuser, with the same feature.
-nix = { version = "0.32", default-features = false, features = ["fs", "resource"] }
+nix = { version = "0.32", default-features = false, features = ["dir", "fs", "resource", "user"] }
 signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
 
 # Linux: the FUSE front end (src/fuse.rs, src/linux_main.rs). fuser on macOS needs libfuse at
@@ -74,7 +75,7 @@ windows-sys = { version = "0.101", features = ["Wdk_Foundation", "Wdk_Storage_Fi
 
 # The upsampled view (docs: docs/design.md): the engine, from crates.io, pinned exactly. It
 # brings dsd2pcm 0.1.2, so two dsd2pcm versions are in the binary on purpose: this one, used only
-# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.2.1` above, used for the WAV
+# by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.3.1` above, used for the WAV
 # files; deny.toml allows exactly that pair. That copy has its default `flac` feature (the claxon FLAC
 # reader) on, because the engine asks for it: sacdfs never gives the engine a file from SOURCE; the
 # only input it opens is the plain DSF that `src/upsample/engine.rs` serves from memory (`DsfReader`

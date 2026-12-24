@@ -190,8 +190,12 @@ struct SourceInner {
     checked: AtomicU64,
     /// When its TOC was last read again for the fingerprint, in ms of [`now_ms`].
     printed: AtomicU64,
+    /// Set while [`Disc::fresh`] looks at the file, so that a stalled source holds one thread.
+    looking: AtomicBool,
     /// Set once the disc's cached frames were dropped ([`Disc::mark_purged`]).
     purged: AtomicBool,
+    /// Set once the tree was told that the disc was replaced ([`Disc::mark_noted`]).
+    noted: AtomicBool,
 }
 
 /// How often the TOC of an image on a filesystem whose times can't be relied on is read again
@@ -238,7 +242,9 @@ impl Source {
                 unreliable,
                 checked: AtomicU64::new(0),
                 printed: AtomicU64::new(now_ms()),
+                looking: AtomicBool::new(false),
                 purged: AtomicBool::new(false),
+                noted: AtomicBool::new(false),
             }),
         }
     }
@@ -336,6 +342,16 @@ impl ReadAt for Source {
     }
 }
 
+/// Clears [`SourceInner::looking`] when dropped, so also when the look at the file panics: the worker goes
+/// on after that, and the file would never be looked at again.
+struct Looking<'a>(&'a AtomicBool);
+
+impl Drop for Looking<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 /// A disc image with its parsed TOC, and scarletbook's disc of it, which keeps the seek
 /// index of each area and makes the cursors.
 #[derive(Debug)]
@@ -366,6 +382,9 @@ pub struct Disc {
     verdicts: [AtomicU64; 3],
     /// Seek hints loaded from the persistent seek index, per area.
     loaded: Vec<usize>,
+    /// 0, or a number of this disc's layout if another disc was listed at its path before in this
+    /// mount (#1037): part of the generation the kernel is told, never of a network handle's.
+    pub(crate) salt: u32,
     /// Used since the tree last looked, when it bounds what listed images hold (#237).
     pub(crate) referenced: AtomicBool,
 }
@@ -524,6 +543,7 @@ impl Disc {
             readings: [AtomicU64::new(0), AtomicU64::new(0)],
             verdicts: [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)],
             loaded: loaded_hints,
+            salt: 0,
             referenced: AtomicBool::new(true),
         })
     }
@@ -579,6 +599,7 @@ impl Disc {
         if s.replaced.load(Ordering::Relaxed) {
             return false;
         }
+        s.checked.store(now_ms(), Ordering::Relaxed);
         let known = self.source.layout().stamp;
         match Stamp::at(&s.path) {
             Ok(now) if now != known => {
@@ -636,9 +657,26 @@ impl Disc {
         if now.saturating_sub(last) >= every
             && s.checked.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
         {
+            // A look that hangs on a stalled source keeps its own thread only.
+            if s.looking.swap(true, Ordering::Acquire) {
+                return true;
+            }
+            let _looking = Looking(&s.looking);
             return self.current();
         }
         true
+    }
+
+    /// What the image file was like when it was last found to hold this disc.
+    pub(crate) fn stamp(&self) -> Stamp {
+        self.source.layout().stamp
+    }
+
+    /// The first bytes of the SHA-256 of what the TOC was read from, as a number: tells one
+    /// disc at a path from another.
+    pub(crate) fn layout_id(&self) -> u64 {
+        let digest = self.source.layout().digest.unwrap_or_default();
+        digest.iter().take(8).fold(0, |n, &b| (n << 8) | u64::from(b))
     }
 
     /// Reads the bytes the TOC was read from again now, whatever the interval, as the
@@ -656,6 +694,11 @@ impl Disc {
     /// Notes that the disc's cached frames are being dropped; `true` for the first call only.
     pub fn mark_purged(&self) -> bool {
         !self.source.inner.purged.swap(true, Ordering::Relaxed)
+    }
+
+    /// Notes that the tree learned of the disc's replacement; `true` for the first call only.
+    pub(crate) fn mark_noted(&self) -> bool {
+        !self.source.inner.noted.swap(true, Ordering::Relaxed)
     }
 
     /// Calls to the image for audio sectors so far.
@@ -879,7 +922,7 @@ impl Drop for Cursor {
 
 /// Logs, once per disc, the areas without a loudspeaker layout the specification defines
 /// (specification 3, 3.4.1): their WAV channel mask and DSF channel type come from the
-/// channel count alone ([`crate::wav::channel_mask`], [`crate::dsf::count_channel_type`]).
+/// channel count alone ([`crate::wav::channel_mask`], [`dsd2pcm::channels::count_dsf_type`]).
 fn log_unspecified_layouts(path: &Path, toc: &Toc) {
     let unspecified: Vec<String> = toc
         .areas
