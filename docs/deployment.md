@@ -7,7 +7,7 @@ can reach its shares, memory, how clients mount the shares, and what happens at 
 
 To install it, use the [installer](install/README.md), or the steps for
 [Docker or Podman](install/docker-podman.md), [TrueNAS SCALE](install/truenas-scale.md) or
-[Unraid](install/unraid.md). If something fails, see [troubleshooting](troubleshooting.md).
+[Unraid](install/docker-podman.md#unraid). If something fails, see [troubleshooting](troubleshooting.md).
 
 ## What the container does
 
@@ -44,24 +44,9 @@ still uses it to the name above.
 
 ### Docker or Podman
 
-<!-- docs-run: skip="starts or builds containers, which needs a container engine inside the docs-run container" -->
-```sh
-docker run -d --name sacdfs --restart unless-stopped \
-  --device /dev/fuse --cap-drop ALL \
-  --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \
-  --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE --cap-add SETPCAP \
-  --security-opt no-new-privileges:true --security-opt apparmor=unconfined \
-  -p 445:445 -p 2049:2049 \
-  -e SMB_USER=music -e SMB_PASSWORD=choose-a-password \
-  -e NFS_CLIENTS=192.0.2.0/24 \
-  -v /path/to/images:/images:ro \
-  -v sacdfs-cache:/cache \
-  ghcr.io/dsd-toolbox/sacdfs:latest
-```
-
-`192.0.2.0/24` stands for your own network: the address of your computer with the last number
-replaced by `0/24`. The steps, with a check that it works, are in the
-[Docker and Podman guide](install/docker-podman.md).
+The `docker run` line, with a check that it works, is in the
+[Docker and Podman guide](install/docker-podman.md). For TrueNAS, see the
+[TrueNAS guide](install/truenas-scale.md).
 
 - **Podman** needs the health check on the command line:
   `--health-cmd /usr/local/bin/healthcheck.sh --health-interval 30s --health-timeout 10s
@@ -70,13 +55,6 @@ replaced by `0/24`. The steps, with a check that it works, are in the
   `apparmor=unconfined` ([SELinux](#selinux)).
 - **Compose:** [deploy/nas-compose.yaml](../deploy/nas-compose.yaml) is the same container as
   a Compose file, on ports 10445 and 12049 ([guide](install/docker-podman.md#compose)).
-
-### TrueNAS SCALE
-
-sacdfs is in the community train of the TrueNAS apps catalog. TrueNAS's own SMB and NFS
-services hold ports 445 and 2049. Either use other ports, or let TrueNAS's own SMB service
-share sacdfs's files on port 445. Both ways are in the
-[TrueNAS guide](install/truenas-scale.md).
 
 ## Settings
 
@@ -193,11 +171,6 @@ On Fedora and RHEL the container may read only folders with a container label. C
 - `:z` on the volume (`-v /path/to/images:/images:ro,z`). This relabels the folder, so do not
   use it for a folder that other services share.
 
-### Rootful or rootless
-
-Run the container as root (Docker's normal way, or `sudo podman`). Under rootless Podman, SMB
-works and NFS does not: set `NFS=0` and leave out `DAC_READ_SEARCH`.
-
 ## Memory
 
 With the default settings sacdfs needs about 50 MiB for a small library while a player or a
@@ -268,8 +241,8 @@ docker run -d --name sacdfs ... -v /srv/sacdfs-mnt:/srv:rshared ghcr.io/dsd-tool
 docker run -d --name jellyfin ... -v /srv/sacdfs-mnt:/music:ro,rslave jellyfin/jellyfin
 ```
 
-The dots stand for the other options of each container, as under
-[Docker or Podman](#docker-or-podman). In the player, the library folder is `/music/sacd`.
+The dots stand for the other options of each container
+([guide](install/docker-podman.md)). In the player, the library folder is `/music/sacd`.
 
 - **Bind the folder, not `sacd` inside it, and do not leave out `rslave`.** Otherwise the
   player keeps the mount it saw when it started, and reads fail after sacdfs restarts.
@@ -291,8 +264,6 @@ The dots stand for the other options of each container, as under
 
 - On TrueNAS, install the player as a custom app, so that you can set `rslave`. The catalog
   apps have no such setting.
-- A scan by a music server while sacdfs is stopped sees an empty folder. Some servers then
-  remove the albums from their lists until the next scan. Keep automatic scans rare.
 
 Run by hand on TrueNAS SCALE 25.10 with Docker and on Fedora with rootful Podman, with Jellyfin
 and Navidrome. The script `deploy/ci-same-host-test.sh` repeats the recipe; no CI job runs it
@@ -411,12 +382,6 @@ on port 10445, Windows 11 (build 26200) took `net use S: \\nas\sacd /TCPPORT:104
 builds may not. Then give the container port 445, or on TrueNAS share through
 [TrueNAS's own SMB](install/truenas-scale.md#share-through-truenass-own-smb-port-445).
 
-### Players that scan the library (MPD, moOde, Volumio, Jellyfin, Plex)
-
-Serve DSF only (`SACDFS_FORMATS=dsf`) to a library that a music server scans. Several servers
-read megabytes of every WAV file during a scan, and sacdfs must convert all of that. The
-settings for each server are on the [players](clients.md) page.
-
 ### File names over SMB
 
 Track titles can hold characters that Windows forbids in file names, such as `:` and `?`.
@@ -469,17 +434,7 @@ It does not use options that give the service its own mount namespace, such as
 A systemd that does not know one of the options logs `Unknown lvalue` and runs the unit
 without it.
 
-## Building the image
-
-<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
-```sh
-git clone https://github.com/dsd-toolbox/sacdfs && cd sacdfs
-podman build --format docker -t sacdfs .
-```
-
-`--format docker` keeps the health check. With Docker: `docker build -t sacdfs .`
-
-### AcoustID and the container
+## AcoustID and the container
 
 The image does not hold `fpcalc`, which a lookup by audio fingerprint needs
 ([tags](tags.md#by-audio-fingerprint---acoustid)). Run `sacdfs tags fetch --acoustid` on a

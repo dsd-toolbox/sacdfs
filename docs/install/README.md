@@ -180,10 +180,10 @@ workflow of this repository built the file.
 | A NAS or Linux computer with SSH, the quick way | [The installer](#the-installer-one-line), above |
 | Synology, QNAP, ASUSTOR, TerraMaster, UGREEN, ReadyNAS, OpenMediaVault or another NAS, by hand | [NAS by hand](nas-binary.md) |
 | TrueNAS SCALE | [TrueNAS SCALE](truenas-scale.md) |
-| Unraid | [Unraid](unraid.md) |
+| Unraid | [container, Unraid section](docker-podman.md#unraid) |
 | A Linux computer with Docker or Podman | [container](docker-podman.md) |
 | Fedora, RHEL, Debian or Ubuntu, as a package | [packages](packages.md) |
-| Another Linux computer, a Raspberry Pi, a 32-bit x86 NAS, or a build from source | [release archive](binary.md) |
+| Another Linux computer, a Raspberry Pi, a 32-bit x86 NAS, or a build from source | [release archive or source](packages.md#the-release-archive) |
 | A Windows PC that holds the images | [Windows](windows.md) |
 | A Mac that holds the images | [macOS](macos.md) |
 

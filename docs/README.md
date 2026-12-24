@@ -8,11 +8,9 @@ Every page of the sacdfs documentation.
 
 - [Install guide](install/README.md): the one-line installer, and which page is for your system
 - [A NAS, by hand](install/nas-binary.md)
-- [Linux: release archive or from source](install/binary.md)
-- [Linux: packages](install/packages.md)
-- [Docker or Podman](install/docker-podman.md)
+- [Linux: packages, archive or source](install/packages.md)
+- [Docker or Podman, and Unraid](install/docker-podman.md)
 - [TrueNAS SCALE](install/truenas-scale.md)
-- [Unraid](install/unraid.md)
 - [Windows](install/windows.md)
 - [macOS](install/macos.md)
 
@@ -35,7 +33,8 @@ Every page of the sacdfs documentation.
   [development](development.md), [performance](performance.md), [PCM quality](pcm-quality.md),
   [layout](layout.md), [limits](limits.md), [CI](ci.md), [release](release.md),
   [ARM64 test plan](arm64-test-plan.md), [Packit](packit.md), [beta testing](beta-testing.md),
-  [store apps](install/store-apps.md), [Linux client](install/linux-client.md),
+  [store apps](install/store-apps.md), [release archive](install/binary.md),
+  [Unraid](install/unraid.md), [Linux client](install/linux-client.md),
   [Roon](install/roon.md), [Plex](install/plex.md), [Jellyfin](install/jellyfin.md),
   [Navidrome](install/navidrome.md), [Lyrion](install/lms.md), [MPD](install/mpd.md)
 
