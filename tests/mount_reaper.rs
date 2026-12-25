@@ -46,6 +46,7 @@ fn forever() -> ! {
 
 /// Mounts with the sacdfs binary, as most mount tests do, and never ends.
 #[test]
+#[allow(clippy::zombie_processes)] // leaving it behind is the point
 fn victim_with_a_sacdfs() {
     let Some(to) = report_path() else { return };
     common::skip_without_fuse!();
