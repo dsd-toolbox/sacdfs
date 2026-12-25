@@ -1572,7 +1572,7 @@ mod lost_area_tests {
         assert_eq!(open_lasting(&image, &[]), Ok((t.slots.clone(), vec![])));
         assert_eq!(open_lasting(&image, &multi), Ok((vec![Slot::TwoChannel], vec![Slot::Multichannel])));
         assert_eq!(open_lasting(&image, &stereo), Ok((vec![Slot::Multichannel], vec![Slot::TwoChannel])));
-        assert_eq!(open_lasting(&image, &[stereo, multi].concat()), Err(false), "both areas");
+        assert_eq!(open_lasting(&image, &[&stereo[..], &multi[..]].concat()), Err(false), "both areas");
         assert_eq!(open_lasting(&image, &t.master), Err(false), "the master table");
         // Only the device's own error can show a disc without an area.
         for code in [libc::ESTALE, libc::EACCES, libc::EMFILE] {
