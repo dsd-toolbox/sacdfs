@@ -537,8 +537,8 @@ by it: the 32-bit build on a 64-bit kernel cannot start a 64-bit program. It sta
 sacdfs logs a warning and goes on without it. A filter that
 cannot be taken off stays for the life of the process, and the container runtime's seccomp profile
 and this one both apply. Tested on
-x86_64 and 32-bit x86 (musl). **On ARM no filter is installed** until it has run on ARM hardware of our own (a filter that does not match kills the process)
-(`tests/deny_list.rs`; the cases are listed in its header).
+x86_64, 32-bit x86 (musl) and aarch64 (`tests/deny_list.rs`; the cases are listed in its header). On aarch64 the
+test passed on ARM hardware of our own as an ordinary user; a mount made by root has not yet been run there with the filter.
 
 At its start, the entry point also drops from itself every capability that none of these
 need, so a container started with the runtime's default set (an older Compose file, for

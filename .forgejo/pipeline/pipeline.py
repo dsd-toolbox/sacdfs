@@ -14,7 +14,7 @@ Config on the base branch: .forgejo/pipeline.json
 `rc_quiet_minutes`: no release candidate tag until the tip of main is that old (default 0 = off; not for the major release).
 `release_owner`: candidates only while the release freeze is on, with a budget (docs/release-owner.md).
 Everything is read through the API; no code of a pull request is run."""
-import base64, datetime, json, os, re, shlex, sys, time, urllib.error, urllib.parse, urllib.request, ssl
+import base64, datetime, json, os, re, shlex, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, ssl
 
 
 # the host name is written in parts so the copy in a product does not carry it (the products' private-names check; devsys issue 1786)
@@ -432,16 +432,20 @@ def lost_names(issues):
     return {m.group(1) for i in issues for m in [LOST_TITLE.match(i.get("title") or "")] if m}
 
 
+CHECKS_RED = "green, but its GitHub checks are red"      # in the place of a gate's verdict
+
+
 def counted_candidates(rc_tags, tip_tags, verdicts, lost):
     """Candidates that count against the budget: only the product's own faults.
-    A candidate that is the tip is in flight and counts. An older one counts only when its gate ended red (failure/error);
+    A candidate that is the tip is in flight and counts. An older one counts only when its gate ended red (failure/error)
+    or its GitHub checks are red (CHECKS_RED: otherwise a public check that stays red gives a candidate at every merge and the budget never stops it);
     one whose gate never ended (the tip moved, the waiter was cancelled) or that a fault issue names does not count.
     -> (counted, [(tag, why)] of the lost ones)"""
     counted, skipped = [], []
     for t in rc_tags:
         if t in lost:
             skipped.append((t, "named on a pipeline fault issue"))
-        elif t in tip_tags or verdicts.get(t) in ("failure", "error"):
+        elif t in tip_tags or verdicts.get(t) in ("failure", "error", CHECKS_RED):
             counted.append(t)
         else:
             v = verdicts.get(t)
@@ -790,6 +794,37 @@ def mirror_silence(api, repo, branch, account, limit=50):
         return None
 
 
+def figures_line(text):
+    """The one JSON line of lab-figures.sh as it may stand in a public tag message, else None: known keys, numbers, and short lists of plain words (devsys#3206)."""
+    word = re.compile(r"[A-Za-z0-9 ()@.,+/_-]{1,80}")
+    number = lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+    try:
+        d = json.loads(text)
+        r = d["reviews"]
+        ok = (set(d) == {"v", "jobs", "failed", "repaired", "stopped", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds", "cpus", "systems", "reviews"}
+              and all(number(d[k]) for k in ("v", "jobs", "failed", "repaired", "stopped", "open", "seconds", "longest", "tests", "fuzz", "cpu_seconds"))
+              and all(d[k] is None or (isinstance(d[k], list) and len(d[k]) <= 12 and all(isinstance(x, str) and word.fullmatch(x) for x in d[k])) for k in ("cpus", "systems"))
+              and (r is None or (set(r) == {"since", "changes", "one", "two", "requests"} and STABLE.match(r["since"]) and all(number(r[k]) for k in ("changes", "one", "two", "requests")))))
+    except (ValueError, KeyError, TypeError):
+        return None
+    return json.dumps(d, separators=(",", ":")) if ok else None
+
+
+def lab_figures(env, repo, sha, last):
+    """What was tested on `sha`, counted by the script LAB_FIGURES names (devsys#3206), or None. It never holds a release up: any failure is said in the log and the tag goes without."""
+    script = env.get("LAB_FIGURES")
+    if not script or not os.path.isfile(script):
+        return None
+    try:
+        r = subprocess.run(["bash", script], env=dict(env, REPO=repo, SHA=sha, SINCE="v" + dotted(last) if last else ""), capture_output=True, text=True, errors="replace", timeout=900)
+        line = figures_line(r.stdout) if r.returncode == 0 else None
+    except Exception as e:      # whatever it is: the figures are an addition, the tag is not
+        print("lab figures: none (%s)" % type(e).__name__)
+        return None
+    print("lab figures: %s" % (line or "none (exit %d) %s" % (r.returncode, r.stderr.strip()[-300:])))
+    return line
+
+
 def cmd_tag(env, major=False):
     api, repo = Api(env["API"], env["TOKEN"]), env["REPO"]
     branch = api.get("/repos/%s" % repo)["default_branch"]
@@ -838,29 +873,38 @@ def cmd_tag(env, major=False):
             verdicts = {}
             for t in rc_tags:
                 if tags[t] != sha:
-                    verdicts[t] = gate_verdict(api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tags[t])), gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+                    ts = api.get("/repos/%s/commits/%s/statuses?limit=100" % (repo, tags[t]))
+                    verdicts[t] = gate_verdict(ts, gate, cfg.get("verdict_account", VERDICT_ACCOUNT_DEFAULT))
+                    if verdicts[t] == "success" and cfg.get("public") and github_from_status(ts, acct)[0] == "red":
+                        verdicts[t] = CHECKS_RED
             counted, skipped = counted_candidates(rc_tags, sha_tags, verdicts, lost_names(issues))
             used = len(counted)
-            evidence = ["%s: counted" % t for t in counted] + ["%s: not counted, %s" % x for x in skipped]
+            evidence = ["%s: counted" % t + (", its gate was " + CHECKS_RED if verdicts.get(t) == CHECKS_RED else "") for t in counted] + ["%s: not counted, %s" % x for x in skipped]
             allowed = rc_allowance(issues, ver)
         return decide(commits, list(tags), sha_tags, manifest_version(texts), changelog, verdict, major, gh, freeze, allowed, quiet, age if with_age else None, used, silent), gh, allowed, used, evidence
 
     # Candidate's own commit (devsys#2101): a green candidate is tagged where it stands, however far main has moved since.
     # A red one is the reason for the commits after it: it opens its issue, and then the tip is judged, so that the repair gets a candidate of its own
     # (23 Dec 2026, sacdfs: a red v0.11.2-rc1 held every later candidate back for two days). The budget still counts the red one.
+    # The same when its gate is green and GitHub's checks are red (24 Dec 2026, audioproof v0.3.0-rc1). Those can turn green again after a repeat: every run looks at the candidate
+    # first, so it still gets its tag as long as no newer candidate was made. While it is the tip itself, no other candidate is made (`decide` answers issue-ghred for the tip).
     target = tip
-    red_cand = None
+    red_cand = red_gh = None
     cand = candidate_commit(api, repo, branch, tags, tip, last)
     if cand:
         (c_action, c_detail), c_gh, c_allowed, c_used, c_evidence = evaluate(cand, False)
         if c_action == "issue-failed":
             red_cand = c_detail
             print("candidate commit %s of an older tip is red for v%s: the tip is judged" % (cand[:8], c_detail))
-        elif c_action in ("tag", "issue-ghred"):
+        elif c_action == "issue-ghred":
+            red_gh = ", ".join(c_gh[1])[:120]
+            print("candidate commit %s of an older tip has red GitHub checks (%s): the tip is judged" % (cand[:8], red_gh))
+        elif c_action == "tag":
             action, detail, gh, allowed, used, evidence, target = c_action, c_detail, c_gh, c_allowed, c_used, c_evidence, cand
             print("candidate commit %s of an older tip: %s %s" % (cand[:8], action, detail))
     if target == tip:
         (action, detail), gh, allowed, used, evidence = evaluate(tip, True)
+    at_tip = target == tip
     tip = target    # the messages and the tag below name the commit that was judged
     print(action, detail, "(commit %s)" % tip[:8])
     if env.get("DRY"):
@@ -871,6 +915,11 @@ def cmd_tag(env, major=False):
         now_at = manifest_version({f: api.file(repo, f, tip) for f in ("Cargo.toml", "pyproject.toml")})
         if red_cand == now_at and not any(i.get("title") == title for i in (issues if issues is not None else api.pages("/repos/%s/issues?state=all&type=issues" % repo))):
             issue_once(api, repo, title, FAILED_BODY + "an older candidate of %s. Find the cause, fix it, merge; the next candidate follows from the tip." % branch, ["agent: go"])
+    if red_gh is not None:
+        title = "GitHub checks red on %s: %s" % (cand[:8], red_gh)
+        if not any(i.get("title") == title for i in (issues if issues is not None else api.pages("/repos/%s/issues?state=all&type=issues" % repo))):
+            issue_once(api, repo, title, "GitHub checks red on a release candidate that is no longer the tip of %s: %s. When the fault is in the code, fix it with an internal pull request; the next candidate follows from the tip. "
+                       "When a repeat on GitHub turns the checks green before that, this candidate gets its tag. No tag is made for a commit with red GitHub checks." % (branch, red_gh), ["agent: go"])
     if action == "freeze-none":      # not silent: tell the release freeze item once per tip
         for i in issues or []:
             if i.get("state") == "open" and any(l["name"] == "release-freeze" for l in i.get("labels", [])):
@@ -894,7 +943,12 @@ def cmd_tag(env, major=False):
         if c not in (201, 409):
             sys.exit(1)
     elif action == "tag":
-        c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v" + detail, "target": tip, "message": "release v%s" % detail})
+        note = lab_figures(env, repo, tip, last)
+        now = evaluate(tip, at_tip)[0]      # counting takes up to 15 minutes: the checks are read again, and the tag is made only when the answer is still the same
+        if tuple(now) != (action, detail):
+            print("wait the answer became %s while the figures were counted: %s" % tuple(now))      # tag.yml asks again after a line that starts with "wait"
+            return
+        c, j = api.call("POST", "/repos/%s/tags" % repo, {"tag_name": "v" + detail, "target": tip, "message": "release v%s" % detail + ("\n\nlab-figures: " + note if note else "")})
         print("tag v%s http %s" % (detail, c))
         if c not in (201, 409):
             sys.exit(1)

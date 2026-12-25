@@ -667,7 +667,9 @@ deletes, moves or changes a file. The statuses and the report are in
   While the mount is in use, sacdfs looks at it again in the background, after 4 s at first and later
   once a minute, or less often on a drive that takes long to fail. Once the area can be read, the
   whole disc shows without a remount, and files that are open play on. If no area can be read, the
-  disc is not shown, and after three tries it stays out until its file changes or the mount restarts.
+  disc is not shown, and after three tries it stays out until its file changes or the mount restarts. The
+  same holds when all three copies of the master table of contents fail to read. An error that does not
+  pass (a stale handle on a share, a refused access) keeps the disc out at once until its file changes.
   See [limits](limits.md).
 
 ## Mounting at boot: fstab and systemd

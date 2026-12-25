@@ -1,5 +1,5 @@
 version 0.12.3 after 0.12.2 0.12.1
-# The first master table of contents of this image is damaged: 0.12.2 shows only its multichannel area, 0.12.3 also the stereo area (#975). The stereo tracks are those of hostile-base (same audio and tags), whose output of the previous release is the expected content.
+# In this image the first table of contents of the stereo AREA is damaged (its name says "master", but the master table is intact): 0.12.2 shows only its multichannel area, 0.12.3 also the stereo area (#975). The stereo tracks are those of hostile-base, whose output of the previous release is the expected content.
 *|./master-toc1-garbage-toc2-ok/Stereo/01 - One.dsf|./hostile-base/Stereo/01 - One.dsf
 default,wav88,wav352,flatten|./master-toc1-garbage-toc2-ok/Stereo/01 - One.wav|./hostile-base/Stereo/01 - One.wav
 *|./master-toc1-garbage-toc2-ok/Stereo/02 - Two.dsf|./hostile-base/Stereo/02 - Two.dsf

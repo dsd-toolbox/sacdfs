@@ -64,9 +64,10 @@ That build has no AddressSanitizer, which Rust doesn't offer for i686; overflow 
 command that updates it if not, so a build never rewrites the lock file. It then makes the
 seeds (`examples/fuzz_seeds.rs`, into `fuzz/corpus/`): the test corpus's images, what sacdfs
 serves for them, and hand-made files of the kinds the readers tell apart. No seed is checked
-in. It prints one line per target and exits non-zero if a target crashed. A target's output is
-in `fuzz/logs/<target>.log`, and the input that crashed it in `fuzz/artifacts/<target>/`. To
-run one again:
+in. It prints one line per target, then the inputs of all targets together
+(`release-figure: fuzz_inputs=N`, only when none crashed; the release page takes its count from
+there), and exits non-zero if a target crashed. A target's output is in `fuzz/logs/<target>.log`,
+and the input that crashed it in `fuzz/artifacts/<target>/`. To run one again:
 
 <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```sh

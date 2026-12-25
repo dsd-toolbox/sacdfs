@@ -43,7 +43,7 @@ impl log::Log for Capture {
     }
     fn log(&self, r: &log::Record<'_>) {
         if self.enabled(r.metadata()) {
-            LINES.lock().unwrap().push(format!("{}", r.args()));
+            LINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("{}", r.args()));
         }
     }
     fn flush(&self) {}
@@ -51,21 +51,30 @@ impl log::Log for Capture {
 
 static CAPTURE: Capture = Capture;
 
-fn lines_with(text: &str) -> Vec<String> {
-    LINES.lock().unwrap().iter().filter(|l| l.contains(text)).cloned().collect()
+/// A copy of the captured lines (a failed assertion that formats them must not poison the logger).
+fn all_lines() -> Vec<String> {
+    LINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// The captured lines that contain `text` and `scope` (a test's own temporary folder: the tests of this file
+/// run as threads of one process and share the log).
+fn lines_in(scope: &Path, text: &str) -> Vec<String> {
+    let scope = scope.to_string_lossy();
+    all_lines().iter().filter(|l| l.contains(text) && l.contains(scope.as_ref())).cloned().collect()
 }
 
 const IMAGE: &str = "images/dsd-stereo-mch-2048.iso";
 const SECTOR: u64 = 2048;
 
-/// One image file, served by an in-process FUSE file system: reads that touch `faults` fail with
-/// `EIO` until `cleared` is set, and hang first while `stalled` is.
+/// One image file, served by an in-process FUSE file system: reads that touch `faults` fail with `errno`
+/// (`EIO` unless a test says otherwise) until `cleared` is set, and hang first while `stalled` is.
 struct FaultFs {
     data: Vec<u8>,
     faults: Vec<Range<u64>>,
     cleared: Arc<AtomicBool>,
     stalled: Arc<AtomicBool>,
     opens: Arc<AtomicUsize>,
+    errno: Errno,
 }
 
 const FILE: INodeNo = INodeNo(2);
@@ -127,7 +136,7 @@ impl Filesystem for FaultFs {
             while self.stalled.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            reply.error(Errno::EIO);
+            reply.error(self.errno);
             return;
         }
         let at = usize::try_from(offset).unwrap().min(self.data.len());
@@ -184,8 +193,29 @@ fn setup() -> Setup {
     setup_as("Album", 0, |tree| tree)
 }
 
+/// The three copies of the master table of contents of [`IMAGE`], as byte ranges.
+fn master_copies(_data: &[u8]) -> Vec<Range<u64>> {
+    (0..3).map(|c| (510 + 10 * c) * SECTOR..(520 + 10 * c) * SECTOR).collect()
+}
+
+/// [`setup`] with the ranges that `faults` gives for the image's bytes, failing with `errno`.
+fn setup_with(faults: impl Fn(&[u8]) -> Vec<Range<u64>>, errno: Errno) -> Setup {
+    setup_full("Album", 0, faults, errno, |tree| tree)
+}
+
 /// [`setup`] with the image in `folder`, beside `others` images that read well, in a tree made by `with`.
 fn setup_as(folder: &str, others: usize, with: impl FnOnce(Tree) -> Tree) -> Setup {
+    setup_full(folder, others, multichannel_tables, Errno::EIO, with)
+}
+
+/// [`setup_with`] and [`setup_as`] together.
+fn setup_full(
+    folder: &str,
+    others: usize,
+    faults: impl Fn(&[u8]) -> Vec<Range<u64>>,
+    errno: Errno,
+    with: impl FnOnce(Tree) -> Tree,
+) -> Setup {
     static ALONE: Mutex<()> = Mutex::new(());
     let alone = ALONE.lock().unwrap_or_else(|p| p.into_inner());
     let _ = log::set_logger(&CAPTURE);
@@ -196,11 +226,17 @@ fn setup_as(folder: &str, others: usize, with: impl FnOnce(Tree) -> Tree) -> Set
     std::fs::create_dir_all(src.join(folder)).unwrap();
     std::fs::create_dir_all(&mnt).unwrap();
     let data = std::fs::read(corpus().join(IMAGE)).unwrap();
-    let faults = multichannel_tables(&data);
+    let faults = faults(&data);
     let (cleared, stalled) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let opens = Arc::new(AtomicUsize::new(0));
-    let fs =
-        FaultFs { data, faults, cleared: cleared.clone(), stalled: stalled.clone(), opens: opens.clone() };
+    let fs = FaultFs {
+        data,
+        faults,
+        cleared: cleared.clone(),
+        stalled: stalled.clone(),
+        opens: opens.clone(),
+        errno,
+    };
     let mut config = Config::default();
     config.mount_options = vec![MountOption::RO, MountOption::FSName("sacdfs-fault-test".to_owned())];
     let session = Session::new(fs, &mnt, &config).unwrap().spawn().unwrap();
@@ -265,8 +301,7 @@ impl Setup {
 
     /// The log lines about this test's image that have `text`.
     fn logged(&self, text: &str) -> Vec<String> {
-        let here = self.base.path().to_string_lossy().into_owned();
-        lines_with(text).into_iter().filter(|l| l.contains(&here)).collect()
+        lines_in(self.base.path(), text)
     }
 
     /// The node of the first stereo track.
@@ -293,7 +328,7 @@ fn a_lasting_read_error_in_an_area_table_shows_the_other_area_with_a_warning() {
     assert!(s.opens.load(Ordering::SeqCst) >= scanned + sacdfs::tree::EIO_TRIES as usize);
     let warned = s.logged("the disc is shown incomplete");
     assert_eq!(warned.len(), 1, "{warned:?}");
-    assert!(warned[0].contains("multichannel") && warned[0].contains("Input/output error"), "{warned:?}");
+    assert!(warned[0].contains("multichannel") && warned[0].contains("(os error 5)"), "{warned:?}");
     assert_eq!(seek_cache().live_count(), saved, "the incomplete disc is saved to the seek index");
     // Neither the listing nor the missing name is one the kernel may keep.
     let disc = s.tree.resolve(&s.disc()).unwrap();
@@ -443,7 +478,48 @@ fn a_file_too_short_for_an_area_table_is_shown_at_once_with_a_warning() {
     let names: Vec<String> =
         tree.children(short).unwrap().iter().map(|e| e.name.to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["Stereo"]);
-    let warned = lines_with("the disc is shown without that area");
+    let warned = lines_in(base.path(), "the disc is shown without that area");
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert!(warned[0].contains("multichannel") && warned[0].contains("short.iso"), "{warned:?}");
+}
+
+/// A lasting `EIO` on all three copies of the master table of contents: the library refuses the image with
+/// the error as its source, and the image is tried `EIO_TRIES` times and then left out until its file
+/// changes, like any image on a failing disk. Needs scarletbook 1.5.0: it is the code that wraps the error.
+#[test]
+fn a_lasting_read_error_in_all_master_copies_is_given_up_after_the_tries() {
+    common::skip_without_fuse!();
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Info);
+    let s = setup_with(master_copies, Errno::EIO);
+    let tries = sacdfs::tree::EIO_TRIES as usize;
+    let start = Instant::now();
+    while lines_in(s.base.path(), "not tried again until it changes").is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(30), "never given up: {:?}", all_lines());
+        assert_eq!(s.areas(), None);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The last try may still be closing its files when its line is logged: look from a quiet moment on.
+    std::thread::sleep(Duration::from_millis(1500));
+    let opens = s.opens.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(s.areas(), None);
+    assert_eq!(s.opens.load(Ordering::SeqCst), opens, "opened again after it was given up");
+    assert!(opens <= tries * 2 + 2, "{opens} opens for {tries} tries");
+}
+
+/// An error that is not a passing one (a share that went away for good: `ESTALE`) on both tables of an
+/// area: the disc is refused, not shown without the area, and not tried again until its file changes,
+/// as 0.12.1 treated every such error.
+#[test]
+fn a_stale_handle_on_an_area_table_refuses_the_disc_for_good() {
+    common::skip_without_fuse!();
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Info);
+    let s = setup_with(multichannel_tables, Errno::ESTALE);
+    assert_eq!(s.areas(), None, "shown without an area after a read error");
+    let opens = s.opens.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(s.areas(), None);
+    assert_eq!(s.opens.load(Ordering::SeqCst), opens, "opened again");
 }

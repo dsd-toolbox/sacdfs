@@ -9,8 +9,8 @@
 //! it, and a later one passes on what it found. One look runs at a time, so many discs that fail
 //! together cost one thread, and none of their waits add up in a listing.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -69,6 +69,40 @@ impl Incomplete {
             Waiting { disc: weak, due: Instant::now() + retry_after(EIO_TRIES), n: EIO_TRIES }
         });
         self.update_any(&st);
+    }
+
+    /// Drops what is kept for the images whose paths are `gone`, so that it goes with them (#1127). A look
+    /// that runs drops what it finds for them.
+    pub fn forget(&self, gone: impl Fn(&Path) -> bool) {
+        if !self.any.load(Ordering::Relaxed) {
+            return;
+        }
+        // The paths are looked at with no lock held: on a share that is away that takes long.
+        let paths: Vec<PathBuf> = {
+            let st = self.state();
+            st.waiting.keys().cloned().chain(st.found.iter().map(|d| d.path.clone())).collect()
+        };
+        let went: HashSet<PathBuf> = paths.into_iter().filter(|p| gone(p)).collect();
+        if went.is_empty() {
+            return;
+        }
+        let mut st = self.state();
+        st.waiting.retain(|p, _| !went.contains(p));
+        // Dropped outside the lock: a disc closes its file.
+        let (dropped, found) =
+            std::mem::take(&mut st.found).into_iter().partition(|d| went.contains(&d.path));
+        st.found = found;
+        self.update_any(&st);
+        drop(st);
+        let _: Vec<Arc<Disc>> = dropped;
+        went.iter().for_each(|p| crate::disc::forget_incomplete(p));
+    }
+
+    /// Whether anything is kept for the image at `path`.
+    #[cfg(test)]
+    pub(crate) fn keeps(&self, path: &Path) -> bool {
+        let st = self.state();
+        st.waiting.contains_key(path) || st.found.iter().any(|d| d.path == path)
     }
 
     /// Starts a look if one is due, waiting for nothing, and takes what earlier ones found: discs

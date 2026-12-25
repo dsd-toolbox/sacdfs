@@ -26,6 +26,20 @@ If the installer says your system isn't supported (an older or 32-bit processor,
 tell us with the [unsupported system form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=unsupported-system.yml).
 Requests there show which systems are worth a new build.
 
+## Before a new version
+
+- **What is coming** is in the [changelog](../CHANGELOG.md), under "Unreleased".
+- **When you have to prepare for something,** we open an [issue](https://github.com/dsd-toolbox/sacdfs/issues) named
+  "Preparing for" and the version, before the release. It says what changes, what to do and what to test. No such issue
+  means: nothing to prepare that we know of.
+- **To be told,** open the [project page](https://github.com/dsd-toolbox/sacdfs), choose "Watch", then "Custom", and tick
+  "Issues" and "Releases". GitHub then sends you a mail. It needs a free account.
+- **To try the version before it is out:** a release candidate is not on the release page. Its programs, packages and
+  image are built and tested by a run of the [release workflow](https://github.com/dsd-toolbox/sacdfs/actions/workflows/release.yml)
+  and can be downloaded there under "Artifacts", with a GitHub account, for a week (the images for three days, some files longer). There are no macOS
+  programs there: on a Mac, build the commit from source. The issue links the run; take the files only from that run, because the same list also shows runs of changes that nobody has checked yet. Or build the commit from [source](development.md).
+- **Answer in that issue,** "works" or what went wrong. A fault you find there is fixed before others meet it.
+
 ## sacdfs does not touch your ISOs
 
 sacdfs only reads your disc images. It shows them as folders of DSF and WAV files, made on the fly,

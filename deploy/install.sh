@@ -68,7 +68,9 @@ the release binary with systemd or the NAS's own start-at-boot hook. Run it as r
                        plain Linux). It and every folder above it must be owned by
                        root and not writable by other users
   --method auto|compose|systemd|ctl
-                       how to run sacdfs (default auto)
+                       how to run sacdfs (default auto: the container where Docker
+                       or Podman answers, and with a terminal it asks first; where
+                       sacdfs is installed already, the route it has)
   --platform NAME      skip detection: synology qnap asustor terramaster ugreen readynas
                        openmediavault truenas unraid linux
   --version VER        the sacdfs release to install (default DEFAULT)
@@ -1714,6 +1716,107 @@ parse_args() {
     fi
 }
 
+# binary_route: the route without a container engine: sacdfs-ctl on the NAS systems whose guides
+# use it (DSM has systemd, but its units aren't where a user's service belongs), else systemd
+# where it runs, else sacdfs-ctl.
+binary_route() {
+    if [ "$PLATFORM" = synology ] || [ "$PLATFORM" = qnap ] || [ "$PLATFORM" = asustor ]; then
+        echo ctl
+    elif [ "$HAS_SYSTEMD" = 1 ]; then
+        echo systemd
+    else
+        echo ctl
+    fi
+}
+
+# can_ask: somebody can answer a question: a terminal is there (the script itself may be piped into
+# sh, so standard input is not it). SACDFS_TTY=FILE reads the answer from FILE instead (the tests).
+can_ask() {
+    if [ -n "${SACDFS_TTY:-}" ]; then [ -r "$SACDFS_TTY" ]; return; fi
+    [ -t 2 ] && (: </dev/tty) 2>/dev/null
+}
+
+# installed_routes FOLDERS: the routes sacdfs is installed by here already, one word per line, by the
+# files each keeps: the Compose file and sacdfs-ctl or its settings in one of FOLDERS (one per line),
+# and the systemd unit (not a package's, which is under /usr/lib).
+installed_routes() {
+    printf '%s\n' "$1" | while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        [ ! -f "$d/compose.yaml" ] || echo compose
+        if [ -f "$d/sacdfs-ctl" ] || [ -f "$d/sacdfs.conf" ]; then echo ctl; fi
+    done | sort -u
+    [ ! -f /etc/systemd/system/sacdfs.service ] || echo systemd
+}
+
+route_name() {
+    case $1 in
+        compose) echo "the container" ;;
+        systemd) echo "the systemd service" ;;
+        *) echo "sacdfs-ctl" ;;
+    esac
+}
+
+# keep_route: sacdfs is here already (HAVE), so a run without --method updates that install and
+# asks nothing: another route would add a second sacdfs beside it, with shares of its own. Where
+# several are installed, the one a first run would take; the others get a warning in main.
+keep_route() {
+    METHOD=
+    for r in compose "$(binary_route)" systemd ctl; do
+        if printf '%s\n' "$HAVE" | grep -qx "$r"; then METHOD=$r; break; fi
+    done
+    say "  sacdfs is installed here already ($(route_name "$METHOD")): this run keeps that route."
+    say "  To change the route: $DOCS/installer.md#changing-the-route-later"
+    [ "$METHOD" != compose ] || [ -n "$COMPOSE" ] ||
+        die "sacdfs is installed here as a container, and no Docker or Podman with Compose answers$([ "$(id -u)" = 0 ] || echo " to this user (it may answer to root)"). Start it, then run this again; or change the route as above. Nothing was changed."
+}
+
+# choose_route: a container engine answers, so the container route is the default. It shares on
+# ports 10445 and 12049, and Roon and a Windows drive letter need port 445, which the binary routes
+# give (the system's own file sharing). With a terminal: ask. Without: keep the container route
+# and say how to take the other. Not asked where the other route can't be taken (a C library the
+# binary can't use) or where an option only the container has was given.
+choose_route() {
+    [ -z "$SMB_USER$NFS_CLIENTS" ] && [ "$SMB_GUEST" = 0 ] && [ "$SHARE_GIVEN" = 0 ] || return 0
+    if [ "$LIBC" = musl ] || { [ "$LIBC" = glibc ] && older_than "$LIBC_VER" 2.17; }; then return 0; fi
+    alt=$(binary_route)
+    if [ "$alt" = systemd ]; then
+        altline="runs sacdfs on this system as a systemd service and mounts the folder; you share it with the system's own file sharing, on the standard port 445"
+    else
+        altline="runs sacdfs on this system, started by sacdfs-ctl, and mounts the folder; you share it with the system's own file sharing, on the standard port 445"
+    fi
+    say ""
+    say "Docker or Podman is here, so sacdfs can run in a container or directly on this system."
+    say "  1) container (the default): shares on port 10445 (SMB) and 12049 (NFS), not the standard"
+    say "     ports. Roon and a Windows drive letter need port 445 and can't use it."
+    say "  2) direct: $altline."
+    if can_ask; then
+        exec 3<"${SACDFS_TTY:-/dev/tty}"
+        n=0
+        pick=
+        while [ -z "$pick" ] && [ "$n" -lt 3 ]; do
+            n=$((n + 1))
+            printf 'Which one? [1] ' >&2
+            ans=
+            read -r ans <&3 || ans=
+            case $ans in
+                '' | 1) pick=compose ;;
+                2) pick=$alt ;;
+                *) say "Type 1 or 2 (Enter is 1)." ;;
+            esac
+        done
+        exec 3<&-
+        if [ -z "$pick" ]; then
+            pick=compose
+            say "No answer: taking 1, the container."
+        fi
+        METHOD=$pick
+    else
+        say "No terminal to ask on: taking 1, the container. For 2, run this again with --method $alt."
+    fi
+    say "  To change the route later: $DOCS/installer.md#changing-the-route-later"
+    say ""
+}
+
 main() {
     # The whole script arrived (see the trap at the top).
     trap - EXIT
@@ -1805,7 +1908,7 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
 
     if [ "$(id -u)" != 0 ]; then
         if [ "$DRY" = 1 ]; then
-            warn "not root: the dry run can't see everything a real run would"
+            warn "not root: this dry run could not check everything a real run does. Not checked: whether Docker or Podman answers (it may answer only to root or its group, and then this plan takes a route without a container), and the files and folders only root can read or change here. A real run needs root."
         else
             # Nothing has been changed yet. Say exactly what to type; never call sudo here.
             if [ -n "$SELF" ]; then
@@ -1837,32 +1940,6 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
 
     say "  CPU $UNAME_M ($WORD-bit), C library $(libc_line), FUSE $([ -e /dev/fuse ] && echo present || echo 'not loaded'), systemd $([ "$HAS_SYSTEMD" = 1 ] && echo yes || echo no), containers ${COMPOSE:-none}"
 
-    # How to run sacdfs here.
-    if [ "$METHOD" = auto ]; then
-        if [ -n "$COMPOSE" ]; then
-            METHOD=compose
-        elif [ "$PLATFORM" = synology ] || [ "$PLATFORM" = qnap ] || [ "$PLATFORM" = asustor ]; then
-            # Their guides: sacdfs-ctl and the NAS's own hook (DSM has systemd, but its units
-            # aren't where a user's service belongs).
-            METHOD=ctl
-        elif [ "$HAS_SYSTEMD" = 1 ]; then
-            METHOD=systemd
-        else
-            METHOD=ctl
-        fi
-    fi
-    case $METHOD in
-        compose) [ -n "$COMPOSE" ] || [ "$UNINSTALL" = 1 ] ||
-            unsupported "container engine (--method compose, none answers)" "--method compose: no Docker or Podman with Compose answers here. Nothing was downloaded or changed." ;;
-        systemd) [ "$HAS_SYSTEMD" = 1 ] || die "--method systemd: systemd isn't running here" ;;
-    esac
-    if [ "$METHOD" != compose ] && [ "$UNINSTALL" = 0 ]; then
-        check_machine libc
-        [ -z "$SMB_USER$NFS_CLIENTS" ] && [ "$SMB_GUEST" = 0 ] ||
-            die "--smb-user, --smb-guest and --nfs-clients are for the container; here the folder is shared with your system's own file sharing. Nothing was changed."
-    fi
-
-    # The paths.
     # sacdfs's own files: on the data volume (kept across firmware updates), in its top
     # folder, which only root can change; on QNAP in a hidden folder there, next to QNAP's own
     # .qpkg, as the shared folders are that volume's other folders. Never in a shared folder.
@@ -1875,10 +1952,59 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
             PREFIX=/opt/sacdfs
         fi
     fi
+    case $PREFIX in /*) PREFIX=${PREFIX%/} ;; *) die "--prefix must be an absolute path" ;; esac
+    check_name --prefix "$PREFIX"
+    COMPOSE_FILE=$PREFIX/compose.yaml
+
+    # QNAP's autorun.sh lives on the boot flash's config partition. Only the block between the
+    # two marker lines is ours; whatever else the file holds stays.
+    BEGIN_MARK="# sacdfs install.sh: begin"
+    END_MARK="# sacdfs install.sh: end"
+    # There when this script switched autorun on (see hook_install).
+    AUTORUN_MARK=$PREFIX/qnap-autorun-switched-on
+    AUTORUN_SWITCHED=
+    QNAP_CFG_MOUNTED=
+    # An earlier install in another folder (QNAP's shared folder up to 0.6.3): moved here.
+    OLD_PREFIXES=$(old_prefixes)
+
+    # How to run sacdfs here: as it runs already, else as asked or by what the machine has.
+    HAVE=
+    if [ "$UNINSTALL" = 0 ]; then
+        # An earlier version's folder counts only when nothing is in the present one: on QNAP it is
+        # in a shared folder, where a file left or put there must not change the route.
+        HAVE=$(installed_routes "$PREFIX")
+        [ -n "$HAVE" ] || HAVE=$(installed_routes "$OLD_PREFIXES")
+    fi
+    if [ "$METHOD" = auto ]; then
+        if [ -n "$HAVE" ]; then
+            keep_route
+        elif [ -n "$COMPOSE" ]; then
+            METHOD=compose
+            [ "$UNINSTALL" = 1 ] || choose_route
+        else
+            METHOD=$(binary_route)
+        fi
+    fi
+    # (An install in a folder of an earlier version is moved or removed below, so it is no second one.)
+    [ "$UNINSTALL" = 1 ] || for r in $(installed_routes "$PREFIX"); do
+        [ "$r" = "$METHOD" ] || warn "sacdfs is also installed here by another route: $(route_name "$r"). This run leaves it as it is, and it goes on running and sharing beside this one ($(route_name "$METHOD")). To have only one: --uninstall removes every route, then install the one you want. See $DOCS/installer.md#changing-the-route-later"
+    done
+    [ "$METHOD" != systemd ] || OLD_PREFIXES=
+    case $METHOD in
+        compose) [ -n "$COMPOSE" ] || [ "$UNINSTALL" = 1 ] ||
+            unsupported "container engine (--method compose, none answers)" "--method compose: no Docker or Podman with Compose answers here. Nothing was downloaded or changed." ;;
+        systemd) [ "$HAS_SYSTEMD" = 1 ] || die "--method systemd: systemd isn't running here" ;;
+    esac
+    if [ "$METHOD" != compose ] && [ "$UNINSTALL" = 0 ]; then
+        check_machine libc
+        [ -z "$SMB_USER$NFS_CLIENTS" ] && [ "$SMB_GUEST" = 0 ] ||
+            die "--smb-user, --smb-guest and --nfs-clients are for the container; here the folder is shared with your system's own file sharing. Nothing was changed."
+    fi
+
+    # The paths.
     if [ -z "$MOUNT" ]; then
         if [ -n "$VOLUME" ]; then MOUNT=$VOLUME/$SHARE_NAME; else MOUNT=/srv/$SHARE_NAME; fi
     fi
-    case $PREFIX in /*) PREFIX=${PREFIX%/} ;; *) die "--prefix must be an absolute path" ;; esac
     case $MOUNT in /*) MOUNT=${MOUNT%/} ;; *) die "--mount must be an absolute path" ;; esac
     # (Each path on its own: folder names may hold spaces.)
     for p in "$PREFIX" "$MOUNT"; do
@@ -1895,21 +2021,7 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
     else
         BIN=$PREFIX/sacdfs CONF=$PREFIX/sacdfs.conf CTL=$PREFIX/sacdfs-ctl
     fi
-    COMPOSE_FILE=$PREFIX/compose.yaml
-    check_name --prefix "$PREFIX"
     check_name --mount "$MOUNT"
-
-    # QNAP's autorun.sh lives on the boot flash's config partition. Only the block between the
-    # two marker lines is ours; whatever else the file holds stays.
-    BEGIN_MARK="# sacdfs install.sh: begin"
-    END_MARK="# sacdfs install.sh: end"
-    # There when this script switched autorun on (see hook_install).
-    AUTORUN_MARK=$PREFIX/qnap-autorun-switched-on
-    AUTORUN_SWITCHED=
-    QNAP_CFG_MOUNTED=
-    # An earlier install in another folder (QNAP's shared folder up to 0.6.3): moved here.
-    OLD_PREFIXES=
-    [ "$METHOD" = systemd ] || OLD_PREFIXES=$(old_prefixes)
 
     # Root runs sacdfs's files at every start: no other user may be able to change them, or
     # the folders they are in, or swap the folder to mount on for a link. Checked before

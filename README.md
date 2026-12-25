@@ -34,6 +34,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
   players that scan both folders ([`--areas`](docs/user-guide.md#one-area-of-each-disc---areas)).
 - **Shares with a login.** With Docker or Podman, the installer makes a password for the SMB share
   and shows it once ([who can reach the shares](docs/install/installer.md#who-can-reach-the-shares)).
+  Where both would work, it asks whether to run in a container or directly on the system
+  ([changing the route later](docs/install/installer.md#changing-the-route-later)).
 - **The whole library in one mount.** `--sidecars all` also shows the folders and files that
   are not images, read-only ([the whole library](docs/user-guide.md#the-whole-library---sidecars-all)).
 - **A Windows setup program.** One installer for WinFsp and sacdfs
@@ -61,8 +63,8 @@ curl -fsSL https://github.com/dsd-toolbox/sacdfs/releases/latest/download/instal
 |---|---|---|---|
 | Linux and NAS systems | `.tar.gz` and `install.sh`, `.rpm`, `.deb`, COPR, container image | Every change, in CI | [install guide](docs/install/README.md) · [binary](docs/install/binary.md) · [packages](docs/install/packages.md) · [apt repository](docs/install/packages.md#debian-and-ubuntu-apt-repository-updates-through-apt) · [container](docs/install/docker-podman.md) |
 | 32-bit x86 NAS | Static `.tar.gz` (from 0.7.1) | Every change, in CI. Stereo discs play; multichannel DST is slow | [32-bit x86](docs/install/binary.md#32-bit-x86) |
-| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.3-x86_64-windows-setup.exe`<!-- /facts --> or <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.12.3-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
-| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.3-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
+| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.4-x86_64-windows-setup.exe`<!-- /facts --> or <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows.zip`' -->`sacdfs-0.12.4-x86_64-windows.zip`<!-- /facts --> and [WinFsp](https://winfsp.dev) | Every change: the files are compared with Linux's. The rest by hand. Not code-signed | [windows.md](docs/install/windows.md) |
+| macOS 11 or later | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.4-aarch64-macos.tar.gz`<!-- /facts -->, `-x86_64-macos.tar.gz`; no macFUSE | Every release: mount tests on Apple Silicon and Intel. The rest by hand. Signed and notarised | [macos.md](docs/install/macos.md) |
 
 A failure on Linux, a NAS or 32-bit x86 holds up a release; one on Windows or macOS is reported
 and fixed, but does not hold one up ([test plan](docs/test-plan.md)).
@@ -110,7 +112,12 @@ Apps ([guide](docs/install/truenas-scale.md)). Other ways to install:
 If something does not work, see troubleshooting for [a mount](docs/user-guide.md#troubleshooting)
 or for [the container on a NAS](docs/troubleshooting.md).
 
-Have a NAS? Tell us how sacdfs runs on it: [beta testing](docs/beta-testing.md).
+**Testers wanted.** sacdfs lets a player or music server play your SACD images without extracting them. We have tried it on most NAS systems only
+in virtual machines, so a report from a real one helps most: Synology, QNAP, UGREEN, Unraid, TrueNAS, ASUSTOR,
+TerraMaster, OpenMediaVault or a home-built box, with the player or server you use there. Tell us whether the discs show up and play, with
+titles and art, and where you got stuck; a failure helps as much as a success. Use the
+[NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml) (it needs a free GitHub
+account); [beta testing](docs/beta-testing.md) shows how to collect the details without sharing anything private.
 
 ## Documentation
 
@@ -131,8 +138,10 @@ All documents are listed in [docs/README.md](docs/README.md). The main ones:
 - [Deployment](docs/deployment.md): the container and its shares,
   [who can reach them](docs/deployment.md#who-can-reach-the-shares) ·
   [every container setting](docs/deployment.md#settings) ·
+  [the privileges it gives up](docs/deployment.md#privileges) ·
   [small NAS sizing](docs/deployment.md#small-nas-sizing) ·
-  [container troubleshooting](docs/troubleshooting.md)
+  [container troubleshooting](docs/troubleshooting.md) ·
+  [log lines that are not faults](docs/troubleshooting.md#warnings-in-the-log-that-are-not-faults)
 - [Changelog](CHANGELOG.md) · [releases](https://github.com/dsd-toolbox/sacdfs/releases) ·
   [contributing](CONTRIBUTING.md)
 

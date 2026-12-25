@@ -32,7 +32,9 @@ What sacdfs does not do, and how it behaves at the edges.
   seconds. It is looked at again later, and is whole once the area can be read
   ([damaged images](user-guide.md#images-that-change-and-damaged-images)). While it is incomplete, a
   tags file made for the whole disc does not apply to it. If no area or no master table can be
-  read, the disc is not shown.
+  read, the disc is not shown. An error that does not pass (a stale handle or a refused access on a
+  share) keeps the disc out at once, until its file changes. A file that is too short for an area's
+  table has no read error: it is shown at once with the area it can read, and a warning.
 
 ## See also
 

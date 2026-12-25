@@ -77,7 +77,7 @@ API exposes: sector reading (`Image`, positional reads through `ReadAtReader`), 
 reassembly (`Disc`, `TrackCursor`, `AreaIndex`), TOCs and text (`Toc`), loudspeaker layouts (`Area`) and decoding
 (`DstDecoder`, `audio::decode_frame`).
 
-- **The pin is scarletbook 1.4.0, from crates.io (`=1.4.0`)**. *Why:* a release ships against the newest scarletbook that
+- **The pin is scarletbook 1.5.0, from crates.io (`=1.5.0`)**. *Why:* a release ships against the newest scarletbook that
   passes the correctness tests, and the pin is then frozen so that the performance measurements
   are of the code that ships. Each move of the pin is a change of its own, tested like a
   release: all 93 DSF files of the real discs byte-identical to the reference extractor's, and
@@ -904,7 +904,7 @@ known routes out (the "shocker" file handle calls, mounting, tracing, BPF, modul
 ABI, which no honest process uses, is killed. *Why `umount2` only after the capability drop:* without it the
 daemon's own stop would fail (ARM, `SACDFS_KEEP_SYS_ADMIN`, no armed helper). *Why after the drop:* whether the daemon still
 may unmount decides the list, and `no_new_privs`, which the drop sets, is what lets the filter be installed without the capability.
-*What it does not do:* it is not installed on ARM until it has run on ARM hardware of our own.
+*Where it is installed:* on x86_64, 32-bit x86 and aarch64. Any other architecture gets no filter until the test has passed on it, because a filter that does not match kills the process.
 
 **Stopping a busy mount.** On SIGINT, SIGTERM or SIGHUP, a mount that cannot be unmounted (files open,
 or held by an NFS server) is detached (`MNT_DETACH`, or `fusermount3 -u -z`) with a warning (when sacdfs has an unmount helper, which starts with `SYS_ADMIN`, the helper always detaches with `MNT_DETACH`, through an `O_PATH` descriptor it opens at that moment and checks against the identity it recorded when the mount was made (unique mount ID; see `src/unmount_helper.rs`), and the warning is not logged. *Why `MNT_DETACH` only:* the helper's own descriptor holds the mount, so a plain unmount would always be refused as busy, and a stop with files still open has to succeed. *Accepted gap:* between the check and the unmount, replacing the mount takes the right to mount over that path, which is already root);
@@ -1755,6 +1755,30 @@ opened with `keep_cache`, and the kernel's page cache serves repeated reads. Rea
 shows), and up to 64 background requests are allowed. The filesystem is mounted `ro`,
 `nodev`, `nosuid`, `noexec`.
 
+**A track file whose tag changes while mounted** keeps its file number, as another one would
+fail its readers. The kernel keeps pages and size per number, not per open file, so a handle from
+before the change and one from after it would share them, and each could get the other's header or
+end. For these files only:
+
+- While a handle from before the change is open, new opens read past the cache (`FOPEN_DIRECT_IO`).
+  The cache then holds old bytes only, and only old handles read it.
+- When the last of them is closed, the next open drops the cached pages, and later ones keep them
+  again.
+- At both, sacdfs tells the kernel to ask for the size again (`FUSE_NOTIFY_INVAL_INODE`, without the
+  pages): a size from before the change would cut the new file.
+- As long as an old handle is open, the size has no lifetime in the kernel. A read up to the end
+  then asks for it with the handle, and an old handle gets the size of the file it was opened on.
+
+*Why not an error for the old handle:* a lookup may write tags while a disc plays, and the player
+would lose the end of the track. *Why not always read past the cache after a change:* a lookup can
+change a whole library, which would then have no page cache or kernel read-ahead until the next
+mount. *Trade-offs:* a file whose tag never changes pays nothing. One that is open during a change
+costs a size request per look while it stays open. *Left:* a program that copies with `sendfile` or
+`splice` (the kernel's NFS server does), or maps the file into memory, goes through the kernel's
+pages even with `FOPEN_DIRECT_IO`. While an old handle is open it can still see the other state. An
+old handle that reads its last page at the very moment another program looks at the file can get the
+wrong end. Tests: `tests/tags_open_files.rs`.
+
 **Requests per listing.** Samba serves the share from the mount, and before these changes a listing
 through it cost about three requests per entry: an `ACCESS` for nearly every SMB request (Samba
 changes directory each time), a `LOOKUP` per entry, and the same again 2 s later. Three changes:
@@ -2551,7 +2575,7 @@ so reads of one disc by several players, a tagger and read-ahead run at once.
 ## The upsampled view (`--upsample`)
 
 An opt-in view that shows each image's first stereo area as DSD128, DSD256 and DSD512 DSF files, made by the
-`dsd-upsample` crate (`=0.2.0`, from crates.io). Source: `src/upsample/`.
+`dsd-upsample` crate (pinned exactly, from crates.io). Source: `src/upsample/`.
 
 - **Opt-in, and nothing on the read path without it.** *Why:* a media server's scan must not be able to
   start a conversion that keeps a core busy for minutes; the view is `DirKind::Up` folders and
@@ -2593,7 +2617,7 @@ An opt-in view that shows each image's first stereo area as DSD128, DSD256 and D
   its real one. A held view file then gives the old bytes or an error, and a new open the new file
   (`tests/upsample_mount.rs`, on a real mount).
 - **Two copies of `dsd2pcm` are in the binary on purpose** (0.3.1 converts the WAV files; the engine's
-  0.1.2 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
+  0.2.1 is used only here), and `deny.toml` allows exactly that pair. The engine's FLAC, WAV and DFF
   readers are compiled in but never fed anything from an image or a user.
 - **Platforms.** The cache and tree code are platform-neutral behind a small file-system layer
   (`cachefs`); only the engine call is Linux x86-64 and aarch64 today. The Windows equivalent of the no-follow,

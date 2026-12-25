@@ -24,7 +24,7 @@ hash_of() { awk -v p="$2" '{ h = $1; sub(/^[^ ]+  /, ""); if ($0 == p) print h }
 expected() { # CFG FILE
     local cfgs path ref h rc=0
     while IFS='|' read -r cfgs path ref; do
-        case ",$cfgs," in *",$1,"|",*,") ;; *) continue ;; esac
+        case ",$cfgs," in *",$1,"*|",*,") ;; *) continue ;; esac
         h=$(hash_of "$2" "$ref"); [[ -n $h ]] || { echo "the twin $ref of $path is not in the previous release's tree" >&2; rc=1; continue; }
         printf '%s  %s\n' "$h" "$path"
     done < <(tail -n +2 "$list" | grep -Ev '^(#|$)')
@@ -55,7 +55,7 @@ while IFS='|' read -r cfg opts; do
     n=$(wc -l < "$out/cand-$cfg.sha256")
     if [[ -n $list ]]; then
         sort "$out/prev-$cfg.sha256" > "$out/prev-$cfg.sorted"; sort "$out/cand-$cfg.sha256" > "$out/cand-$cfg.sorted"
-        if ! expected "$cfg" "$out/prev-$cfg.sha256" | sort > "$out/add-$cfg.sorted"; then echo "FAIL $cfg: the twin of a listed file is not in the previous release's tree"; fail=1; continue; fi
+        if ! expected "$cfg" "$out/prev-$cfg.sha256" > "$out/add-$cfg.txt" || ! sort "$out/add-$cfg.txt" > "$out/add-$cfg.sorted"; then echo "FAIL $cfg: the twin of a listed file is not in the previous release's tree"; fail=1; continue; fi
         comm -23 "$out/prev-$cfg.sorted" "$out/cand-$cfg.sorted" > "$out/lost-$cfg.txt"
         comm -13 "$out/prev-$cfg.sorted" "$out/cand-$cfg.sorted" > "$out/more-$cfg.txt"
         comm -13 "$out/add-$cfg.sorted" "$out/more-$cfg.txt" > "$out/unlisted-$cfg.txt"

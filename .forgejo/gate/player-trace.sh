@@ -45,7 +45,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "STOPPED: signal received (the 45-minute bound or a cancel); cleaning up"; exit 143' INT TERM
 command -v podman >/dev/null 2>&1 || { echo "NOT RUN $player: no container engine on the runner"; exit 3; }
-# Images are pinned by digest as in players.sh; the Debian one gets its player from the mirror at run time.
+# Images are pinned by digest as in examples/player_check; the Debian one gets its player from the mirror at run time.
 LMS_IMG=docker.io/lmscommunity/lyrionmusicserver:9.1.1@sha256:f7bb1d01d54c7eae0f382414491a5b98290014f0e9877b2cbb7484e0538ce1a4
 DEB_IMG=docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
@@ -65,13 +65,38 @@ rpc_lms() { # PORT JSON
 }
 hostport() { podman port "$1" "$2" | head -1 | sed 's/.*://'; }
 # an HTTP answer, not an open port: podman's port forwarder accepts a connection before the program in the container listens
-wait_port() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import player_check; player_check.wait_ready("http://127.0.0.1:" + sys.argv[2], limit=float(sys.argv[3]))' "$root/scripts" "$1" "${2:-600}" 2>/dev/null; } # PORT [SECONDS]
+wait_port() { # PORT [SECONDS]: 1 when nothing answered in time; ends the script when curl itself is the trouble, which says nothing about the player
+    local code rc end=$((SECONDS + ${2:-600}))
+    while :; do
+        rc=0; code=$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$1/" 2>"$work/curl.err") || rc=$?
+        case $rc in
+            0) [ "$code" -lt 500 ] && return 0 ;; # 5xx: still starting
+            7 | 18 | 28 | 52 | 56) ;; # refused, cut off, no answer in time, closed without an answer, reset
+            *) echo "NOT RUN $player: curl failed with $rc: $(cat "$work/curl.err")"; exit 3 ;;
+        esac
+        [ "$SECONDS" -lt "$end" ] || return 1
+        sleep 2
+    done
+}
+# Installing is no fault of a player, and it can take ten minutes on a busy host: a wait of its own, which says so when it is too long or fails.
+wait_installed() { # CONTAINER WHAT [SECONDS]: returns when the container has made /installed, else ends the script
+    local end=$((SECONDS + ${3:-1500}))
+    until podman exec "$1" test -e /installed 2>/dev/null; do
+        if [ "$(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" != true ]; then
+            podman logs "$1" 2>&1 | tail -20; echo "NOT RUN $player: $2 could not be installed or stopped at once"; exit 3
+        fi
+        if [ "$SECONDS" -ge "$end" ]; then
+            podman logs "$1" 2>&1 | tail -20; echo "NOT RUN $player: installing $2 took longer than ${3:-1500} s"; exit 3
+        fi
+        sleep 5
+    done
+}
 
 case $player in
 lms)
     net=ptrace-$$; podman network create "$net" >/dev/null || { echo "NOT RUN lms: no container network"; exit 3; }
     names+=(ptrace-lms-$$ ptrace-sq-$$)
-    # the user and the music folder: see players.sh
+    # the user and the music folder: see examples/player_check/check.rs
     mkdir -p "$work/lms/prefs"; printf -- '---\nmediadirs:\n  - /music\nwizardDone: 1\n' > "$work/lms/prefs/server.prefs"
     podman run -d --name ptrace-lms-$$ --network "$net" --network-alias lms -p 127.0.0.1::9000 --security-opt label=disable \
         -e PUID=0 -e PGID=0 -e EXTRA_ARGS="--user root" -v "$mnt:/music:ro,rslave" -v "$work/lms:/config" "$LMS_IMG" >/dev/null || { echo "NOT RUN lms: the container did not start"; exit 3; }
@@ -79,13 +104,14 @@ lms)
     # the sound server gives the player a clock: writing to a pipe, squeezelite took a minute of audio in two seconds
     podman run -d --name ptrace-sq-$$ --network "$net" --security-opt label=disable "$DEB_IMG" sh -c \
         'echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/throw-away; apt-get update -qq && apt-get install -y -qq --no-install-recommends squeezelite-pulseaudio pulseaudio >/dev/null \
-        && pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=n" -L module-native-protocol-unix && exec squeezelite-pulseaudio -s lms -n trace' >/dev/null || { echo "NOT RUN lms: squeezelite did not start"; exit 3; }
+        && touch /installed && pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=n" -L module-native-protocol-unix && exec squeezelite-pulseaudio -s lms -n trace' >/dev/null || { echo "NOT RUN lms: squeezelite did not start"; exit 3; }
     rpc() { rpc_lms "$p" "{\"id\":1,\"method\":\"slim.request\",\"params\":[\"$1\",$2]}"; }
     rpc "" '["rescan"]' >/dev/null; sleep 5
     for ((i = 0; i < 240; i++)); do rpc "" '["rescanprogress"]' | grep -q '"rescan": *"\?1' || break; sleep 5; done
+    wait_installed ptrace-sq-$$ squeezelite
     mac=""
-    for ((i = 0; i < 60; i++)); do mac=$(rpc "" '["players",0,10]' | python3 -I -c 'import json, sys; l = json.load(sys.stdin)["result"].get("players_loop", []); print(l[0]["playerid"] if l else "")'); [ -n "$mac" ] && break; sleep 5; done
-    [ -n "$mac" ] || { echo "FAIL: squeezelite did not connect to LMS"; exit 1; }
+    for ((i = 0; i < 24; i++)); do mac=$(rpc "" '["players",0,10]' | python3 -I -c 'import json, sys; l = json.load(sys.stdin)["result"].get("players_loop", []); print(l[0]["playerid"] if l else "")'); [ -n "$mac" ] && break; sleep 5; done
+    [ -n "$mac" ] || { podman logs ptrace-sq-$$ 2>&1 | tail -20; echo "FAIL: squeezelite is installed, but did not connect to LMS in 2 minutes"; exit 1; }
     echo "== LMS player $mac"
     rpc "$mac" "[\"playlist\",\"play\",\"file:///music/$track\"]" | head -c 300; echo
     sleep "$secs"; rpc "$mac" '["status","-",1,"tags:u"]' | head -c 600; echo
