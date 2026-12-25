@@ -36,8 +36,8 @@ Requests there show which systems are worth a new build.
   "Issues" and "Releases". GitHub then sends you a mail. It needs a free account.
 - **To try the version before it is out:** a release candidate is not on the release page. Its programs, packages and
   image are built and tested by a run of the [release workflow](https://github.com/dsd-toolbox/sacdfs/actions/workflows/release.yml)
-  and can be downloaded there under "Artifacts", with a GitHub account, for a week (the images for three days, some files longer). The macOS
-  programs there are not signed. The issue links the run; take the files only from that run, because the same list also shows runs of changes that nobody has checked yet. Or build the commit from [source](development.md).
+  and can be downloaded there under "Artifacts", with a GitHub account, for a week (the images for three days, some files longer). There are no macOS
+  programs there: on a Mac, build the commit from source. The issue links the run; take the files only from that run, because the same list also shows runs of changes that nobody has checked yet. Or build the commit from [source](development.md).
 - **Answer in that issue,** "works" or what went wrong. A fault you find there is fixed before others meet it.
 
 ## sacdfs does not touch your ISOs

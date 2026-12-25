@@ -212,6 +212,7 @@ jobs:
           python3 -I scripts/test_massif_summary.py
           python3 -I scripts/test_tag_scan.py
           python3 -I scripts/test_perf_drain_steps.py
+          python3 -I scripts/test_release_figures.py
           python3 -I .forgejo/gate/perf.py --selftest
           python3 -I scripts/check_skips.py --job tests-nfs "$HOME/test-output.txt"
       # Built in the test profile, so it reuses the dependencies the test step just compiled. `cargo bench --bench pcm -- --test`

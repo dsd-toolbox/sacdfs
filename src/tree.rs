@@ -90,6 +90,10 @@ impl Output {
 /// Inode number of the root directory.
 pub const ROOT: u64 = 1;
 
+/// How long the first layout of an image that went is kept: the kernel may remember its names
+/// for about a day.
+const LAYOUT_MEMORY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Name of the directory of the 2-channel area.
 pub const STEREO: &str = "Stereo";
 
@@ -1112,9 +1116,14 @@ pub struct Tree {
     /// How often a directory's source is looked at for changes.
     refresh: Duration,
     /// The layout ([`Disc::layout_id`]) of the disc first listed under each image number in this
-    /// mount: another one there gets a salt ([`Disc::salt`], #1037). Kept when the image goes:
-    /// the kernel may remember its names for a day.
-    first_layouts: Mutex<HashMap<u64, u64>>,
+    /// mount: another one there gets a salt ([`Disc::salt`], #1037). Kept when the image goes,
+    /// for [`LAYOUT_MEMORY`] (the kernel may remember its names for a day), with the time it
+    /// went; then it is dropped, so that a library whose albums come and go does not grow it
+    /// for ever (#1127). Dropped only when some image goes: with none going, nothing is added
+    /// either (an entry is made when an image opens), so nothing grows meanwhile.
+    first_layouts: Mutex<HashMap<u64, (u64, Option<Instant>)>>,
+    /// How long a gone image's first layout is kept.
+    layout_memory: Duration,
     /// What changed below each source directory since it was read (#123), by path.
     bumps: RwLock<HashMap<PathBuf, Stamp>>,
     /// Every source directory and sidecar folder, looked at for changes (#123).
@@ -1239,6 +1248,7 @@ impl Tree {
             root_fd: OnceLock::new(),
             exclude: None,
             first_layouts: Mutex::default(),
+            layout_memory: LAYOUT_MEMORY,
             watching: false,
             watching_image: false,
             sel: Sidecars::none(),
@@ -1978,10 +1988,33 @@ impl Tree {
         let mut disc = opened?;
         let id = disc.layout_id();
         let mut first = self.first_layouts.lock().unwrap_or_else(|p| p.into_inner());
-        if *first.entry(self.ids.image(path)).or_insert(id) != id {
+        let entry = first.entry(self.ids.image(path)).or_insert((id, None));
+        entry.1 = None;
+        if entry.0 != id {
             disc.salt = (id as u32).max(1);
         }
         Ok(disc)
+    }
+
+    /// Notes that the images `gone` went, and drops the first layouts of those gone for longer
+    /// than [`LAYOUT_MEMORY`] (#1127): what is kept per image name must not grow for ever.
+    fn layouts_gone(&self, gone: &[&Path]) {
+        let now = Instant::now();
+        let mut first = self.first_layouts.lock().unwrap_or_else(|p| p.into_inner());
+        for p in gone {
+            if let Some(e) = first.get_mut(&self.ids.image(p)) {
+                e.1.get_or_insert(now);
+            }
+        }
+        let memory = self.layout_memory;
+        first.retain(|_, (_, went)| went.is_none_or(|t| now.saturating_duration_since(t) < memory));
+    }
+
+    /// Sets how long the first layout of an image that went is kept (default one day).
+    #[must_use]
+    pub fn with_layout_memory(mut self, memory: Duration) -> Tree {
+        self.layout_memory = memory;
+        self
     }
 
     /// Frees the nodes `inos`, entries that directory `dir` no longer lists, and every node
@@ -2103,6 +2136,9 @@ impl Tree {
             for i in &images {
                 crate::tags::forget(i);
             }
+        }
+        if !images.is_empty() {
+            self.layouts_gone(&images);
         }
         // The discs are dropped here, outside the lock (each closes its image handle).
         drop(paths);

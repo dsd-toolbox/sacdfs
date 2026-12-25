@@ -421,6 +421,19 @@ else
     cat /tmp/config/autorun.sh
     res "qnap-upgrade-moves" "FAIL (status $rc, running $(running_exe))"
 fi
+# A Compose file left or put in the old folder, inside the shared folder: an update without --method
+# keeps the route of the present folder.
+mkdir -p "$vol/Multimedia/sacdfs"
+printf 'services: {}\n' >"$vol/Multimedia/sacdfs/compose.yaml"
+inst --iso-dir "$vol/Multimedia/music" --platform qnap --dry-run >"$log" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && grep -q 'installed here already (sacdfs-ctl)' "$log" && grep -q '^Route: release binary with sacdfs-ctl' "$log"; then
+    res "qnap-planted-compose-file" "pass (the present folder decides)"
+else
+    cat "$log"
+    res "qnap-planted-compose-file" "FAIL (status $rc)"
+fi
+rm -rf "$vol/Multimedia/sacdfs"
 inst --iso-dir "$vol/Multimedia/music" --platform qnap --method ctl --uninstall >"$log" 2>&1
 rc=$?
 cat "$log"

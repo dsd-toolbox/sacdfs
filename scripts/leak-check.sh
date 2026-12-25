@@ -45,9 +45,10 @@ memcheck() {
 for l in sys.stdin:
     m = json.loads(l)
     if m.get("reason") == "compiler-artifact" and m.get("executable") and m["profile"]["test"]:
-        print(m["executable"])' | grep -Ev '/(no_growth|upsample_memory|deny_list)-' | grep -E "${ONLY:-.}" | { grep -Ev "${EXCEPT:-^\$}" || true; } >"$OUT/tests.txt"
+        print(m["executable"])' | grep -Ev '/(no_growth|no_growth_in_mount|upsample_memory|deny_list)-' | grep -E "${ONLY:-.}" | { grep -Ev "${EXCEPT:-^\$}" || true; } >"$OUT/tests.txt"
     # tests/no_growth.rs is left out: dhat replaces the allocator there (memcheck would see
-    # nothing), and its in-process mount hangs under valgrind. So is tests/upsample_memory.rs
+    # nothing), and its in-process mount hangs under valgrind. So is tests/no_growth_in_mount.rs (dhat
+    # as well, 8,000 albums added and removed). So is tests/upsample_memory.rs
     # (the upsampled view's exact heap gate): it is dhat as well, and timed in real time (a
     # 100 ms pace and 100 conversions), which valgrind's slowdown would only make long.
     # tests/deny_list.rs is left out: its cases install a seccomp filter in a child process, and
@@ -85,7 +86,7 @@ for l in sys.stdin:
         --sim-hints=fuse-compatible --fair-sched=try --max-threads=4000
         "--trace-children-skip=*fusermount3,*/kill,*/sh,*/bash,*/python3,*/fpcalc,*/smbd,/usr/bin/*,/bin/*"
         --suppressions=scripts/leak-check.supp --num-callers=30)
-    local fail=0
+    local fail=0 passed=0
     : >"$OUT/fail-recap.txt"
     while read -r bin; do
         name=$(basename "$bin")
@@ -146,6 +147,8 @@ for l in sys.stdin:
                 fi
             done <<<"$tests"
         fi
+        # What the tests report themselves; their output is in the .out file, not in the job log.
+        passed=$((passed + $(sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed;.*/\1/p' "$OUT/$name.out" | awk '{ n += $1 } END { print n + 0 }')))
         if compgen -G "$OUT/$name.*.log" >/dev/null \
             && grep -l "the 'impossible' happened\|Valgrind: FATAL\|valgrind: Fatal" "$OUT/$name".*.log; then
             note "   FAIL: valgrind itself ended on an error in the logs above (no verdict for that process)"
@@ -163,6 +166,8 @@ for l in sys.stdin:
     done <"$OUT/tests.txt"
     if [ $fail = 0 ]; then
         echo "memcheck: no leaks or memory errors"
+        # The release page reads this line from the job log.
+        [ "$passed" = 0 ] || echo "release-figure: tests=$passed"
     else
         # The job log is read from its end: name what failed again there, so the last lines say why the run is red.
         echo "memcheck: FAILED. The FAIL lines above, again:"
