@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new container with `SMB_USER` set shares sooner on slow disks.** At its first start the container waited while Samba's password tool wrote its new databases to the disk in 48 small steps; about 10 seconds were seen on a NAS. It no longer waits for the disk there. If a power cut damages these databases, the next start makes them anew. (#1132)
+
 ## [0.12.4] - 2026-12-25
 
 ### Added

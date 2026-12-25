@@ -128,6 +128,21 @@ warn_exposure() {
     fi
 }
 warn_exposure
+# add_smb_user USER PASSWORD: USER in Samba's password database. smbpasswd flushes its new databases
+# to the disk 48 times at a container's first start: 10 s where a flush takes 0.2 s (#1132).
+# TDB_NO_FSYNC (Samba's database library) leaves the writing to the kernel. Nothing here needs to
+# outlast a power cut: the user is written again at every start, and databases that one damaged are
+# made anew.
+add_smb_user() {
+    local try
+    for try in 1 2; do
+        printf '%s\n%s\n' "$2" "$2" | TDB_NO_FSYNC=1 smbpasswd -s -a "$1" >/dev/null && return 0
+        [ "$try" = 1 ] || break
+        log "SMB: the password database can't be used; making it anew"
+        rm -f /var/lib/samba/private/passdb.tdb /var/lib/samba/private/secrets.tdb /var/lib/samba/account_policy.tdb
+    done
+    die "SMB: could not add the user '$1' (smbpasswd's message is above)"
+}
 write_smb_conf() {
     local access
     if [ -n "${SMB_USER:-}" ]; then
@@ -136,7 +151,7 @@ write_smb_conf() {
         if [ -z "$pw" ] && [ -n "${SMB_PASSWORD_FILE:-}" ]; then pw=$(<"$SMB_PASSWORD_FILE"); fi
         [ -n "$pw" ] || die "SMB_USER needs SMB_PASSWORD or SMB_PASSWORD_FILE"
         id "$SMB_USER" >/dev/null 2>&1 || useradd -M -N -s /sbin/nologin "$SMB_USER"
-        printf '%s\n%s\n' "$pw" "$pw" | smbpasswd -s -a "$SMB_USER" >/dev/null
+        add_smb_user "$SMB_USER" "$pw"
         # Nothing after this reads the password, and the servers started next don't inherit it.
         unset SMB_PASSWORD
         access="valid users = $SMB_USER
