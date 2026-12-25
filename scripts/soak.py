@@ -784,7 +784,7 @@ def verdict(rows, args):
         ok &= good
         lines.append(f"{key}: warm {base / 1024:.1f} MiB, peak {peak / 1024:.1f} MiB (+{(peak - base) / 1024:.1f}, "
                      f"allowed {allowed / 1024:.0f}), second-half trend {slope:+.2f} MiB/h "
-                     f"(allowed {limit:.1f}; steps set aside {step:+.1f} MiB; resident plus swapped"
+                     f"(allowed {limit:.2f}; steps set aside {step:+.1f} MiB; resident plus swapped"
                      f"{f', up to {swapped / 1024:.1f} MiB of it swapped out' if swapped else ''}) "
                      f"{'ok' if good else 'FAIL'}")
     # Threads are judged by level, not by the maximum of a half: the staller makes sacdfs spawn
@@ -877,7 +877,7 @@ def main():
     ap.add_argument("--long-hours", type=float, default=5,
                     help="a second half this long (a run of twice as many hours) is judged by --long-max-slope")
     ap.add_argument("--long-max-slope", type=float, default=0.25,
-                    help="MiB per hour for a long run (12-hour soaks of 6 January: 0.11.1 +0.15, 0.12.0-rc5 +0.47)")
+                    help="MiB per hour for a long run (12-hour soaks: 0.11.1 +0.15, 0.12.0-rc5 +0.47)")
     ap.add_argument("--trend-floor-mb", type=float, default=3,
                     help="second-half growth (by the trend, a step set aside) that passes whatever the slope")
     ap.add_argument("--thread-spike", type=int, default=16,
