@@ -107,6 +107,8 @@ jobs:
           bash scripts/check-private-names.sh
       - name: The check fails closed (scripts/test-check-private-names.sh)
         run: bash scripts/test-check-private-names.sh
+      - name: A release goes out without the block "Tested before release" too
+        run: bash scripts/test-tested-block.sh
 
   lint:
     # devsys#2410: GitHub's ci.yml, cargo-deny, docs-check and msrv already run this on public main after the mirror; the lab runs it on pull requests only.

@@ -110,7 +110,12 @@ Apps ([guide](docs/install/truenas-scale.md)). Other ways to install:
 If something does not work, see troubleshooting for [a mount](docs/user-guide.md#troubleshooting)
 or for [the container on a NAS](docs/troubleshooting.md).
 
-Have a NAS? Tell us how sacdfs runs on it: [beta testing](docs/beta-testing.md).
+**Testers wanted.** sacdfs lets a player or music server play your SACD images without extracting them. We have tried it on most NAS systems only
+in virtual machines, so a report from a real one helps most: Synology, QNAP, UGREEN, Unraid, TrueNAS, ASUSTOR,
+TerraMaster, OpenMediaVault or a home-built box, with the player or server you use there. Tell us whether the discs show up and play, with
+titles and art, and where you got stuck; a failure helps as much as a success. Use the
+[NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml) (it needs a free GitHub
+account); [beta testing](docs/beta-testing.md) shows how to collect the details without sharing anything private.
 
 ## Documentation
 

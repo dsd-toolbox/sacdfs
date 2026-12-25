@@ -1,4 +1,4 @@
-# The release (#44). On a version tag (v0.1.0, ...; tags are immutable by ruleset): check
+# The release (#44). On a version tag (v0.1.0, ...; not on a candidate, v*-rc*; tags are immutable by ruleset): check
 # that the tag matches Cargo.toml and has a CHANGELOG.md section, build and test the Linux
 # binaries and the container image, then publish:
 #   - a GitHub release with the notes from CHANGELOG.md and two Linux binaries (glibc 2.17+,
@@ -105,7 +105,8 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    # A release candidate (vX.Y.Z-rcN, vX.Y.Z-rc.N) starts nothing here: its test is the dry run.
+    tags: ["v*", "!v*-rc*"]
   workflow_dispatch:
     inputs:
       macos_run:
@@ -2142,6 +2143,49 @@ jobs:
             echo "No Linux aarch64 file is in this list: they follow in their own step (job \"dry run summary, aarch64\")."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The block "Tested before release" of the notes: what was run on this commit, counted from the job records. A job of its own
+  # with read rights only: the publishing job never runs this script, it copies the text (artifact tested-block). It never holds
+  # a release up: every step may fail, and job "release" does not look at its result.
+  tested:
+    name: tested before release
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.preflight.result == 'success' }}
+    needs: [preflight, binaries, binary-i686, windows, windows-setup, windows-sign, image, installer, packages-test, srpm-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      # NOT_COVERED follows docs/test-plan.md, "What no release job tests"; change both together.
+      - name: Count what was run
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          NOT_COVERED: >-
+            images of real discs (the jobs use synthetic ones), NAS hardware, listening and playback on a DAC, Windows 10 and 11
+            as a desktop (the jobs run on Windows Server), the Finder and players on macOS.
+        run: |
+          timeout 480 bash .github/scripts/tested-before-release.sh \
+            --plan "https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/test-plan.md#what-no-release-job-tests" \
+            --not-covered "$NOT_COVERED" > tested.md || rm -f tested.md
+          [ -s tested.md ] || { rm -f tested.md; echo "::warning title=Tested before release::no figures"; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          name: tested-block
+          path: tested.md
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Publishing, on a tag only.
   # It needs every build and test job; windows-sign only when WINDOWS_SIGNING is "required"
   # (skipped when it is "off", which preflight has checked), hence the explicit condition.
@@ -2156,7 +2200,7 @@ jobs:
       && needs.packages-test.result == 'success' && needs.srpm-test.result == 'success'
       && (needs.windows-sign.result == 'success'
         || (needs.windows-sign.result == 'skipped' && vars.WINDOWS_SIGNING == 'off'))
-    needs: [preflight, binaries, binary-i686, windows, windows-setup, windows-sign, image, installer, packages-test, srpm-test]
+    needs: [preflight, binaries, binary-i686, windows, windows-setup, windows-sign, image, installer, packages-test, srpm-test, tested]
     runs-on: ubuntu-latest
     permissions:
       # Creating the release and uploading its assets.
@@ -2264,6 +2308,25 @@ jobs:
             gh attestation verify "$f" --bundle "$f.intoto.jsonl" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           done
+      # The block of job "tested", at the end of the notes: the jobs that edit the notes later change single lines above it.
+      # Without it the notes stay as they are. Its text is only copied: it is never run and never part of a command.
+      - name: The block "Tested before release", if there is one
+        id: block
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: tested-block
+          path: tested
+      - name: The notes, with the block
+        run: |
+          block=tested/tested.md size=0
+          if [ -f "$block" ] && [ ! -L "$block" ]; then size=$(stat -c %s "$block"); fi
+          if [ "$size" -gt 0 ] && [ "$size" -le 8192 ] && [ "$(head -n 1 "$block")" = "## Tested before release" ]; then
+            { echo; cat "$block"; } >> release-notes.md
+          else
+            echo "::warning title=Release notes::no block \"Tested before release\" ($size bytes)"
+          fi
       - name: Publish the release
         if: github.ref_type == 'tag'
         run: |

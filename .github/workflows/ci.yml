@@ -235,6 +235,8 @@ jobs:
           bash scripts/check-private-names.sh
       - name: The check fails closed (scripts/test-check-private-names.sh)
         run: bash scripts/test-check-private-names.sh
+      - name: A release goes out without the block "Tested before release" too
+        run: bash scripts/test-tested-block.sh
       - name: Equal copies and container hardening (.github/scripts/check-copies.sh)
         run: sh .github/scripts/check-copies.sh
       - name: The release hash lists fail on an unreadable file (tests/hash-tree.sh)

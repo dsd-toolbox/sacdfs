@@ -115,6 +115,17 @@ Each client has a tier, which says what a failure means:
 The version of each client is recorded with each run. Tier 1 clients are updated to their current
 version at each candidate; a result that changes after a client update is reported as such.
 
+## What no release job tests
+
+The release page names these after its test figures ("Not covered"; the text is `NOT_COVERED` in `release.yml`, job `tested`: change both
+together). Some are tested by hand on a candidate, as the tables here say.
+
+- Images of real discs: the jobs use synthetic test images.
+- NAS hardware.
+- Listening, and playback on a DAC.
+- Windows 10 and 11 as a desktop: the Windows jobs run on Windows Server.
+- The Finder and players on macOS: the macOS jobs mount and read only.
+
 ## Player check
 
 On every release candidate the workflow `players` (`.github/workflows/players.yml`, `examples/player_check`) mounts the test corpus with the candidate's own binary (`--format dsf`), starts Jellyfin, Navidrome, Lyrion and MPD in containers, one after the other, with the mount bound `ro,rslave`, lets each import it, and compares what the player shows with the files' own tags: tracks found against expected, titles, artists, albums, art, and that a stereo and a multichannel area stay separate albums. A field a player cannot report (MPD gives no art and no album id) is "not checked", and so is a field the file leaves empty, where players show a placeholder. Discs with the same tags may be shown as one album. The expected list is what the mount shows, so a disc that is missing from the mount altogether is not noticed here; the corpus tests (`tests/corpus.rs`) compare each image with its expected result. Each player gets a result file, and a page is made of them (`compatibility.md` in the artifact `players`); a Developer copies that page into [compatibility.md](compatibility.md) by pull request (the workflow does not push).
