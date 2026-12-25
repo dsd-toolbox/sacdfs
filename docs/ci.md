@@ -167,8 +167,8 @@ Measured across the last 50 pre-merge workflow runs:
   integration): ~10–25 min wall time per shard.
 - `msrv.yml` (MSRV check plus 12-cell feature matrix across 1.85.0 and 1.99.1): ~5–15 min
   wall time per job.
-- `clusterfuzzlite.yml`: ~25–30 min nightly (1200 s batch + build). It does not run on a
-  push of `main`.
+- `clusterfuzzlite.yml`: ~30 min nightly (1200 s batch + build). A build that fails or takes
+  more than 12 min is tried once more; at most 55 min. It does not run on a push of `main`.
 
 ## Rule for adding new CI jobs
 
