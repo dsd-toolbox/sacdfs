@@ -99,6 +99,9 @@ crossbeam-epoch = "=0.9.21"
 # The soak's build only (#296), never a release's: SACDFS_MOCK_ACOUSTID and SACDFS_MOCK_MUSICBRAINZ
 # may point the lookups at a loopback stand-in (scripts/mock-lookup.py), over plain HTTP.
 mock-endpoints = []
+# The soak's counting build only (#1127), never a release's: src/heap_count.rs counts the live heap
+# by block size for `scripts/soak.py --heap-counts`. Linux only; elsewhere it has no effect.
+count-heap = []
 
 # Windows cache folder (src/upsample/cachefs_windows.rs): its tests pass on Windows (#450), so it is on by
 # default. It only has an effect on Windows x86_64.
