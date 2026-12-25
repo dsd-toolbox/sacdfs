@@ -358,6 +358,13 @@ impl SourceDir {
                 let mtime = mtime_of(&path);
                 stamp.other = stamp.other.max(mtime);
                 sidecars.push(Sidecar { name, path, kind, mtime });
+            } else if known.is_none()
+                && ft.is_file()
+                && !sidecar::hidden(&name)
+                && !sidecar::is_audio_name(&name)
+            {
+                // Only at the first look at a folder, so that listing it again costs nothing more.
+                tell_if_unnamed_image(&path);
             }
         }
         // A metadata sidecar (#899) is read by sacdfs, not shown: the `<image name>.xml` of an
@@ -577,7 +584,7 @@ fn forget_looks(dirs: &HashSet<PathBuf>) {
 
 #[cfg(test)]
 thread_local! {
-    /// Images read by [`may_be_sacd`] on this thread.
+    /// Files read by [`has_signature`] on this thread.
     static PROBES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -600,15 +607,62 @@ fn may_be_sacd(path: &Path) -> bool {
             return answer;
         }
     }
-    #[cfg(test)]
-    PROBES.with(|c| c.set(c.get() + 1));
-    let Ok(file) = crate::disc::open_image(path) else { return true };
-    let Ok(found) = crate::disc::find_master_toc(&file, len) else { return true };
-    let answer = found.is_some();
+    let Some(answer) = has_signature(path, len) else { return true };
     with_map(&mut |m| {
         m.insert(path.to_owned(), (len, mtime, answer));
     });
     answer
+}
+
+/// Whether one of the master TOC copies of the file at `path`, `len` bytes long, has the SACD
+/// signature. `None`: it could not be read, so nobody knows.
+fn has_signature(path: &Path, len: u64) -> Option<bool> {
+    #[cfg(test)]
+    PROBES.with(|c| c.set(c.get() + 1));
+    let file = crate::disc::open_image(path).ok()?;
+    Some(crate::disc::find_master_toc(&file, len).ok()?.is_some())
+}
+
+/// The smallest size a file without the name `*.iso` must have to be looked at for an SACD
+/// image: a real album image is hundreds of megabytes, so the booklets, cue sheets and scans that
+/// lie beside images cost no read at all.
+const UNNAMED_IMAGE_MIN: u64 = 64 << 20;
+
+/// Files [`tell_if_unnamed_image`] has read, SACD images or not: each is read and told about once,
+/// however often its folder is read again. At [`UNNAMED_MAX`] no more files are looked at, so that
+/// it cannot grow without bound.
+static UNNAMED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+const UNNAMED_MAX: usize = 1000;
+
+/// A file whose name does not end in `.iso` (so it is skipped) but that is an SACD image by size
+/// and content: logs that once, with what to do. A file that cannot be read is not mentioned, and
+/// looked at again the next time. Cost for an ordinary file: one `stat` for a name that is not a
+/// sidecar or an audio file, and a read, once, only above [`UNNAMED_IMAGE_MIN`]. That is when its
+/// folder is read for the first time; a folder without any image is not kept, so its files get
+/// the `stat` again when a folder above it changes. True when it logged.
+fn tell_if_unnamed_image(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else { return false };
+    is_new_unnamed_image(path, meta.len(), || has_signature(path, meta.len()))
+        && {
+            log::warn!(
+                "{}: looks like an SACD image, but its name does not end in .iso: not listed. Rename it to end in .iso to list it",
+                path.display()
+            );
+            true
+        }
+}
+
+/// Whether the file at `path`, `len` bytes long, is to be told about: `look` finds the signature
+/// in it, for the first time. `None` from `look` (it could not be read) says nothing about the file.
+fn is_new_unnamed_image(path: &Path, len: u64, look: impl FnOnce() -> Option<bool>) -> bool {
+    let known = |f: &mut dyn FnMut(&mut HashSet<PathBuf>) -> bool| {
+        f(UNNAMED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashSet::new))
+    };
+    if len < UNNAMED_IMAGE_MIN || known(&mut |k| k.len() >= UNNAMED_MAX || k.contains(path)) {
+        return false;
+    }
+    let Some(sacd) = look() else { return false };
+    known(&mut |k| k.insert(path.to_owned())) && sacd
 }
 
 /// Whether the symbolic link `path` resolves to something inside `mount`.
@@ -4005,6 +4059,63 @@ mod tests {
                 assert_eq!(names(&t, shown), ["Stereo", "Multichannel"], "{what}");
             }
         }
+    }
+
+    #[test]
+    fn an_image_with_another_name_is_told_about_once() {
+        // 1110: an SACD image named x.bin is skipped; the log says so, once. A big file that
+        // is not an image, and a small one that holds the signature, are not told about.
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = source(&["Artist/Other/y.iso"]);
+        let mk = |name: &str, len: u64, sig: bool| {
+            let path = dir.path().join("Artist/Other").join(name);
+            let mut f = fs::File::create(&path).unwrap();
+            f.set_len(len).unwrap();
+            if sig {
+                f.seek(SeekFrom::Start(510 * 2048)).unwrap();
+                f.write_all(b"SACDMTOC").unwrap();
+            }
+            path
+        };
+        let named = mk("album.bin", UNNAMED_IMAGE_MIN, true);
+        let video = mk("film.mkv", UNNAMED_IMAGE_MIN, false);
+        let small = mk("booklet.pdf", 4 << 20, true);
+        let t = watching(dir.path(), "default", false);
+        assert_eq!(names(&t, "Artist"), ["Other"]);
+        // A file added to a folder that is known already costs no look when that is read again.
+        let scanned = PROBES.with(std::cell::Cell::get);
+        mk("added.bin", UNNAMED_IMAGE_MIN, true);
+        for (folder, secs) in [("Artist/Other", 20), ("Artist", 30)] {
+            let later = std::time::SystemTime::now() + Duration::from_secs(secs);
+            crate::platform::set_modified(&dir.path().join(folder), later).unwrap();
+        }
+        assert_eq!(names(&t, "Artist/Other"), ["y"]);
+        assert_eq!(PROBES.with(std::cell::Cell::get), scanned, "a listing looked at the new file");
+        // The scan told about the first and only the first; asking again says nothing new.
+        assert!(!tell_if_unnamed_image(&named), "told about it again");
+        assert!(!tell_if_unnamed_image(&video));
+        assert!(!tell_if_unnamed_image(&small));
+        // A file the scan did not see is told about the first time and not the second.
+        let late = mk("late.img", UNNAMED_IMAGE_MIN, true);
+        assert!(tell_if_unnamed_image(&late));
+        assert!(!tell_if_unnamed_image(&late));
+        // One that cannot be read is not called an image, and is told about once it can be.
+        let locked = mk("locked.tar", UNNAMED_IMAGE_MIN, true);
+        assert!(
+            !is_new_unnamed_image(&locked, UNNAMED_IMAGE_MIN, || None),
+            "an unread file was called an image"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |m| fs::set_permissions(&locked, fs::Permissions::from_mode(m)).unwrap();
+            mode(0);
+            if fs::File::open(&locked).is_err() {
+                assert!(!tell_if_unnamed_image(&locked), "a file nobody could read was called an image");
+            } // (else: root reads it all the same)
+            mode(0o644);
+        }
+        assert!(tell_if_unnamed_image(&locked), "not told about once it could be read");
     }
 
     #[test]

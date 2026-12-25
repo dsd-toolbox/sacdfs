@@ -95,11 +95,12 @@ port in use.
 
 ## Warnings in the log that are not faults
 
-- **`WARN fuser [Not Implemented] statx(ino: ..., mask: StatxMask(TYPE | MODE | ... | BTIME))`**, once near the
+- **`fuser [Not Implemented] statx(ino: ..., mask: StatxMask(TYPE | MODE | ... | BTIME))`** (a `WARN` line up to 0.12.3, an `INFO` line with a note after it), once near the
   start of a mount: some program asked for a file's creation time (`stat -c %w`, a file manager, a backup or
   scan tool). The FUSE library behind sacdfs does not offer that newer request, so the kernel falls back to
   the older one, and the program gets everything except the creation time, which an image does not have
   anyway. Nothing is lost and nothing needs doing.
+- **`<file>: looks like an SACD image, but its name does not end in .iso: not listed`**, once per file, when sacdfs reads its folder for the first time (so for files that are there when it starts): sacdfs lists only files whose names end in `.iso` or `.ISO`. This one is big and holds an SACD's signature, so rename it to end in `.iso`; it appears after the next listing of its folder. Files that are not images are not mentioned.
 - **`seccomp deny-list not installed: Permission denied (os error 13) (needs CAP_SYS_ADMIN or no_new_privs)`**:
   when sacdfs runs as root (the container, the systemd unit, the NAS scripts) this is a warning, because the
   filter ([what it blocks](deployment.md#privileges)) is meant to be there: check that the container has the

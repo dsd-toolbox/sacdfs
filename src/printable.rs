@@ -109,6 +109,30 @@ impl<L: log::Log> log::Log for EscapingLogger<L> {
     }
 
     fn log(&self, record: &log::Record<'_>) {
+        // The FUSE library warns that it has no `statx` when a program asks for a file's creation
+        // time: normal, the kernel falls back to `stat`. Information, with that said.
+        if record.level() == log::Level::Warn
+            && record.target() == "fuser"
+            && record.args().to_string().starts_with("[Not Implemented] statx(")
+        {
+            let metadata = log::Metadata::builder().level(log::Level::Info).target(record.target()).build();
+            if self.0.enabled(&metadata) {
+                self.0.log(
+                    &log::Record::builder()
+                        .metadata(metadata)
+                        .args(format_args!(
+                            "{}: normal, nothing is lost: a program asked for a file's creation time, \
+                             sacdfs has none, and the kernel falls back to the older request",
+                            Escaped(record.args())
+                        ))
+                        .module_path(record.module_path())
+                        .file(record.file())
+                        .line(record.line())
+                        .build(),
+                );
+            }
+            return;
+        }
         if !self.0.enabled(record.metadata()) {
             return;
         }
@@ -222,5 +246,42 @@ mod tests {
         l.flush();
         let lines = LINES.lock().unwrap();
         assert_eq!(*lines, ["WARN sacdfs::tree evil\\n[ERROR] forged\\u{202e}: not shown"]);
+    }
+
+    #[test]
+    fn the_fuse_librarys_statx_warning_is_information() {
+        // 1110: a normal-user mount logged a WARN for a request that is expected.
+        use log::Log;
+        struct Own(std::sync::Arc<Mutex<Vec<String>>>);
+        impl log::Log for Own {
+            fn enabled(&self, m: &log::Metadata<'_>) -> bool {
+                m.level() <= log::Level::Info
+            }
+            fn log(&self, r: &log::Record<'_>) {
+                self.0.lock().unwrap().push(format!("{} {} {}", r.level(), r.target(), r.args()));
+            }
+            fn flush(&self) {}
+        }
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let l = EscapingLogger(Own(seen.clone()));
+        l.log(
+            &log::Record::builder()
+                .level(log::Level::Warn)
+                .target("fuser")
+                .args(format_args!("[Not Implemented] statx(ino: 1, mask: StatxMask(BTIME))"))
+                .build(),
+        );
+        l.log(
+            &log::Record::builder()
+                .level(log::Level::Warn)
+                .target("fuser")
+                .args(format_args!("[Not Implemented] something else"))
+                .build(),
+        );
+        let lines = seen.lock().unwrap();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("INFO fuser [Not Implemented] statx(ino: 1"), "{}", lines[0]);
+        assert!(lines[0].contains("normal, nothing is lost"), "{}", lines[0]);
+        assert!(lines[1].starts_with("WARN fuser [Not Implemented] something else"));
     }
 }

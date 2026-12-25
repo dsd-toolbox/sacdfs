@@ -6,7 +6,7 @@
 
 ## What it does
 
-- **Docker or Podman with Compose answers:** runs the container from [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml) with your folder, and shares the discs over SMB on port 10445 and NFS on port 12049 (`--share smb`, `nfs` or `both`, the default).
+- **Docker or Podman with Compose answers:** runs the container from [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml) with your folder, and shares the discs over SMB on port 10445 and NFS on port 12049 (`--share smb`, `nfs` or `both`, the default). Those are not the standard ports: Roon and a Windows drive letter need SMB on port 445, so for them take the route without a container (see [Changing the route later](#changing-the-route-later)). With a terminal, the installer asks which route you want and says this in one line each; without one (a script, a scheduled job) it takes the container and prints how to take the other.
 - **Synology, QNAP, ASUSTOR without containers:** the release binary and `sacdfs-ctl` in a folder at the top of the images' volume (`sacdfs`; on QNAP the hidden `.sacdfs`), started at boot by the NAS's own hook (Task Scheduler, `autorun.sh`, `init.d`), as in each NAS's guide; see [Where the files go](#where-the-files-go).
 - **TerraMaster, UGREEN, ReadyNAS and other Linux with systemd:** the release binary and the systemd unit, as in [terramaster.md](terramaster.md).
 - **TrueNAS and Unraid:** nothing. Their apps belong in their own screens; it points to [truenas-scale.md](truenas-scale.md) or [unraid.md](unraid.md).
@@ -14,6 +14,19 @@
 It downloads the release archive it was published with (`--version` picks another), checks it against the checksum built into the release's `install.sh`, and tries the binary before installing anything. It never writes under `--iso-dir`. A second run changes nothing, `--uninstall` removes what it installed (your images stay), and `--help` lists the rest (`--mount`, `--prefix`, `--share-name`, `--method`, `--platform`, `--archive`, `--report`). If you are not root, it stops before changing anything and prints the exact line to run with `sudo`.
 
 On QNAP, the installer switches on "Run user defined processes" if it is off, so that `autorun.sh` starts sacdfs at boot. `--uninstall` switches it off again only if the installer switched it on and `autorun.sh` runs nothing else; otherwise it leaves it on and says why.
+
+## Changing the route later
+
+The route is chosen on the first run: the container where Docker or Podman answers, otherwise the release binary (systemd or `sacdfs-ctl`). A later run without `--method` keeps the route that is there and asks nothing. To move from one to the other, remove the old one and install the new one. Your images are never touched.
+
+1. Remove what the installer installed: `sudo sh install.sh --uninstall` (or the same one-line command with `--uninstall` at the end). This removes every route's files and the saved copies of the settings. The container route's password goes with its Compose file, so a new one is made and shown once on the next container install. The container's index cache volume stays; `docker volume rm sacdfs_sacdfs-cache` removes it.
+2. Install the other route with the same `--iso-dir` and `--method`:
+   - to the container: `--method compose`;
+   - to the binary: `--method systemd`, or `--method ctl` on Synology, QNAP and ASUSTOR.
+
+The container route shares on ports 10445 and 12049. The binary routes mount the folder, and you share it with the system's own file sharing, on port 445 for SMB, as in [the guide for your system](README.md). Settings you added to `sacdfs.conf` (or the Compose file) by hand are not carried over from one route to the other, and `--uninstall` removes the saved copies too: copy them somewhere else before step 1.
+
+Sharing the mount folder through the NAS's own file sharing (DSM, QTS) has not been tried on a real or virtual Synology or QNAP. The container's own shares are the tested way on those systems.
 
 ## Who can reach the shares
 
