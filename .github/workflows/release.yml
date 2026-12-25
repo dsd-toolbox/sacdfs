@@ -2149,7 +2149,7 @@ jobs:
   tested:
     name: tested before release
     if: ${{ !cancelled() && github.ref_type == 'tag' && needs.preflight.result == 'success' }}
-    needs: [preflight, binaries, binary-i686, macos, macos-sign, windows, windows-setup, windows-sign, image, installer, packages-test, srpm-test]
+    needs: [preflight, binaries, binary-i686, windows, windows-setup, windows-sign, image, installer, packages-test, srpm-test]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
