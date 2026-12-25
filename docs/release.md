@@ -95,6 +95,11 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    published in place of the unsigned one. The setup's signing has not run yet: its first
    run is the first tag with `WINDOWS_SIGNING` set to `required`, so make that tag a release
    candidate. Nobody has to approve the run: after the tag it signs and publishes by itself.
+   **It publishes at once; there is no draft.** The final tag is made when the candidate gate and GitHub's
+   checks are green, so that is the moment to stop a release, not later. Read the notes before it: the artifact
+   `notes` of the candidate's dry run is the page without the figures of "Tested before release". After it,
+   read the published page and check the files (step 6); a wrong sentence is corrected on the page, a wrong
+   file needs a new version.
    Read the checks of the tagged commit before the tag, or in those 10 minutes, and cancel the run
    if one is red. A missing secret
    stops the release before anything is published. `WINDOWS_SIGNING` is `off` (the zip and the setup are
