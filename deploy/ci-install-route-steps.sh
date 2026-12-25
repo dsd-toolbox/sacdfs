@@ -6,7 +6,8 @@
 # which Roon and a Windows drive letter need): with a terminal it asks, without one it takes the
 # container and says how to take the other, and --method decides without asking. With "switch"
 # (as root, on a host with systemd and a container engine) it also moves from the container to
-# the systemd route and back as docs/install/installer.md says (--uninstall, then --method).
+# the systemd route and back as docs/install/installer.md says (--uninstall, then --method), and
+# from an install in an old folder to the other route, both ways, with --method alone.
 # Plain POSIX sh. Called by deploy/ci-install-test.sh host-compose:
 #
 #   ci-install-route-steps.sh URL ISO_DIR [switch]
@@ -139,4 +140,36 @@ check switch-systemd-to-container to_compose_ok
 install --uninstall
 rc=$?
 check switch-end-clean gone_ok
+
+# An install in an old folder, and --method for the other route (#1138). On ASUSTOR the start-at-boot
+# script names the old folder, so --platform asustor makes the installer find it on any system.
+oldf=/opt/sacdfs-old
+hook=/usr/local/etc/init.d/S99sacdfs
+mkdir -p /usr/local/etc/init.d
+running_exe() { readlink "/proc/$(cat /var/run/sacdfs.pid 2>/dev/null)/exe" 2>/dev/null; }
+
+install --method compose --prefix "$oldf"
+rc=$?
+printf "#!/bin/sh\nexport SACDFS_CONF='%s/sacdfs.conf'\n" "$oldf" >"$hook"
+old_compose_ok() { [ "$rc" = 0 ] && [ -f "$oldf/compose.yaml" ] && container_up; }
+check old-folder-start-on-the-container old_compose_ok
+install --platform asustor --method ctl
+rc=$?
+no_container() { [ -z "$("$engine" ps -aq --filter name=sacdfs 2>/dev/null)" ]; }
+old_to_ctl_ok() { [ "$rc" = 0 ] && no_container && [ "$(running_exe)" = /opt/sacdfs/sacdfs ] && [ ! -e "$oldf" ] && ! grep -q "$oldf" "$hook"; }
+check old-folder-container-to-ctl-leaves-no-container old_to_ctl_ok
+install --platform asustor --uninstall
+
+install --platform asustor --method ctl --prefix "$oldf"
+rc=$?
+old_ctl_ok() { [ "$rc" = 0 ] && [ "$(running_exe)" = "$oldf/sacdfs" ]; }
+check old-folder-start-on-ctl old_ctl_ok
+install --platform asustor --method compose
+rc=$?
+old_to_compose_ok() { [ "$rc" = 0 ] && container_up && [ -z "$(running_exe)" ] && [ ! -e "$oldf" ] && [ ! -e "$hook" ]; }
+check old-folder-ctl-to-container-stops-sacdfs old_to_compose_ok
+install --platform asustor --uninstall
+rc=$?
+old_end_ok() { [ "$rc" = 0 ] && no_container && [ ! -e /opt/sacdfs ]; }
+check old-folder-end-clean old_end_ok
 exit "$fails"

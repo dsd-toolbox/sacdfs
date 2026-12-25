@@ -1116,6 +1116,8 @@ install_compose() {
     # A Compose file of an earlier install in a folder other users may change: the container
     # is made again from this one (same project), and the old file removed.
     [ -n "$OLD_PREFIXES" ] && changed=1
+    # A sacdfs-ctl install in such a folder: its sacdfs stops before the container takes over.
+    stop_old_ctl
     running=$($ENGINE inspect -f '{{.State.Running}}' sacdfs 2>/dev/null)
     if [ "$changed" = 1 ] || [ "$running" != true ]; then
         run $COMPOSE -p sacdfs -f "$COMPOSE_FILE" up -d || die "'$COMPOSE up' failed; see '$ENGINE logs sacdfs'"
@@ -1133,6 +1135,7 @@ install_compose() {
             say "  made the container again: $COMPOSE_FILE had been changed"
         fi
     fi
+    remove_old_hook
     remove_old
     [ "$DRY" = 1 ] && return 0
     say "  waiting for the container to be healthy (up to 5 minutes for a large library)"
@@ -1177,6 +1180,24 @@ install_compose() {
     say "Guides: $DOCS/linux-client.md and $DOCS/README.md (players)."
 }
 
+# project_here: the container 'sacdfs' exists and belongs to the Compose project sacdfs (one made by
+# hand does not).
+project_here() {
+    [ "$($ENGINE container inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' sacdfs 2>/dev/null)" = sacdfs ]
+}
+# compose_down_by_name: take the Compose project sacdfs down without its Compose file, which is in a
+# folder other users may change. From /, so that Compose does not find that file in the current
+# folder. Some Compose programs do nothing without a file: then the container itself is stopped and
+# removed. Status 1 if it is still there.
+compose_down_by_name() {
+    CHANGED=1
+    (cd / && run $COMPOSE -p sacdfs down </dev/null)
+    [ "$DRY" = 1 ] && return 0
+    project_here || return 0
+    run $ENGINE stop sacdfs </dev/null && run $ENGINE rm sacdfs </dev/null
+    ! project_here
+}
+
 uninstall_compose() {
     old=
     while IFS= read -r d; do
@@ -1192,7 +1213,7 @@ EOF
         run $COMPOSE -p sacdfs -f "$COMPOSE_FILE" down || warn "'$COMPOSE down' failed"
     else
         # Only an old file, in a folder other users may change: not read; the project by name.
-        run $COMPOSE -p sacdfs down || warn "'$COMPOSE -p sacdfs down' failed: stop the container 'sacdfs' yourself"
+        compose_down_by_name || warn "the container could not be removed: stop the container 'sacdfs' yourself"
     fi
     remove "$COMPOSE_FILE"
     remove_saved "$COMPOSE_FILE"
@@ -1520,17 +1541,22 @@ stop_old() {
 }
 
 # remove_files DIR: remove what this script puts in DIR, from inside DIR, so that a folder
-# renamed or replaced by a link meanwhile can't send the removal elsewhere.
+# renamed or replaced by a link meanwhile can't send the removal elsewhere. With a second argument,
+# keep, the Compose file and its saved copies stay.
 remove_files() {
     d=$1
     n=0
-    for f in sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on cache; do
+    cf=compose.yaml
+    [ "${2:-}" != keep ] || cf=
+    for f in sacdfs sacdfs-ctl sacdfs.conf $cf qnap-autorun-switched-on cache; do
         [ -e "$d/$f" ] || [ -L "$d/$f" ] && n=$((n + 1))
     done
     saved_copies "$d/sacdfs.conf"
     saved_list=$SAVED
-    saved_copies "$d/compose.yaml"
-    saved_list=$saved_list$SAVED
+    if [ -n "$cf" ]; then
+        saved_copies "$d/compose.yaml"
+        saved_list=$saved_list$SAVED
+    fi
     [ -z "$saved_list" ] || n=$((n + 1))
     [ "$n" -gt 0 ] || return 0
     CHANGED=1
@@ -1541,7 +1567,7 @@ remove_files() {
     fi
     if (
         cd -P "$d" 2>/dev/null && [ "$(pwd -P)" = "$d" ] || exit 1
-        rm -f sacdfs sacdfs-ctl sacdfs.conf compose.yaml qnap-autorun-switched-on
+        rm -f sacdfs sacdfs-ctl sacdfs.conf $cf qnap-autorun-switched-on
         printf '%s' "$saved_list" | while IFS= read -r f; do rm -f "$f"; done
         rm -rf cache
     ); then
@@ -1570,11 +1596,55 @@ move_old() {
 $OLD_PREFIXES
 EOF
 }
+# stop_old_ctl: before the container starts, stop a sacdfs that runs from an old folder. One that
+# runs from anywhere else is left alone: a file put in the old folder must not stop it.
+stop_old_ctl() {
+    [ -n "$OLD_PREFIXES" ] || return 0
+    exe=$(readlink "/proc/$(cat /var/run/sacdfs.pid 2>/dev/null)/exe" 2>/dev/null) || return 0
+    while IFS= read -r d; do
+        [ -n "$d" ] && [ "$(dirname "$exe")" = "$d" ] || continue
+        stop_old "$d"
+    done <<EOF
+$OLD_PREFIXES
+EOF
+}
+# remove_old_hook: when the container takes the place of an old folder's sacdfs-ctl, remove the
+# start-at-boot hook that names that folder: root would run whatever is put there later.
+remove_old_hook() {
+    [ -n "$OLD_PREFIXES" ] || return 0
+    c=$(hook_conf)
+    [ -n "$c" ] || return 0
+    while IFS= read -r d; do
+        [ -n "$d" ] && [ "$(dirname "$c")" = "$d" ] || continue
+        [ ! -f "$d/qnap-autorun-switched-on" ] || AUTORUN_SWITCHED=1
+        hook_remove
+        break
+    done <<EOF
+$OLD_PREFIXES
+EOF
+}
+# remove_old: remove the files in the old folders. Where the route is no longer the container, the
+# container of an old Compose file goes first; if that can't be done, the file stays, so that the
+# next run or --uninstall still finds it. With a Compose file in PREFIX the container is that one's,
+# and is left (main warned about it).
 remove_old() {
     [ -n "$OLD_PREFIXES" ] || return 0
     while IFS= read -r d; do
         [ -n "$d" ] || continue
-        remove_files "$d"
+        keep=
+        if [ "$METHOD" != compose ] && [ -f "$d/compose.yaml" ] && [ ! -f "$COMPOSE_FILE" ]; then
+            if [ -z "$COMPOSE" ]; then
+                keep=keep
+                warn "no Docker or Podman with Compose answers here, so a container 'sacdfs' of the earlier install was not removed: it may still run and share your images on ports 10445 and 12049. $d/compose.yaml was kept. Start Docker or Podman and run this again; if the container is gone already, delete that file."
+            else
+                say "  sacdfs was installed as a container before ($d/compose.yaml): removing the container"
+                compose_down_by_name || {
+                    keep=keep
+                    warn "the container 'sacdfs' of the earlier install could not be removed: it may still run and share your images on ports 10445 and 12049. $d/compose.yaml was kept. Remove the container yourself ('$ENGINE stop sacdfs', then '$ENGINE rm sacdfs') and run this again."
+                }
+            fi
+        fi
+        remove_files "$d" $keep
         # QNAP's old default folder to mount on, inside the shared folder, if it is empty.
         if [ "$PLATFORM" = qnap ] && [ "$(dirname "$d")/$SHARE_NAME" != "$MOUNT" ]; then
             rmdir_empty "$(dirname "$d")/$SHARE_NAME"
@@ -1986,7 +2056,11 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
         fi
     fi
     # (An install in a folder of an earlier version is moved or removed below, so it is no second one.)
-    [ "$UNINSTALL" = 1 ] || for r in $(installed_routes "$PREFIX"); do
+    # The systemd route leaves those folders as they are, so for it they count.
+    beside=$PREFIX
+    [ "$METHOD" != systemd ] || beside="$PREFIX
+$OLD_PREFIXES"
+    [ "$UNINSTALL" = 1 ] || for r in $(installed_routes "$beside"); do
         [ "$r" = "$METHOD" ] || warn "sacdfs is also installed here by another route: $(route_name "$r"). This run leaves it as it is, and it goes on running and sharing beside this one ($(route_name "$METHOD")). To have only one: --uninstall removes every route, then install the one you want. See $DOCS/installer.md#changing-the-route-later"
     done
     [ "$METHOD" != systemd ] || OLD_PREFIXES=
