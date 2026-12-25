@@ -85,7 +85,7 @@ for l in sys.stdin:
         --sim-hints=fuse-compatible --fair-sched=try --max-threads=4000
         "--trace-children-skip=*fusermount3,*/kill,*/sh,*/bash,*/python3,*/fpcalc,*/smbd,/usr/bin/*,/bin/*"
         --suppressions=scripts/leak-check.supp --num-callers=30)
-    local fail=0
+    local fail=0 passed=0
     : >"$OUT/fail-recap.txt"
     while read -r bin; do
         name=$(basename "$bin")
@@ -146,6 +146,8 @@ for l in sys.stdin:
                 fi
             done <<<"$tests"
         fi
+        # What the tests report themselves; their output is in the .out file, not in the job log.
+        passed=$((passed + $(sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed;.*/\1/p' "$OUT/$name.out" | awk '{ n += $1 } END { print n + 0 }')))
         if compgen -G "$OUT/$name.*.log" >/dev/null \
             && grep -l "the 'impossible' happened\|Valgrind: FATAL\|valgrind: Fatal" "$OUT/$name".*.log; then
             note "   FAIL: valgrind itself ended on an error in the logs above (no verdict for that process)"
@@ -163,6 +165,8 @@ for l in sys.stdin:
     done <"$OUT/tests.txt"
     if [ $fail = 0 ]; then
         echo "memcheck: no leaks or memory errors"
+        # The release page reads this line from the job log.
+        [ "$passed" = 0 ] || echo "release-figure: tests=$passed"
     else
         # The job log is read from its end: name what failed again there, so the last lines say why the run is red.
         echo "memcheck: FAILED. The FAIL lines above, again:"
