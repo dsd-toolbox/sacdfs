@@ -41,6 +41,7 @@ pub mod safe_file;
 pub mod serve;
 pub mod sidecar;
 pub mod sidecar_tags;
+mod spares;
 pub mod tag_bytes;
 pub mod tags;
 pub mod tags_cli;
