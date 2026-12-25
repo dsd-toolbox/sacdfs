@@ -595,6 +595,42 @@ else
     res "qnap-planted-ctl-stops-nothing" "FAIL (status $rc, running $(running_exe))"
 fi
 qinst --uninstall
+
+# A hook left by a release up to 0.12.4 (#1151): it names the old folder, which is gone, or empty. The
+# container route and --uninstall each remove it, and leave the other lines of autorun.sh.
+stale_hook() {
+    rm -rf "$oldc" /tmp/eng/*
+    cat >/tmp/config/autorun.sh <<EOF
+#!/bin/sh
+echo another-program
+# sacdfs install.sh: begin
+(
+  conf='$oldc/sacdfs.conf'
+  ctl='$oldc/sacdfs-ctl'
+  SACDFS_CONF=\$conf "\$ctl" start
+) > /tmp/sacdfs-autorun.log 2>&1 &
+# sacdfs install.sh: end
+EOF
+    setcfg Misc Autorun TRUE -f /etc/config/uLinux.conf
+}
+for case in missing empty; do
+    for how in "--method compose" --uninstall; do
+        stale_hook
+        [ "$case" = missing ] || mkdir "$oldc"
+        # shellcheck disable=SC2086 # an option and its value
+        qinst $how
+        step=qnap-stale-hook-$case-${how##*[- ]}
+        if [ "$rc" = 0 ] && ! autorun_has "$oldc" && ! autorun_has 'sacdfs install.sh' && autorun_has another-program &&
+            [ "$(getcfg Misc Autorun -f /etc/config/uLinux.conf)" = TRUE ]; then
+            res "$step" "pass (the hook is gone, the rest of autorun.sh stays)"
+        else
+            cat /tmp/config/autorun.sh
+            res "$step" "FAIL (status $rc)"
+        fi
+        [ "$how" = --uninstall ] || qinst --uninstall
+    done
+done
+rm -rf "$oldc" /tmp/config/autorun.sh
 [ ! -e /tmp/eng/up ] && [ -z "$(running_exe)" ] && [ ! -e "$vol/.sacdfs" ] || res "qnap-other-route-end-clean" "FAIL (something left)"
 rm -rf /tmp/eng /usr/bin/docker
 
@@ -651,15 +687,27 @@ fi
 inst --iso-dir "$music" --platform linux --method ctl --uninstall >/dev/null 2>&1
 rm -rf /pidshare
 
-# The hook names a settings file through a link: nothing there is touched by --uninstall.
+# A hook that names a folder that is gone (#1151): --uninstall removes it.
+printf '#!/bin/sh\nexport SACDFS_CONF=/volume1/Public/gone/sacdfs.conf\n' >/usr/local/etc/init.d/S99sacdfs
+ln -sf S99sacdfs /usr/local/etc/init.d/K01sacdfs
+inst --iso-dir /volume1/Public/music --platform asustor --method ctl --uninstall >"$log" 2>&1
+rc=$?
+cat "$log"
+if [ "$rc" = 0 ] && [ ! -e /usr/local/etc/init.d/S99sacdfs ] && [ ! -L /usr/local/etc/init.d/K01sacdfs ]; then
+    res "asustor-stale-hook-uninstall" "pass (S99sacdfs and K01sacdfs gone)"
+else
+    res "asustor-stale-hook-uninstall" "FAIL (status $rc)"
+fi
+
+# The hook names a settings file through a link: --uninstall removes the hook and touches nothing there.
 victim /victim2
 ln -s /victim2 /volume1/Public/lnk
 printf '#!/bin/sh\nexport SACDFS_CONF=/volume1/Public/lnk/sacdfs.conf\n' >/usr/local/etc/init.d/S99sacdfs
 inst --iso-dir /volume1/Public/music --platform asustor --method ctl --uninstall >"$log" 2>&1
 rc=$?
 cat "$log"
-if [ "$rc" = 0 ] && victim_ok /victim2 && grep -q 'symbolic link: nothing there' "$log"; then
-    res "asustor-hook-link-uninstall" "pass (the link's target untouched)"
+if [ "$rc" = 0 ] && victim_ok /victim2 && grep -q 'symbolic link: nothing there' "$log" && [ ! -e /usr/local/etc/init.d/S99sacdfs ]; then
+    res "asustor-hook-link-uninstall" "pass (the hook gone, the link's target untouched)"
 else
     find /victim2
     res "asustor-hook-link-uninstall" "FAIL (status $rc)"

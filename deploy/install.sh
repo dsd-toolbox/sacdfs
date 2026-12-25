@@ -1370,7 +1370,7 @@ hook_remove() {
             # autorun.sh holds nothing else to run (#353).
             if [ "$(getcfg Misc Autorun -f /etc/config/uLinux.conf 2>/dev/null)" = TRUE ]; then
                 if [ ! -f "$AUTORUN_MARK" ] && [ -z "$AUTORUN_SWITCHED" ]; then
-                    say "  run user defined processes: left on (this installer didn't switch it on)"
+                    say "  run user defined processes: left on (no record that this installer switched it on)"
                 elif grep -v '^[[:space:]]*#' "$TMP/autorun.sh" | grep -q '[^[:space:]]'; then
                     say "  run user defined processes: left on (autorun.sh runs other things too)"
                 else
@@ -1609,20 +1609,18 @@ stop_old_ctl() {
 $OLD_PREFIXES
 EOF
 }
-# remove_old_hook: when the container takes the place of an old folder's sacdfs-ctl, remove the
-# start-at-boot hook that names that folder: root would run whatever is put there later.
+# remove_old_hook: on the container route, remove a start-at-boot hook that names another folder than
+# PREFIX, also where that folder is gone or empty (releases up to 0.12.4 removed the files and left the
+# hook, #1151) or is reached through a link: root would run whatever is put there later. Only the hook
+# goes here; nothing in that folder is touched. One that names PREFIX stays.
 remove_old_hook() {
-    [ -n "$OLD_PREFIXES" ] || return 0
     c=$(hook_conf)
     [ -n "$c" ] || return 0
-    while IFS= read -r d; do
-        [ -n "$d" ] && [ "$(dirname "$c")" = "$d" ] || continue
-        [ ! -f "$d/qnap-autorun-switched-on" ] || AUTORUN_SWITCHED=1
-        hook_remove
-        break
-    done <<EOF
-$OLD_PREFIXES
-EOF
+    d=$(dirname "$c")
+    [ "$d" != "$PREFIX" ] || return 0
+    [ ! -f "$d/qnap-autorun-switched-on" ] || AUTORUN_SWITCHED=1
+    say "  sacdfs's start at boot names $d, not $PREFIX: removing it"
+    hook_remove
 }
 # remove_old: remove the files in the old folders. Where the route is no longer the container, the
 # container of an old Compose file goes first; if that can't be done, the file stays, so that the
@@ -1710,7 +1708,13 @@ uninstall_ctl() {
 $PREFIX
 $OLD_PREFIXES
 EOF
-    [ "$found" = 1 ] || return 0
+    # No files, but perhaps a hook that still names their folder (#1151): root would run whatever is
+    # put there later.
+    if [ "$found" = 0 ]; then
+        c=$(hook_conf)
+        [ -n "$c" ] || return 0
+        say "Removing sacdfs's start at boot, which still names $(dirname "$c")"
+    fi
     CTL=$PREFIX/sacdfs-ctl CONF=$PREFIX/sacdfs.conf
     # hook_remove asks whether this script switched QNAP's autorun on (the mark, now removed).
     [ "$mark" = 1 ] && AUTORUN_SWITCHED=1
