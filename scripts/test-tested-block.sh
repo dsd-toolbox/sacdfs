@@ -31,6 +31,12 @@ for w in "${words[@]}"; do
     case $text in *"$w"*) ;; *) fail "release.yml does not name: $w" ;; esac
     grep -qiF "$w" <<< "$plan" || fail "the test plan does not name: $w"
 done
+# And release.yml names nothing else: without the remarks in brackets, each item between commas is one of these words.
+while IFS= read -r item; do
+    known=no
+    for w in "${words[@]}"; do [ "$item" != "$w" ] || known=yes; done
+    [ "$known" = yes ] || fail "release.yml names something that the test plan's list does not have: $item"
+done < <(sed -E 's/ *\([^)]*\)//g; s/\. *$//; s/, */\n/g' <<< "$text")
 echo "ok: release.yml and the test plan name the same gaps"
 
 run() { (cd "$work/run" && TAG=v9.9.9 GITHUB_REPOSITORY=o/r NOT_COVERED="a (b)" bash --noprofile --norc -eo pipefail "$1") > "$work/log" 2>&1; }

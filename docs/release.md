@@ -120,6 +120,8 @@ discs, NAS systems and real players, which CI does not have. Their results go in
    archive's copy of `nas-compose.yaml` names the tag only. `scripts/check-version-drift.py` compares
    all three files with the published image index once the release exists. So `docs-check` fails on
    `main` from the publication until this commit; that is intended, so that a missing pin shows.
+   In the same commit, run `python3 scripts/check-version-drift.py --write-tested`: it copies the release
+   page's block "Tested before release" into README.md. The same check fails while the README has other figures than the page.
 
    **TrueNAS catalog.** The release steps do not submit the app to the TrueNAS catalog
    (truenas/apps); its copy there is updated separately and can trail a release. Keep the files in

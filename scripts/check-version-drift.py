@@ -12,11 +12,13 @@
   release whose pin commit is missing shows as a failing check. Before that (the release pull
   request, the tag) the files carry the tag only: a digest on an unpublished version is the
   previous release's, and fails.
+- In the same window, README.md's part between the "tested-release" markers equals the block "Tested before
+  release" of that release's page. --write-tested writes it there (docs/release.md, step 7).
 - CHANGELOG.md's "## [X.Y.Z] - DATE" headings against the published GitHub releases (date
   in UTC), through the GitHub API; --offline skips it. A heading that ends in "[YANKED]" (a
   version that was tagged and has no release) must have none.
 
-    scripts/check-version-drift.py [--offline]
+    scripts/check-version-drift.py [--offline | --write-tested]
 
 Exit 1 with one line per problem, file:line: what.
 """
@@ -245,6 +247,61 @@ def api(path):
         raise
 
 
+TESTED_HEAD = "## Tested before release"
+TESTED_REGION = re.compile(r"(<!-- tested-release -->\n)(.*?)(<!-- /tested-release -->)", re.DOTALL)
+
+
+def tested_text(version, body):
+    """What README.md says between its markers: the block of the release page `body`, copied, with the version named."""
+    lines = body.replace("\r\n", "\n").split("\n")
+    block = []
+    if TESTED_HEAD in lines:
+        for line in lines[lines.index(TESTED_HEAD) + 1 :]:
+            if line.startswith("## "):
+                break
+            block.append(line.rstrip())
+    text = "\n".join(block).strip()
+    if "<!--" in text or "-->" in text:
+        raise ValueError(f"the block on the page of {version} has an HTML comment")
+    name = f"[{version}](https://github.com/{REPO}/releases/tag/v{version})"
+    if not text:
+        return f"The page of release {name} has no figures.\n"
+    return f"Release {name}, as on its page:\n\n{text}\n"
+
+
+def release_body(version, get=api):
+    return (get(f"releases/tags/v{version}") or {}).get("body") or ""
+
+
+def check_tested(version, published, problems, body=release_body):
+    """README.md has the figures of the published `version`; before it is out, those of the release before stay."""
+    path = "README.md"
+    text = read(path)
+    found = TESTED_REGION.findall(text)
+    if len(found) != 1:
+        problems.append(f"{path}: {len(found)} parts between tested-release markers, expected 1")
+    elif version in published:
+        try:
+            want = tested_text(version, body(version))
+        except (OSError, ValueError) as e:  # as for the digest: not read is not passed
+            problems.append(f"{path}: cannot read the figures of {version} ({e})")
+            return
+        if found[0][1] != want:
+            problems.append(
+                f"{path}:{line_of(text, text.index('<!-- tested-release -->'))}: not the figures on the page of {version}; "
+                "run scripts/check-version-drift.py --write-tested"
+            )
+
+
+def write_tested(version, body=release_body):
+    want = tested_text(version, body(version))
+    text, n = TESTED_REGION.subn(lambda m: m.group(1) + want + m.group(3), read("README.md"))
+    if n != 1:
+        raise ValueError(f"README.md: {n} parts between tested-release markers, expected 1")
+    with open("README.md", "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def release_under_way(version, get=api):
     """Whether the tag of `version` exists and the newest release run of exactly that tag has not
     finished: then its release is still to come. *Why:* a newer version can be public while the
@@ -302,6 +359,12 @@ def main(argv):
     ).stdout.strip()
     os.chdir(top)
     version, pins = cargo()
+    if "--write-tested" in argv:
+        if version not in releases():
+            print(f"check-version-drift: {version} is not published; README.md is unchanged", file=sys.stderr)
+            return 1
+        write_tested(version)
+        return 0
     problems = []
     if "-" in version:
         print(f"Cargo.toml is {version}, a pre-release: install guides and deploy files not checked", file=sys.stderr)
@@ -313,6 +376,7 @@ def main(argv):
         published = releases()
         if "-" not in version:
             check_digests(version, published, problems)
+            check_tested(version, published, problems)
         check_changelog(version, published, problems)
     for p in problems:
         print(p)
