@@ -490,6 +490,114 @@ else
 fi
 rm -f "$vol/Multimedia/sacdfs"
 
+# The old QNAP folder and the other route (#1138), with a stand-in for docker: /tmp/eng/up is there while
+# the container runs, noanswer makes the engine silent, nofile makes Compose refuse to work without a
+# file, calls lists what was asked. (With a real engine: deploy/ci-install-route-steps.sh.)
+oldc=$vol/Multimedia/sacdfs
+mkdir -p /tmp/eng
+cat >/usr/bin/docker <<'EOF'
+#!/bin/sh
+e=/tmp/eng
+[ ! -e $e/noanswer ] || exit 1
+echo "$*" >>$e/calls
+case "$*" in
+    info | "compose version") ;;
+    "compose -p sacdfs down") [ ! -e $e/nofile ] || { echo "no Compose file found" >&2; exit 1; }; rm -f $e/up ;;
+    "compose -p sacdfs -f "*" down") rm -f $e/up ;;
+    "compose -p sacdfs -f "*" up -d") touch $e/up ;;
+    "stop sacdfs") [ -e $e/up ] ;;
+    "rm sacdfs") rm $e/up ;;
+    "container inspect "*project*) [ -e $e/up ] && echo sacdfs ;;
+    "inspect "*Health*) [ -e $e/up ] && echo healthy ;;
+    "inspect "*Running*) [ -e $e/up ] && echo true ;;
+    *) echo "stand-in for docker: not expected: $*" >&2; exit 1 ;;
+esac
+EOF
+chmod 0755 /usr/bin/docker
+qinst() {
+    inst --iso-dir "$vol/Multimedia/music" --platform qnap "$@" >"$log" 2>&1
+    rc=$?
+    cat "$log"
+}
+old_container() {
+    rm -f /tmp/eng/*
+    mkdir -p "$oldc"
+    printf 'services: {}\n' >"$oldc/compose.yaml"
+    touch /tmp/eng/up
+}
+on_ctl() { [ "$rc" = 0 ] && [ "$(running_exe)" = "$vol/.sacdfs/sacdfs" ]; }
+
+for case in by-name nofile; do
+    old_container
+    [ "$case" = by-name ] || touch /tmp/eng/nofile
+    qinst --method ctl
+    if on_ctl && [ ! -e /tmp/eng/up ] && [ ! -e "$oldc" ] && grep -qx 'compose -p sacdfs down' /tmp/eng/calls; then
+        res "qnap-old-container-to-ctl-$case" "pass (the container is gone, then its file)"
+    else
+        cat /tmp/eng/calls
+        res "qnap-old-container-to-ctl-$case" "FAIL (status $rc)"
+    fi
+    qinst --method ctl --uninstall
+done
+
+# No engine answers: the file stays, with a warning; the next run finds it and finishes.
+old_container
+touch /tmp/eng/noanswer
+qinst --method ctl
+if on_ctl && [ -f "$oldc/compose.yaml" ] && grep -q 'warning: no Docker or Podman .* may still run' "$log"; then
+    res "qnap-old-container-no-engine" "pass (the file kept, and a warning)"
+else
+    res "qnap-old-container-no-engine" "FAIL (status $rc)"
+fi
+rm -f /tmp/eng/noanswer
+qinst
+if on_ctl && [ ! -e /tmp/eng/up ] && [ ! -e "$oldc" ]; then
+    res "qnap-old-container-next-run" "pass (the container is gone, then its file)"
+else
+    res "qnap-old-container-next-run" "FAIL (status $rc)"
+fi
+
+# A Compose file in the present folder too: the container is that one's. A file put in the old folder,
+# where others may write, does not take it down.
+old_container
+printf 'services: {}\n' >"$vol/.sacdfs/compose.yaml"
+qinst --method ctl
+if on_ctl && [ -e /tmp/eng/up ] && [ ! -e "$oldc" ] && [ -f "$vol/.sacdfs/compose.yaml" ] &&
+    grep -q 'also installed here by another route: the container' "$log"; then
+    res "qnap-planted-compose-file-stops-nothing" "pass (the present folder's container runs on)"
+else
+    res "qnap-planted-compose-file-stops-nothing" "FAIL (status $rc)"
+fi
+qinst --uninstall
+
+# The other way round: the earlier release's sacdfs-ctl in the old folder, then the container. The old
+# sacdfs is stopped, and nothing starts the old folder's files at boot.
+old_install "-before-container"
+rm -f /tmp/eng/*
+qinst --method compose
+if [ "$rc" = 0 ] && [ -e /tmp/eng/up ] && [ -z "$(running_exe)" ] && [ "$(fuse_mounts)" = "$base" ] && [ ! -e "$oldc" ] &&
+    [ -f "$vol/.sacdfs/compose.yaml" ] && ! autorun_has sacdfs && [ "$(getcfg Misc Autorun -f /etc/config/uLinux.conf)" = FALSE ]; then
+    res "qnap-old-ctl-to-container" "pass (the old sacdfs stopped, its files and its start at boot gone)"
+else
+    cat /tmp/config/autorun.sh
+    res "qnap-old-ctl-to-container" "FAIL (status $rc, running $(running_exe))"
+fi
+
+# sacdfs-ctl of the present folder runs, and a file is put in the old one: it runs on, and its start at boot stays.
+qinst --uninstall
+qinst --method ctl
+mkdir -p "$oldc"
+echo planted >"$oldc/sacdfs-ctl"
+qinst --method compose
+if on_ctl && [ -e /tmp/eng/up ] && [ ! -e "$oldc" ] && autorun_has "'$vol/.sacdfs/sacdfs-ctl'"; then
+    res "qnap-planted-ctl-stops-nothing" "pass (the present folder's sacdfs runs on)"
+else
+    res "qnap-planted-ctl-stops-nothing" "FAIL (status $rc, running $(running_exe))"
+fi
+qinst --uninstall
+[ ! -e /tmp/eng/up ] && [ -z "$(running_exe)" ] && [ ! -e "$vol/.sacdfs" ] || res "qnap-other-route-end-clean" "FAIL (something left)"
+rm -rf /tmp/eng /usr/bin/docker
+
 # --- 8. Upgrade on ASUSTOR (init.d): an earlier install with --prefix in a shared folder is
 # found through S99sacdfs and moved to the default.
 mkdir -p /volume1/Public /usr/local/etc/init.d

@@ -13,6 +13,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Fixed
 
 - **A new container with `SMB_USER` set shares sooner on slow disks.** At its first start the container waited while Samba's password tool wrote its new databases to the disk in 48 small steps; about 10 seconds were seen on a NAS. It no longer waits for the disk there. If a power cut damages these databases, the next start makes them anew. (#1132)
+- **`install.sh --method ctl` no longer leaves the container of an old install running.** Where a container was installed with 0.6.3 or earlier on a QNAP, its Compose file is in the shared folder; a run with `--method ctl` deleted that file, and the container went on sharing the images with its old settings (before 0.12.0: open to everyone). Now the container is removed first; if no Docker or Podman answers, the file stays and a warning says so. The other way round, `--method compose` now stops the sacdfs of such an old folder and removes its start at boot. If you changed the route this way before, look for a container named `sacdfs` with `docker ps`, and remove it with `docker stop sacdfs` and `docker rm sacdfs`. (#1138)
 
 ## [0.12.4] - 2026-12-25
 
