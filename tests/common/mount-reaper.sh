@@ -55,6 +55,7 @@ while :; do
     found=
     # The programs first: a sacdfs that loses its mount starts to exit, and a kill in the middle of that
     # cuts off its coverage profile (#127).
+    # shellcheck disable=SC2062 # the glob names the files; the pattern comes from standard input
     for f in $(printf '%s/\n' "$dir" | grep -lF -f - /proc/[0-9]*/cmdline 2>/dev/null); do
         p=${f#/proc/}
         p=${p%/cmdline}

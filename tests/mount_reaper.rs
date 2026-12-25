@@ -176,8 +176,10 @@ fn a_killed_test_leaves_no_mount_and_no_sacdfs() {
     assert!(log.contains("mount-reaper: killed process"), "{log}");
 }
 
+/// The case of #1133: SIGKILL, from outside or at the time limit, is not enough here; the mount's connection
+/// has to be aborted.
 #[test]
-fn a_killed_test_that_is_stuck_on_its_own_mount_ends() {
+fn a_test_stuck_on_its_own_mount_ends_when_killed_and_at_the_time_limit() {
     common::skip_without_fuse!();
     let Some(mut v) = start("victim_stuck_on_its_own_mount", None) else {
         common::skip!(common::NO_FUSE_ABORT);
@@ -185,14 +187,21 @@ fn a_killed_test_that_is_stuck_on_its_own_mount_ends() {
     v.program.kill().unwrap();
     let log = nothing_left(v);
     assert!(log.contains("mount-reaper: ended the mount"), "{log}");
+
+    let log = nothing_left(start("victim_stuck_on_its_own_mount", Some(limit())).unwrap());
+    assert!(log.contains("TIME LIMIT: victim_stuck_on_its_own_mount ran for more than"), "{log}");
+    assert!(log.contains("mount-reaper: ended the mount"), "{log}");
 }
 
 #[test]
 fn a_test_that_hangs_is_ended_at_the_time_limit() {
     common::skip_without_fuse!();
-    let Some(v) = start("victim_stuck_on_its_own_mount", Some(3)) else {
-        common::skip!(common::NO_FUSE_ABORT);
-    };
-    let log = nothing_left(v);
-    assert!(log.contains("TIME LIMIT: victim_stuck_on_its_own_mount ran for more than 3 s"), "{log}");
+    let log = nothing_left(start("victim_with_a_sacdfs", Some(limit())).unwrap());
+    assert!(log.contains("TIME LIMIT: victim_with_a_sacdfs ran for more than"), "{log}");
+    assert!(log.contains("mount-reaper: killed process"), "{log}");
+}
+
+/// The time limit for a victim, in seconds: long enough for it to mount and report on a loaded runner.
+fn limit() -> u32 {
+    10 * common::time_scale()
 }
