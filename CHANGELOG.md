@@ -14,11 +14,12 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ### Changed
 
-- **`install.sh` asks which route to take when Docker or Podman is present and a terminal is there.** The container shares on ports 10445 and 12049; Roon and a Windows drive letter need port 445, which the route without a container gives. Without a terminal it takes the container as before, and prints how to take the other route. See [changing the route later](docs/install/installer.md#changing-the-route-later). (#1110)
+- **`install.sh` asks which route to take when Docker or Podman is present and a terminal is there.** The container shares on ports 10445 and 12049; Roon and a Windows drive letter need port 445, which the route without a container gives. Where sacdfs is installed already, it asks nothing and keeps the route that is there. Without a terminal it takes the container as before, and prints how to take the other route. See [changing the route later](docs/install/installer.md#changing-the-route-later). (#1110)
 
 ### Fixed
 
 - **Memory rises more slowly in mounts that run for weeks.** Since 0.12.0 sacdfs kept something for each album it had shown until a restart, also when the album was gone or renamed: its tags (about 2 KB with a tags file or a metadata sidecar) and a few small notes, and since 0.12.1 one per track opened. They now go with the album, the last of them a day later. @@FIGURES@@ (#1127)
+- **A second run of `install.sh` without `--method` no longer adds a container beside a sacdfs that runs without one.** It happened where the first run had `--method systemd` or `ctl`, or where Docker came later. A run with `--method` for another route than the installed one says that both are there now. (#1110)
 - **`sacdfs-ctl start`, `stop` and `restart` as an ordinary user stop at once and say that they must be run as root.** Before, they waited two minutes and reported a lock that does not exist. (#1110)
 - A dry run of `install.sh` as an ordinary user says which checks it could not make.
 - The line `[Not Implemented] statx` of the FUSE library is information now, with a note that it is normal.
