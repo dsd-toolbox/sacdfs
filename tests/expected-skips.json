@@ -59,6 +59,13 @@
       "tests": [
         "acoustid::the_real_fpcalc_fingerprints_a_track"
       ]
+    },
+    {
+      "why": "Only a mount's connection control (/sys/fs/fuse/connections, the fusectl filesystem) can free a program that is stuck on its own mount, and most containers do not mount it. The test asks for it before it lets a program get stuck. The two other tests of tests/mount_reaper.rs always run. Optional because it depends on the machine: run it on a desktop or a virtual machine to cover it.",
+      "reason": "cannot abort a FUSE connection: /sys/fs/fuse/connections is not writable",
+      "optional": true,
+      "jobs": ["tests", "tests-arm64", "tests-i686", "coverage", "tests-nfs"],
+      "tests": ["mount_reaper::a_test_stuck_on_its_own_mount_ends_when_killed_and_at_the_time_limit"]
     }
   ]
 }

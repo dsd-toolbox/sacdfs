@@ -6,6 +6,14 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A disc with an area that cannot be read for good is shown with its other area.** A lasting read error in the table of contents of the stereo or the multichannel area kept the whole disc out of the mount. Now sacdfs tries it three times over at least 3 seconds, then shows the area that can be read, with one warning in the log that names the missing one and the error. It looks again in the background, and the whole disc appears without a remount once the area can be read. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#1104)
+
+### Fixed
+
+- **A new container with `SMB_USER` set shares sooner on slow disks.** At its first start the container waited while Samba's password tool wrote its new databases to the disk in 48 small steps; about 10 seconds were seen on a NAS. It no longer waits for the disk there. If a power cut damages these databases, the next start makes them anew. (#1132)
+
 ## [0.12.4] - 2026-12-25
 
 ### Added
