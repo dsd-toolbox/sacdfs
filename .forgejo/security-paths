@@ -38,6 +38,7 @@ packaging/sacdfs.spec       # RPM spec
 SECURITY.md                 # reporting and support promises
 .github/workflows/release.yml       # builds, signs and publishes releases (holds signing secrets)
 .github/workflows/container.yml     # builds and pushes the container image
+.github/scripts/tested-before-release.sh  # writes text for the public release page
 # the pipeline itself: what decides, tags and publishes
 .forgejo/pipeline/
 .forgejo/pipeline.json
