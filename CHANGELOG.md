@@ -6,8 +6,19 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An SACD image whose name does not end in `.iso` is named in the log when its folder is first read, with what to do. It is still not listed. See [warnings in the log](docs/troubleshooting.md#warnings-in-the-log-that-are-not-faults). (#1110)
+
+### Changed
+
+- **`install.sh` asks which route to take when Docker or Podman is present and a terminal is there.** The container shares on ports 10445 and 12049; Roon and a Windows drive letter need port 445, which the route without a container gives. Without a terminal it takes the container as before, and prints how to take the other route. See [changing the route later](docs/install/installer.md#changing-the-route-later). (#1110)
+- A dry run of `install.sh` as an ordinary user says which checks it could not make.
+- The line `[Not Implemented] statx` of the FUSE library is information now, with a note that it is normal.
+
 ### Fixed
 
+- **`sacdfs-ctl start`, `stop` and `restart` as an ordinary user stop at once and say that they must be run as root.** Before, they waited two minutes and reported a lock that does not exist. (#1110)
 - **Memory no longer rises with every album that is added and removed.** Since 0.12.0 sacdfs kept the tags of each album it had shown (about 2 KB for an album with a tags file or a metadata sidecar) after the album had gone or was renamed, until a restart. Smaller notes per image, and since 0.12.1 per track opened, stayed as well. They now go with the album. A library that rarely changes was hardly affected. (#1127)
 - **The note of each image that went is dropped after a day.** Since 0.12.0 sacdfs kept one small entry (about 40 bytes) for each image name it had shown, even after the image was gone. This and the entry above are not the whole of the slow rise in memory seen in long runs since 0.12.0; the rest is not yet explained, and sacdfs still keeps one small entry for each different disc it has ever opened. (#1127)
 

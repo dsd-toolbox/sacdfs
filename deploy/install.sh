@@ -68,7 +68,8 @@ the release binary with systemd or the NAS's own start-at-boot hook. Run it as r
                        plain Linux). It and every folder above it must be owned by
                        root and not writable by other users
   --method auto|compose|systemd|ctl
-                       how to run sacdfs (default auto)
+                       how to run sacdfs (default auto: the container where Docker
+                       or Podman answers, and with a terminal it asks first)
   --platform NAME      skip detection: synology qnap asustor terramaster ugreen readynas
                        openmediavault truenas unraid linux
   --version VER        the sacdfs release to install (default DEFAULT)
@@ -1714,6 +1715,73 @@ parse_args() {
     fi
 }
 
+# binary_route: the route without a container engine: sacdfs-ctl on the NAS systems whose guides
+# use it (DSM has systemd, but its units aren't where a user's service belongs), else systemd
+# where it runs, else sacdfs-ctl.
+binary_route() {
+    if [ "$PLATFORM" = synology ] || [ "$PLATFORM" = qnap ] || [ "$PLATFORM" = asustor ]; then
+        echo ctl
+    elif [ "$HAS_SYSTEMD" = 1 ]; then
+        echo systemd
+    else
+        echo ctl
+    fi
+}
+
+# can_ask: somebody can answer a question: a terminal is there (the script itself may be piped into
+# sh, so standard input is not it). SACDFS_TTY=FILE reads the answer from FILE instead (the tests).
+can_ask() {
+    if [ -n "${SACDFS_TTY:-}" ]; then [ -r "$SACDFS_TTY" ]; return; fi
+    [ -t 2 ] && (: </dev/tty) 2>/dev/null
+}
+
+# choose_route: a container engine answers, so the container route is the default. It shares on
+# ports 10445 and 12049, and Roon and a Windows drive letter need port 445, which the binary routes
+# give (the system's own file sharing). With a terminal: ask. Without: keep the container route
+# and say how to take the other. Not asked where the other route can't be taken (a C library the
+# binary can't use) or where an option only the container has was given.
+choose_route() {
+    [ -z "$SMB_USER$NFS_CLIENTS" ] && [ "$SMB_GUEST" = 0 ] || return 0
+    if [ "$LIBC" = musl ] || { [ "$LIBC" = glibc ] && older_than "$LIBC_VER" 2.17; }; then return 0; fi
+    alt=$(binary_route)
+    if [ "$alt" = systemd ]; then
+        altline="runs sacdfs on this system as a systemd service and mounts the folder; you share it with the system's own file sharing, on the standard port 445"
+    else
+        altline="runs sacdfs on this system, started by sacdfs-ctl, and mounts the folder; you share it with the system's own file sharing, on the standard port 445"
+    fi
+    say ""
+    say "Docker or Podman is here, so sacdfs can run in a container or directly on this system."
+    say "  1) container (the default): shares on port 10445 (SMB) and 12049 (NFS), not the standard"
+    say "     ports. Roon and a Windows drive letter need port 445 and can't use it."
+    say "  2) direct: $altline."
+    if can_ask; then
+        exec 3<"${SACDFS_TTY:-/dev/tty}"
+        n=0
+        pick=
+        while [ -z "$pick" ] && [ "$n" -lt 3 ]; do
+            n=$((n + 1))
+            printf 'Which one? [1] ' >&2
+            ans=
+            read -r ans <&3 || ans=
+            case $ans in
+                '' | 1) pick=compose ;;
+                2) pick=$alt ;;
+                *) say "Type 1 or 2 (Enter is 1)." ;;
+            esac
+        done
+        exec 3<&-
+        if [ -z "$pick" ]; then
+            pick=compose
+            say "No answer: taking 1, the container."
+        fi
+        METHOD=$pick
+    else
+        say "No terminal to ask on: taking 1, the container. For 2, run this again with --method $alt."
+    fi
+    say "  To change the route later: $DOCS/installer.md#changing-the-route-later"
+    say ""
+}
+
 main() {
     # The whole script arrived (see the trap at the top).
     trap - EXIT
@@ -1805,7 +1873,7 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
 
     if [ "$(id -u)" != 0 ]; then
         if [ "$DRY" = 1 ]; then
-            warn "not root: the dry run can't see everything a real run would"
+            warn "not root: this dry run could not check everything a real run does. Not checked: whether Docker or Podman answers (it may answer only to root or its group, and then this plan takes a route without a container), and the files and folders only root can read or change here. A real run needs root."
         else
             # Nothing has been changed yet. Say exactly what to type; never call sudo here.
             if [ -n "$SELF" ]; then
@@ -1841,14 +1909,9 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
     if [ "$METHOD" = auto ]; then
         if [ -n "$COMPOSE" ]; then
             METHOD=compose
-        elif [ "$PLATFORM" = synology ] || [ "$PLATFORM" = qnap ] || [ "$PLATFORM" = asustor ]; then
-            # Their guides: sacdfs-ctl and the NAS's own hook (DSM has systemd, but its units
-            # aren't where a user's service belongs).
-            METHOD=ctl
-        elif [ "$HAS_SYSTEMD" = 1 ]; then
-            METHOD=systemd
+            [ "$UNINSTALL" = 1 ] || choose_route
         else
-            METHOD=ctl
+            METHOD=$(binary_route)
         fi
     fi
     case $METHOD in
