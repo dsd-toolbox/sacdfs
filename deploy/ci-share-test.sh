@@ -118,6 +118,26 @@ docker run --rm --network sacdfs-ci --privileged \
       python3 /repo/deploy/check-share.py /repo/tests/corpus/manifest.json /mnt/smb --min 400
       umount /mnt/smb'
 endgroup
+
+# A new container makes the SMB user at its first start. The share must not wait for that (#1132), also
+# where no DNS server answers (192.0.2.1 is a documentation address). A runner's disk is too fast to show
+# the wait for flushes: deploy/test-entrypoint-options.sh checks that smbpasswd is told not to make any.
+group "The share follows the mount within 3 seconds, without a DNS answer"
+docker rm -f sacdfs
+server --dns 192.0.2.1 -e SMB_USER=listener -e SMB_PASSWORD=ci-only-password -e NFS=0
+start_log=$(docker logs sacdfs 2>&1)
+log_time() { # log_time TEXT: when the entry point logged the first line with TEXT, in seconds
+    local stamp
+    stamp=$(sed -n "s/^\([^ ]*Z\) entrypoint: $1.*/\1/p" <<<"$start_log" | head -n 1)
+    [ -n "$stamp" ] || { echo "no line '$1' in the log: $start_log" >&2; return 1; }
+    date -d "$stamp" +%s
+}
+mounted=$(log_time mounted)
+shared=$(log_time "SMB: share")
+echo "mounted to SMB share: $((shared - mounted)) s"
+[ $((shared - mounted)) -lt 3 ] || { echo "$start_log"; exit 1; }
+endgroup
+
 group "The image refuses open access that was not asked for (#795)"
 if out=$(docker run --rm -e NFS=0 "$image" 2>&1); then echo "SMB started with no user and no SMB_GUEST=1"; exit 1; fi
 grep -q "SMB: neither SMB_USER nor SMB_GUEST=1 is set" <<<"$out" || { echo "$out"; exit 1; }
