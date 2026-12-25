@@ -1188,11 +1188,12 @@ project_here() {
 # compose_down_by_name: take the Compose project sacdfs down without its Compose file, which is in a
 # folder other users may change. From /, so that Compose does not find that file in the current
 # folder. Some Compose programs do nothing without a file: then the container itself is stopped and
-# removed. Status 1 if it is still there.
+# removed. Status 1 if it is still there, or if the engine no longer answers.
 compose_down_by_name() {
     CHANGED=1
     (cd / && run $COMPOSE -p sacdfs down </dev/null)
     [ "$DRY" = 1 ] && return 0
+    $ENGINE info >/dev/null 2>&1 </dev/null || return 1
     project_here || return 0
     run $ENGINE stop sacdfs </dev/null && run $ENGINE rm sacdfs </dev/null
     ! project_here
@@ -1626,7 +1627,8 @@ EOF
 # remove_old: remove the files in the old folders. Where the route is no longer the container, the
 # container of an old Compose file goes first; if that can't be done, the file stays, so that the
 # next run or --uninstall still finds it. With a Compose file in PREFIX the container is that one's,
-# and is left (main warned about it).
+# and is left (main warned about it). Without one, a Compose file put in the old folder by somebody
+# else is enough to take a project named sacdfs down: accepted, as no data goes and the output says it.
 remove_old() {
     [ -n "$OLD_PREFIXES" ] || return 0
     while IFS= read -r d; do
