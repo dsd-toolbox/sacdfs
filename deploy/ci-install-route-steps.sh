@@ -77,6 +77,10 @@ asked 2 --dry-run --smb-guest
 rc=$?
 check a-container-only-option-does-not-ask method_ok
 
+asked 2 --dry-run --share nfs
+rc=$?
+check --share-does-not-ask method_ok
+
 [ "$switch" = switch ] || exit "$fails"
 
 # The switch, both ways, for real: container, remove, systemd, remove, container, remove.
@@ -92,15 +96,35 @@ rc=$?
 to_compose_ok() { [ "$rc" = 0 ] && [ -f /opt/sacdfs/compose.yaml ] && container_up && ! unit_active; }
 check switch-start-on-the-container to_compose_ok
 
+# A run without --method keeps the route that is there and asks nothing, whatever would be answered.
+asked 2
+rc=$?
+kept_compose_ok() { to_compose_ok && container_route && ! grep -q 'Which one?' "$log" && grep -q '^Nothing changed' "$log" && [ ! -e /etc/systemd/system/sacdfs.service ]; }
+check second-run-keeps-the-container kept_compose_ok
+
+# The other route on purpose: a warning that both are there now.
+install --dry-run --method systemd
+rc=$?
+beside_ok() { [ "$rc" = 0 ] && direct_route && grep -q 'also installed here by another route: the container' "$log" && grep -q -- '--uninstall' "$log"; }
+check --method-beside-the-container-warns beside_ok
+
 install --uninstall
 rc=$?
 gone_ok() { [ "$rc" = 0 ] && ! container_up && files_gone; }
 check switch-remove-the-container gone_ok
 
-install --method systemd
+asked 2
 rc=$?
 to_systemd_ok() { [ "$rc" = 0 ] && unit_active && [ -f /etc/default/sacdfs ] && ! container_up && [ ! -e /opt/sacdfs/compose.yaml ]; }
 check switch-container-to-systemd to_systemd_ok
+
+kept_systemd_ok() { to_systemd_ok && direct_route && ! grep -q 'Which one?' "$log" && grep -q '^Nothing changed' "$log"; }
+install
+rc=$?
+check second-run-without-a-terminal-keeps-systemd kept_systemd_ok
+asked ''
+rc=$?
+check second-run-with-enter-keeps-systemd kept_systemd_ok
 
 install --uninstall
 rc=$?

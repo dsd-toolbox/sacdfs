@@ -17,7 +17,7 @@ On QNAP, the installer switches on "Run user defined processes" if it is off, so
 
 ## Changing the route later
 
-The route is chosen on the first run: the container where Docker or Podman answers, otherwise the release binary (systemd or `sacdfs-ctl`). To move from one to the other, remove the old one and install the new one. Your images are never touched.
+The route is chosen on the first run: the container where Docker or Podman answers, otherwise the release binary (systemd or `sacdfs-ctl`). A later run without `--method` keeps the route that is there and asks nothing. To move from one to the other, remove the old one and install the new one. Your images are never touched.
 
 1. Remove what the installer installed: `sudo sh install.sh --uninstall` (or the same one-line command with `--uninstall` at the end). This removes every route's files and the saved copies of the settings. The container route's password goes with its Compose file, so a new one is made and shown once on the next container install. The container's index cache volume stays; `docker volume rm sacdfs_sacdfs-cache` removes it.
 2. Install the other route with the same `--iso-dir` and `--method`:
