@@ -272,14 +272,15 @@ impl Source {
         }
     }
 
-    /// Notes `e`, a failed read of the TOC, whatever its kind: the first one is kept. A short read at the end
-    /// of a file is no error and does not come here. Whether the image is tried again later is another
-    /// question ([`transient`]).
+    /// Notes `e`, a failed read of the TOC, whatever its kind: the first one is kept, but one that says the
+    /// process or system is short of something wins over the device's `EIO`. *Why:* only `EIO` can ever show
+    /// a disc without the area it hides ([`open_checked`]). A short read at the end of a file is no error and
+    /// does not come here. Whether the image is tried again later is another question ([`transient`]).
     fn note_io_error(&self, e: &io::Error) {
         if !self.inner.counting.load(Ordering::Relaxed) {
-            let mut first = self.inner.io_error.lock().unwrap_or_else(|p| p.into_inner());
-            if first.is_none() {
-                *first = Some(copy_of(e));
+            let mut kept = self.inner.io_error.lock().unwrap_or_else(|p| p.into_inner());
+            if kept.as_ref().is_none_or(|k| device_error(k) && transient_io(e) && !device_error(e)) {
+                *kept = Some(copy_of(e));
             }
         }
     }
@@ -361,6 +362,62 @@ fn copy_of(e: &io::Error) -> io::Error {
     }
 }
 
+/// Whether `e` is the device's I/O error (`EIO`).
+pub(crate) fn device_error(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(crate::platform::IO_ERROR)
+}
+
+/// What an open does with a disc that a read error took an area from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OnLost {
+    /// The open fails, with one line in the log.
+    Refuse,
+    /// The same with no line: a later look at a disc that is shown incomplete already.
+    RefuseQuietly,
+    /// The disc opens without that area, marked ([`Disc::lost`]), if it has another one and the error is
+    /// the device's (`EIO`): one that lasted (#1104).
+    Show,
+}
+
+/// An image that did not open.
+#[derive(Debug)]
+pub(crate) struct Refused {
+    /// Why.
+    pub(crate) error: scarletbook::Error,
+    /// Only the table of one area could not be read, for an `EIO`, and the other area could: the disc can
+    /// be shown without it if that lasts ([`OnLost::Show`]).
+    pub(crate) lost_area: bool,
+}
+
+impl From<scarletbook::Error> for Refused {
+    fn from(error: scarletbook::Error) -> Self {
+        Refused { error, lost_area: false }
+    }
+}
+
+impl From<io::Error> for Refused {
+    fn from(e: io::Error) -> Self {
+        scarletbook::Error::from(e).into()
+    }
+}
+
+/// The areas an incomplete disc is shown without, and the error of the read that failed.
+#[derive(Debug, Clone)]
+pub struct Lost {
+    /// Their slots.
+    pub slots: Vec<Slot>,
+    error: String,
+}
+
+/// What [`open_checked`] gives.
+struct Checked<R: ReadAt> {
+    lib: scarletbook::Disc<ReadAtReader<R>>,
+    /// The slots of the areas it lacks ([`areas_missing`]), for the log.
+    missing: Vec<Slot>,
+    /// Those lost to a read error, on a disc opened without them ([`OnLost::Show`]).
+    lost: Option<Lost>,
+}
+
 /// [`open_library_disc`], and the check for an area lost to a read error: the disc names an area
 /// (a used pointer), the library's disc has none, it says that the table could not be read
 /// ([`areas_lost`]), and a read of the TOC failed, of whatever kind (`io_error`, the first one). Such a disc is not the whole
@@ -368,31 +425,42 @@ fn copy_of(e: &io::Error) -> io::Error {
 /// tried again later is the decision of [`transient`] and of the tree, as for any open that failed. *Why the read error too:* without one, an area that is not
 /// there is damage, or a file that is too short, and the disc is shown as it was (#975).
 ///
-/// Returns the disc and the slots of the areas it lacks ([`areas_missing`]), for the log.
+/// Such a disc opens all the same, marked, when `on_lost` says so ([`OnLost::Show`]).
 fn open_checked<R: ReadAt>(
     image: &Path,
     reader: ReadAtReader<R>,
     io_error: impl Fn() -> Option<io::Error>,
-) -> Result<(scarletbook::Disc<ReadAtReader<R>>, Vec<Slot>), scarletbook::Error> {
+    on_lost: OnLost,
+) -> Result<Checked<R>, Refused> {
     let lib = open_library_disc(reader)?;
     let missing = areas_missing(&lib);
     let lost = areas_lost(&lib, &missing);
     if !lost.is_empty() {
         if let Some(e) = io_error() {
-            let names: Vec<&str> =
-                lost.iter().map(|s| if *s == Slot::TwoChannel { "stereo" } else { "multichannel" }).collect();
-            crate::errlog::failed(
-                &format!("image {}", image.display()),
-                format_args!(
-                    "{}: the table of the {} area could not be read: {e} (the disc is not shown)",
-                    image.display(),
-                    names.join(" and the ")
-                ),
-            );
-            return Err(scarletbook::Error::Io(e));
+            let lost_area = device_error(&e) && !lib.toc().areas.is_empty();
+            if lost_area && on_lost == OnLost::Show {
+                return Ok(Checked { lib, missing, lost: Some(Lost { slots: lost, error: e.to_string() }) });
+            }
+            if on_lost != OnLost::RefuseQuietly {
+                let names: Vec<&str> = lost.iter().map(|&s| area_name(s)).collect();
+                crate::errlog::failed(
+                    &format!("image {}", image.display()),
+                    format_args!(
+                        "{}: the table of the {} area could not be read: {e} (the disc is not shown)",
+                        image.display(),
+                        names.join(" and the ")
+                    ),
+                );
+            }
+            return Err(Refused { error: scarletbook::Error::Io(e), lost_area });
         }
     }
-    Ok((lib, missing))
+    Ok(Checked { lib, missing, lost: None })
+}
+
+/// The name of an area in the log.
+fn area_name(slot: Slot) -> &'static str {
+    if slot == Slot::TwoChannel { "stereo" } else { "multichannel" }
 }
 
 /// The images that were already named in a warning about a master TOC copy (once per image, not
@@ -414,6 +482,24 @@ fn first_sighting(image: &Path, what: &'static str) -> bool {
     }
     noted.push((image.to_owned(), what));
     true
+}
+
+/// The [`first_sighting`] of the area `slot` of a disc shown incomplete.
+fn incomplete_sighting(slot: Slot) -> &'static str {
+    if slot == Slot::TwoChannel { "area-unreadable stereo" } else { "area-unreadable multichannel" }
+}
+
+/// Forgets that `image`, now gone, was named as shown incomplete.
+pub(crate) fn forget_incomplete(image: &Path) {
+    for slot in [Slot::TwoChannel, Slot::Multichannel] {
+        forget_sighting(image, incomplete_sighting(slot));
+    }
+}
+
+/// Forgets that `image` was named for `what`: should it happen again, that is news.
+fn forget_sighting(image: &Path, what: &'static str) {
+    let mut noted = COPY_NOTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    noted.retain(|(p, w)| !(p == image && *w == what));
 }
 
 /// A library warning of the code `master-toc-copy-used` (with the sector it read) becomes one
@@ -610,6 +696,13 @@ pub struct Disc {
     pub(crate) salt: u32,
     /// Used since the tree last looked, when it bounds what listed images hold (#237).
     pub(crate) referenced: AtomicBool,
+    /// The areas a lasting read error hides, if the disc is shown without them (#1104).
+    lost: Option<Lost>,
+    /// Set once every area could be read again: the disc's folder is then listed again with the
+    /// whole disc. Files open on this one read on: what it holds is still right.
+    outgrown: AtomicBool,
+    /// The whole disc, until the tree takes it ([`Disc::take_whole`]).
+    whole: Mutex<Option<Box<Disc>>>,
 }
 
 /// Sectors of the verifying pass per round of `Disc::settle_speculation`.
@@ -650,6 +743,19 @@ impl Disc {
         tuning: Tuning,
         cache: Option<&IndexCache>,
     ) -> Result<Disc, scarletbook::Error> {
+        Self::open_as(path, id, tuning, cache, OnLost::Refuse).map_err(|r| r.error)
+    }
+
+    /// [`Disc::open_with`], with what to do about an area lost to a read error. An incomplete disc
+    /// neither takes from the persistent seek index nor is saved to it: its entry stays the
+    /// whole disc's (#1104).
+    pub(crate) fn open_as(
+        path: &Path,
+        id: u32,
+        tuning: Tuning,
+        cache: Option<&IndexCache>,
+        on_lost: OnLost,
+    ) -> Result<Disc, Refused> {
         let file = open_image(path)?;
         let meta = file.metadata()?;
         let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -661,15 +767,16 @@ impl Disc {
         let unreliable = crate::platform::unreliable_times(&file);
         crate::handles::global().insert(handle, file, stamp);
         let source = Source::new(handle, path, meta.len(), stamp, unreliable);
-        let (mut lib, missing) =
-            match open_checked(path, ReadAtReader::new(source.clone()), || source.io_error()) {
-                Ok(d) => d,
-                Err(e) => {
-                    crate::handles::global().remove(handle);
-                    return Err(e);
-                }
-            };
+        let opened = open_checked(path, ReadAtReader::new(source.clone()), || source.io_error(), on_lost);
+        let Checked { mut lib, missing, lost } = match opened {
+            Ok(d) => d,
+            Err(e) => {
+                crate::handles::global().remove(handle);
+                return Err(e);
+            }
+        };
         source.toc_read();
+        let cache = cache.filter(|_| lost.is_none());
         for w in lib.warnings() {
             let code = w.code.to_string();
             if !note_master_toc_copy(path, &code, w.lsn) && !note_area_toc2(path, &code, w.slot) {
@@ -677,6 +784,17 @@ impl Disc {
             }
         }
         for slot in missing {
+            if let Some(l) = lost.as_ref().filter(|l| l.slots.contains(&slot)) {
+                if first_sighting(path, incomplete_sighting(slot)) {
+                    log::warn!(
+                        "{}: the table of contents of the {} area still cannot be read: {}: the disc is shown incomplete, without that area, until it can be read",
+                        path.display(),
+                        area_name(slot),
+                        l.error
+                    );
+                }
+                continue;
+            }
             let (what, name) = match slot {
                 Slot::TwoChannel => ("area-lost stereo", "stereo"),
                 _ => ("area-lost multichannel", "multichannel"),
@@ -784,7 +902,66 @@ impl Disc {
             loaded: loaded_hints,
             salt: 0,
             referenced: AtomicBool::new(true),
+            lost,
+            outgrown: AtomicBool::new(false),
+            whole: Mutex::new(None),
         })
+    }
+
+    /// Whether the disc is shown without an area that a lasting read error hides (#1104).
+    pub fn is_incomplete(&self) -> bool {
+        self.lost.is_some()
+    }
+
+    /// The areas a lasting read error hides, on an incomplete disc.
+    pub fn lost(&self) -> Option<&Lost> {
+        self.lost.as_ref()
+    }
+
+    /// Opens the image of an incomplete disc again. If every area can be read now, the whole disc is
+    /// kept for the tree, and `true` is returned. Reads the image, so never called for a request.
+    pub(crate) fn look_again(&self) -> bool {
+        if self.is_outgrown() {
+            return true;
+        }
+        if !self.current() {
+            return false;
+        }
+        let cache = crate::index_cache::global().map(Arc::as_ref);
+        let Ok(whole) = Disc::open_as(&self.path, 0, self.tuning, cache, OnLost::RefuseQuietly) else {
+            return false;
+        };
+        // Another disc put in place since: found by the looks at the file, and taken as another one.
+        let (ranges, digest) = {
+            let l = self.source.layout();
+            (l.ranges.clone(), l.digest)
+        };
+        let s = &whole.source;
+        let file = crate::handles::global().get(s.inner.key, &s.inner.path, || s.open());
+        let same = file.is_ok_and(|f| digest.is_some() && toc_digest(&f, &ranges).ok() == digest);
+        if !same {
+            return false;
+        }
+        for &slot in self.lost.iter().flat_map(|l| &l.slots) {
+            forget_sighting(&self.path, incomplete_sighting(slot));
+        }
+        *self.whole.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(whole));
+        self.outgrown.store(true, Ordering::Release);
+        true
+    }
+
+    /// Whether every area of this incomplete disc can be read now: its folder is to be listed again.
+    pub fn is_outgrown(&self) -> bool {
+        self.outgrown.load(Ordering::Acquire)
+    }
+
+    /// The whole disc in the place of this incomplete one, once, unless its file changed since. It
+    /// keeps this one's salt. *Why:* it is the same disc, and the kernel fails the readers of a file
+    /// whose number comes back with another generation (#641).
+    pub(crate) fn take_whole(&self) -> Option<Disc> {
+        let mut whole = *self.whole.lock().unwrap_or_else(|p| p.into_inner()).take()?;
+        whole.salt = self.salt;
+        whole.current().then_some(whole)
     }
 
     /// The table of contents, held once, by the library's disc.
@@ -1357,9 +1534,50 @@ mod lost_area_tests {
     /// [`open`] with reads that fail as `failure` says.
     fn open_failing(image: &Path, faults: &[Range<u64>], failure: Failure) -> (Arc<FaultFile>, Opened) {
         let f = FaultFile::failing(image, faults.to_vec(), failure);
-        let r = open_checked(image, ReadAtReader::new(Shared(f.clone())), || f.noter.io_error())
-            .map(|(lib, lost)| (lib.toc().areas.iter().map(|a| a.slot).collect(), lost));
+        let r =
+            open_checked(image, ReadAtReader::new(Shared(f.clone())), || f.noter.io_error(), OnLost::Refuse)
+                .map(|c| (c.lib.toc().areas.iter().map(|a| a.slot).collect(), c.missing))
+                .map_err(|r| r.error);
         (f, r)
+    }
+
+    /// Opens `image` with `faults` once more after they lasted: the areas, those lost, and whether the
+    /// open was refused for an area that can be left out.
+    fn open_lasting(image: &Path, faults: &[Range<u64>]) -> Result<(Vec<Slot>, Vec<Slot>), bool> {
+        open_lasting_as(image, faults, Failure::Os(crate::platform::IO_ERROR))
+    }
+
+    /// [`open_lasting`] with reads that fail as `failure` says.
+    fn open_lasting_as(
+        image: &Path,
+        faults: &[Range<u64>],
+        failure: Failure,
+    ) -> Result<(Vec<Slot>, Vec<Slot>), bool> {
+        let f = FaultFile::failing(image, faults.to_vec(), failure);
+        open_checked(image, ReadAtReader::new(Shared(f.clone())), || f.noter.io_error(), OnLost::Show)
+            .map(|c| {
+                (c.lib.toc().areas.iter().map(|a| a.slot).collect(), c.lost.map_or(Vec::new(), |l| l.slots))
+            })
+            .map_err(|r| r.lost_area)
+    }
+
+    /// #1104: a read error that lasted takes only its own area. With both areas or the master table
+    /// unreadable there is nothing to show, and the open fails as before.
+    #[test]
+    fn a_lasting_read_error_takes_only_its_own_area() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/dsd-stereo-mch-2048.iso");
+        let t = tables(&image).unwrap();
+        let (s, mc) = (t.stereo.clone().unwrap(), t.multi.clone().unwrap());
+        let (stereo, multi) = (vec![s.0, s.1], vec![mc.0, mc.1]);
+        assert_eq!(open_lasting(&image, &[]), Ok((t.slots.clone(), vec![])));
+        assert_eq!(open_lasting(&image, &multi), Ok((vec![Slot::TwoChannel], vec![Slot::Multichannel])));
+        assert_eq!(open_lasting(&image, &stereo), Ok((vec![Slot::Multichannel], vec![Slot::TwoChannel])));
+        assert_eq!(open_lasting(&image, &[&stereo[..], &multi[..]].concat()), Err(false), "both areas");
+        assert_eq!(open_lasting(&image, &t.master), Err(false), "the master table");
+        // Only the device's own error can show a disc without an area.
+        for code in [libc::ESTALE, libc::EACCES, libc::EMFILE] {
+            assert_eq!(open_lasting_as(&image, &multi, Failure::Os(code)), Err(false), "error {code}");
+        }
     }
 
     /// The byte ranges of the master copies and of each area's tables in `image`, or none if it is no disc.
