@@ -1969,8 +1969,12 @@ computer over the network: https://github.com/$REPO/blob/main/docs/deployment.md
 
     # How to run sacdfs here: as it runs already, else as asked or by what the machine has.
     HAVE=
-    [ "$UNINSTALL" = 1 ] || HAVE=$(installed_routes "$PREFIX
-$OLD_PREFIXES")
+    if [ "$UNINSTALL" = 0 ]; then
+        # An earlier version's folder counts only when nothing is in the present one: on QNAP it is
+        # in a shared folder, where a file left or put there must not change the route.
+        HAVE=$(installed_routes "$PREFIX")
+        [ -n "$HAVE" ] || HAVE=$(installed_routes "$OLD_PREFIXES")
+    fi
     if [ "$METHOD" = auto ]; then
         if [ -n "$HAVE" ]; then
             keep_route

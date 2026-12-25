@@ -100,7 +100,7 @@ port in use.
   scan tool). The FUSE library behind sacdfs does not offer that newer request, so the kernel falls back to
   the older one, and the program gets everything except the creation time, which an image does not have
   anyway. Nothing is lost and nothing needs doing.
-- **`<file>: looks like an SACD image, but its name does not end in .iso: not listed`**, once per file, when sacdfs reads its folder for the first time (so for files that are there when it starts): sacdfs lists only files whose names end in `.iso` or `.ISO`. This one is big and holds an SACD's signature, so rename it to end in `.iso`; it appears after the next listing of its folder. Files that are not images are not mentioned.
+- **`<file>: looks like an SACD image, but its name does not end in .iso: not listed`**, once per file, when sacdfs reads its folder for the first time (so for files that are there when it starts): sacdfs lists only files whose names end in `.iso` or `.ISO`. This one is big and holds an SACD's signature, so rename it to end in `.iso`; it appears after the next listing of its folder. Files that are not images are not mentioned. Each big file (64 MiB and more) is looked at once until a restart, and at most 1,000 of them, so a file that was still being copied, or one in a folder tree full of videos, can go unmentioned.
 - **`seccomp deny-list not installed: Permission denied (os error 13) (needs CAP_SYS_ADMIN or no_new_privs)`**:
   when sacdfs runs as root (the container, the systemd unit, the NAS scripts) this is a warning, because the
   filter ([what it blocks](deployment.md#privileges)) is meant to be there: check that the container has the
