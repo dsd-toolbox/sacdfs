@@ -45,9 +45,10 @@ memcheck() {
 for l in sys.stdin:
     m = json.loads(l)
     if m.get("reason") == "compiler-artifact" and m.get("executable") and m["profile"]["test"]:
-        print(m["executable"])' | grep -Ev '/(no_growth|upsample_memory|deny_list)-' | grep -E "${ONLY:-.}" | { grep -Ev "${EXCEPT:-^\$}" || true; } >"$OUT/tests.txt"
+        print(m["executable"])' | grep -Ev '/(no_growth|no_growth_in_mount|upsample_memory|deny_list)-' | grep -E "${ONLY:-.}" | { grep -Ev "${EXCEPT:-^\$}" || true; } >"$OUT/tests.txt"
     # tests/no_growth.rs is left out: dhat replaces the allocator there (memcheck would see
-    # nothing), and its in-process mount hangs under valgrind. So is tests/upsample_memory.rs
+    # nothing), and its in-process mount hangs under valgrind. So is tests/no_growth_in_mount.rs (dhat
+    # as well, 8,000 albums added and removed). So is tests/upsample_memory.rs
     # (the upsampled view's exact heap gate): it is dhat as well, and timed in real time (a
     # 100 ms pace and 100 conversions), which valgrind's slowdown would only make long.
     # tests/deny_list.rs is left out: its cases install a seccomp filter in a child process, and
