@@ -480,6 +480,24 @@ there.
 bash scripts/soak_long.sh 6
 ```
 
+**The live heap by block size.** Resident memory moves in whole MiB, so a small thing kept for each
+album takes a run of many hours to show. A sacdfs built with `--features count-heap`, which no release
+has, counts its live heap blocks by size (`src/heap_count.rs`). With `--heap-counts` the soak reads
+the counts at each sample, writes them to `<out>.heap.tsv` and names the sizes whose number of blocks
+rises. This changes nothing in the verdict. To see within minutes what one kind of event keeps, make
+that kind frequent and switch the others off:
+
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+cargo build --release --features count-heap --bins --example stallfs
+python3 scripts/soak.py --sacdfs target/release/sacdfs --images DIR --hours 0.12 --interval 4 --warmup 70 \
+  --heap-counts --churn-every 9999 --remount-every 9999 --stall-every 1 --out stalls.tsv
+```
+
+The frame cache holds one block of 40 bytes and one of 64 for each frame. Those two sizes rise until
+the cache is full, and move with the mix of discs after that. For a long run with the counts:
+`HEAP_COUNTS=1 bash scripts/soak_long.sh 6`.
+
 On a hybrid CPU, pin the soak to the efficiency cores so that it leaves the host's
 benchmarks alone, for example `taskset -c 12-19 python3 scripts/soak.py ...` on a
 13th-generation Core i9.

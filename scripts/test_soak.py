@@ -14,7 +14,10 @@ thread spike added at a chosen minute. The checks they pin down:
 import argparse
 import errno
 import random
+import re
+import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -310,6 +313,43 @@ class AcoustidVerdict(unittest.TestCase):
         finally:
             soak.acoustid_run = orig
         self.assertEqual(len(soak.AID_ERRORS), 1)
+
+
+class HeapCounts(unittest.TestCase):
+    """The table of a `count-heap` build and what the soak says about it (#1127)."""
+
+    def test_class_sizes_match_the_allocator(self):
+        # The same pairs as in src/heap_count.rs: the class of a size, and the largest size in it.
+        for size, cls in ((1, 0), (8, 0), (9, 1), (82, 10), (4096, 511), (4097, 512), (8192, 512), (8193, 513)):
+            self.assertLessEqual(size, soak.heap_class_size(cls))
+            self.assertTrue(cls == 0 or size > soak.heap_class_size(cls - 1), size)
+
+    def test_a_table_is_read_and_one_not_ready_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "counts"
+            p.write_bytes(struct.pack("=Q6q", soak.HEAP_MAGIC, 3, 20, 0, 0, 2, 48))
+            self.assertEqual(soak.read_heap_counts(p), {8: (3, 20), 24: (2, 48)})
+            p.write_bytes(bytes(56))
+            with self.assertRaises(ValueError):
+                soak.read_heap_counts(p)
+
+    def samples(self, leak_per_hour):
+        """Two hours: a size that swings, and one that keeps `leak_per_hour` blocks of 82 bytes."""
+        rng = random.Random(3)
+        out = []
+        for t in range(60, 7201, 60):
+            kept = 1000 + int(leak_per_hour * t / 3600)
+            busy = 500 + rng.randint(-40, 40)
+            out.append((t, {88: (kept, kept * 82), 4096: (busy, busy * 4096)}))
+        return out
+
+    def test_a_planted_leak_of_the_suspected_size_is_named(self):
+        lines = soak.heap_growth(self.samples(47), 600)
+        self.assertTrue(any(re.search(r"up to 88 bytes: .*\(\+4[678]/h\)", s) for s in lines), lines)
+
+    def test_a_level_size_is_not_named(self):
+        lines = soak.heap_growth(self.samples(0), 600)
+        self.assertFalse(any("up to 88 bytes" in s for s in lines), lines)
 
 
 if __name__ == "__main__":

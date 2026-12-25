@@ -50,6 +50,10 @@ while a run is going (`seek_*_aid`) and while none is (`seek_*_idle`). FAIL also
 if a run's peak RSS passes `--acoustid-max-rss-mb`, or if the mean seek read while fingerprinting
 is over `--acoustid-slowdown` times the idle one (plus 1 ms).
 
+`--heap-counts` (#1127; a binary built with `--features count-heap`) also reads the main sacdfs's
+live heap by block size at every sample, writes it to <out>.heap.tsv and prints the sizes whose
+number of live blocks rises. It judges nothing: it shows where to look.
+
 `--wrap 'heaptrack -o OUT'` (or valgrind massif) runs the main sacdfs under a profiler.
 """
 import argparse
@@ -61,6 +65,7 @@ import random
 import shlex
 import signal
 import statistics
+import struct
 import subprocess
 import sys
 import threading
@@ -227,6 +232,8 @@ class Mount:
                                    "--request-timeout", str(args.request_timeout),
                                    "--log-file", str(args.work / logname), str(lib), str(mp)]
         env = dict(os.environ, XDG_CACHE_HOME=str(args.work / "cache"), RUST_LOG=args.log_level)
+        if args.heap_counts and logname == "main.log":  # one table, for the main mount only
+            env["SACDFS_HEAP_COUNTS"] = str(args.work / "heap.counts")
         # sacdfs keeps its own copy of the file; ours is closed once it has started.
         with open(args.work / f"{logname}.stderr", "ab") as err:
             self.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -676,6 +683,51 @@ def sample_maps(pid, t):
     return out
 
 
+HEAP_MAGIC = 0x5341434448454150  # as in src/heap_count.rs
+HEAP_FINE_CLASSES = 512
+
+
+def heap_class_size(i):
+    """The largest block size, in bytes, that class `i` of src/heap_count.rs holds."""
+    return (i + 1) * 8 if i < HEAP_FINE_CLASSES else 8192 << (i - HEAP_FINE_CLASSES)
+
+
+def read_heap_counts(path):
+    """The live heap by block size, {size: (blocks, bytes)}, from the table of a `count-heap` build."""
+    raw = Path(path).read_bytes()
+    if len(raw) < 8 or struct.unpack_from("=Q", raw)[0] != HEAP_MAGIC:
+        raise ValueError(f"{path} is no table of heap counts")
+    cells = struct.iter_unpack("=qq", raw[8:])
+    return {heap_class_size(i): c for i, c in enumerate(cells) if c != (0, 0)}
+
+
+def heap_growth(samples, warmup, top=12):
+    """Lines that say how the live heap moved after `warmup`, from [(t, {size: (blocks, bytes)})]:
+    all of it, then the `top` sizes whose blocks rose most. The rate is from the median of the
+    first third of the samples to the median of the last, so that what a request in flight holds
+    at one sample counts for little."""
+    after = [s for s in samples if s[0] >= warmup]
+    third = len(after) // 3
+    if third < 3:
+        return ["heap: too few samples after the warm-up"]
+    first, last = after[:third], after[-third:]
+    hours = (statistics.median(t for t, _ in last) - statistics.median(t for t, _ in first)) / 3600
+
+    def moved(value):
+        a, b = (statistics.median(value(c) for _, c in part) for part in (first, last))
+        return a, b, (b - a) / hours
+
+    a, b, rate = moved(lambda c: sum(n for n, _ in c.values()))
+    ka, kb, krate = moved(lambda c: sum(n for _, n in c.values()) / 1024)
+    lines = [(f"heap: live blocks {a:g} -> {b:g} ({rate:+.0f}/h), live KiB {ka:.0f} -> {kb:.0f} ({krate:+.0f}/h), "
+             f"medians {hours:.2f} h apart")]
+    rows = [(size, *moved(lambda c, size=size: c.get(size, (0, 0))[0])) for size in set().union(*(c for _, c in after))]
+    for size, a, b, rate in sorted(rows, key=lambda r: (-r[3], r[0]))[:top]:
+        if rate > 0:
+            lines.append(f"heap: up to {size} bytes: blocks {a:g} -> {b:g} ({rate:+.0f}/h)")
+    return lines
+
+
 def malloc_info(pid, path):
     """Asks the process for glibc's malloc_info XML through gdb (it stops the process for a
     moment; for diagnosis only, `--malloc-info-every`)."""
@@ -892,6 +944,9 @@ def main():
                     help="also write <out>.smaps.tsv: each sample's larger mappings (#247)")
     ap.add_argument("--malloc-info-every", type=float, default=0,
                     help="every this many seconds, write glibc's malloc_info XML (via gdb) to <out>.malloc-info/")
+    ap.add_argument("--heap-counts", action="store_true",
+                    help="also write <out>.heap.tsv, the live heap by block size, and print the sizes that rise; "
+                         "needs a sacdfs built with --features count-heap")
     ap.add_argument("--wrap", default="", help="command line to run the main sacdfs under")
     ap.add_argument("--log-level", default="warn",
                     help="sacdfs's log level (RUST_LOG), in mount.log and remount.log of the work "
@@ -963,10 +1018,10 @@ def main():
         t.start()
 
     keys_out = ["t", "rss_kb", "hwm_kb", "anon_kb", "swap_kb", "threads", "fds", "cache_kb"] + list(COUNTS)
-    rows = []
+    rows, heap = [], []
     t0 = time.monotonic()
     try:
-        run(args, main_mount, keys_out, rows, t0)
+        run(args, main_mount, keys_out, rows, t0, heap)
     finally:
         STOP.set()
         for t in threads:
@@ -979,6 +1034,8 @@ def main():
         bad, note = acoustid_verdict(rows[-1], args)
         lines += bad + [note]
         ok = ok and not bad
+    if args.heap_counts:
+        lines += heap_growth(heap, args.warmup)
     if not alive:
         ok = False
         lines.append("the main sacdfs exited before the end")
@@ -992,12 +1049,15 @@ def main():
     sys.exit(0 if ok else 1)
 
 
-def run(args, main_mount, keys_out, rows, t0):
+def run(args, main_mount, keys_out, rows, t0, heap):
     with open(args.out, "w") as out, contextlib.ExitStack() as files:
         out.write("\t".join(keys_out) + "\n")
         maps_out = files.enter_context(open(args.out.with_suffix(".smaps.tsv"), "w")) if args.smaps else None
         if maps_out:
             maps_out.write("t\tstart\tperms\tsize_kb\trss_kb\tanon_kb\tname\n")
+        heap_out = files.enter_context(open(args.out.with_suffix(".heap.tsv"), "w")) if args.heap_counts else None
+        if heap_out:
+            heap_out.write("t\tsize\tblocks\tbytes\n")
         mi_dir = args.out.with_suffix(".malloc-info")
         mi_next = 0.0
         if args.malloc_info_every:
@@ -1018,6 +1078,12 @@ def run(args, main_mount, keys_out, rows, t0):
                     maps_out.flush()
                 except OSError:
                     pass
+            if heap_out:
+                counts = read_heap_counts(args.work / "heap.counts")
+                heap.append((r["t"], counts))
+                for size, (blocks, size_bytes) in counts.items():
+                    heap_out.write(f"{r['t']}\t{size}\t{blocks}\t{size_bytes}\n")
+                heap_out.flush()
             if args.malloc_info_every and r["t"] >= mi_next:
                 mi_next = r["t"] + args.malloc_info_every
                 malloc_info(main_mount.pid, str((mi_dir / f"{r['t']:06d}.xml").resolve()))
