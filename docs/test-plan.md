@@ -134,7 +134,7 @@ On every release candidate the workflow `players` (`.github/workflows/players.ym
 
 ```bash
 cargo build --release --bins --example player_check
-target/release/examples/player_check check target/release/sacdfs tests/corpus/images out 0.12.3
+target/release/examples/player_check check target/release/sacdfs tests/corpus/images out 0.12.4
 ```
 
 **The mount against a plain copy, covers included** (`examples/player_check/copy.rs`, part of the same workflow). The test corpus has no covers, so this check gives every disc a picture of its own through a tags folder, shared by all files of the disc. It copies all files off the mount and gives the mount and the copy to a Jellyfin each. Title, artist, album, album artist, track number, length and the bytes of the shown cover must be equal for every file, DSF and WAV; title, artist and album must also be what the file says, and no disc may show another disc's cover. Two servers and not two libraries in one, because Jellyfin can keep one embedded cover for an album and artist, which would hide a wrong one. The servers cannot reach the network, so nothing from the web replaces what the files hold. `--spoil title` and `--spoil cover` change one file of the copy; the check must then fail and name that file. Not covered: covers from a metadata sidecar, and pictures near the size limit.
