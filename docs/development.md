@@ -155,6 +155,15 @@ A test that needs no FUSE but spawns processes holds the lock shared too, with
 test that stops a daemon keeps it in a `Daemon` guard (tests/mount.rs), which resumes, stops and
 reaps it if the test fails, and prints its log, so that a failure cannot leave it stopped.
 
+`skip_without_fuse!` also sees to it that a mount test leaves nothing behind when it is killed or
+hangs. It moves the temporary folders of the test program into one folder and starts
+`tests/common/mount-reaper.sh` beside the program. When the program ends, in whatever way, the script
+kills the sacdfs processes that still use that folder, aborts and detaches the FUSE mounts below it,
+and removes it. So call the macro first, make the mount point with `tempfile` after it, and give sacdfs
+its path on the command line. A test that runs for more than 20 min
+(times `SACDFS_TEST_TIME_SCALE`) ends its whole test program, with a `TIME LIMIT` line that names it.
+`tests/mount_reaper.rs` kills mounting tests on purpose and checks that no mount and no process is left.
+
 When `a_sigterm_right_after_start_leaves_no_mount` finds a sacdfs that does not stop, it prints
 sacdfs's debug log and each thread's state, kernel wait channel and system call from `/proc`;
 with `SACDFS_TEST_EU_STACK=1` also their stacks from `eu-stack`, unless a thread waits on
