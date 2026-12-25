@@ -719,8 +719,8 @@ def heap_growth(samples, warmup, top=12):
 
     a, b, rate = moved(lambda c: sum(n for n, _ in c.values()))
     ka, kb, krate = moved(lambda c: sum(n for _, n in c.values()) / 1024)
-    lines = [f"heap: live blocks {a:g} -> {b:g} ({rate:+.0f}/h), live KiB {ka:.0f} -> {kb:.0f} ({krate:+.0f}/h), "
-             f"medians {hours:.2f} h apart"]
+    lines = [(f"heap: live blocks {a:g} -> {b:g} ({rate:+.0f}/h), live KiB {ka:.0f} -> {kb:.0f} ({krate:+.0f}/h), "
+             f"medians {hours:.2f} h apart")]
     rows = [(size, *moved(lambda c, size=size: c.get(size, (0, 0))[0])) for size in set().union(*(c for _, c in after))]
     for size, a, b, rate in sorted(rows, key=lambda r: (-r[3], r[0]))[:top]:
         if rate > 0:
