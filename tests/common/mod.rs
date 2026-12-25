@@ -716,6 +716,16 @@ pub const DEPARTURES: &[(&str, &str, u32, Option<(u64, u64, &str, u32)>)] = &[
     ("track-duration-max", "2ch", 2, Some((4, 8, "track-lsn-reversed", 2))),
 ];
 
+/// Tracks that the library lists only through its recovery of a damaged table of contents (scarletbook
+/// 1.5.0, #975), which the manifest, made for a reader that does not recover, leaves out: case, area
+/// slot, track number, and the case of the manifest whose same track has exactly the same audio (the
+/// case's stereo area, whose table has no valid first copy, is the one of `hostile-base`).
+pub const RECOVERIES: &[(&str, &str, u32, &str)] = &[
+    ("master-toc1-garbage-toc2-ok", "2ch", 1, "hostile-base"),
+    ("master-toc1-garbage-toc2-ok", "2ch", 2, "hostile-base"),
+    ("master-toc1-garbage-toc2-ok", "2ch", 3, "hostile-base"),
+];
+
 /// The manifest's expected audio of track `n` of `slot` in case `id`.
 fn reference_track(id: &str, slot: &str, n: u32) -> Value {
     let case = cases().into_iter().find(|c| c["id"] == id).unwrap();
@@ -757,6 +767,15 @@ pub fn listed_tracks(case: &Value) -> std::collections::BTreeMap<(String, u32), 
                     "{id}: departure for a track the manifest does not show"
                 );
             }
+        }
+    }
+    for &(case_id, slot, n, same_case) in RECOVERIES {
+        if case_id == id {
+            let key = (area_dir(slot).to_owned(), n);
+            assert!(
+                want.insert(key, reference_track(same_case, slot, n)).is_none(),
+                "{id}: recovered a track the manifest shows"
+            );
         }
     }
     want

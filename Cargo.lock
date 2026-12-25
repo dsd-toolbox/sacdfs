@@ -428,20 +428,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "dsd-upsample"
-version = "0.2.0"
+name = "dsd-dsp"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79796825a1b1b3bf305d6d19eafa71584555454e74b82847a2f1c6731c358d9f"
+checksum = "a5252a6e300b39c1a7e7e02984b659c38aa2b62d8dc678ab44c65ffb30f354ab"
+
+[[package]]
+name = "dsd-upsample"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "99c03b5b2616b7f7c48f346188c3f6e4f25351454fe400e41b7f42ad2968ec70"
 dependencies = [
- "dsd2pcm 0.1.2",
+ "dsd-dsp",
+ "dsd2pcm 0.2.1",
  "same-file",
+ "thiserror",
 ]
 
 [[package]]
 name = "dsd2pcm"
-version = "0.1.2"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f04a65e5564d984b4470b13dfd41abfd81ee2871ac75f6095539248634f6525e"
+checksum = "904186099469e17d4e70597bf3d4e87e9446f130eb894be506aaef928353079e"
 dependencies = [
  "claxon",
 ]
@@ -1268,7 +1276,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "sacdfs"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "async-trait",
  "byteorder",
@@ -1313,9 +1321,9 @@ dependencies = [
 
 [[package]]
 name = "scarletbook"
-version = "1.4.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccbd5ac8c8e3fc32bc75167dc3a23fcfb3f2987556e6fd8d0dc4d930fc81b1cb"
+checksum = "9e1df73ff2bfac05ec9ed40b6ec0b84227e901c10ad7c1693cd3e4f472fe078f"
 dependencies = [
  "thiserror",
 ]

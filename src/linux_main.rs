@@ -301,7 +301,7 @@ fn run(args: Args) -> io::Result<()> {
         }
         return Ok(());
     }
-    let session = match Session::new(fs, &mountpoint, &config) {
+    let session = match sacdfs::fuse::mount(fs, &mountpoint, &config) {
         Ok(s) => s,
         Err(e) => {
             log::debug!("mount: {e}");

@@ -16,13 +16,14 @@
 use std::ffi::OsStr;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use fuser::{
-    AccessFlags, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
+    AccessFlags, Config, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
     InitFlags, KernelConfig, LockOwner, OpenAccMode, OpenFlags, ReplyAttr, ReplyData, ReplyDirectory,
-    ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request,
+    ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request, Session,
 };
 
 use crate::engine::Engine;
@@ -132,8 +133,8 @@ impl Reply<(Duration, Attr)> for ReplyAttr {
 }
 
 /// A file's handle: the kernel keeps its cached pages at the next open, as the files never
-/// change; folder art's are dropped at each open (#631), and with its source found changed at
-/// the open, read as it is, past the size the kernel knows (#628).
+/// change but for their tags (#1115); folder art's are dropped at each open (#631), and with its
+/// source found changed at the open, read as it is, past the size the kernel knows (#628).
 impl Reply<Opened> for ReplyOpen {
     fn reply(self, r: Result<Opened, vfs::Error>) {
         match r {
@@ -245,6 +246,26 @@ fn guarded(op: &'static str, work: impl FnOnce()) {
 pub fn keeps_old_listings(release: &str) -> bool {
     let mut parts = release.split(|c: char| !c.is_ascii_digit()).map(str::parse::<u32>);
     matches!((parts.next(), parts.next()), (Some(Ok(6)), Some(Ok(9..=12))))
+}
+
+/// Mounts `fs` at `mountpoint`, and lets its core tell the kernel to ask for a file's size and times
+/// again (#1115). A filesystem mounted without this reads files whose tags changed past the kernel's
+/// cache.
+///
+/// The offset -1 leaves the file's cached pages alone. *Why:* dropping them waits for reads in
+/// progress, and the core calls this while it answers an open; the kernel drops them at that open.
+pub fn mount(fs: SacdFs, mountpoint: &Path, config: &Config) -> io::Result<Session<SacdFs>> {
+    let notices = fs.volume.notices();
+    let session = Session::new(fs, mountpoint, config)?;
+    let notifier = session.notifier();
+    notices.connect(move |ino| match notifier.inval_inode(INodeNo(ino), -1, 0) {
+        Ok(()) => true,
+        Err(e) => {
+            log::debug!("inode {ino}: the kernel did not take the notice of a change: {e}");
+            false
+        }
+    });
+    Ok(session)
 }
 
 /// The filesystem, as fuser sees it.
@@ -472,10 +493,9 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use std::os::unix::fs::MetadataExt;
-    use std::path::Path;
     use std::process::Command;
 
-    use fuser::{Config, MountOption, Session};
+    use fuser::MountOption;
 
     use super::*;
     use crate::tree::SourceDir;

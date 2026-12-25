@@ -36,7 +36,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use scarletbook::{MASTER_TOC_LSN, SectorFormat, Slot};
+use scarletbook::Slot;
 
 use crate::disc::{Disc, Tuning};
 use crate::handles::Stamp as FileStamp;
@@ -557,7 +557,8 @@ type Looks = HashMap<PathBuf, (u64, Option<SystemTime>, bool)>;
 /// What a look at each image found (SACD or not), with its size and time then: a rescan of
 /// its folder reads nothing of it until one changes (#175). Without it every periodic rescan
 /// would read each image again and keep a sleeping disk awake. One small entry per image
-/// seen; a removed image's is dropped by the next sweep of its folder ([`forget_looks`]).
+/// seen; a removed image's is dropped with its folder's node or its own ([`Tree::forget`]), or by the
+/// next sweep of its folder ([`forget_looks`]).
 static LOOKED_AT: Mutex<Option<Looks>> = Mutex::new(None);
 
 /// Whether `p` is directly in one of `dirs` and no longer there.
@@ -580,9 +581,9 @@ thread_local! {
     static PROBES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether the image at `path` can be an SACD: it holds the master TOC signature where any
-/// sector format puts it (what opening the image checks first, with one small read per
-/// format tried). *Why here and not when the folder is listed:* the parents of a folder
+/// Whether the image at `path` can be an SACD: one of its master TOC copies has the signature
+/// where any sector format puts it ([`crate::disc::find_master_toc`], one small read per place
+/// tried). *Why here and not when the folder is listed:* the parents of a folder
 /// are listed before it, and must not show it if nothing below it is an SACD (#175). An image
 /// that cannot be read now counts as a candidate: opening it later reports why. An answer is kept
 /// while the image's size and time stay the same ([`LOOKED_AT`]).
@@ -602,22 +603,8 @@ fn may_be_sacd(path: &Path) -> bool {
     #[cfg(test)]
     PROBES.with(|c| c.set(c.get() + 1));
     let Ok(file) = crate::disc::open_image(path) else { return true };
-    let mut sig = [0u8; 8];
-    let mut answer = false;
-    for format in SectorFormat::DETECTION_ORDER {
-        let at = u64::from(MASTER_TOC_LSN) * format.stored_size() + format.data_offset();
-        if at + 8 > len {
-            continue;
-        }
-        match crate::platform::read_exact_at(&file, &mut sig, at) {
-            Ok(()) if &sig == b"SACDMTOC" => {
-                answer = true;
-                break;
-            }
-            Ok(()) => {}
-            Err(_) => return true,
-        }
-    }
+    let Ok(found) = crate::disc::find_master_toc(&file, len) else { return true };
+    let answer = found.is_some();
     with_map(&mut |m| {
         m.insert(path.to_owned(), (len, mtime, answer));
     });
@@ -1998,6 +1985,12 @@ impl Tree {
                     h.bytes -= i.bytes;
                 }
             }
+            // The queue drops an image that went when its turn comes, which it does only over the
+            // bound: under it, the queue would grow with every album that comes and goes (#1127).
+            let Held { images, queue, .. } = &mut *h;
+            if queue.len() > 2 * images.len() + MIN_HELD {
+                queue.retain(|i| images.contains_key(i));
+            }
         }
         // What the tree notes by source path for them goes too, for the paths that are gone:
         // the mtimes passed up (#123) and the tags files watched (#81).
@@ -2033,10 +2026,28 @@ impl Tree {
                 b.remove(*p);
             }
         }
+        if !paths.is_empty() {
+            // The looks at the images there, and their failures. Here too, not only in the sweep: it
+            // never knew a folder that came and went between two. By folder, as an image that was
+            // never opened has no node (#1127).
+            let gone: HashSet<&Path> = paths.iter().copied().collect();
+            let below = |p: &Path| p.ancestors().any(|a| gone.contains(a));
+            let mut looks = LOOKED_AT.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(m) = looks.as_mut() {
+                m.retain(|p, _| !below(p));
+            }
+            drop(looks);
+            self.eio_failures.lock().unwrap_or_else(|p| p.into_inner()).retain(|p, _| !below(p));
+        }
         if !images.is_empty() && crate::tags::watching() {
             let mut w = self.tagged.lock().unwrap_or_else(|p| p.into_inner());
             for i in &images {
                 w.forget(i);
+            }
+            drop(w);
+            // Not under the lock: the store may be reading a tags file.
+            for i in &images {
+                crate::tags::forget(i);
             }
         }
         // The discs are dropped here, outside the lock (each closes its image handle).
@@ -2104,7 +2115,7 @@ impl Tree {
             return false;
         }
         let eio =
-            matches!(e, scarletbook::Error::Io(io) if io.raw_os_error() == Some(crate::platform::IO_ERROR));
+            crate::disc::io_cause(e).is_some_and(|io| io.raw_os_error() == Some(crate::platform::IO_ERROR));
         let tries = if eio {
             let mtime = mtime_of(path);
             let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
@@ -2158,7 +2169,7 @@ impl Tree {
     }
 
     /// Whether node `ino` exists already.
-    fn exists(&self, ino: u64) -> bool {
+    pub(crate) fn exists(&self, ino: u64) -> bool {
         self.nodes.read().unwrap_or_else(|p| p.into_inner()).contains_key(&ino)
     }
 
@@ -2195,10 +2206,15 @@ impl Tree {
     pub fn generation(&self, node: &Node) -> u64 {
         match node {
             Node::Dir(_) => 0,
-            Node::File(f) => ident::generation(f, self.wav_flavour),
+            Node::File(f) => self.generation_of(f),
             Node::Up(u) => ident::up_generation(u.key()),
             Node::Sidecar(s) => s.generation,
         }
+    }
+
+    /// [`Tree::generation`] of a track file.
+    pub(crate) fn generation_of(&self, file: &TrackFile) -> u64 {
+        ident::generation(file, self.wav_flavour)
     }
 
     /// The generation the kernel is told for `node` (FUSE entries): the real one ([`Tree::generation`]), except
@@ -2459,6 +2475,8 @@ impl Tree {
         while let Some((path, folder)) = changed.pop() {
             let Some(now) = mtime_of(&path) else {
                 st.dirs.retain(|p, _| !p.starts_with(&path));
+                // What was kept for its images goes below, as for a folder read again (#1127).
+                reread.insert(path);
                 continue;
             };
             // Its subdirectories already looked at are not read again: their own changes
@@ -2539,7 +2557,7 @@ impl Tree {
                 Err(e) => log::warn!("{}: {e}: not looked at", path.display()),
             }
         }
-        // What was kept for images that are gone from the directories read again.
+        // What was kept for images that are gone from the directories read again, or with them.
         forget_looks(&reread);
         let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
         m.retain(|p, _| !gone_from(&reread, p));
@@ -3139,7 +3157,7 @@ impl Tree {
     /// Makes `file` the track file `ino` when listing its area again: the node there is kept
     /// if its tag is the same (open files and caches stay as they are), else replaced;
     /// `false` if that number is taken by something else.
-    fn renew(&self, ino: u64, file: TrackFile) -> bool {
+    fn renew(&self, ino: u64, mut file: TrackFile) -> bool {
         let mut nodes = self.nodes.write().unwrap_or_else(|p| p.into_inner());
         match nodes.get(&ino).map(|n| &**n) {
             None => {}
@@ -3147,6 +3165,7 @@ impl Tree {
                 if old.tags == file.tags && old.size == file.size {
                     return true;
                 }
+                file.changes = old.changes.saturating_add(1);
             }
             Some(_) => return false,
         }
@@ -3850,6 +3869,37 @@ mod tests {
     }
 
     #[test]
+    fn an_image_with_a_damaged_first_master_toc_is_still_a_candidate() {
+        // 975: the signature was looked for in the first of the disc's three copies only.
+        let dir = tempfile::tempdir().unwrap();
+        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+        let mut formats = 0;
+        for entry in fs::read_dir(images).unwrap() {
+            let image = entry.unwrap().path();
+            let file = fs::File::open(&image).unwrap();
+            let len = file.metadata().unwrap().len();
+            let Some((format, 510)) = crate::disc::find_master_toc(&file, len).unwrap() else { continue };
+            let mut data = fs::read(&image).unwrap();
+            let at = |lsn: u64| usize::try_from(lsn * format.stored_size() + format.data_offset()).unwrap();
+            // An image cut off inside its tables has no later copy to find.
+            if data.len() < at(531) || (520..=530).step_by(10).any(|l| &data[at(l)..at(l) + 8] != b"SACDMTOC")
+            {
+                continue;
+            }
+            let hurt = dir.path().join(image.file_name().unwrap());
+            for (lsn, candidate) in [(510, true), (520, true), (530, false)] {
+                data[at(lsn)..at(lsn) + 8].fill(0);
+                // Another length each time: the answer for an image is kept while it stays the same.
+                data.push(0);
+                fs::write(&hurt, &data).unwrap();
+                assert_eq!(may_be_sacd(&hurt), candidate, "{} without {lsn}", image.display());
+            }
+            formats |= 1 << format.data_offset().min(31);
+        }
+        assert!(u32::count_ones(formats) >= 2, "the corpus has images of several sector formats");
+    }
+
+    #[test]
     fn folders_without_an_sacd_image_are_hidden_with_their_sidecars() {
         // 175: a folder whose only image is not an SACD showed its art, and its parents showed.
         let dir = source(&["Good/Album/x.iso", "Good/Album/cover.jpg", "Good/Album/Artwork/front.jpg"]);
@@ -4000,6 +4050,51 @@ mod tests {
         fs::remove_file(&path).unwrap();
         forget_looks(&dirs);
         assert!(!kept(&path), "the look at a removed image was kept");
+    }
+
+    #[test]
+    fn nothing_is_kept_for_an_album_whose_folder_went() {
+        // #1127: each album that came and went left its tags and the look at its image behind.
+        let dir = source(&["Artist/Other/y.iso"]);
+        let root = dir.path().canonicalize().unwrap();
+        let (artist, album) = (root.join("Artist"), root.join("Artist/Album"));
+        let image = album.join("x.iso");
+        let t = watching(&root, "default", false);
+        let at = |s| std::time::SystemTime::now() + Duration::from_secs(s);
+        t.sweep();
+        for round in 0..4 {
+            // Swept, or only listed: an album that comes and goes between two sweeps.
+            let sweep = || {
+                if round < 2 {
+                    t.sweep();
+                }
+            };
+            fs::create_dir(&album).unwrap();
+            fs::copy(corpus_image(), &image).unwrap();
+            fs::write(crate::sidecar_tags::path_for(&image), "<not a store>").unwrap();
+            crate::platform::set_modified(&artist, at(10 + 20 * round)).unwrap();
+            sweep();
+            paths(&t);
+            let looked = |p: &Path| LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(p));
+            assert!(looked(&image) && crate::tags::keeps(&image), "round {round}: nothing to forget");
+            fs::remove_dir_all(&album).unwrap();
+            crate::platform::set_modified(&artist, at(20 + 20 * round)).unwrap();
+            sweep();
+            paths(&t);
+            assert!(!crate::tags::keeps(&image), "round {round}: the tags were kept");
+            assert!(!looked(&image), "round {round}: the look was kept");
+        }
+        // Only its folder was listed, and that between two sweeps.
+        fs::create_dir(&album).unwrap();
+        fs::copy(corpus_image(), &image).unwrap();
+        crate::platform::set_modified(&artist, at(100)).unwrap();
+        let looked = || LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&image));
+        assert_eq!(names(&t, "Artist"), ["Album", "Other"]);
+        assert!(looked(), "nothing to forget");
+        fs::remove_dir_all(&album).unwrap();
+        crate::platform::set_modified(&artist, at(120)).unwrap();
+        assert_eq!(names(&t, "Artist"), ["Other"]);
+        assert!(!looked(), "the look at an image never opened was kept");
     }
 
     #[test]

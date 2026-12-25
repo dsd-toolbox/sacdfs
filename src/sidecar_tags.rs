@@ -30,8 +30,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
 
-use scarletbook::{MASTER_TOC_LSN, SectorFormat, Slot, Toc};
+use scarletbook::{MASTER_TOC_LSN, Slot, Toc};
 
+use crate::disc::MASTER_TOC_SECTORS;
 use crate::tags::{Fields, Levels, TagsFile};
 
 /// The largest sidecar read.
@@ -194,27 +195,53 @@ pub fn md5_hex(data: &[u8]) -> String {
     })
 }
 
-/// The store id of the image at `image`: [`md5_hex`] of its Master TOC sectors 510 to 519, the
-/// same for every sector format.
+/// The store id of the image at `image`: [`md5_hex`] of the ten sectors of its master TOC, 510 to
+/// 519, the same for every sector format. Of an image whose first copy has lost its signature it
+/// is that of the next copy that has one (#975): the copies are equal on a disc, so the sidecar
+/// written for the undamaged disc still belongs to it.
 pub fn toc_id(image: &Path) -> io::Result<String> {
+    Ok(copy_ids(image, false)?.swap_remove(0))
+}
+
+/// The store ids of every master TOC copy of `image` that has the signature, the first one's first.
+/// A copy that has the signature but is damaged elsewhere has another id than the disc's, so a
+/// sidecar belongs to the image if it names any of them ([`load`]). The first copy alone is read
+/// when the others are not asked for: `all` false.
+fn copy_ids(image: &Path, all: bool) -> io::Result<Vec<String>> {
     let file = crate::disc::open_image(image)?;
     let bad = || io::Error::new(io::ErrorKind::InvalidData, "no SACD master TOC");
-    let mut sig = [0u8; 8];
-    let mut found = None;
-    for f in SectorFormat::DETECTION_ORDER {
-        let at = u64::from(MASTER_TOC_LSN) * f.stored_size() + f.data_offset();
-        if crate::platform::read_exact_at(&file, &mut sig, at).is_ok() && &sig == b"SACDMTOC" {
-            found = Some(f);
-            break;
+    let len = file.metadata()?.len();
+    let (f, first) = crate::disc::find_master_toc(&file, len)?.ok_or_else(bad)?;
+    let mut ids = Vec::new();
+    let mut lsn = first;
+    while lsn < MASTER_TOC_LSN + 3 * MASTER_TOC_SECTORS {
+        let at = |sector: u64| sector * f.stored_size() + f.data_offset();
+        let mut sig = [0u8; 8];
+        let has_signature = lsn == first
+            || (at(u64::from(lsn)) + 8 <= len
+                && crate::platform::read_exact_at(&file, &mut sig, at(u64::from(lsn))).is_ok()
+                && &sig == b"SACDMTOC");
+        if has_signature {
+            let mut data = vec![0u8; MASTER_TOC_SECTORS as usize * 2048];
+            let read = data.chunks_exact_mut(2048).enumerate().try_for_each(|(i, chunk)| {
+                crate::platform::read_exact_at(&file, chunk, at(u64::from(lsn) + i as u64))
+            });
+            match read {
+                Ok(()) => ids.push(md5_hex(&data)),
+                // A later copy that cannot be read to its end is skipped: the sidecar may match another copy.
+                Err(_) if lsn != first => {
+                    lsn += MASTER_TOC_SECTORS;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+            if !all {
+                break;
+            }
         }
+        lsn += MASTER_TOC_SECTORS;
     }
-    let f = found.ok_or_else(bad)?;
-    let mut data = vec![0u8; 10 * 2048];
-    for (i, chunk) in data.chunks_exact_mut(2048).enumerate() {
-        let at = (u64::from(MASTER_TOC_LSN) + i as u64) * f.stored_size() + f.data_offset();
-        crate::platform::read_exact_at(&file, chunk, at)?;
-    }
-    Ok(md5_hex(&data))
+    Ok(ids)
 }
 
 // ---- base64 ----
@@ -744,6 +771,15 @@ pub fn register(key: &str, image: &Path) {
     }
 }
 
+/// Forgets that the disc with `key` is the image `image`, which is gone (#1127); a copy of the disc
+/// noted since stays.
+pub(crate) fn unregister(key: &str, image: &Path) {
+    let mut m = IMAGES.write().unwrap_or_else(|p| p.into_inner());
+    if let Some(m) = m.as_mut().filter(|m| m.get(key).is_some_and(|p| p == image)) {
+        m.remove(key);
+    }
+}
+
 /// The image the disc with `key` was opened from.
 pub fn image_of(key: &str) -> Option<PathBuf> {
     IMAGES.read().unwrap_or_else(|p| p.into_inner()).as_ref()?.get(key).cloned()
@@ -768,9 +804,14 @@ pub fn load(image: &Path, toc: &Toc) -> Result<Option<(Sidecar, SystemTime, u64)
         }
         Err(e) => return Err(e),
     };
+    // The first copy's id decides, as ever: a good image reads no other copy. An image whose first copy
+    // has the signature but is damaged elsewhere (#975) still has the disc's id in a later copy.
     let want = toc_id(image).map_err(|e| format!("the image's master TOC: {e}"))?;
     if parsed.id != want {
-        return Err("a store of another disc".to_owned());
+        let any = copy_ids(image, true).map_err(|e| format!("the image's master TOC: {e}"))?;
+        if !any.contains(&parsed.id) {
+            return Err("a store of another disc".to_owned());
+        }
     }
     let (side, unused) = apply(&parsed, toc);
     for id in unused {
@@ -785,6 +826,55 @@ mod tests {
 
     fn hex(b: [u8; 16]) -> String {
         b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[test]
+    fn a_damaged_first_master_toc_leaves_the_id_as_it_was() {
+        // 975: the sidecar of a disc still belongs to an image of it that lost its first copy.
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+        let good = corpus.join("full-text.iso");
+        let mut data = fs::read(&good).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let hurt = dir.path().join("hurt.iso");
+        for copies in 1..=2 {
+            data[510 * 2048..(510 + 10 * copies) * 2048].fill(0);
+            fs::write(&hurt, &data).unwrap();
+            assert_eq!(toc_id(&hurt).unwrap(), toc_id(&good).unwrap(), "{copies} copies damaged");
+        }
+        data[530 * 2048..540 * 2048].fill(0);
+        fs::write(&hurt, &data).unwrap();
+        assert!(toc_id(&hurt).is_err());
+    }
+
+    #[test]
+    fn a_first_copy_damaged_behind_its_signature_still_has_the_discs_id_in_a_later_copy() {
+        // 975: the signature is intact, the version field is not: the first copy's id is another one.
+        let good = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/full-text.iso");
+        let mut data = fs::read(&good).unwrap();
+        data[510 * 2048 + 8] = 0xFF;
+        let dir = tempfile::tempdir().unwrap();
+        let hurt = dir.path().join("hurt.iso");
+        fs::write(&hurt, &data).unwrap();
+        let id = toc_id(&good).unwrap();
+        assert_ne!(toc_id(&hurt).unwrap(), id);
+        assert!(copy_ids(&hurt, true).unwrap().contains(&id));
+        assert_eq!(copy_ids(&good, true).unwrap(), vec![id; 3], "a good disc has three equal copies");
+    }
+
+    #[test]
+    fn a_later_copy_that_cannot_be_read_to_its_end_is_skipped() {
+        // The first copy is damaged behind its signature and the file ends inside the third copy: the second
+        // copy still has the disc's id, and the sidecar keeps matching.
+        let good = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/full-text.iso");
+        let mut data = fs::read(&good).unwrap();
+        let id = toc_id(&good).unwrap();
+        data[510 * 2048 + 8] = 0xFF;
+        data.truncate(535 * 2048);
+        let dir = tempfile::tempdir().unwrap();
+        let hurt = dir.path().join("hurt.iso");
+        fs::write(&hurt, &data).unwrap();
+        let ids = copy_ids(&hurt, true).unwrap();
+        assert!(ids.contains(&id) && ids.len() == 2, "{ids:?}");
     }
 
     #[test]

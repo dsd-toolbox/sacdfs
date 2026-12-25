@@ -563,6 +563,9 @@ pub struct TrackFile {
     pub tags: Option<crate::tags::Stamp>,
     /// Whether the file's tag or name has text the disc lacks (#185).
     pub filled: bool,
+    /// How often this file's tag changed while mounted: the kernel may then hold pages and a size of
+    /// the file as it was (#1115). 0 for nearly every file.
+    pub changes: u32,
     warned: AtomicBool,
     warned_clips: AtomicBool,
 }
@@ -667,6 +670,7 @@ impl TrackFile {
             size,
             tags: stamp,
             filled,
+            changes: 0,
             warned: AtomicBool::new(false),
             warned_clips: AtomicBool::new(false),
         })
@@ -3038,6 +3042,7 @@ mod tests {
             size: f.size,
             tags: f.tags,
             filled: f.filled,
+            changes: f.changes,
             warned: AtomicBool::new(false),
             warned_clips: AtomicBool::new(false),
         });

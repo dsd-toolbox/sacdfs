@@ -6,14 +6,29 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.12.2] - 2026-12-24
+### Fixed
+
+- **Memory no longer rises with every album that is added and removed.** Since 0.12.0 sacdfs kept the tags of each album it had shown (about 2 KB for an album with a tags file or a metadata sidecar) after the album had gone or was renamed, until a restart. Smaller notes per image, and since 0.12.1 per track opened, stayed as well. They now go with the album. A library that rarely changes was hardly affected. (#1127)
+
+## [0.12.3] - 2026-12-24
+
+0.12.2 was not published; its changes are in this release.
 
 ### Added
 
 - **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the settings](docs/deployment.md#settings).
+- **The system-call filter works on 64-bit ARM (aarch64) too.** Once sacdfs has mounted, it gives up the system calls it never needs and that an attacker would use to leave a container or gain rights, as it already did on x86. See [Privileges](docs/deployment.md#privileges). (#802)
+
+### Changed
+
+- The decoding library is scarletbook 1.5.0 (was 1.4.0). The audio is unchanged: the DSF files, the WAV files and the upsampled view are byte for byte the same as in 0.12.1 for the whole test corpus. <!-- release-note: skip -- an internal version change, the output is the same -->
+- The upsampling engine is dsd-upsample 0.3.1 (was 0.2.0). The files of the upsampled view are unchanged: byte for byte the same at DSD128, DSD256 and DSD512 for every track of the test corpus. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 
 ### Fixed
 
+- **A disc whose first master table of contents is damaged is listed and played from its backup copy.** Before, the image was missing from the mount (with `-v` the log said "not an SACD image: not listed"). The log has one warning per image that names the copy used. A disc with no usable copy is still not shown. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#975)
+- **A disc whose area lost its table of contents is not shown as the whole disc.** With scarletbook 1.5.0 an area whose table cannot be read is skipped. If that came from a read error of any kind, sacdfs refuses the open as before, and tries the image again later when the error is one that passes (a drive error, a share that was away for a moment), so such a disc does not stay without its multichannel or stereo folder; any other error (a stale handle, a refused access) keeps the image out until its file changes, as it did in 0.12.1. A file that is too short for an area's table is shown at once, with a warning that names the missing area. An area whose first table is damaged is read from its second copy, with one warning per image and area. See [limits](docs/limits.md).
+- **A file opened while its tags change is never a mix of old and new.** When a tags file was edited or a lookup wrote one while a player had the track open, another program could get the old end of the file, or the player the new file's header. Now a new open always gives the whole new file, and a player that had it open goes on reading the old one. The audio was never affected.
 - **`install.sh` no longer loses settings you added by hand.** When a run replaces `compose.yaml`, `sacdfs.conf` or `/etc/default/sacdfs`, the old file is first saved beside it as `...saved-DATE`, readable by root only, and the output names it. The newest five copies of each file are kept. A run that changes nothing saves nothing, and `--uninstall` removes the copies and names them. See [where the files go](docs/install/installer.md#where-the-files-go).
 - Started as an ordinary user, sacdfs no longer logs a warning that the seccomp deny-list is not installed (it cannot be there by design); it is information then, and still a warning for root. docs/troubleshooting.md also explains the `[Not Implemented] statx` line of the FUSE library.
 - `install.sh` named a step of the QNAP guide that does not exist; it names step 8.
@@ -2491,8 +2506,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.2...HEAD
-[0.12.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.2
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.3...HEAD
+[0.12.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.3
 [0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1
