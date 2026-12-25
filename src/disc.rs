@@ -1523,6 +1523,23 @@ mod lost_area_tests {
         v
     }
 
+    /// The images the corpus manifest calls valid.
+    fn valid_images() -> Vec<String> {
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/manifest.json")).unwrap(),
+        )
+        .unwrap();
+        let valid: Vec<String> = manifest["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["category"] == "valid")
+            .map(|c| format!("{}.iso", c["id"].as_str().unwrap()))
+            .collect();
+        assert!(valid.len() > 20, "{} valid images", valid.len());
+        valid
+    }
+
     /// The slots of a disc's areas, and the slots of those it lacks, or the error.
     type Opened = Result<(Vec<Slot>, Vec<Slot>), scarletbook::Error>;
 
@@ -1638,21 +1655,21 @@ mod lost_area_tests {
     /// without an area that is there. After the fault ends, a second open shows every area.
     #[test]
     fn a_read_error_never_leaves_a_disc_without_an_area_that_is_there() {
-        let manifest: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/manifest.json")).unwrap(),
-        )
-        .unwrap();
-        let valid: Vec<String> = manifest["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["category"] == "valid")
-            .map(|c| format!("{}.iso", c["id"].as_str().unwrap()))
-            .collect();
-        assert!(valid.len() > 20, "{} valid images", valid.len());
+        // Miri interprets every step: the whole corpus does not end within its time limit there, so it gets one
+        // image with both areas (every kind of fault) and the images that are cut short.
+        let cut = ["layout-2064-truncated.iso", "truncated-before-toc2.iso", "truncated-in-audio.iso"];
+        let whole = "dsd-stereo-mch-2048.iso";
+        let (valid, images) = if cfg!(miri) {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+            let few = std::iter::once(whole).chain(cut).map(|n| dir.join(n)).collect();
+            (vec![whole.to_string()], few)
+        } else {
+            (valid_images(), images())
+        };
+        let least = if cfg!(miri) { 8 } else { 100 };
         let mut compared = 0;
         let mut damaged = Vec::new();
-        for image in images() {
+        for image in images {
             let Some(t) = tables(&image) else { continue };
             // An intact image is whole, and the trigger does not fire on it.
             let (_, intact) = open(&image, &[]);
@@ -1696,9 +1713,9 @@ mod lost_area_tests {
                 compared += 1;
             }
         }
-        assert!(compared > 100, "only {compared} cases ran");
+        assert!(compared > least, "only {compared} cases ran");
         // The three images that are cut short on purpose lack an area, whichever library reads them.
-        for cut in ["layout-2064-truncated.iso", "truncated-before-toc2.iso", "truncated-in-audio.iso"] {
+        for cut in cut {
             assert!(damaged.iter().any(|d| d == cut), "{cut} lacks no area: {damaged:?}");
         }
     }
