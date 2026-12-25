@@ -72,6 +72,24 @@ and fixed, but does not hold one up ([test plan](docs/test-plan.md)).
 Any other system can play the discs from a NAS or Linux computer that runs sacdfs, over its SMB or
 NFS share ([clients](docs/clients.md)). What was tested on which system is on each install page.
 
+### Tested before release
+
+<!-- tested-release -->
+Release [0.12.4](https://github.com/dsd-toolbox/sacdfs/releases/tag/v0.12.4), as on its page:
+
+Counted by a script from the job records of the released commit; the checks of the single changes before it are not included.
+
+- **Machine hours:** 19.4 in 154 jobs (12.6 in 34 on our own machines, 6.8 in 120 on GitHub)
+- **Longest continuous job:** 2.0 hours
+- **Tests passed:** 13,514, counted in the job logs; a test that runs in several jobs counts in each
+- **Fuzz inputs:** 104,110,695, counted in the job logs
+- **Systems:** Linux ARM64, Linux x86-64, Windows x86-64, macOS ARM64, macOS x86-64
+- **Not finished when this was counted:** 1 job
+- **Not covered:** images of real discs (the jobs use synthetic ones), NAS hardware, listening and playback on a DAC, Windows 10 and 11 as a desktop (the jobs run on Windows Server), the Finder and players on macOS.
+
+[Test plan](https://github.com/dsd-toolbox/sacdfs/blob/v0.12.4/docs/test-plan.md#what-no-release-job-tests)
+<!-- /tested-release -->
+
 ## Quick start
 
 On a Windows PC or a Mac, sacdfs runs on that computer, with the ISO files on it, and needs no NAS:

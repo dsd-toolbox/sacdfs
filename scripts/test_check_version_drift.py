@@ -224,5 +224,84 @@ class Changelog(unittest.TestCase):
         self.assertIn("0.9.0 dated 2026-11-25, released 2026-11-24", out[0])
 
 
+PAGE = """Notes.
+
+## Downloads
+
+- a file
+
+## Tested before release
+
+Counted by a script.
+
+- **Fuzz inputs:** 5
+
+[Test plan](https://example.org/plan)
+"""
+README = "# x\n\n<!-- tested-release -->\nold\n<!-- /tested-release -->\n\n## After\n"
+
+
+class Tested(unittest.TestCase):
+    """README.md carries the block of the published release's page."""
+
+    def in_readme(self, act, text=README):
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "README.md").write_text(text)
+            os.chdir(d)
+            try:
+                return act(), (Path(d) / "README.md").read_text()
+            finally:
+                os.chdir(old)
+
+    def problems(self, text, published=("0.9.0",), page=PAGE):
+        out = []
+        self.in_readme(lambda: drift.check_tested("0.9.0", published, out, lambda v: page), text)
+        return out
+
+    def written(self, page):
+        return self.in_readme(lambda: drift.write_tested("0.9.0", lambda v: page))[1]
+
+    def test_what_is_written_is_the_block_and_passes(self):
+        for page in (PAGE, PAGE.replace("\n", "\r\n"), PAGE + "\n## Later\n\nmore\n"):
+            text = self.written(page)
+            self.assertIn("[0.9.0](https://github.com/dsd-toolbox/sacdfs/releases/tag/v0.9.0)", text)
+            self.assertIn(
+                "\nCounted by a script.\n\n- **Fuzz inputs:** 5\n\n[Test plan](https://example.org/plan)\n<!-- /", text
+            )
+            self.assertTrue(text.startswith("# x\n\n<!--") and text.endswith("-->\n\n## After\n"))
+            for other in ("old", "a file", "more"):
+                self.assertNotIn(other, text)
+            self.assertEqual(self.problems(text, page=page), [])
+
+    def test_other_figures_than_the_page_are_reported(self):
+        out = self.problems(self.written(PAGE), page=PAGE.replace("5", "6"))
+        self.assertEqual(len(out), 1)
+        self.assertIn("README.md:3: not the figures on the page of 0.9.0", out[0])
+
+    def test_before_the_release_the_older_figures_stay(self):
+        self.assertEqual(self.problems(README, published=("0.8.0",)), [])
+
+    def test_a_page_without_the_block_leaves_no_older_figures(self):
+        text = self.written("Notes.\n")
+        self.assertIn("has no figures", text)
+        self.assertNotIn("old", text)
+        self.assertEqual(self.problems(text, page="Notes.\n"), [])
+
+    def test_missing_markers_and_a_page_that_cannot_be_read_are_reported(self):
+        self.assertIn("0 parts between", self.problems("# x\n", published=())[0])
+
+        def down(v):
+            raise OSError("down")
+
+        out = []
+        self.in_readme(lambda: drift.check_tested("0.9.0", ("0.9.0",), out, down))
+        self.assertIn("cannot read the figures of 0.9.0 (down)", out[0])
+
+    def test_a_block_with_a_comment_is_refused(self):
+        with self.assertRaises(ValueError):
+            drift.tested_text("0.9.0", PAGE.replace("5", "<!-- /tested-release -->"))
+
+
 if __name__ == "__main__":
     unittest.main()
