@@ -62,7 +62,9 @@ port in use.
   hangs, often because the disk or network folder with the images does; `NFS accepts no NFSv4
   request, or does not answer it` alone means the NFS server. Save the log
   (`docker logs sacdfs`), then restart the container. Please report it with that log if the images'
-  folder can be read on the NAS itself. Up to 0.12.4 the health check could stay green in the second case.
+  folder can be read on the NAS itself. In 0.12.4 and earlier the health
+  check could stay green in the second case, and a client that closed a file after a minute or more of
+  silence could cause it. A restart of the container helps until you update.
 - **NFS clients get "stale file handle"**: an image's file changed, so its handles are new, or
   this is the first start after an upgrade from 0.4.1 or earlier. Remount
   ([NFS and restarts](deployment.md#nfs-and-restarts)).

@@ -79,13 +79,25 @@ docker run --rm --network sacdfs-ci --privileged \
       umount /mnt/nfs'
 endgroup
 
-# Clients that are killed while they read, and then a new one (#1166). About 90 s: the last part
-# waits until the server has thrown out the dead clients (their lease is 60 s).
-group "NFSv4 clients that die without a goodbye"
+# Clients that are killed while they read, and clients that close a file after their lease has run
+# out, which stopped a NAS's NFS for hours (deploy/ganesha has the fix); a new client must be served
+# all the time (#1166). About 90 s, side by side: both wait for the end of the 60 s lease.
+group "NFSv4 clients that die without a goodbye, or close too late"
 dir=dst-features-2ch-6ch/Stereo
 track=$(docker exec sacdfs ls "/srv/sacd/$dir" | grep -m1 '^01.*dsf$')
-docker run --rm --network sacdfs-ci -v "$PWD:/repo:ro" sacdfs-client:ci \
-    python3 -I /repo/deploy/ci-nfs4-dead-clients.py sacdfs 2049 "sacd/$dir/$track"
+nfs4_clients() {
+    docker run --rm --network sacdfs-ci -v "$PWD:/repo:ro" sacdfs-client:ci \
+        python3 -I /repo/deploy/ci-nfs4-dead-clients.py sacdfs 2049 "sacd/$dir/$track" --mode "$1"
+}
+idle_log=$(mktemp)
+nfs4_clients idle >"$idle_log" 2>&1 &
+idle=$!
+rc=0
+nfs4_clients kill || rc=$?
+wait "$idle" || rc=$?
+cat "$idle_log"
+rm "$idle_log"
+[ "$rc" = 0 ]
 endgroup
 
 # A program that hangs is unhealthy, though it runs and its port is open (#1166).

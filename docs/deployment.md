@@ -1084,6 +1084,11 @@ file: `podman save sacdfs | gzip > sacdfs.tar.gz`, then `docker load < sacdfs.ta
   because UBI has no Samba or NFS server and NFS-Ganesha is not in RHEL at all
   ([design](design.md#deployment-on-a-nas-the-container)). Both are pinned by digest in
   `Containerfile`, and Dependabot proposes updates.
+- **NFS-Ganesha** is Fedora's package, built again as part of the image with one fix that Fedora and
+  the project itself do not have yet (`deploy/ganesha`): without it, a client that closes a file after
+  a minute or more of silence can stop NFS for everybody. It adds about two minutes to a build. If the
+  fix no longer applies to a newer package, the build stops and says so. The patch is in the image too,
+  in `/usr/share/licenses/sacdfs`.
 - **Security updates.** The runtime stage upgrades the base's packages as it is built (`dnf
   upgrade`), so an image has Fedora's fixes as of its build date, not of the pin. A weekly
   workflow (`image-scan.yml`) scans the latest published image and fails on High or Critical

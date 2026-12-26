@@ -1,0 +1,81 @@
+CLOSE: reserve the lease before taking the state lock
+
+nfs4_check_stateid_acquire_state_lock took the state lock of the file and then
+reserved the client's lease. When the lease had run out, and the reaper had not
+yet cleaned the client up, reserve_lease_or_expire expired the client in the
+same thread: nfs_client_id_expire, release_openstate, STATELOCK_lock of the file
+it had locked itself. The mutex is not recursive, so the thread waited for ever,
+and every later request for that file or that client with it, until no worker
+was left and no client could mount.
+
+Reserve the lease first. The state's owner is checked again under the lock, as
+before; the lease needs only owner2, on which a reference is held. The callers
+that pass should_lock = false already ran in this order.
+
+For sacdfs's container image (sacdfs issue 1166). Nfs-ganesha 14.1 has the same order.
+Test: deploy/ci-nfs4-dead-clients.py --mode idle.
+
+--- a/src/SAL/nfs4_state_id.c
++++ b/src/SAL/nfs4_state_id.c
+@@ -1147,27 +1147,13 @@
+ 		goto failure;
+ 	}
+ 
+-	/* We have references, now lock if requested */
+-	if (should_lock) {
+-		if (obj2 != NULL) {
+-			STATELOCK_lock(obj2);
+-			*out_st_lock_held_p = true;
+-		}
+-
+-		/* Re-verify state validity under lock to prevent TOCTOU races
+-		 * with concurrent CLOSE operations. If a parallel CLOSE thread
+-		 * successfully deleted this state before we acquired the lock,
+-		 * state_owner will be NULL.
+-		 */
+-		if (state2->state_owner == NULL) {
+-			LogDebug(COMPONENT_STATE,
+-				 "Stateid was deleted while waiting for lock!");
+-			status = NFS4ERR_BAD_STATEID;
+-			goto failure;
+-		}
+-	}
+-
+-	/* Now, if this lease is not already reserved, reserve it */
++	/* If this lease is not already reserved, reserve it.
++	 *
++	 * This must come before STATELOCK_lock below: when the lease has
++	 * expired, reserve_lease_or_expire expires the client, and
++	 * release_openstate then takes the state lock of every file the client
++	 * has open, this one too. The lock is not recursive.
++	 */
+ 	if (data->preserved_clientid !=
+ 	    owner2->so_owner.so_nfs4_owner.so_clientrec) {
+ 		if (data->preserved_clientid != NULL) {
+@@ -1199,6 +1185,26 @@
+ 		inc_client_id_ref(data->preserved_clientid);
+ 	}
+ 
++	/* We have references, now lock if requested */
++	if (should_lock) {
++		if (obj2 != NULL) {
++			STATELOCK_lock(obj2);
++			*out_st_lock_held_p = true;
++		}
++
++		/* Re-verify state validity under lock to prevent TOCTOU races
++		 * with concurrent CLOSE operations. If a parallel CLOSE thread
++		 * successfully deleted this state before we acquired the lock,
++		 * state_owner will be NULL.
++		 */
++		if (state2->state_owner == NULL) {
++			LogDebug(COMPONENT_STATE,
++				 "Stateid was deleted while waiting for lock!");
++			status = NFS4ERR_BAD_STATEID;
++			goto failure;
++		}
++	}
++
+ 	/* Sanity check : Is this the right file ? */
+ 	if (fsal_obj && !fsal_obj->obj_ops->handle_cmp(fsal_obj, obj2)) {
+ 		if (str_valid)
