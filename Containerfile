@@ -37,7 +37,7 @@ RUN if [ -z "$RUSTFLAGS" ] && [ "$(uname -m)" = x86_64 ]; then RUSTFLAGS="-C tar
 # NFS-Ganesha stage: Fedora's package with a fix that neither Fedora nor upstream has yet (#1166):
 # a client that closed a file after its lease had run out could stop NFS for everybody.
 # The same base as the runtime stage.
-FROM registry.fedoraproject.org/fedora:44@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26 AS ganesha
+FROM registry.fedoraproject.org/fedora:45@sha256:8430348a73c5a0e607b5de2cf9dd4741d9aa0891bbce3108588298102015f8c6 AS ganesha
 COPY deploy/ganesha /ganesha
 RUN dnf -y --refresh --setopt=install_weak_deps=False upgrade \
  && /ganesha/build.sh /out \
@@ -48,8 +48,8 @@ RUN dnf -y --refresh --setopt=install_weak_deps=False upgrade \
 # Everything runs as root with chosen capabilities (deploy/entrypoint.sh), so no program
 # needs a setuid or setgid bit: they are cleared.
 # The digest pins the starting point; `dnf upgrade` then brings the packages the base already
-# has up to Fedora 44's updates at build time (#399), as the installs below are.
-FROM registry.fedoraproject.org/fedora:44@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26
+# has up to Fedora 45's updates at build time (#399), as the installs below are.
+FROM registry.fedoraproject.org/fedora:45@sha256:8430348a73c5a0e607b5de2cf9dd4741d9aa0891bbce3108588298102015f8c6
 COPY --from=ganesha /out /tmp/ganesha
 RUN dnf -y --refresh --setopt=install_weak_deps=False upgrade \
  && dnf -y --setopt=install_weak_deps=False install \

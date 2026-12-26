@@ -962,9 +962,9 @@ the logs view of the NAS's app screen). The levels are environment variables:
 
 At a normal start the log shows sacdfs's image count, then `mounted`, then Samba and NFS-Ganesha
 starting (`NFS SERVER INITIALIZED`). NFS-Ganesha also logs a few `CRIT` lines about D-Bus, `Cannot
-register NFS V4 on UDP` and a warning about `PR_SET_IO_FLUSHER`. They are harmless: the container has no
-D-Bus (it is used only for Ganesha's admin interface), NFS 4 runs over TCP, and the flusher setting
-matters only to a server that is written to. A unit run under systemd logs to the journal
+register NFS V4 on TCP` and a warning about `PR_SET_IO_FLUSHER`. They are harmless: the container has no
+D-Bus (it is used only for Ganesha's admin interface) and no port mapper (NFS 4 clients do not ask
+one), and the flusher setting matters only to a server that is written to. A unit run under systemd logs to the journal
 (`journalctl -u sacdfs`). The exact log lines of the problems sacdfs reports, and what to do about each,
 are in [Troubleshooting](troubleshooting.md).
 
@@ -1080,7 +1080,7 @@ file: `podman save sacdfs | gzip > sacdfs.tar.gz`, then `docker load < sacdfs.ta
   the Intel N100 family), `--build-arg RUSTFLAGS="-C target-cpu=x86-64-v3"` builds all of sacdfs
   for it. Do not run that build on an older CPU: it stops with an illegal-instruction error. On
   arm64 the build uses the toolchain's default target.
-- **Bases.** The build stage is UBI 10 with its Rust toolchain. The runtime stage is Fedora 44,
+- **Bases.** The build stage is UBI 10 with its Rust toolchain. The runtime stage is Fedora 45,
   because UBI has no Samba or NFS server and NFS-Ganesha is not in RHEL at all
   ([design](design.md#deployment-on-a-nas-the-container)). Both are pinned by digest in
   `Containerfile`, and Dependabot proposes updates.

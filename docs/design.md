@@ -1834,7 +1834,7 @@ changes:
 - **Samba's `STATFS` per folder.** Samba reopens a folder it lists through `/proc/self/fd/N` with
   `openat2(RESOLVE_NO_XDEV)`; the link leads out of `/proc`'s mount, so that always fails with `EXDEV`,
   and before retrying without the flag Samba calls `fstatfs` to see whether the folder is an automount
-  point (Samba 4.24, `source3/smbd/open.c`). The container sets `vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV
+  point (Samba 4.24 and 4.25, `source3/smbd/open.c`). The container sets `vfs_default:VFS_OPEN_HOW_RESOLVE_NO_XDEV
   = no` on its share, so Samba opens the folder at once. *Trade-off:* the option is meant for testing
   Samba's fallback and could go in a later Samba (an unknown option is ignored, which brings the
   `STATFS` back); and an automount point in the share would no longer be mounted on access, which a
@@ -1900,7 +1900,7 @@ Two kinds of probe are answered so that the kernel stops asking:
     involved: the client's own security module answers it, locally and over NFS.
   - *Why not `ENODATA` for `getxattr`, as in 0.4.0-rc.4:* like the empty list, it is an
     answer about one file, and Samba asks on its open and ACL paths for every file. A Roon force rescan through the container's Samba sent 21,767 `GETXATTR` with `ENODATA` and 35,892 requests in all, against 0 and 14,970 with `ENOSYS`.
-  - *Why not configure Ganesha instead:* Ganesha 9.16 (the image's) has no setting that stops
+  - *Why not configure Ganesha instead:* Ganesha 14.1 (the image's) has no setting that stops
     it advertising or forwarding xattrs for an FSAL_VFS export (its export options cover ACLs
     and security labels only), and dropping NFSv4.2 would break the documented `vers=4.2`
     mount.
@@ -1925,7 +1925,7 @@ Two kinds of probe are answered so that the kernel stops asking:
       still answer `EOPNOTSUPP`, so the container's NFS export would still fail there
       (untested: the NAS systems on such kernels in the test VMs run no container runtime).
     - *Why not a Ganesha setting:* FSAL_VFS reads the ACL whatever the request asks for, and
-      `Disable_ACL` is not read on that path in 9.16's source.
+      `Disable_ACL` is not read there in 9.16's or 14.1's source.
   - *Known limit:* a named lookup over NFS (`getfattr -n user.x`) still gets
     `NFS4ERR_NOTSUPP` and prints "Unknown error 524"; locally it says "Operation not
     supported". `ls -l`, `getfattr -d` and file reads over NFS print no error.
@@ -2740,7 +2740,7 @@ decisions, each with its reason:
   that lock again: it waits for ever, and every request behind it too, until no thread is left.
   `deploy/ganesha` rebuilds Fedora's package with the two steps in the other order; the container test
   has clients that close too late (`deploy/ci-nfs4-dead-clients.py --mode idle`).
-  - *Why not a newer base:* Fedora 45's 14.1 fails the same test.
+  - *Why not Fedora's package as it is:* 9.16 (Fedora 44) and 14.1 (Fedora 45) both fail that test.
   - *Why not a longer lease:* it makes the case rarer, not impossible, and keeps the state of dead
     clients longer.
   - *Why the container does not end itself when NFS stops answering:* that would cut off SMB clients

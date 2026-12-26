@@ -18,7 +18,7 @@ trap 'rm -rf "$top"' EXIT
 dnf -y --setopt=install_weak_deps=False install rpm-build 'dnf5-command(builddep)' 'dnf5-command(download)'
 (cd "$top" && dnf -y download --source nfs-ganesha)
 # dnf checks no signature of a package it only downloads.
-rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-"$(rpm -E %fedora)-$(uname -m)"
+rpm --import /usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-"$(rpm -E %fedora)-$(uname -m)"
 rpmkeys --define '_pkgverify_level signature' --checksig "$top"/nfs-ganesha-*.src.rpm
 
 opts=(-D "_topdir $top" -D 'debug_package %{nil}' -D '_unpackaged_files_terminate_build 0')
@@ -35,8 +35,6 @@ for p in "$here"/*.patch; do
     sed -i "/^Release:/a Patch$n: ${p##*/}" "$spec"
     n=$((n + 1))
 done
-# libacl-devel: the VFS part needs it, but only the packages left out here ask for it.
-dnf -y --setopt=install_weak_deps=False install libacl-devel
 dnf -y --setopt=install_weak_deps=False builddep "${opts[@]}" "$spec"
 rpmbuild "${opts[@]}" -bb "$spec" 2>&1 | tee "$top/build.log"
 for p in "$here"/*.patch; do

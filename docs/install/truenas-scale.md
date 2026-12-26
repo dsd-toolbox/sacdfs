@@ -171,7 +171,7 @@ In Apps, open `sacdfs`, Stop, then Delete (choose whether to remove its cache vo
 
 ### More problems
 
-- **Harmless log lines:** a few NFS-Ganesha `CRIT` lines about D-Bus and `Cannot register NFS V4 on UDP`, and Samba's `parse_dfs_path_strict: Hostname <address> is not ours.` (logged when a client connects by IP address instead of by name).
+- **Harmless log lines:** a few NFS-Ganesha `CRIT` lines about D-Bus and `Cannot register NFS V4 on TCP`, and Samba's `parse_dfs_path_strict: Hostname <address> is not ours.` (logged when a client connects by IP address instead of by name).
 - **Another app on the same NAS can mount sacdfs through TrueNAS's "SMB share" (`cifs`) storage type on port 445 only:** that type has no port field, so it can't reach 10445. Use [TrueNAS's own SMB share](#share-through-truenass-own-smb-port-445) of sacdfs's dataset.
 
 ## See also
