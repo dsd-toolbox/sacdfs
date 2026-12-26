@@ -347,6 +347,13 @@ class HeapCounts(unittest.TestCase):
         lines = soak.heap_growth(self.samples(47), 600)
         self.assertTrue(any(re.search(r"up to 88 bytes: .*\(\+4[678]/h\)", s) for s in lines), lines)
 
+    def test_a_few_large_buffers_are_named_beside_many_small_blocks(self):
+        # 20 small sizes that each gain more blocks than the one large size, which gains most bytes.
+        out = [(t, {**{8 * i: (t, t * 8 * i) for i in range(1, 21)}, 131072: (t // 600, t // 600 * 131072)})
+               for t in range(60, 7201, 60)]
+        lines = soak.heap_growth(out, 600)
+        self.assertTrue(any(re.search(r"up to 131072 bytes: .*KiB \+[78]\d\d/h$", s) for s in lines), lines)
+
     def test_a_level_size_is_not_named(self):
         lines = soak.heap_growth(self.samples(0), 600)
         self.assertFalse(any("up to 88 bytes" in s for s in lines), lines)

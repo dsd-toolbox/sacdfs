@@ -703,7 +703,8 @@ def read_heap_counts(path):
 
 def heap_growth(samples, warmup, top=12):
     """Lines that say how the live heap moved after `warmup`, from [(t, {size: (blocks, bytes)})]:
-    all of it, then the `top` sizes whose blocks rose most. The rate is from the median of the
+    all of it, then the `top` sizes whose blocks rose most and the `top` whose bytes did (a few large
+    buffers hold more than many small blocks). The rate is from the median of the
     first third of the samples to the median of the last, so that what a request in flight holds
     at one sample counts for little."""
     after = [s for s in samples if s[0] >= warmup]
@@ -721,10 +722,14 @@ def heap_growth(samples, warmup, top=12):
     ka, kb, krate = moved(lambda c: sum(n for _, n in c.values()) / 1024)
     lines = [(f"heap: live blocks {a:g} -> {b:g} ({rate:+.0f}/h), live KiB {ka:.0f} -> {kb:.0f} ({krate:+.0f}/h), "
              f"medians {hours:.2f} h apart")]
-    rows = [(size, *moved(lambda c, size=size: c.get(size, (0, 0))[0])) for size in set().union(*(c for _, c in after))]
-    for size, a, b, rate in sorted(rows, key=lambda r: (-r[3], r[0]))[:top]:
-        if rate > 0:
-            lines.append(f"heap: up to {size} bytes: blocks {a:g} -> {b:g} ({rate:+.0f}/h)")
+    sizes = sorted(set().union(*(c for _, c in after)))
+    blocks = {size: moved(lambda c, size=size: c.get(size, (0, 0))[0]) for size in sizes}
+    kib = {size: moved(lambda c, size=size: c.get(size, (0, 0))[1] / 1024) for size in sizes}
+    most = [size for size in sorted(sizes, key=lambda s: -blocks[s][2])[:top] if blocks[size][2] > 0]
+    most += [size for size in sorted(sizes, key=lambda s: -kib[s][2])[:top] if kib[size][2] > 0 and size not in most]
+    for size in most:
+        (a, b, rate), (_, _, krate) = blocks[size], kib[size]
+        lines.append(f"heap: up to {size} bytes: blocks {a:g} -> {b:g} ({rate:+.0f}/h), KiB {krate:+.0f}/h")
     return lines
 
 
@@ -1005,6 +1010,9 @@ def main():
         signal.signal(sig, lambda *_: STOP.set())
     log(f"work directory {args.work}; {len(images)} of {len(all_images)} images; {args.hours} h")
     main_mount = Mount(args, lib, args.work / "mnt", "main.log", args.wrap)
+    if args.heap_counts and not (args.work / "heap.counts").exists():
+        main_mount.stop()
+        sys.exit("--heap-counts needs a sacdfs built with --features count-heap")
     TIMES["listed"] = time.monotonic()
     state = {"files": files_under(args.work / "mnt")}
     threads = [threading.Thread(target=reader, args=(i, args, state), daemon=True) for i in range(args.readers)]

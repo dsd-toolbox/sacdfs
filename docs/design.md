@@ -282,8 +282,14 @@ under 64 MiB at the smallest, on the import replay, with straight reads and seek
 - **DST decoders and PCM converters are pooled, not one per thread** (`engine::DECODERS`,
   `CONVERTERS`). *Why:* each decoder thread kept, for good, a decoder and a converter per
   channel count it had ever used (14 MiB of converters in all in the replay above), though a
-  library import decodes a few frames at a time. Now there are only as many as were ever in
-  use at once. *Trade-off:* a lock taken twice per frame or run of frames; no read got slower.
+  library import decodes a few frames at a time. Now there are only as many as were in use at
+  once lately: one that no job has taken for 10 s is dropped when another is given back
+  (`src/spares.rs`). *Why dropped (#1127):* until 0.12.4 they stayed until the engine was idle, which
+  a mount that is always read never is, so each new peak of jobs at once added some for good. In a
+  3.3-hour soak with 32 threads the live heap rose by 6 MiB, in blocks of the sizes that three
+  converters and a few decoders hold (a converter 1.4 MB for stereo and 2.3 MB for six channels, a
+  decoder 0.5 MB). *Trade-off:* a lock taken twice per frame or run of frames, and after a pause a
+  decoder or converter made again; no read got slower with the pools (the 10 s are not measured).
 - **An idle engine gives its memory back** (`Engine::start_idle_release`): once its cache
   has gone unused for 60 s (`IDLE_RELEASE`), the cached frames are dropped, empty slabs
   unmapped, pooled decoders and converters dropped and the heap trimmed (`malloc_trim`).
