@@ -87,7 +87,8 @@ class Client:
             raise OSError("the call was not accepted")
         status = r.u32()
         if status:
-            raise OSError(f"NFSv4 status {status}")
+            r.opaque()
+            raise OSError(f"NFSv4 status {status} at operation {r.u32()} of the call")
         r.opaque()
         r.u32()
         return r
