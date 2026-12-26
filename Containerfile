@@ -34,6 +34,15 @@ RUN if [ -z "$RUSTFLAGS" ] && [ "$(uname -m)" = x86_64 ]; then RUSTFLAGS="-C tar
  && RUSTFLAGS="$RUSTFLAGS" cargo build --release --locked --bin sacdfs \
  && install -D -m 0755 target/release/sacdfs /out/sacdfs
 
+# NFS-Ganesha stage: Fedora's package with a fix that neither Fedora nor upstream has yet (#1166):
+# a client that closed a file after its lease had run out could stop NFS for everybody.
+# The same base as the runtime stage.
+FROM registry.fedoraproject.org/fedora:44@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26 AS ganesha
+COPY deploy/ganesha /ganesha
+RUN dnf -y --refresh --setopt=install_weak_deps=False upgrade \
+ && /ganesha/build.sh /out \
+ && dnf clean all
+
 # Runtime stage: Fedora, for Samba, NFS-Ganesha and fusermount3; util-linux for setpriv, with
 # which the entry point gives each program only the capabilities it needs (#386).
 # Everything runs as root with chosen capabilities (deploy/entrypoint.sh), so no program
@@ -41,16 +50,18 @@ RUN if [ -z "$RUSTFLAGS" ] && [ "$(uname -m)" = x86_64 ]; then RUSTFLAGS="-C tar
 # The digest pins the starting point; `dnf upgrade` then brings the packages the base already
 # has up to Fedora 44's updates at build time (#399), as the installs below are.
 FROM registry.fedoraproject.org/fedora:44@sha256:98b558564d3510363f0f706a44b1ee9de461b030373d741c5729ae3f24d8cb26
+COPY --from=ganesha /out /tmp/ganesha
 RUN dnf -y --refresh --setopt=install_weak_deps=False upgrade \
  && dnf -y --setopt=install_weak_deps=False install \
-        samba nfs-ganesha nfs-ganesha-vfs fuse3 procps-ng util-linux \
+        samba /tmp/ganesha/*.rpm fuse3 procps-ng util-linux \
+ && rpm -q nfs-ganesha | grep -F .sacdfs \
  && dnf clean all \
- && rm -rf /var/cache/dnf /var/cache/libdnf5 /var/log/dnf* \
+ && rm -rf /tmp/ganesha /var/cache/dnf /var/cache/libdnf5 /var/log/dnf* \
  && mkdir -p /images /srv/sacd /cache /var/lib/nfs/ganesha /run/ganesha \
  && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY --from=build /out/sacdfs /usr/local/bin/sacdfs
 COPY deploy/entrypoint.sh deploy/healthcheck.sh /usr/local/bin/
-COPY COPYING THIRD-PARTY-LICENSES /usr/share/licenses/sacdfs/
+COPY COPYING THIRD-PARTY-LICENSES deploy/ganesha/*.patch /usr/share/licenses/sacdfs/
 COPY man/sacdfs.1 /usr/share/man/man1/sacdfs.1
 
 # All settings are environment variables; see docs/deployment.md.

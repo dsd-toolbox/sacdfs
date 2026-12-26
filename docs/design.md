@@ -2735,6 +2735,16 @@ decisions, each with its reason:
   `CAP_DAC_READ_SEARCH`, for `open_by_handle_at(2)`. sacdfs's decoding, not the server, sets
   the speed. Both servers rely on sacdfs's persistent file identity for file handles
   that survive a restart; CI checks this with NFS-Ganesha.
+- **A patched NFS-Ganesha (#1166).** In 9.16 and 14.1 a CLOSE takes the file's state lock and only then
+  checks the client's lease. If the lease has run out, the same thread cleans the client up, which takes
+  that lock again: it waits for ever, and every request behind it too, until no thread is left.
+  `deploy/ganesha` rebuilds Fedora's package with the two steps in the other order; the container test
+  has clients that close too late (`deploy/ci-nfs4-dead-clients.py --mode idle`).
+  - *Why not a newer base:* Fedora 45's 14.1 fails the same test.
+  - *Why not a longer lease:* it makes the case rarer, not impossible, and keeps the state of dead
+    clients longer.
+  - *Why the container does not end itself when NFS stops answering:* that would cut off SMB clients
+    too, loop when a disk hangs, and lose the state that showed this cause. It is `unhealthy` instead.
 - **Privileges:** `/dev/fuse` and `CAP_SYS_ADMIN` for FUSE, `CAP_DAC_READ_SEARCH` for NFS
   only (`NFS=0` drops the need), and on AppArmor hosts `apparmor=unconfined`, since Docker's
   default profile forbids `mount(2)`. No `--privileged`. The container drops

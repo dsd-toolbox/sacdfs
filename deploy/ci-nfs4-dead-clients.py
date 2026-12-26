@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """NFSv4 clients that go away without a goodbye (#1166), against the container's NFS export.
 
-  deploy/ci-nfs4-dead-clients.py HOST PORT PATH [--mode kill|stall] [--clients 600] [--at-once 12] [--after-lease 75]
+  deploy/ci-nfs4-dead-clients.py HOST PORT PATH [--mode kill|stall|idle] [--clients 600] [--at-once 12] [--after-lease 75]
 
 Each client is a process with an NFSv4.0 client of its own, in user space, as libnfs (Kodi, VLC) is
 one: it sets up its client id, opens the track PATH (below the server's root, for example
 "sacd/disc/Stereo/01.dsf") and reads it with several requests on the way. `kill` ends each with
 SIGKILL at a random moment. `stall` stops them all (SIGSTOP), so that the server's replies fill the
-connections, and kills them at the end. In between, and once more when the leases have run out
+connections, and kills them at the end. `idle` has clients that open the track, say nothing until
+their lease has run out, and then close it: eight, over 4 s, so that most of them come before
+the server has cleaned them up (NFS-Ganesha up to 14.1 then locks a mutex twice in one thread and
+serves nobody any more). In between, and once more when the leases have run out
 (60 s, and the server looks every 10 s), a new client must mount, open and read within 15 s.
 """
 import argparse
@@ -27,6 +30,10 @@ CHUNK = 262144
 
 def opaque(b):
     return struct.pack(">I", len(b)) + b + b"\0" * (-len(b) % 4)
+
+
+class Refused(OSError):
+    """The server answered, with an error status."""
 
 
 class Reply:
@@ -88,7 +95,7 @@ class Client:
         status = r.u32()
         if status:
             r.opaque()
-            raise OSError(f"NFSv4 status {status} at operation {r.u32()} of the call")
+            raise Refused(f"NFSv4 status {status} at operation {r.u32()} of the call")
         r.opaque()
         r.u32()
         return r
@@ -185,6 +192,32 @@ def fresh(a, when):
     print(f"{when}: a new client mounted and read in {(time.monotonic() - t) * 1000:.0f} ms", flush=True)
 
 
+def idle(a):
+    """Clients that close their file one second after the end of their lease."""
+    clients = []
+    for _ in range(8):
+        c = Client(a.host, a.port, 15)
+        c.mount()
+        c.open(a.path)
+        clients.append((c, time.monotonic()))
+        time.sleep(0.5)
+    answers = {}
+    for n, (c, opened) in enumerate(clients, 1):
+        time.sleep(max(0, opened + a.lease + 1 - time.monotonic()))
+        try:
+            c.close()
+            answer = "closed"
+        except Refused as e:
+            answer = str(e)
+        except OSError as e:
+            print(f"client {n} got no answer to its CLOSE after the lease: {e or type(e).__name__}", flush=True)
+            fresh(a, "after a CLOSE without an answer")
+            sys.exit("FAIL: a CLOSE after the lease was not answered")
+        answers[answer] = answers.get(answer, 0) + 1
+    print(f"CLOSE after the lease: {answers}", flush=True)
+    fresh(a, "after 8 late CLOSEs")
+
+
 def end(pids):
     """Kills the clients; the number that had ended before."""
     for pid in pids:
@@ -197,12 +230,15 @@ def main():
     p.add_argument("host")
     p.add_argument("port", type=int)
     p.add_argument("path")
-    p.add_argument("--mode", choices=("kill", "stall"), default="kill")
+    p.add_argument("--mode", choices=("kill", "stall", "idle"), default="kill")
     p.add_argument("--clients", type=int, default=600)
     p.add_argument("--at-once", type=int, default=12)
+    p.add_argument("--lease", type=int, default=60)
     p.add_argument("--after-lease", type=int, default=75)
     a = p.parse_args()
     fresh(a, "at the start")
+    if a.mode == "idle":
+        return idle(a)
     failed, done, shown = 0, 0, 0
     stopped = []
     while done < a.clients:
