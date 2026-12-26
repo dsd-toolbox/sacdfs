@@ -79,6 +79,10 @@ struct FaultFs {
 
 const FILE: INodeNo = INodeNo(2);
 
+/// How long the kernel may keep names and attributes: neither changes while the file system is mounted.
+/// See [`settle_lseek`].
+const KEEP: Duration = Duration::from_secs(24 * 3600);
+
 fn attr(ino: INodeNo, size: u64) -> FileAttr {
     let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     let dir = ino == INodeNo::ROOT;
@@ -104,14 +108,14 @@ fn attr(ino: INodeNo, size: u64) -> FileAttr {
 impl Filesystem for FaultFs {
     fn lookup(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
         if parent == INodeNo::ROOT && name == "bad.iso" {
-            reply.entry(&Duration::ZERO, &attr(FILE, self.data.len() as u64), Generation(0));
+            reply.entry(&KEEP, &attr(FILE, self.data.len() as u64), Generation(0));
         } else {
             reply.error(Errno::ENOENT);
         }
     }
 
     fn getattr(&self, _req: &Request, ino: INodeNo, _fh: Option<FileHandle>, reply: ReplyAttr) {
-        reply.attr(&Duration::ZERO, &attr(ino, self.data.len() as u64));
+        reply.attr(&KEEP, &attr(ino, self.data.len() as u64));
     }
 
     fn open(&self, _req: &Request, _ino: INodeNo, _flags: OpenFlags, _kill_suid_gid: bool, reply: ReplyOpen) {
@@ -143,6 +147,30 @@ impl Filesystem for FaultFs {
         let to = usize::try_from(end).unwrap().min(self.data.len());
         reply.data(&self.data[at..to]);
     }
+}
+
+/// Has the kernel learn that the file system of `file` takes no `lseek`, from a child process.
+///
+/// *Why:* the tree looks for holes in an image (`SEEK_HOLE`) when it lists the tracks. The kernel passes
+/// that on to a FUSE file system until one such call was refused, and answers it itself from then on, from
+/// the attributes it holds ([`KEEP`]). The file system here is a thread of the test, and valgrind keeps its
+/// one lock during an `lseek`, also with `--sim-hints=fuse-compatible`: the thread could never answer, and
+/// the test hung (#1162). A child has a lock of its own.
+#[allow(unsafe_code)]
+fn settle_lseek(file: &Path) {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let f = std::fs::File::open(file).unwrap();
+    let fd = f.as_raw_fd();
+    let mut child = std::process::Command::new("true");
+    // SAFETY: the closure makes one system call, on a descriptor that is open until the child has run.
+    unsafe {
+        child.pre_exec(move || {
+            libc::lseek(fd, 0, libc::SEEK_HOLE);
+            Ok(())
+        });
+    }
+    assert!(child.status().unwrap().success());
 }
 
 /// The two tables of the multichannel area of [`IMAGE`], as byte ranges.
@@ -245,6 +273,8 @@ fn setup_full(
         assert!(start.elapsed() < Duration::from_secs(30), "timed out waiting for the mount");
         std::thread::sleep(Duration::from_millis(20));
     }
+    settle_lseek(&mnt.join("bad.iso"));
+    opens.store(0, Ordering::SeqCst);
     std::os::unix::fs::symlink(mnt.join("bad.iso"), src.join(folder).join("bad.iso")).unwrap();
     for i in 0..others {
         common::link(corpus().join(IMAGE), src.join(folder).join(format!("good{i:02}.iso"))).unwrap();
