@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use sacdfs::names::{Deduper, NAME_MAX};
 use sacdfs::tags_cli::front_cover;
 use sacdfs::verify::container::{Problem, parse};
-use sacdfs::verify::id3::{Losses, frames};
+use sacdfs::verify::id3::{Losses, MAX_KEY_CHARS, MAX_OTHER, frames};
 
 /// An ID3v2.3 tag whose extended header claims 2^32 - 1 bytes: adding the four bytes of its
 /// size field overflowed, which panics in a release build too (`overflow-checks`).
@@ -100,6 +100,29 @@ fn losses_read_back_from_a_report_are_written_the_same() {
     l.add("UFID:|a");
     let shown = l.render();
     assert_eq!(shown, "other=UFID:Ta|UFID:_a");
+    assert_eq!(Losses::parse(&shown).render(), shown);
+}
+
+/// Counts of further keys that add up past the largest `usize`: the sum overflowed, which panics in a
+/// release build too (`overflow-checks`), so `sacdfs verify --resume` stopped on such a line (#1164).
+#[test]
+fn losses_with_counts_past_the_largest_are_read() {
+    let shown = Losses::parse(&format!("other=a|+{} more|+1 more", usize::MAX)).render();
+    assert_eq!(shown, format!("other=a|+{} more", usize::MAX));
+    assert_eq!(Losses::parse(&shown).render(), shown);
+    // One key past the most that are kept, on top of the largest count.
+    let keys: Vec<String> = (0..=MAX_OTHER).map(|i| format!("K{i:02}")).collect();
+    let l = Losses::parse(&format!("other=+{} more|{}", usize::MAX, keys.join("|")));
+    assert_eq!((l.other.len(), l.more), (MAX_OTHER, usize::MAX));
+}
+
+/// A key that only looks like a count once it is cut to its longest length: read back, it became one,
+/// and the line changed (#1164).
+#[test]
+fn losses_key_cut_to_look_like_a_count_stays_a_key() {
+    let digits = "0".repeat(MAX_KEY_CHARS - "+5 more".len());
+    let shown = Losses::parse(&format!("other=a|+{digits}5 more and on")).render();
+    assert_eq!(shown, format!("other=+{digits}5 more|a"));
     assert_eq!(Losses::parse(&shown).render(), shown);
 }
 
