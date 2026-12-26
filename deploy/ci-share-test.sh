@@ -3,7 +3,8 @@
 #
 # The container share test (CI): serve the corpus from an image of the Containerfile and read
 # it back over SMB and NFS from a client container with kernel mounts, checking every track's
-# hashes against the corpus manifest; keep reading open files across a server restart, under
+# hashes against the corpus manifest; NFSv4 clients that are killed; the health check on programs that
+# hang; keep reading open files across a server restart, under
 # Docker and Podman (deploy/ci-restart-test.sh); a player container on the same host reading the
 # mount directly (deploy/ci-same-host-test.sh); then user access, DSF only, flattened.
 #
@@ -76,6 +77,28 @@ docker run --rm --network sacdfs-ci --privileged \
       quiet /mnt/nfs xattrs
       python3 /repo/deploy/check-share.py /repo/tests/corpus/manifest.json /mnt/nfs --min 400 --wav
       umount /mnt/nfs'
+endgroup
+
+# Clients that are killed while they read, and then a new one (#1166). About 90 s: the last part
+# waits until the server has thrown out the dead clients (their lease is 60 s).
+group "NFSv4 clients that die without a goodbye"
+dir=dst-features-2ch-6ch/Stereo
+track=$(docker exec sacdfs ls "/srv/sacd/$dir" | grep -m1 '^01.*dsf$')
+docker run --rm --network sacdfs-ci -v "$PWD:/repo:ro" sacdfs-client:ci \
+    python3 -I /repo/deploy/ci-nfs4-dead-clients.py sacdfs 2049 "sacd/$dir/$track"
+endgroup
+
+# A program that hangs is unhealthy, though it runs and its port is open (#1166).
+group "The health check notices a hung NFS server and a hung sacdfs"
+for p in ganesha.nfsd sacdfs; do
+    docker exec sacdfs /usr/local/bin/healthcheck.sh
+    docker exec sacdfs pkill -STOP -x "$p"
+    if out=$(docker exec sacdfs /usr/local/bin/healthcheck.sh); then rc=0; else rc=$?; fi
+    docker exec sacdfs pkill -CONT -x "$p"
+    echo "$p stopped: status $rc, $out"
+    [ "$rc" = 1 ] || { echo "the health check did not notice it"; exit 1; }
+done
+"$here/ci-wait-healthy.sh" sacdfs
 endgroup
 
 # Clients keep files open across a server restart (a NAS reboot, an image update), under both

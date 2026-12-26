@@ -308,6 +308,7 @@ jobs:
           bash tests/hash-tree.sh
           bash deploy/test-exposure-warnings.sh
           bash deploy/test-entrypoint-options.sh
+          bash deploy/test-healthcheck.sh
       - name: Build cache statistics
         if: ${{ always() && needs.changes.outputs.cli != 'false' }}
         run: if command -v ci-cache; then ci-cache stats; fi

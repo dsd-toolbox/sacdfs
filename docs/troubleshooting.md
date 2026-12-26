@@ -57,6 +57,12 @@ port in use.
 - **NFS clients get "permission denied" or I/O errors listing the share, and the log shows
   `vfs_open_by_handle ... Operation not permitted`**: `CAP_DAC_READ_SEARCH` is missing, or
   the container is rootless. The log also warns about the missing capability at start.
+- **NFS clients cannot mount any more, and the container is `unhealthy`**: it says why in
+  `docker inspect -f '{{json .State.Health}}' sacdfs`. `the mount does not answer` means that sacdfs
+  hangs, often because the disk or network folder with the images does; `NFS accepts no NFSv4
+  request, or does not answer it` alone means the NFS server. Save the log
+  (`docker logs sacdfs`), then restart the container. Please report it with that log if the images'
+  folder can be read on the NAS itself. Up to 0.12.4 the health check could stay green in the second case.
 - **NFS clients get "stale file handle"**: an image's file changed, so its handles are new, or
   this is the first start after an upgrade from 0.4.1 or earlier. Remount
   ([NFS and restarts](deployment.md#nfs-and-restarts)).

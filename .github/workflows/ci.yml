@@ -245,3 +245,5 @@ jobs:
         run: bash deploy/test-exposure-warnings.sh
       - name: How the entry point turns settings into options (deploy/test-entrypoint-options.sh)
         run: bash deploy/test-entrypoint-options.sh
+      - name: The NFSv4 request of the container's health check (deploy/test-healthcheck.sh)
+        run: bash deploy/test-healthcheck.sh

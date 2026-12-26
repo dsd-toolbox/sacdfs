@@ -4,7 +4,12 @@
 # still running and answers. Cheap: one stat of the mount root (no decoding), a few kill -0, one
 # connection to smbd and one NFSv4 request.
 set -u
-mountpoint -q /srv/sacd || { echo "sacdfs is not mounted"; exit 1; }
+timeout 5 mountpoint -q /srv/sacd
+case $? in
+    0) ;;
+    124) echo "the mount does not answer"; exit 1 ;;
+    *) echo "sacdfs is not mounted"; exit 1 ;;
+esac
 # --cached=never: the kernel would answer from its cache while sacdfs hangs (#1166).
 timeout 5 stat --cached=never -t /srv/sacd >/dev/null || { echo "the mount does not answer"; exit 1; }
 [ -r /run/sacdfs-pids ] || { echo "starting"; exit 1; }
