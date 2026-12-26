@@ -25,11 +25,14 @@
 
 use libfuzzer_sys::fuzz_target;
 
-#[cfg(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), target_os = "macos"))]
+#[cfg(any(
+    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+    target_os = "macos"
+))]
 mod imp {
     use std::path::PathBuf;
     use std::sync::{Arc, OnceLock};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use sacdfs::engine::Engine;
     use sacdfs::tree::{Node, ROOT, SourceDir, Tree};
@@ -43,6 +46,10 @@ mod imp {
     ];
     const MAX_READS: usize = 12;
     const MAX_PATCHES: usize = 64;
+    /// Once an input has run this long, the rest of its reads are left out. *Why:* a render takes about
+    /// half a second here, ten times that beside other jobs, and 12 reads can ask for more renders than fit
+    /// in libFuzzer's 30 s for one input (#1162). One read that hangs is still a timeout.
+    const READS_FOR: Duration = Duration::from_secs(5);
     const MAX_LEN: u64 = 1 << 21;
     const SHORT_LEN: u64 = 1 << 17;
     const CAPS: [u64; 4] = [1 << 30, 300 << 10, 100 << 10, 1000];
@@ -129,7 +136,11 @@ mod imp {
         assert_eq!(files.len(), rfiles.len(), "the same image gave different views");
         if !files.is_empty() {
             let mut whole: Vec<Option<Option<Vec<u8>>>> = vec![None; files.len()];
+            let start = Instant::now();
             for op in ops.chunks_exact(9).take(MAX_READS) {
+                if start.elapsed() > READS_FOR {
+                    break;
+                }
                 let i = usize::from(op[0]) % files.len();
                 let size = files[i].plan.size;
                 let raw = u64::from(u32_at(&op[2..6]));
@@ -175,8 +186,14 @@ mod imp {
 }
 
 fuzz_target!(|data: &[u8]| {
-    #[cfg(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), target_os = "macos"))]
+    #[cfg(any(
+        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+        target_os = "macos"
+    ))]
     imp::run(data);
-    #[cfg(not(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), target_os = "macos")))]
+    #[cfg(not(any(
+        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+        target_os = "macos"
+    )))]
     let _ = data;
 });

@@ -3188,9 +3188,13 @@ mod tests {
         let reader = Reader::new(f.clone());
         let dropped = plan_start_past_the_head(&engine, &reader).unwrap();
         assert!(dropped.start);
+        // The wait alone is timed, not the read: decoding the file can take longer than the wait would
+        // on a busy machine (#1162).
+        assert!(!reader.in_cache(&engine, dropped.first, dropped.first + 1));
         let t = std::time::Instant::now();
-        let (data, _) = reader.read(&engine, 0, f.size).unwrap();
+        reader.wait_for_start(&engine, dropped.first, dropped.first + 1);
         assert!(t.elapsed() < START_WAIT / 2, "a read waited {:?} for a job not running", t.elapsed());
+        let (data, _) = reader.read(&engine, 0, f.size).unwrap();
         assert!(data == whole(&f));
         assert_eq!(engine.traffic().starting.load(Ordering::Relaxed), 0);
         let again = |off: u64| reader.plan_read_ahead(&engine, off, off + 4096, 3, 4);

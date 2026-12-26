@@ -550,16 +550,17 @@ goes on with the next test (`readers_of_one_disc_on_several_threads` of `concurr
 A test that fails under valgrind is a FAIL too, with the end of its output, and so is a valgrind that ends
 on an error of its own: either stops before the end of the test, and the memory after that point was never
 looked at. `scripts/leak-check.skip` lists the tests that are not run under valgrind (binary, test and
-reason, tab-separated); the run prints a `skip` line with the reason for each. There are three: two of
-`upsample` and one unit test, each too slow under valgrind or dependent on real time. They still run in
-the plain suite. `tests/deny_list.rs` is left out whole (valgrind has no seccomp filters).
+reason, tab-separated); the run prints a `skip` line with the reason for each. There are two, both
+of `upsample`, too slow under valgrind. They still run in the plain suite. `tests/deny_list.rs` is left out whole (valgrind has no seccomp filters).
 
 Four things make the tests run under valgrind as they do without it:
 
 - `--sim-hints=fuse-compatible`. A test that serves a FUSE mount of its own from the test process (the
   stand-ins for a stalled or failing disk in `stall`, `open_files` and `listing_budget`) and reads it from
   another thread never finishes without it: valgrind runs one thread at a time and keeps its lock during
-  the `statx` of that mount, so the serving thread never runs.
+  the `statx` of that mount, so the serving thread never runs. The option does not cover `lseek`: sacdfs
+  looks for holes in an image when it lists its tracks, so a test that lists tracks from such a mount first
+  has a child process make that call (`settle_lseek` in `tests/lost_area.rs`).
 - `--fair-sched=try` and `SACDFS_TEST_TIME_SCALE` (default 10 in the script; `common::time_scale()` in the
   tests). sacdfs runs some 30 times slower, so with the 2 s request timeout of `stall` the watchdog would fail
   healthy requests. The tests that set short limits multiply them by the scale.
