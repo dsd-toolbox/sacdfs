@@ -55,8 +55,10 @@ flowchart LR
   needs one capability, and stops with the container. The kernel server is faster in general, but
   here sacdfs's decoding sets the pace, not the server. The container speaks NFSv4 only.
 - Everything logs to standard output (`docker logs sacdfs`).
-- A health check (`/usr/local/bin/healthcheck.sh`) passes while the mount answers and every
-  server is running and listening. If sacdfs, smbd or NFS-Ganesha stops, the container stops
+- A health check (`/usr/local/bin/healthcheck.sh`) passes while sacdfs answers, every server is
+  running, smbd is listening and NFS-Ganesha answers an NFSv4 request. Docker and Podman only show
+  an unhealthy container, they do not restart it by themselves
+  ([what to do](troubleshooting.md#clients-cannot-connect-or-find-no-files)). If sacdfs, smbd or NFS-Ganesha stops, the container stops
   the others and exits, so the runtime's restart policy brings it back.
 - **On start,** sacdfs mounts first, and only then do Samba and NFS-Ganesha start. **On stop**
   (`SIGTERM`, `docker stop`) the servers stop first, then sacdfs unmounts and writes its seek
