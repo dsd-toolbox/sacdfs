@@ -551,7 +551,8 @@ A test that fails under valgrind is a FAIL too, with the end of its output, and 
 on an error of its own: either stops before the end of the test, and the memory after that point was never
 looked at. `scripts/leak-check.skip` lists the tests that are not run under valgrind (binary, test and
 reason, tab-separated); the run prints a `skip` line with the reason for each. There are two, both
-of `upsample`, too slow under valgrind. They still run in the plain suite. `tests/deny_list.rs` is left out whole (valgrind has no seccomp filters).
+of `upsample`, too slow under valgrind. They still run in the plain suite. `tests/deny_list.rs` is left
+out whole (valgrind has no seccomp filters).
 
 Four things make the tests run under valgrind as they do without it:
 
