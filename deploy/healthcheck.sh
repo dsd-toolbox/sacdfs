@@ -1,10 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Container health: the sacdfs mount answers, and every server the entry point started is
-# still running. Cheap: one stat of the mount root (no decoding) and a few kill -0.
+# still running and answers. Cheap: one stat of the mount root (no decoding), a few kill -0, one
+# connection to smbd and one NFSv4 request.
 set -u
 mountpoint -q /srv/sacd || { echo "sacdfs is not mounted"; exit 1; }
-timeout 5 stat -t /srv/sacd >/dev/null || { echo "the mount does not answer"; exit 1; }
+# --cached=never: the kernel would answer from its cache while sacdfs hangs (#1166).
+timeout 5 stat --cached=never -t /srv/sacd >/dev/null || { echo "the mount does not answer"; exit 1; }
 [ -r /run/sacdfs-pids ] || { echo "starting"; exit 1; }
 while read -r p; do
     kill -0 "$p" 2>/dev/null || { echo "process $p is gone"; exit 1; }
