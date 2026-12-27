@@ -1,0 +1,35 @@
+# The nightly macOS jobs that GitHub never gave a runner, run again (scripts/rerun-unstarted.py).
+# When the hosted macOS runners are short, GitHub drops a waiting job after about 15 minutes and the run
+# is red with nothing tested. Only such jobs are run again; a job that failed on a runner stays red.
+name: rerun-unstarted
+
+on:
+  schedule:
+    - cron: "41 */3 * * *"  # a few tries after the nightly runs, hours apart: the shortage lasts a while
+  workflow_dispatch:
+
+concurrency:
+  # One at a time: two at once could ask for the same run twice.
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    name: re-run jobs that got no runner
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write  # re-run the failed jobs of a run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look at the newest run of each workflow with macOS jobs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/rerun-unstarted.py sacdfs-nfs.yml core-portable.yml
