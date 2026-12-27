@@ -10,7 +10,7 @@ one: it sets up its client id, opens the track PATH (below the server's root, fo
 SIGKILL at a random moment. `stall` stops them all (SIGSTOP), so that the server's replies fill the
 connections, and kills them at the end. `idle` has clients that open the track, say nothing until
 their lease has run out, and then close it: eight, over 4 s, so that most of them come before
-the server has cleaned them up (NFS-Ganesha up to 14.1 then locks a mutex twice in one thread and
+the server has cleaned them up (NFS-Ganesha up to 16.0 then locks a mutex twice in one thread and
 serves nobody any more). In between, and once more when the leases have run out
 (60 s, and the server looks every 10 s), a new client must mount, open and read within 15 s.
 """
