@@ -302,10 +302,9 @@ EXPORT {
         Access_Type = RO;
     }
 }
-LOG {
-    Default_Log_Level = $NFS_LEVEL;
-    Facility { name = STDOUT; destination = STDOUT; enable = active; }
-}
+# Where the log goes is set by -L STDOUT alone. A Facility block for STDOUT here as well makes
+# NFS-Ganesha 16.0 crash at its start (#1174).
+LOG { Default_Log_Level = $NFS_LEVEL; }
 CONF
     log "NFS: export /$SHARE, clients $clients"
 }
