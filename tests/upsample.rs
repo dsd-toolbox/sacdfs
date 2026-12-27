@@ -25,6 +25,11 @@ use sacdfs::upsample::{self, Plan};
 
 use common::*;
 
+/// How long the caches here let a read wait for its render: a limit for a render that hangs, not a
+/// measure of speed. Many reads queue for few render slots, and an instrumented build (coverage) on a
+/// busy machine renders many times slower, so the last one can wait for minutes.
+const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+
 fn plain_bytes(engine: &Engine, file: &Arc<TrackFile>) -> Vec<u8> {
     let reader = Reader::new(file.clone());
     let mut out = Vec::new();
@@ -123,7 +128,7 @@ fn the_cache_serves_the_engines_bytes_progressively_and_keeps_them() {
     let cache = Cache::open(
         &cache_dir,
         sacdfs::upsample::cache::Limits::new(1 << 30, 0),
-        std::time::Duration::from_secs(60),
+        READ_WAIT,
         2,
         Arc::new(EngineRenderer { engine: engine.clone() }),
     )
@@ -233,7 +238,7 @@ fn the_tree_shows_the_view_only_when_asked_and_serves_the_engines_bytes() {
     let cache = Cache::open(
         &dir.path().join("cache"),
         sacdfs::upsample::cache::Limits::new(1 << 30, 0),
-        std::time::Duration::from_secs(60),
+        READ_WAIT,
         1,
         Arc::new(EngineRenderer { engine: engine.clone() }),
     )
@@ -473,7 +478,7 @@ fn a_scan_that_reads_4_kib_of_audio_of_every_file_leaves_only_complete_files() {
     let cache = Cache::open(
         &cache_dir,
         Limits::new(1 << 30, 0).with_idle(std::time::Duration::from_millis(200)),
-        std::time::Duration::from_secs(60),
+        READ_WAIT,
         1,
         Arc::new(EngineRenderer { engine }),
     )
@@ -540,7 +545,7 @@ fn a_view_file_keeps_its_node_number_and_the_kernel_one_generation_when_its_imag
         let cache = Cache::open(
             &dir.path().join(format!("cache-{id}")),
             Limits::new(1 << 30, 0),
-            std::time::Duration::from_secs(60),
+            READ_WAIT,
             1,
             Arc::new(EngineRenderer { engine: engine.clone() }),
         )
@@ -604,7 +609,7 @@ fn a_replaced_image_shows_its_new_view_file_in_a_watching_tree() {
         let cache = Cache::open(
             &dir.path().join(name),
             Limits::new(1 << 30, 0),
-            std::time::Duration::from_secs(60),
+            READ_WAIT,
             1,
             Arc::new(EngineRenderer { engine: engine.clone() }),
         )
@@ -689,7 +694,7 @@ fn a_replaced_image_is_read_anew_through_the_volume() {
         let cache = Cache::open(
             &dir.path().join(name),
             Limits::new(1 << 30, 0),
-            std::time::Duration::from_secs(60),
+            READ_WAIT,
             1,
             Arc::new(EngineRenderer { engine: engine.clone() }),
         )

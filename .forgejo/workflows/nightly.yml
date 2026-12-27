@@ -45,6 +45,8 @@ jobs:
       - name: Tests under coverage (with the nfs feature)
         env:
           SACDFS_FUSE_TESTS: "1"
+          # The crates from the registry get no coverage counters: the upsampling engine was over 60 times slower with them (#1171).
+          RUSTC_WRAPPER: ${{ github.workspace }}/scripts/coverage-rustc.sh
         run: |
           set -o pipefail
           $NOCAP cargo llvm-cov --locked --features nfs --no-report 2>&1 | tee "$HOME/test-output.txt"
