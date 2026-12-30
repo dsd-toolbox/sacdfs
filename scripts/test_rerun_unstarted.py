@@ -64,6 +64,10 @@ class Decide(unittest.TestCase):
         self.assertTrue(rerun.decide(run(run_attempt=rerun.MAX_ATTEMPTS - 1), [UNSTARTED])[0])
         self.assertFalse(rerun.decide(run(run_attempt=rerun.MAX_ATTEMPTS), [UNSTARTED])[0])
 
+    def test_quick_repeats_from_elsewhere_leave_tries_over(self):
+        # The nightly run plus three repeats within two hours: the shortage can outlast them.
+        self.assertTrue(rerun.decide(run(run_attempt=4), [PASSED, UNSTARTED])[0])
+
 
 class Main(unittest.TestCase):
     def posts(self, jobs, *options):

@@ -2,9 +2,8 @@
 
 # Releasing
 
-How a sacdfs release is made, from the checks before the tag to the assets after it. The
-process shared by the DSD Toolbox projects is in its
-[CI/CD guide](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/docs/ci-cd.md).
+How a sacdfs release is made, from the checks before the tag to the assets after it. Which
+checks run when is in [Continuous integration layout](ci.md).
 
 ## Steps
 
