@@ -10,6 +10,18 @@
 # (as older installers wrote them). Run as root, it refuses a settings file, a program or
 # its own file that a user other than root could change or replace: root runs them.
 
+# Starting and stopping mount and unmount, and write the lock and pid files in root's folders:
+# as another user they could only fail, after waiting two minutes for a lock that doesn't exist.
+# (status only reads, so any user may ask it.)
+case ${1:-} in
+    start | stop | restart)
+        if [ "$(id -u)" != 0 ]; then
+            echo "sacdfs-ctl: $1 must be run as root (you are not): run it again as root, for example with sudo. Nothing was changed." >&2
+            exit 1
+        fi
+        ;;
+esac
+
 CONF=${SACDFS_CONF:-/etc/default/sacdfs}
 if [ ! -r "$CONF" ]; then
     echo "sacdfs-ctl: cannot read $CONF; copy deploy/sacdfs.conf.example there and edit it" >&2

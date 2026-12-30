@@ -421,6 +421,19 @@ else
     cat /tmp/config/autorun.sh
     res "qnap-upgrade-moves" "FAIL (status $rc, running $(running_exe))"
 fi
+# A Compose file left or put in the old folder, inside the shared folder: an update without --method
+# keeps the route of the present folder.
+mkdir -p "$vol/Multimedia/sacdfs"
+printf 'services: {}\n' >"$vol/Multimedia/sacdfs/compose.yaml"
+inst --iso-dir "$vol/Multimedia/music" --platform qnap --dry-run >"$log" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && grep -q 'installed here already (sacdfs-ctl)' "$log" && grep -q '^Route: release binary with sacdfs-ctl' "$log"; then
+    res "qnap-planted-compose-file" "pass (the present folder decides)"
+else
+    cat "$log"
+    res "qnap-planted-compose-file" "FAIL (status $rc)"
+fi
+rm -rf "$vol/Multimedia/sacdfs"
 inst --iso-dir "$vol/Multimedia/music" --platform qnap --method ctl --uninstall >"$log" 2>&1
 rc=$?
 cat "$log"
@@ -477,6 +490,150 @@ else
 fi
 rm -f "$vol/Multimedia/sacdfs"
 
+# The old QNAP folder and the other route (#1138), with a stand-in for docker: /tmp/eng/up is there while
+# the container runs, noanswer makes the engine silent, nofile makes Compose refuse to work without a
+# file, calls lists what was asked. (With a real engine: deploy/ci-install-route-steps.sh.)
+oldc=$vol/Multimedia/sacdfs
+mkdir -p /tmp/eng
+cat >/usr/bin/docker <<'EOF'
+#!/bin/sh
+e=/tmp/eng
+[ ! -e $e/noanswer ] || exit 1
+echo "$*" >>$e/calls
+case "$*" in
+    info | "compose version") ;;
+    "compose -p sacdfs down") [ ! -e $e/nofile ] || { echo "no Compose file found" >&2; exit 1; }; rm -f $e/up ;;
+    "compose -p sacdfs -f "*" down") rm -f $e/up ;;
+    "compose -p sacdfs -f "*" up -d") touch $e/up ;;
+    "stop sacdfs") [ -e $e/up ] ;;
+    "rm sacdfs") rm $e/up ;;
+    "container inspect "*project*) [ -e $e/up ] && echo sacdfs ;;
+    "inspect "*Health*) [ -e $e/up ] && echo healthy ;;
+    "inspect "*Running*) [ -e $e/up ] && echo true ;;
+    *) echo "stand-in for docker: not expected: $*" >&2; exit 1 ;;
+esac
+EOF
+chmod 0755 /usr/bin/docker
+qinst() {
+    inst --iso-dir "$vol/Multimedia/music" --platform qnap "$@" >"$log" 2>&1
+    rc=$?
+    cat "$log"
+}
+old_container() {
+    rm -f /tmp/eng/*
+    mkdir -p "$oldc"
+    printf 'services: {}\n' >"$oldc/compose.yaml"
+    touch /tmp/eng/up
+}
+on_ctl() { [ "$rc" = 0 ] && [ "$(running_exe)" = "$vol/.sacdfs/sacdfs" ]; }
+
+for case in by-name nofile; do
+    old_container
+    [ "$case" = by-name ] || touch /tmp/eng/nofile
+    qinst --method ctl
+    if on_ctl && [ ! -e /tmp/eng/up ] && [ ! -e "$oldc" ] && grep -qx 'compose -p sacdfs down' /tmp/eng/calls; then
+        res "qnap-old-container-to-ctl-$case" "pass (the container is gone, then its file)"
+    else
+        cat /tmp/eng/calls
+        res "qnap-old-container-to-ctl-$case" "FAIL (status $rc)"
+    fi
+    qinst --method ctl --uninstall
+done
+
+# No engine answers: the file stays, with a warning; the next run finds it and finishes.
+old_container
+touch /tmp/eng/noanswer
+qinst --method ctl
+if on_ctl && [ -f "$oldc/compose.yaml" ] && grep -q 'warning: no Docker or Podman .* may still run' "$log"; then
+    res "qnap-old-container-no-engine" "pass (the file kept, and a warning)"
+else
+    res "qnap-old-container-no-engine" "FAIL (status $rc)"
+fi
+rm -f /tmp/eng/noanswer
+qinst
+if on_ctl && [ ! -e /tmp/eng/up ] && [ ! -e "$oldc" ]; then
+    res "qnap-old-container-next-run" "pass (the container is gone, then its file)"
+else
+    res "qnap-old-container-next-run" "FAIL (status $rc)"
+fi
+
+# A Compose file in the present folder too: the container is that one's. A file put in the old folder,
+# where others may write, does not take it down.
+old_container
+printf 'services: {}\n' >"$vol/.sacdfs/compose.yaml"
+qinst --method ctl
+if on_ctl && [ -e /tmp/eng/up ] && [ ! -e "$oldc" ] && [ -f "$vol/.sacdfs/compose.yaml" ] &&
+    grep -q 'also installed here by another route: the container' "$log"; then
+    res "qnap-planted-compose-file-stops-nothing" "pass (the present folder's container runs on)"
+else
+    res "qnap-planted-compose-file-stops-nothing" "FAIL (status $rc)"
+fi
+qinst --uninstall
+
+# The other way round: the earlier release's sacdfs-ctl in the old folder, then the container. The old
+# sacdfs is stopped, and nothing starts the old folder's files at boot.
+old_install "-before-container"
+rm -f /tmp/eng/*
+qinst --method compose
+if [ "$rc" = 0 ] && [ -e /tmp/eng/up ] && [ -z "$(running_exe)" ] && [ "$(fuse_mounts)" = "$base" ] && [ ! -e "$oldc" ] &&
+    [ -f "$vol/.sacdfs/compose.yaml" ] && ! autorun_has sacdfs && [ "$(getcfg Misc Autorun -f /etc/config/uLinux.conf)" = FALSE ]; then
+    res "qnap-old-ctl-to-container" "pass (the old sacdfs stopped, its files and its start at boot gone)"
+else
+    cat /tmp/config/autorun.sh
+    res "qnap-old-ctl-to-container" "FAIL (status $rc, running $(running_exe))"
+fi
+
+# sacdfs-ctl of the present folder runs, and a file is put in the old one: it runs on, and its start at boot stays.
+qinst --uninstall
+qinst --method ctl
+mkdir -p "$oldc"
+echo planted >"$oldc/sacdfs-ctl"
+qinst --method compose
+if on_ctl && [ -e /tmp/eng/up ] && [ ! -e "$oldc" ] && autorun_has "'$vol/.sacdfs/sacdfs-ctl'"; then
+    res "qnap-planted-ctl-stops-nothing" "pass (the present folder's sacdfs runs on)"
+else
+    res "qnap-planted-ctl-stops-nothing" "FAIL (status $rc, running $(running_exe))"
+fi
+qinst --uninstall
+
+# A hook left by a release up to 0.12.4 (#1151): it names the old folder, which is gone, or empty. The
+# container route and --uninstall each remove it, and leave the other lines of autorun.sh.
+stale_hook() {
+    rm -rf "$oldc" /tmp/eng/*
+    cat >/tmp/config/autorun.sh <<EOF
+#!/bin/sh
+echo another-program
+# sacdfs install.sh: begin
+(
+  conf='$oldc/sacdfs.conf'
+  ctl='$oldc/sacdfs-ctl'
+  SACDFS_CONF=\$conf "\$ctl" start
+) > /tmp/sacdfs-autorun.log 2>&1 &
+# sacdfs install.sh: end
+EOF
+    setcfg Misc Autorun TRUE -f /etc/config/uLinux.conf
+}
+for case in missing empty; do
+    for how in "--method compose" --uninstall; do
+        stale_hook
+        [ "$case" = missing ] || mkdir "$oldc"
+        # shellcheck disable=SC2086 # an option and its value
+        qinst $how
+        step=qnap-stale-hook-$case-${how##*[- ]}
+        if [ "$rc" = 0 ] && ! autorun_has "$oldc" && ! autorun_has 'sacdfs install.sh' && autorun_has another-program &&
+            [ "$(getcfg Misc Autorun -f /etc/config/uLinux.conf)" = TRUE ]; then
+            res "$step" "pass (the hook is gone, the rest of autorun.sh stays)"
+        else
+            cat /tmp/config/autorun.sh
+            res "$step" "FAIL (status $rc)"
+        fi
+        [ "$how" = --uninstall ] || qinst --uninstall
+    done
+done
+rm -rf "$oldc" /tmp/config/autorun.sh
+[ ! -e /tmp/eng/up ] && [ -z "$(running_exe)" ] && [ ! -e "$vol/.sacdfs" ] || res "qnap-other-route-end-clean" "FAIL (something left)"
+rm -rf /tmp/eng /usr/bin/docker
+
 # --- 8. Upgrade on ASUSTOR (init.d): an earlier install with --prefix in a shared folder is
 # found through S99sacdfs and moved to the default.
 mkdir -p /volume1/Public /usr/local/etc/init.d
@@ -530,15 +687,27 @@ fi
 inst --iso-dir "$music" --platform linux --method ctl --uninstall >/dev/null 2>&1
 rm -rf /pidshare
 
-# The hook names a settings file through a link: nothing there is touched by --uninstall.
+# A hook that names a folder that is gone (#1151): --uninstall removes it.
+printf '#!/bin/sh\nexport SACDFS_CONF=/volume1/Public/gone/sacdfs.conf\n' >/usr/local/etc/init.d/S99sacdfs
+ln -sf S99sacdfs /usr/local/etc/init.d/K01sacdfs
+inst --iso-dir /volume1/Public/music --platform asustor --method ctl --uninstall >"$log" 2>&1
+rc=$?
+cat "$log"
+if [ "$rc" = 0 ] && [ ! -e /usr/local/etc/init.d/S99sacdfs ] && [ ! -L /usr/local/etc/init.d/K01sacdfs ]; then
+    res "asustor-stale-hook-uninstall" "pass (S99sacdfs and K01sacdfs gone)"
+else
+    res "asustor-stale-hook-uninstall" "FAIL (status $rc)"
+fi
+
+# The hook names a settings file through a link: --uninstall removes the hook and touches nothing there.
 victim /victim2
 ln -s /victim2 /volume1/Public/lnk
 printf '#!/bin/sh\nexport SACDFS_CONF=/volume1/Public/lnk/sacdfs.conf\n' >/usr/local/etc/init.d/S99sacdfs
 inst --iso-dir /volume1/Public/music --platform asustor --method ctl --uninstall >"$log" 2>&1
 rc=$?
 cat "$log"
-if [ "$rc" = 0 ] && victim_ok /victim2 && grep -q 'symbolic link: nothing there' "$log"; then
-    res "asustor-hook-link-uninstall" "pass (the link's target untouched)"
+if [ "$rc" = 0 ] && victim_ok /victim2 && grep -q 'symbolic link: nothing there' "$log" && [ ! -e /usr/local/etc/init.d/S99sacdfs ]; then
+    res "asustor-hook-link-uninstall" "pass (the hook gone, the link's target untouched)"
 else
     find /victim2
     res "asustor-hook-link-uninstall" "FAIL (status $rc)"

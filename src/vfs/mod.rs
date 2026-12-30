@@ -18,7 +18,7 @@ pub(crate) use image_reads::ImageReads;
 pub(crate) use size::ShareSize;
 pub use volume::{
     ART_KERNEL_GENERATION, Access, Attr, Caching, DataReply, DirOpen, EntryAttr, Kind, Listing, ListingPlus,
-    Lookup, Opened, Reply, StatFs, TTL, Volume,
+    Lookup, Notices, Opened, Reply, StatFs, TTL, Volume,
 };
 pub use workers::{MAX_POOL_THREADS, MAX_TOC_THREADS, Workers, par_map};
 

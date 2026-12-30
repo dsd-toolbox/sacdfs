@@ -1,0 +1,139 @@
+# Music servers read a library through sacdfs (#454): Jellyfin, Navidrome, Lyrion and MPD each import the test corpus from a
+# mount, and what they show is compared with the files' own tags; and a mount is compared with a plain copy of its files in
+# Jellyfin, covers included (examples/player_check, docs/test-plan.md "Player check").
+#
+# When: as a job of the release's dry run (release.yml), which is started on every release candidate by itself. It tests the very
+# binary that run built. By hand it builds the binary itself.
+# One machine, one player after the other: a release's own jobs wait for machines too.
+# Not passed has two meanings, and the message says which: "sacdfs shows something wrong" (the check exits with 1), or "not
+# checked" (any other code: a player, a download or this machine failed), which says nothing about sacdfs.
+name: players
+
+on:
+  workflow_call:
+    inputs:
+      archive:
+        description: "Artifact of the calling run that holds sacdfs-VERSION-x86_64-linux.tar.gz"
+        type: string
+        required: true
+      version:
+        description: "Its version, for the compatibility page"
+        type: string
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_STABLE: 1.99.1
+  # DOES IT STOP A RELEASE? Not yet: in a dry run every failure here is a warning, because this check has never run on GitHub's
+  # machines. The job's mark is then green all the same: a red one on a candidate's commit keeps the version from being tagged.
+  # Started by hand it is strict.
+  # TO DO with the first release after a green run on GitHub on a commit of main (docs/release.md): make this line `STRICT: true`.
+  STRICT: ${{ inputs.archive == '' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  players:
+    name: players (a warning here is no pass)
+    runs-on: ubuntu-latest
+    # The release waits for this job, so it ends by itself after about 35 minutes (END below): who has no result by then is "not
+    # checked: out of time". This limit is far above that on purpose: a job that runs into it counts as cancelled and blocks the tag.
+    timeout-minutes: 60
+    steps:
+      - name: The time by which all players have to be done
+        run: echo "END=$(($(date +%s) + 35 * 60))" >> "$GITHUB_ENV"
+      # When this or a later step fails, the check has no result, and the last step says "not checked".
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: Take the release's binary
+        if: inputs.archive != ''
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ inputs.archive }}
+          path: archive
+      - name: Unpack it
+        if: inputs.archive != ''
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 2
+        run: |
+          mkdir bin
+          tar -xzf archive/sacdfs-*-x86_64-linux.tar.gz -C bin --strip-components=1 --wildcards '*/sacdfs'
+      - name: Build the check, and sacdfs when started by hand
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 15
+        env:
+          BY_HAND: ${{ inputs.archive == '' }}
+        run: |
+          rustup toolchain install "$RUST_STABLE" --profile minimal && rustup default "$RUST_STABLE"
+          cargo build --locked --release --example player_check
+          mkdir -p bin && cp target/release/examples/player_check bin/
+          if [ "$BY_HAND" = true ]; then
+            cargo build --locked --release --bin sacdfs
+            cp target/release/sacdfs bin/
+          fi
+      - name: fusermount3, and podman as a normal user
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 6
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fuse3 podman uidmap slirp4netns
+          podman info --format '{{.Host.Security.Rootless}} {{.Version.Version}}'
+      - name: Each player reads the corpus through the mount
+        id: check
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 45
+        env:
+          VERSION: ${{ inputs.version || github.sha }}
+        run: |
+          mkdir -p results
+          bin/sacdfs --version || true  # one that crashes goes on to the check, which says "sacdfs shows something wrong"
+          left=$((END - $(date +%s))); [ "$left" -gt 0 ] || left=1
+          # `timeout` is only the net below the check's own end: that asks the mount and cleans up, which takes a few minutes at worst.
+          timeout -k 30 $((left + 300)) bin/player_check check --limit 600 --all-limit "$left" bin/sacdfs tests/corpus/images results "$VERSION" 2>&1 |
+            tee results/players.log || rc=$?
+          # Stopped by that net, but one player had found something before that.
+          if [ "${rc:-0}" != 0 ] && grep -q '^FAIL ' results/players.log; then rc=1; fi
+          echo "code=${rc:-0}" >> "$GITHUB_OUTPUT"
+      - name: The page, from this run's results (a copy goes into docs/ by pull request)
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 2
+        env:
+          VERSION: ${{ inputs.version || github.sha }}
+        run: |
+          bin/player_check page results "$VERSION" --previous docs/compatibility.md > results/compatibility.md
+          cat results/compatibility.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ env.STRICT != 'true' }}
+        timeout-minutes: 3
+        with:
+          name: players
+          path: results
+          if-no-files-found: error
+          retention-days: 14
+      - name: Passed or not
+        if: ${{ !cancelled() }}
+        env:
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          case ${CODE:-none} in
+            0) echo "Passed: every player shows what the files say." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            1) title="PLAYERS: sacdfs shows something wrong" text="A player shows something else than the files say, or the mount failed. Read the log of this job." ;;
+            *) title="PLAYERS: not checked" text="A player, a download or this machine failed. That says nothing about sacdfs, and it is no pass." ;;
+          esac
+          if [ "$STRICT" = true ]; then level=error; else level=warning; text="$text It does not stop this release (STRICT in players.yml)."; fi
+          echo "::$level title=$title::$text"
+          printf '## %s\n\n%s\n' "$title" "$text" >> "$GITHUB_STEP_SUMMARY"
+          [ "$STRICT" != true ]

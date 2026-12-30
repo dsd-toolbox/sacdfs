@@ -77,8 +77,8 @@ jobs:
       # cannot run (docs/install/linux-client.md, the credentials file) into two, which made it 197.
       # 0.10.x added five blocks that need a source checkout or a mount (202 blocks, 57 run: 28.2 %).
       # Dec 2026: the six NAS guides no longer repeat the shared steps; those commands run once, in
-      # docs/install/nas-binary.md. The old figure counted the same blocks six times in the same
-      # Fedora image. Now 199 blocks, 38 run (19.1 %).
+      # docs/install/nas-binary.md. The docs rewrite consolidated the pages into 18 reader pages
+      # and pointers; now 99 command blocks (sh/bash/console/powershell), 27 run (27.3 %).
       require-coverage: "19.0"
       fail_unmarked: true
 

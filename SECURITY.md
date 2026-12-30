@@ -27,7 +27,7 @@ Please include:
 
 If you are not sure that a problem is a security problem, report it privately anyway. Reports
 found with a fuzzer, a scanner or an AI tool are welcome when they come with a way to
-reproduce the problem.
+reproduce the problem. Mark a problem that is already public or being exploited as such.
 
 ## What to expect
 
@@ -37,6 +37,7 @@ These are targets, not guarantees:
 - an assessment (confirmed or not, and how severe) within 14 days;
 - a fix for a confirmed problem within 90 days, released as a new version.
 
+You are told when the report is confirmed or declined, and when the fix is out.
 Please keep the details private until the fixed release is out, or until 90 days after your
 report, whichever comes first. The report is then published as a GitHub security advisory
 that names the affected and the fixed versions, and credits you unless you prefer otherwise.
@@ -65,10 +66,13 @@ can write to the images folder controls what the mount shows.
 ## Privileges
 
 On Linux, sacdfs started as root gives up `CAP_SYS_ADMIN` and every other capability except
-the one it needs to read the images, once the mount exists, and sets `no_new_privs`. It keeps
-`CAP_SYS_ADMIN` on Linux before 4.11, with `SACDFS_KEEP_SYS_ADMIN=1`, and on ARM 64-bit: the
-helper that unmounts for it has not been run as root on ARM hardware yet. The log says
-`keeping CAP_SYS_ADMIN` with the reason. The
+`CAP_DAC_OVERRIDE` (or `CAP_DAC_READ_SEARCH`, only where `CAP_DAC_OVERRIDE` is not held), once
+the mount exists and its unmount helper is armed, and sets `no_new_privs`. It keeps
+`CAP_SYS_ADMIN` where the unmount helper is not running (for example Linux before 4.11, or
+when the helper could not start or arm), with `SACDFS_KEEP_SYS_ADMIN=1`, and on ARM 64-bit:
+the helper has not been run as root on ARM hardware yet. The log says `keeping CAP_SYS_ADMIN`
+with the reason. On x86_64, 32-bit x86 and aarch64 it also puts, once the mount exists, a
+seccomp deny-list on all its threads ([what it denies](docs/deployment.md#privileges)). The
 container's capabilities are in [the container page](docs/deployment.md#capabilities).
 
 ## Checking a release

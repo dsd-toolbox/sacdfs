@@ -35,7 +35,7 @@ LINK = re.compile(r"\]\((docs/[^)\s]+\.md#[^)\s]+)\)")
 SKIP = re.compile(r"<!--\s*release-note:\s*skip\s*--\s*(\S.*?)\s*-->", re.DOTALL)
 HEADING = re.compile(r"^## \[([^\]]+)\]")
 
-# The install guides a release follows by hand (docs/release.md, step 2), as the list names them.
+# The install guides a release follows by hand (docs/release.md at v0.12.0, step 2), as the list names them.
 GUIDES = {
     "Windows": "docs/install/windows.md",
     "macOS": "docs/install/macos.md",
@@ -129,7 +129,7 @@ def check_guides(changelog, ver, read, problems):
     if listed is None:
         problems.append(
             f"CHANGELOG.md: the section for {ver} has no `### Install guides` list "
-            "(docs/release.md, step 2: one bullet for each of " + ", ".join(GUIDES) + ")"
+            "(one bullet for each of " + ", ".join(GUIDES) + ")"
         )
         return
     for name, path in GUIDES.items():

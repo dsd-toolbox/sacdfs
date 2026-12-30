@@ -51,4 +51,9 @@ for t in "${targets[@]}"; do
 done
 while [ "$running" -gt 0 ]; do wait -n || bad=$((bad + 1)); running=$((running - 1)); done
 echo "$((${#targets[@]} - bad)) of ${#targets[@]} targets ran clean"
+# The inputs of all targets together, from libFuzzer's own counts: the release page reads this line from the job log.
+if [ "$bad" = 0 ]; then
+    echo "release-figure: fuzz_inputs=$(for t in "${targets[@]}"; do sed -n 's/^stat::number_of_executed_units: *//p' "$crashes/$t.log" | tail -n 1; done \
+        | awk '{ n += $1 } END { printf "%.0f", n }')"
+fi
 [ "$bad" = 0 ]

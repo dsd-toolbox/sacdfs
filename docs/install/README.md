@@ -21,7 +21,7 @@ The installer finds out what system it runs on and sets sacdfs up to match. It t
 
 ### Program or container
 
-The installer can run sacdfs in two ways. It chooses by itself:
+The installer can run sacdfs in two ways:
 
 - **Docker or Podman is on the system:** it sets up the sacdfs container. The container
   shares the tracks itself, over SMB on port 10445 and NFS on port 12049.
@@ -31,8 +31,14 @@ The installer can run sacdfs in two ways. It chooses by itself:
 Roon, the SMB storage of TrueNAS apps and a Windows drive letter on `\\nas\sacd` need
 port 445, so they cannot use the container. **If you play with Roon, or want a Windows drive
 letter, add `--method ctl` (Synology, QNAP, ASUSTOR) or `--method systemd` (other systems
-with systemd) to both install lines** in steps 2 and 3. The dry run in step 2 prints a line
-starting `Route:` that says which way you get.
+with systemd) to both install lines** in steps 2 and 3. Where Docker or Podman is present and
+you run the installer in a terminal, it asks which route you want. Without a terminal it
+takes the container and prints how to take the other. A later run without `--method` keeps
+the route that is already installed and asks nothing. To change the route later, run
+`--uninstall` first (this also removes saved copies of settings files, so copy out any
+lines you want to keep), then install again with `--method compose`, `--method ctl` or
+`--method systemd`. The dry run in step 2 prints a line starting `Route:` that says which
+way you get.
 
 ### Steps
 
@@ -153,9 +159,17 @@ A run that changes nothing saves nothing. `--uninstall` removes the copies and n
 | Other Linux without systemd | the program in `/opt/sacdfs`. Nothing starts it at boot: the installer prints the line to add to your own start-up script | `/srv/sacd` |
 
 It never writes into your images folder, and it checks the download against a checksum
-that is built into the installer. With the container, `--smb-user`, `--smb-guest` and
-`--nfs-clients` choose who can reach the shares
-([who can reach the shares](../deployment.md#who-can-reach-the-shares)).
+that is built into the installer. Root runs these files at every start, so the installer
+checks that its folder, the mount folder and every folder above them up to `/` (through
+symbolic links) are owned by root and not writable by their group or by other users, and
+that the mount folder is not a link. A folder with the sticky bit (such as `/tmp`) is
+allowed, except that a folder the installer would make may not go directly inside one.
+Otherwise it stops, changes nothing, and names the folder and the fix. When changing routes
+with `--method compose` or `--method ctl` on an older install, it removes the old container
+(if Docker or Podman answers) or stops the old `sacdfs-ctl` and removes its start-at-boot
+hook, including one that points to a deleted or empty old folder (`--uninstall` removes such
+a hook too). With the container, `--smb-user`, `--smb-guest` and `--nfs-clients` choose who
+can reach the shares ([who can reach the shares](../deployment.md#who-can-reach-the-shares)).
 
 ### Read it before you run it
 
@@ -212,6 +226,9 @@ sudo sh install.sh --iso-dir /volume1/music --dry-run
 
 Windows 11 (build 26200) can also map a drive on the container's port with
 `net use S: \\nas\sacd /TCPPORT:10445`; older builds may not.
+
+To hear about a new version before it is out, see
+[before a new version](../beta-testing.md#before-a-new-version).
 
 ## See also
 

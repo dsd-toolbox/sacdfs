@@ -68,9 +68,8 @@ const X32_BIT: u32 = 0x4000_0000;
 const AUDIT_ARCH: Option<u32> = Some(0xC000_003E);
 #[cfg(target_arch = "x86")]
 const AUDIT_ARCH: Option<u32> = Some(0x4000_0003);
-// aarch64 (EM_AARCH64 | 64-bit | little endian). Issue 802: enabled only if tests/deny_list.rs is green on
-// the lab ARM board (arm64 leg of the candidate gate); the run is cited in the pull request. If it is red,
-// set this back to `None` and file the failing call.
+// aarch64 (EM_AARCH64 | 64-bit | little endian). Enabled after tests/deny_list.rs passed on ARM hardware
+// (issue 802).
 #[cfg(target_arch = "aarch64")]
 const AUDIT_ARCH: Option<u32> = Some(0xC000_00B7);
 // Any other architecture has no filter: a mismatch in a filter kills the process.

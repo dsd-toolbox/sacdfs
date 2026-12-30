@@ -54,7 +54,8 @@ SHA-256), so a change of a single sample fails them.
 **Measured for release 0.12.1, for both filters.** On 2026-12-24, when dsd2pcm went from
 0.2.1 to 0.3.1, on synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz
 cutoff. The tool was [audioproof](https://github.com/dsd-toolbox/audioproof) 0.2.0, which
-was called dsd-measure before.
+was called dsd-measure before. The current pin in [suites/sacdfs.toml](../../suites/sacdfs.toml)
+is audioproof 0.2.1.
 
 | Rate (kHz) | Filter | SINAD (dB) | Noise, 20 Hz to 20 kHz (dBFS) | Alias rejection (dB) |
 |---:|---|---:|---:|---:|
@@ -75,8 +76,9 @@ older tool read up to 0.2 dB (SINAD) and 3.5 dB (alias rejection) differently.
 When the converter or its version changes, the release gate (`.forgejo/gate/quality.sh` in
 this repository) refuses the release unless a page `docs/quality/<version>.md` with a table
 of results exists. When neither changed, the page says so and shows that the code and the
-versions are the same. The pages: [0.12.2](0.12.2.md) (nothing changed, nothing measured),
-[0.12.1](0.12.1.md) (measured), [0.12.0](0.12.0.md) (the upsampled files measured).
+versions are the same. The pages: [0.12.3](0.12.3.md) (scarletbook 1.5.0 and dsd-upsample
+0.3.1, output compared byte for byte and upsampled view measured; 0.12.2 was not published),
+[0.12.1](0.12.1.md) (WAV view measured), [0.12.0](0.12.0.md) (the upsampled files measured).
 
 `precise` takes about 1.8 times the converter's CPU time of `fast`.
 
@@ -137,6 +139,16 @@ Navidrome, Lyrion and MPD, which the release candidate check drives against a mo
 result does not stop a release. What was tried by hand is on the [players](../clients.md)
 page and on each install page.
 
+## What no release job tests
+
+The release page names these after its test figures ("Not covered"; the text is `NOT_COVERED` in `release.yml`, job `tested`: change both together). Some are tested by hand on a candidate.
+
+- Images of real discs: the jobs use synthetic test images.
+- NAS hardware.
+- Listening, and playback on a DAC.
+- Windows 10 and 11 as a desktop: the Windows jobs run on Windows Server.
+- The Finder and players on macOS: the macOS jobs mount and read only.
+
 ## How it works
 
 These facts explain why the output can be trusted.
@@ -164,7 +176,7 @@ These facts explain why the output can be trusted.
 ### Libraries
 
 - [scarletbook](https://github.com/dsd-toolbox/scarletbook-rs) reads the images and decodes
-  DST. The pin is scarletbook 1.4.0, from crates.io (`=1.4.0`).
+  DST. The pin is scarletbook 1.5.0, from crates.io (`=1.5.0`).
 - [dsd2pcm](https://github.com/dsd-toolbox/dsd2pcm-rs) converts DSD to PCM.
 - [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) makes the DSD128, DSD256 and
   DSD512 files. Its measured quality is on its own

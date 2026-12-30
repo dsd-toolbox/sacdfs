@@ -44,7 +44,7 @@ PY
 }
 case "${1:-}" in check-programs) shift; check_programs "$@"; exit 0;; check-results) shift; check_results "$@"; exit 0;; esac
 prev=${1:?usage: quality-upsample.sh PREVIOUS_TAG}
-AUDIOPROOF_COMMIT=9a7e011334e3efca22c4ad223bcd0552970d01ff
+AUDIOPROOF_COMMIT=fd42228816264bc35f65a458556aaa401154e29b
 [ "$AUDIOPROOF_COMMIT" != UNSET ] || { echo "quality-upsample.sh: AUDIOPROOF_COMMIT is not pinned yet (waiting for the proven audioproof commit)" >&2; exit 1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 git init -q "$work/ap"

@@ -22,7 +22,13 @@ To install it, use the [installer](install/README.md), or the steps for
 
 The servers are inside the container because a NAS's own file sharing cannot see a mount made
 inside an app container. If the NAS already uses ports 445 and 2049, publish the container's
-ports as 10445 and 12049, as `deploy/nas-compose.yaml` and the installer do.
+ports as 10445 and 12049, as `deploy/nas-compose.yaml` and the installer do. The health check
+(`/usr/local/bin/healthcheck.sh`) passes while sacdfs answers directly, both servers run, smbd
+listens and NFS-Ganesha answers an NFSv4 request. Docker and Podman show an unhealthy container
+and do not restart it by themselves
+([what to do](troubleshooting.md#shares-and-clients)). The image runs on Fedora 45 (Samba 4.25
+and NFS-Ganesha 14.1, rebuilt with a fix so one client closing a file after a minute of
+silence cannot stop NFS for everybody).
 
 ## The published image
 
@@ -31,8 +37,8 @@ Each release publishes one image for x86-64 and ARM 64-bit:
 <!-- docs-run: skip="needs a container engine and the GitHub CLI signed in" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='docker pull ghcr.io/dsd-toolbox/sacdfs:{version}       # a release; :latest is the newest\ngh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:{version} -R dsd-toolbox/sacdfs'
-docker pull ghcr.io/dsd-toolbox/sacdfs:0.12.2       # a release; :latest is the newest
-gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.12.2 -R dsd-toolbox/sacdfs
+docker pull ghcr.io/dsd-toolbox/sacdfs:0.12.4       # a release; :latest is the newest
+gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.12.4 -R dsd-toolbox/sacdfs
 # /facts
 ```
 
@@ -420,7 +426,7 @@ CI runs it on pull requests that touch the image, every night and on each releas
 The container's log (`docker logs sacdfs`) holds the lines of all three programs. At a normal
 start it shows the number of images, `mounted`, then the two servers starting, the last with
 `NFS SERVER INITIALIZED`. A few `CRIT` lines of NFS-Ganesha about D-Bus and
-`Cannot register NFS V4 on UDP` are harmless.
+`Cannot register NFS V4 on TCP` are harmless.
 
 For more detail set `SACDFS_VERBOSE=2`, `SMB_LOG_LEVEL=3` or `NFS_LOG_LEVEL=DEBUG`.
 

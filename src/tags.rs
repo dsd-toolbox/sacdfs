@@ -95,9 +95,20 @@ pub type Picture = (&'static str, Arc<Vec<u8>>);
 /// A picture read before: its MIME type, and its bytes while anything holds them.
 type KnownPicture = (&'static str, Weak<Vec<u8>>);
 
-/// A disc's tags as cached: the tags file's and the sidecar's mtime and size when read (`None`:
-/// there was none), and the tags made of them.
-type Cached = (FileState, FileState, Option<Arc<DiscTags>>);
+/// A disc's tags as cached: the disc's key, the tags file's and the sidecar's mtime and size when
+/// read (`None`: there was none), and the tags made of them.
+type Cached = (String, FileState, FileState, Option<Arc<DiscTags>>);
+
+/// What an entry of a [`Store`]'s cache is for.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum CachedFor {
+    /// The image at this path. *Why not by disc:* two copies of a disc may have different
+    /// sidecars. One entry per path, whatever disc it holds, dropped when the image goes
+    /// ([`Store::forget`], #1127).
+    Image(PathBuf),
+    /// The disc with this key, asked for without an image.
+    Disc(String),
+}
 
 /// A tags file as written.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -602,7 +613,7 @@ pub struct Store {
     dir: PathBuf,
     /// Whether there is a tags directory (`--tags`); not for the store of the sidecars alone.
     has_dir: bool,
-    cache: Mutex<HashMap<String, Cached>>,
+    cache: Mutex<HashMap<CachedFor, Cached>>,
 }
 
 impl Store {
@@ -653,14 +664,13 @@ impl Store {
             m.as_ref().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
         };
         let (tnow, snow) = (stat(&tmeta), stat(&smeta));
-        // One entry per image: two copies of a disc may have different sidecars.
         let ckey = match image {
-            Some(i) => format!("{key}\0{}", i.display()),
-            None => key.clone(),
+            Some(i) => CachedFor::Image(i.to_owned()),
+            None => CachedFor::Disc(key.clone()),
         };
         let mut c = self.cache.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((t, s, tags)) = c.get(&ckey) {
-            if *t == tnow && *s == snow {
+        if let Some((k, t, s, tags)) = c.get(&ckey) {
+            if *k == key && *t == tnow && *s == snow {
                 return tags.clone();
             }
         }
@@ -715,8 +725,22 @@ impl Store {
                 }))
             }
         };
-        c.insert(ckey, (tstamp, sstamp, tags.clone()));
+        c.insert(ckey, (key, tstamp, sstamp, tags.clone()));
         tags
+    }
+
+    /// Drops what is kept for `image`, removed from SOURCE or renamed (#1127).
+    fn forget(&self, image: &Path) {
+        let key = CachedFor::Image(image.to_owned());
+        let old = self.cache.lock().unwrap_or_else(|p| p.into_inner()).remove(&key);
+        // The tags are freed here, outside the lock.
+        drop(old);
+    }
+
+    /// Whether anything is kept for `image`.
+    #[cfg(test)]
+    fn keeps(&self, image: &Path) -> bool {
+        self.cache.lock().unwrap().contains_key(&CachedFor::Image(image.to_owned()))
     }
 }
 
@@ -724,6 +748,9 @@ impl Store {
 /// multichannel suffix switch, it keeps the option out of the tree's and the track files'
 /// signatures; without it nothing is looked up.
 static STORE: RwLock<Option<Arc<Store>>> = RwLock::new(None);
+
+/// The store of a process without a tags directory.
+static SIDECARS: std::sync::OnceLock<Store> = std::sync::OnceLock::new();
 
 /// Sets the process's tags directory (`None`: no tag layer).
 pub fn install(store: Option<Store>) {
@@ -737,13 +764,28 @@ pub fn lookup(toc: &Toc, image: Option<&Path>) -> Option<Arc<DiscTags>> {
     match store {
         Some(s) => s.get(toc, image),
         None => {
-            static SIDECARS: std::sync::OnceLock<Store> = std::sync::OnceLock::new();
             if !crate::sidecar_tags::enabled() {
                 return None;
             }
             SIDECARS.get_or_init(Store::sidecars_only).get(toc, image)
         }
     }
+}
+
+/// Drops the tags kept for `image`, removed from SOURCE or renamed: a library whose albums come
+/// and go must not keep the tags of each for ever (#1127).
+pub(crate) fn forget(image: &Path) {
+    let store = STORE.read().unwrap_or_else(|p| p.into_inner()).clone();
+    for s in store.as_deref().into_iter().chain(SIDECARS.get()) {
+        s.forget(image);
+    }
+}
+
+/// Whether tags are kept for `image`.
+#[cfg(test)]
+pub(crate) fn keeps(image: &Path) -> bool {
+    let store = STORE.read().unwrap().clone();
+    store.as_deref().into_iter().chain(SIDECARS.get()).any(|s| s.keeps(image))
 }
 
 /// Whether the process has a tags directory (`--tags`).
@@ -871,7 +913,8 @@ impl Watch {
 
     /// Stops watching the image `image`, removed from SOURCE or renamed (#153).
     pub fn forget(&mut self, image: &Path) {
-        if self.images.remove(image).is_some() {
+        if let Some((key, _)) = self.images.remove(image) {
+            crate::sidecar_tags::unregister(&key, image);
             self.dirty = true;
         }
     }
@@ -1117,6 +1160,36 @@ TIT2 = "Three (stereo)"
         // The first sidecar is noticed by the store that has found none before.
         std::fs::write(crate::sidecar_tags::path_for(&image), "<not a store>").unwrap();
         assert_eq!(keys(&alone).0, 1, "a file that may be a sidecar");
+    }
+
+    #[test]
+    fn one_entry_is_kept_per_image_until_it_goes() {
+        // #1127: the cache had an entry for every disc and path ever shown.
+        let dir = tempfile::tempdir().unwrap();
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+        let open = |name: &str| {
+            let image = corpus.join(name);
+            crate::disc::Disc::open(&image, 1, crate::disc::Tuning::default()).unwrap()
+        };
+        let (a, b) = (open("full-text.iso"), open("dsd-stereo-mch-2048.iso"));
+        let store = Store::new(dir.path());
+        for (disc, genre) in [(&a, "Jazz"), (&b, "Folk")] {
+            std::fs::write(store.path(&disc_key(disc.toc())), format!("[album]\ngenre = \"{genre}\"\n"))
+                .unwrap();
+        }
+        let image = dir.path().join("disc.iso");
+        let kept = || store.cache.lock().unwrap().len();
+        // Another disc at the same path has its own tags, and takes the entry over.
+        let of_a = store.get(a.toc(), Some(&image)).unwrap();
+        let of_b = store.get(b.toc(), Some(&image)).unwrap();
+        assert_ne!(of_a.file, of_b.file);
+        assert_eq!(kept(), 1);
+        assert!(Arc::ptr_eq(&of_b, &store.get(b.toc(), Some(&image)).unwrap()), "read again");
+        // Without an image: an entry of its own, which stays.
+        store.get(a.toc(), None).unwrap();
+        assert_eq!(kept(), 2);
+        store.forget(&image);
+        assert_eq!((kept(), store.keeps(&image)), (1, false));
     }
 
     #[test]

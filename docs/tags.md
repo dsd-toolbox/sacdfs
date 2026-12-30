@@ -202,8 +202,13 @@ sacdfs tags fetch --tags ~/music/sacd-tags --acoustid --dry-run ~/music/sacd-ima
 - A disc without a match is not fingerprinted again for 30 days.
 - The container image has no `fpcalc`, so this step does not run in the container.
 
-This step was tested with recorded answers and synthetic audio. It was not run against the
-real AcoustID service by us.
+This step was tested with synthetic discs, recorded answers and the real `fpcalc` on
+synthetic audio. On 2026-12-24 version 0.12.0 also ran against the real AcoustID and
+MusicBrainz services, with an application key and real discs: one disc without a usable
+barcode was identified by sound alone (all 12 tracks known, durations within 0.3 s; no date
+or release id written, and hand edits kept); two other discs (26 known tracks) were refused
+because no release had matching durations. That small sample shows the lookup works, not how
+often it finds a disc.
 
 ### In the background: `--musicbrainz`
 

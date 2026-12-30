@@ -91,6 +91,12 @@ const KNOWN: &[(&str, &str, u32, Difference)] = &[
     ("area-mch-signature-in-stereo-slot", "Multichannel", 2, Audio),
     ("area-mch-signature-in-stereo-slot", "Multichannel", 2, Start),
     ("area-mch-signature-in-stereo-slot", "Multichannel", 3, OnlyReference),
+    // The first table of the stereo area is damaged. sacdfs serves the area from the second table
+    // (scarletbook 1.5.0); the reference does not fall back. The bytes of the three tracks are
+    // checked against `hostile-base` through `common::RECOVERIES`.
+    ("master-toc1-garbage-toc2-ok", "Stereo", 1, OnlySacdfs),
+    ("master-toc1-garbage-toc2-ok", "Stereo", 2, OnlySacdfs),
+    ("master-toc1-garbage-toc2-ok", "Stereo", 3, OnlySacdfs),
     // The image ends inside the area: the reference refuses a track that it cannot read to its
     // end. sacdfs serves what is there and silence for the rest (`cut_images` checks which).
     ("area-audio-past-end", "Stereo", 2, OnlySacdfs),

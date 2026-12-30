@@ -270,6 +270,26 @@ files next to their image show twice; `-v` names these folders.
 - **A damaged image** never stops the mount. Depending on the damage, a folder or a file is
   missing, a file gives a read error, or the missing part plays as silence. The log has a
   warning for each.
+- **A damaged master table of contents.** A disc holds three copies of its master table of
+  contents (at sectors 510, 520 and 530). When the first cannot be used (its signature is
+  gone, or its sectors are zeroed or garbage), sacdfs lists and serves the disc from the next
+  usable copy, with one warning in the log naming the copy used. A disc with no usable copy
+  is not shown. A first copy with its signature intact but wrong area pointers or an
+  unsupported version is refused, as the specification asks.
+- **A damaged area table of contents.** Each area (stereo, multichannel) has its own table of
+  contents with a second copy. When the first copy has lost its signature, the area is read
+  from the second copy, with one warning per image and area. Damage behind an intact
+  signature is not repaired. If neither copy can be used (for example a file too short for
+  the table), the disc is shown without that area and a warning names it.
+- **A read error in an area table** (a bad spot on a drive, a share that is away): sacdfs
+  tries the image again after 1 s and then 2 s, so a short failure never shows half a disc.
+  If the error is still there at the third try (at least 3 seconds after the first), the disc
+  is shown with the area that can be read and one warning names the other. While the mount is
+  in use, sacdfs looks again in the background (after 4 s at first, later once a minute, or
+  less often on a slow drive); once readable, the whole disc appears without a remount and
+  open files play on. If no area or no master table can be read, the disc stays out after
+  three tries until its file changes or the mount restarts. A permanent error (stale handle,
+  refused access) keeps the disc out at once until its file changes.
 
 ## Memory and speed
 
@@ -294,6 +314,9 @@ Measured speeds, with the machines named: [quality](quality/README.md#speed).
 - The upsampled files are stereo DSF only.
 - With `--flatten`, a second image added to a folder that was collapsed shows after a remount.
 - The mount has no extended attributes.
+- While a disc is shown incomplete after a lasting read error in one area's table, a tags
+  file made for the whole disc does not apply to it. Damage behind an intact table signature
+  is not repaired.
 
 ## See also
 

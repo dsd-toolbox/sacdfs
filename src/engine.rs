@@ -17,6 +17,7 @@ use crate::decode_pool::DecodePool;
 use crate::disc::{Cursor, Disc, ReadError};
 use crate::dsf::{FRAMES_PER_SECOND, MAX_CHANNELS};
 use crate::pcm::{Converter, PcmConfig, SAMPLE_BYTES};
+use crate::spares::Spares;
 
 /// How a decoded frame was produced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1091,27 +1092,26 @@ impl FrameCache {
 }
 
 /// DST decoders not in use (#150): a decoder thread takes one for a frame and gives it back,
-/// so there are only as many as frames were ever decoded at once.
+/// so there are only as many as frames were decoded at once lately ([`Spares`]).
 ///
 /// *Why not one per thread:* a decoder's tables and buffers (about 64 KiB per filter, up to
 /// about 400 KiB for six channels) stayed with every decoder thread that had ever decoded
 /// DST, one per CPU, though seek-heavy reads such as a library import decode a few frames at
 /// a time. *Trade-off:* a lock taken twice per frame, against a frame's decoding of about
 /// 1 ms; a decoder may move between threads (its tables are rebuilt for every frame anyway).
-static DECODERS: Mutex<Vec<DstDecoder>> = Mutex::new(Vec::new());
+static DECODERS: Spares<DstDecoder> = Spares::new();
 
 /// Runs `f` with a DST decoder from [`DECODERS`], or a new one.
 fn with_decoder<R>(f: impl FnOnce(&mut DstDecoder) -> R) -> R {
-    let pool = || DECODERS.lock().unwrap_or_else(|p| p.into_inner());
-    let mut d = pool().pop().unwrap_or_default();
+    let mut d = DECODERS.take(|_| true).unwrap_or_default();
     let r = f(&mut d);
-    pool().push(d);
+    DECODERS.give(d);
     r
 }
 
 /// PCM converters not in use, by (engine id, channel count), taken and given back as
 /// [`DECODERS`] are (#150), for the same reason: not one per thread that ever converted.
-static CONVERTERS: Mutex<Vec<(u64, u8, Converter)>> = Mutex::new(Vec::new());
+static CONVERTERS: Spares<(u64, u8, Converter)> = Spares::new();
 
 /// Most consecutive frames converted in one job (#24), for frames that come from the
 /// plain DSD pipeline (at most [`PIPELINE_CHUNK`] at a time): one job per four frames cut a
@@ -1263,13 +1263,7 @@ impl std::fmt::Debug for Engine {
 
 /// Drops the pooled converters of engine `id`.
 fn drop_converters(id: u64) {
-    let mine: Vec<_> = {
-        let mut list = CONVERTERS.lock().unwrap_or_else(|p| p.into_inner());
-        let (mine, rest) = std::mem::take(&mut *list).into_iter().partition(|(e, _, _)| *e == id);
-        *list = rest;
-        mine
-    };
-    drop(mine);
+    CONVERTERS.drop_all(|(e, _, _)| *e == id);
 }
 
 /// How long an engine's cache goes unused before [`Engine::start_idle_release`] gives its
@@ -1352,7 +1346,7 @@ impl Engine {
 
     /// The decoders, converters and reply buffers an idle engine drops.
     fn release_the_rest(&self) {
-        drop(std::mem::take(&mut *DECODERS.lock().unwrap_or_else(|p| p.into_inner())));
+        DECODERS.drop_all(|_| true);
         drop_converters(self.id);
         crate::track::drop_read_buffers();
         trim_heap();
@@ -1628,16 +1622,10 @@ impl Engine {
 
     /// Runs `f` with a converter for `channels` channels from [`CONVERTERS`], or a new one.
     fn with_converter<R>(&self, channels: u8, f: impl FnOnce(&mut Converter) -> R) -> R {
-        let pool = || CONVERTERS.lock().unwrap_or_else(|p| p.into_inner());
-        let taken = {
-            let mut list = pool();
-            list.iter()
-                .rposition(|(e, ch, _)| *e == self.id && *ch == channels)
-                .map(|i| list.swap_remove(i).2)
-        };
-        let mut c = taken.unwrap_or_else(|| Converter::new(channels, &self.pcm));
+        let taken = CONVERTERS.take(|(e, ch, _)| *e == self.id && *ch == channels);
+        let mut c = taken.map_or_else(|| Converter::new(channels, &self.pcm), |(_, _, c)| c);
         let r = f(&mut c);
-        pool().push((self.id, channels, c));
+        CONVERTERS.give((self.id, channels, c));
         r
     }
 
@@ -2413,7 +2401,7 @@ mod tests {
         // A converter and a decoder are pooled after use.
         e.with_converter(2, |_| ());
         with_decoder(|_| ());
-        let mine = || CONVERTERS.lock().unwrap().iter().filter(|(id, _, _)| *id == e.id).count();
+        let mine = || CONVERTERS.count(|(id, _, _)| *id == e.id);
         assert_eq!(mine(), 1);
         e.with_converter(2, |_| ());
         assert_eq!(mine(), 1, "reused, not made again");
@@ -2424,6 +2412,21 @@ mod tests {
         assert_eq!(mine(), 0);
         assert_eq!(e.cache().bytes(), 0);
         assert_eq!(e.cache().mapped(), 0);
+    }
+
+    /// A mount that is never idle keeps the converters it uses, not as many as ever ran at once
+    /// (#1127).
+    #[test]
+    fn a_busy_engine_drops_the_converters_of_an_old_peak() {
+        let e = Engine::new(2, 4 << 20).unwrap();
+        let mine = |ch: u8| CONVERTERS.count(|(id, c, _)| *id == e.id && *c == ch);
+        e.with_converter(6, |_| {
+            e.with_converter(2, |_| e.with_converter(2, |_| e.with_converter(2, |_| ())))
+        });
+        assert_eq!((mine(2), mine(6)), (3, 1));
+        CONVERTERS.age(Duration::from_secs(60), |(id, _, _)| *id == e.id);
+        e.with_converter(2, |_| ());
+        assert_eq!((mine(2), mine(6)), (1, 0));
     }
 
     /// A failed conversion fails the read: the frame, whose buffer may be a pool slot that held
@@ -2438,14 +2441,16 @@ mod tests {
         b.fill(0xab);
         e.cache().insert(key(0), Arc::new(Frame { data: b, fill: Fill::Audio, clips: 0 }));
         e.cache().release_if_idle(Duration::ZERO);
-        CONVERTERS.lock().unwrap().extend((0..8).map(|_| (e.id, 2, Converter::failing(2, &e.pcm))));
+        for _ in 0..8 {
+            CONVERTERS.give((e.id, 2, Converter::failing(2, &e.pcm)));
+        }
         let dsd = || Dsd { data: vec![0x5au8; 2 * FRAME_BYTES_PER_CHANNEL].into(), fill: Fill::Audio };
         let (prev, cur, next) = (dsd(), Arc::new(dsd()), dsd());
         let r = e.convert_one(2, fb, Some(&prev), &cur, Some(&next));
         assert!(matches!(r, Err(ReadError::Io(_))), "one frame: {:?}", r.map(|f| f.data[0]));
         let r = e.convert_run(2, fb, Some(&prev), &[cur.clone(), cur.clone(), cur], Some(&next));
         assert!(matches!(r, Err(ReadError::Io(_))), "a run: {:?}", r.map(|f| f.len()));
-        CONVERTERS.lock().unwrap().retain(|(id, _, _)| *id != e.id);
+        CONVERTERS.drop_all(|(id, _, _)| *id == e.id);
     }
 
     // Slabs are mapped and unmapped on Unix only.

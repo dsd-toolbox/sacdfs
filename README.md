@@ -13,7 +13,9 @@ tracks are made while they are read, and the images are never changed.
 On a NAS or a Linux computer, one command installs it. Type the folder that holds your
 images in place of `/volume1/music`. If you play with Roon, or want a Windows drive letter
 on `\\nas\sacd`, add `--method ctl` (Synology, QNAP, ASUSTOR) or `--method systemd` (other
-systems) at the end of the line ([why](docs/install/README.md#program-or-container)):
+systems) at the end of the line ([why](docs/install/README.md#program-or-container)). Where
+Docker or Podman is present and you run it in a terminal, the installer asks which route to
+take ([changing the route later](docs/install/installer.md#changing-the-route-later)):
 
 <!-- docs-run: skip="installs sacdfs for real, which needs /dev/fuse and a mount; the docs-run container has neither" -->
 ```sh
@@ -44,13 +46,31 @@ runs on that computer: [Windows](docs/install/windows.md), [macOS](docs/install/
 | NAS (x86-64 or ARM 64-bit) with SSH | `install.sh`, which picks the right way for the system | [install guide](docs/install/README.md) |
 | TrueNAS SCALE | the sacdfs app from Apps, Discover Apps | [TrueNAS](docs/install/truenas-scale.md) |
 | Linux | a package, a release archive or a container | [packages or archive](docs/install/packages.md) · [container](docs/install/docker-podman.md) |
-| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.2-x86_64-windows-setup.exe`<!-- /facts -->, which also installs [WinFsp](https://winfsp.dev). Not code-signed | [Windows](docs/install/windows.md) |
-| macOS 11 or later, Apple silicon and Intel | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.2-aarch64-macos.tar.gz`<!-- /facts --> or `-x86_64-macos.tar.gz`. Signed and notarised. No macFUSE needed | [macOS](docs/install/macos.md) |
+| Windows 10 and 11, x64 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-windows-setup.exe`' -->`sacdfs-0.12.4-x86_64-windows-setup.exe`<!-- /facts -->, which also installs [WinFsp](https://winfsp.dev). Not code-signed | [Windows](docs/install/windows.md) |
+| macOS 11 or later, Apple silicon and Intel | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz`' -->`sacdfs-0.12.4-aarch64-macos.tar.gz`<!-- /facts --> or `-x86_64-macos.tar.gz`. Signed and notarised. No macFUSE needed | [macOS](docs/install/macos.md) |
 
 Any other device plays the tracks over the network (SMB or NFS) from a computer that runs
 sacdfs ([players](docs/clients.md)). A 32-bit x86 NAS takes the
 [static archive](docs/install/binary.md#32-bit-x86). What is tested on which system is in
 [quality](docs/quality/README.md#what-is-tested).
+
+### Tested before release
+
+<!-- tested-release -->
+Release [0.12.4](https://github.com/dsd-toolbox/sacdfs/releases/tag/v0.12.4), as on its page:
+
+Counted by a script from the job records of the released commit; the checks of the single changes before it are not included.
+
+- **Machine hours:** 19.4 in 154 jobs (12.6 in 34 on our own machines, 6.8 in 120 on GitHub)
+- **Longest continuous job:** 2.0 hours
+- **Tests passed:** 13,514, counted in the job logs; a test that runs in several jobs counts in each
+- **Fuzz inputs:** 104,110,695, counted in the job logs
+- **Systems:** Linux ARM64, Linux x86-64, Windows x86-64, macOS ARM64, macOS x86-64
+- **Not finished when this was counted:** 1 job
+- **Not covered:** images of real discs (the jobs use synthetic ones), NAS hardware, listening and playback on a DAC, Windows 10 and 11 as a desktop (the jobs run on Windows Server), the Finder and players on macOS.
+
+[Test plan](https://github.com/dsd-toolbox/sacdfs/blob/v0.12.4/docs/test-plan.md#what-no-release-job-tests)
+<!-- /tested-release -->
 
 ## Quick start
 
@@ -97,7 +117,8 @@ work, see [troubleshooting](docs/troubleshooting.md).
   [the same list as JSON](docs/options.md#for-front-ends---help-json)
 - [The container](docs/deployment.md): [its settings](docs/deployment.md#settings),
   [who can reach the shares](docs/deployment.md#who-can-reach-the-shares), memory
-- [Troubleshooting](docs/troubleshooting.md)
+- [Troubleshooting](docs/troubleshooting.md), including
+  [log lines that are not faults](docs/troubleshooting.md#warnings-in-the-log-that-are-not-faults)
 - [Quality](docs/quality/README.md): what is measured and tested, with the conditions
 - [Changelog](CHANGELOG.md) · [contributing](CONTRIBUTING.md) · [security](SECURITY.md)
 

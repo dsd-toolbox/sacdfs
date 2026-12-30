@@ -3,7 +3,8 @@
 #
 # The container share test (CI): serve the corpus from an image of the Containerfile and read
 # it back over SMB and NFS from a client container with kernel mounts, checking every track's
-# hashes against the corpus manifest; keep reading open files across a server restart, under
+# hashes against the corpus manifest; NFSv4 clients that are killed; the health check on programs that
+# hang; keep reading open files across a server restart, under
 # Docker and Podman (deploy/ci-restart-test.sh); a player container on the same host reading the
 # mount directly (deploy/ci-same-host-test.sh); then user access, DSF only, flattened.
 #
@@ -78,6 +79,40 @@ docker run --rm --network sacdfs-ci --privileged \
       umount /mnt/nfs'
 endgroup
 
+# Clients that are killed while they read, and clients that close a file after their lease has run
+# out, which stopped a NAS's NFS for hours (deploy/ganesha has the fix); a new client must be served
+# all the time (#1166). About 90 s, side by side: both wait for the end of the 60 s lease.
+group "NFSv4 clients that die without a goodbye, or close too late"
+dir=dst-features-2ch-6ch/Stereo
+track=$(docker exec sacdfs ls "/srv/sacd/$dir" | grep -m1 '^01.*dsf$')
+nfs4_clients() {
+    docker run --rm --network sacdfs-ci -v "$PWD:/repo:ro" sacdfs-client:ci \
+        python3 -I /repo/deploy/ci-nfs4-dead-clients.py sacdfs 2049 "sacd/$dir/$track" --mode "$1"
+}
+idle_log=$(mktemp)
+nfs4_clients idle >"$idle_log" 2>&1 &
+idle=$!
+rc=0
+nfs4_clients kill || rc=$?
+wait "$idle" || rc=$?
+cat "$idle_log"
+rm "$idle_log"
+[ "$rc" = 0 ]
+endgroup
+
+# A program that hangs is unhealthy, though it runs and its port is open (#1166).
+group "The health check notices a hung NFS server and a hung sacdfs"
+for p in ganesha.nfsd sacdfs; do
+    docker exec sacdfs /usr/local/bin/healthcheck.sh
+    docker exec sacdfs pkill -STOP -x "$p"
+    if out=$(docker exec sacdfs /usr/local/bin/healthcheck.sh); then rc=0; else rc=$?; fi
+    docker exec sacdfs pkill -CONT -x "$p"
+    echo "$p stopped: status $rc, $out"
+    [ "$rc" = 1 ] || { echo "the health check did not notice it"; exit 1; }
+done
+"$here/ci-wait-healthy.sh" sacdfs
+endgroup
+
 # Clients keep files open across a server restart (a NAS reboot, an image update), under both
 # runtimes the deployment guide covers. A failure here stops the script with the server's log.
 group "Keep reading across a server restart (Docker)"
@@ -118,6 +153,26 @@ docker run --rm --network sacdfs-ci --privileged \
       python3 /repo/deploy/check-share.py /repo/tests/corpus/manifest.json /mnt/smb --min 400
       umount /mnt/smb'
 endgroup
+
+# A new container makes the SMB user at its first start. The share must not wait for that (#1132), also
+# where no DNS server answers (192.0.2.1 is a documentation address). A runner's disk is too fast to show
+# the wait for flushes: deploy/test-entrypoint-options.sh checks that smbpasswd is told not to make any.
+group "The share follows the mount within 3 seconds, without a DNS answer"
+docker rm -f sacdfs
+server --dns 192.0.2.1 -e SMB_USER=listener -e SMB_PASSWORD=ci-only-password -e NFS=0
+start_log=$(docker logs sacdfs 2>&1)
+log_time() { # log_time TEXT: when the entry point logged the first line with TEXT, in seconds
+    local stamp
+    stamp=$(sed -n "s/^\([^ ]*Z\) entrypoint: $1.*/\1/p" <<<"$start_log" | head -n 1)
+    [ -n "$stamp" ] || { echo "no line '$1' in the log: $start_log" >&2; return 1; }
+    date -d "$stamp" +%s
+}
+mounted=$(log_time mounted)
+shared=$(log_time "SMB: share")
+echo "mounted to SMB share: $((shared - mounted)) s"
+[ $((shared - mounted)) -lt 3 ] || { echo "$start_log"; exit 1; }
+endgroup
+
 group "The image refuses open access that was not asked for (#795)"
 if out=$(docker run --rm -e NFS=0 "$image" 2>&1); then echo "SMB started with no user and no SMB_GUEST=1"; exit 1; fi
 grep -q "SMB: neither SMB_USER nor SMB_GUEST=1 is set" <<<"$out" || { echo "$out"; exit 1; }

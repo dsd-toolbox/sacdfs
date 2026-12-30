@@ -43,8 +43,9 @@ crossbeam-epoch 0.9.21: MIT OR Apache-2.0
 crossbeam-utils 0.8.23: MIT OR Apache-2.0
 crypto-common 0.2.2: MIT OR Apache-2.0
 digest 0.11.3: MIT OR Apache-2.0
-dsd-upsample 0.2.0: MIT OR Apache-2.0
-dsd2pcm 0.1.2: MIT OR Apache-2.0
+dsd-dsp 0.3.1: MIT OR Apache-2.0
+dsd-upsample 0.3.1: MIT OR Apache-2.0
+dsd2pcm 0.2.1: MIT OR Apache-2.0
 dsd2pcm 0.3.1: MIT OR Apache-2.0
 dunce 1.0.5: CC0-1.0 OR MIT-0 OR Apache-2.0
 either 1.19.0: MIT OR Apache-2.0
@@ -120,7 +121,7 @@ rustls-pki-types 1.15.1: MIT OR Apache-2.0
 rustls-webpki 0.103.16: ISC
 rustversion 1.0.23: MIT OR Apache-2.0
 same-file 1.0.6: Unlicense/MIT
-scarletbook 1.4.0: MIT OR Apache-2.0
+scarletbook 1.5.0: MIT OR Apache-2.0
 scopeguard 1.2.0: MIT OR Apache-2.0
 serde 1.0.230: MIT OR Apache-2.0
 serde_core 1.0.230: MIT OR Apache-2.0
@@ -1900,10 +1901,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ==============================================================================
 clang-sys 1.9.1
 claxon 0.4.3
-dsd-upsample 0.2.0
-dsd2pcm 0.1.2
+dsd-dsp 0.3.1
+dsd-upsample 0.3.1
+dsd2pcm 0.2.1
 dsd2pcm 0.3.1
-scarletbook 1.4.0
+scarletbook 1.5.0
 static_assertions 1.1.0
 ureq 3.6.0
 ureq-proto 0.7.2
@@ -2455,7 +2457,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-dsd-upsample 0.2.0
+dsd-dsp 0.3.1
+dsd-upsample 0.3.1
 ==============================================================================
 
 MIT License
@@ -2481,7 +2484,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-dsd-upsample 0.2.0
+dsd-dsp 0.3.1
+dsd-upsample 0.3.1
 ==============================================================================
 
 dsd-upsample — DSD Toolbox, https://github.com/dsd-toolbox/dsd-upsample-rs
@@ -2497,14 +2501,14 @@ dsd2pcm crate (https://github.com/dsd-toolbox/dsd2pcm-rs, MIT OR Apache-2.0), wh
 ported from scarletbook-pcm 0.7.0 (MIT OR Apache-2.0) and reads FLAC with claxon
 (Apache-2.0); keep their notices with such binaries.
 
-The modulator coefficient tables (crates/dsd-upsample/src/tables.rs) were computed
+The modulator coefficient tables (crates/dsd-dsp/src/tables.rs) were computed
 offline with python-deltasigma 0.2.2 (BSD-2-Clause, Copyright (c) Giuseppe Venturini),
 a port of R. Schreier's Delta-Sigma Toolbox; no code from it is included.
 
 PROVENANCE.md has the file-by-file details.
 
 ==============================================================================
-dsd2pcm 0.1.2
+dsd2pcm 0.2.1
 dsd2pcm 0.3.1
 ==============================================================================
 
@@ -2529,6 +2533,37 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+dsd2pcm 0.2.1
+==============================================================================
+
+dsd2pcm — DSD Toolbox, https://github.com/dsd-toolbox/dsd2pcm-rs
+Copyright 2026 The dsd2pcm-rs authors
+
+The code is licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). The
+documentation, methodology, quality pages and measurement data are licensed under
+CC BY 4.0 (LICENSES/CC-BY-4.0.txt); README.md, section "Licence and credits", lists
+what that covers.
+
+This product includes code ported from or copied from:
+
+- scarletbook-pcm 0.7.0 (https://crates.io/crates/scarletbook-pcm),
+  Copyright (c) 2026 The scarletbook-rs authors, MIT OR Apache-2.0: the fast filter's
+  taps (copied unchanged), the decimator's stage plan, kernels, quantiser and SIMD
+  dispatch, the frame-run interface, the exactness bounds, and the Remez exchange and
+  half-band design used to generate the precise filter's taps.
+- scarletbook-rs .github/scripts/clib-shstk.py, Copyright (c) 2026 The scarletbook-rs
+  authors, MIT OR Apache-2.0 (release workflow only).
+- pysacd csrc/dsp.c and csrc/dsp.h (https://github.com/dsd-toolbox/pysacd, commit
+  94b2c53), Copyright (c) 2026 the pysacd authors, relicensed from GPL-2.0-or-later to
+  MIT OR Apache-2.0 by their copyright holder: the pysacd filter, its taps and its
+  quantiser and dither.
+
+The pysacd filter's first stage uses the byte lookup-table technique of Sebastian
+Gesemann's dsd2pcm (2009, BSD-3-Clause); no code is taken from it.
+
+PROVENANCE.md has the file-by-file details.
 
 ==============================================================================
 dsd2pcm 0.3.1
@@ -5464,7 +5499,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-scarletbook 1.4.0
+scarletbook 1.5.0
 ==============================================================================
 
 MIT License

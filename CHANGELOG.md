@@ -6,14 +6,69 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.12.2] - 2026-12-24
+### Changed
+
+- **A disc with an area that cannot be read for good is shown with its other area.** A lasting read error in the table of contents of the stereo or the multichannel area kept the whole disc out of the mount. Now sacdfs tries it three times over at least 3 seconds, then shows the area that can be read, with one warning in the log that names the missing one and the error. It looks again in the background, and the whole disc appears without a remount once the area can be read. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#1104)
+- **The container image is built on Fedora 45,** which brings Samba 4.25 and NFS-Ganesha 14.1 in place of 4.24 and 9.16. No setting changes. (#1168)
+
+### Fixed
+
+- **One NFS client can no longer stop the container's NFS share for everybody.** If a client was silent for more than a minute with a file open and then closed it, NFS-Ganesha could lock itself up: soon no client could mount or read over NFS until the container was restarted. SMB is a separate server. The fault is in NFS-Ganesha 9.16 and is still in 14.1; the image now has Fedora's package with a fix. (#1166)
+- **The container's health check notices an NFS server that no longer answers, and a sacdfs that hangs.** It only tested that the NFS port was open, and a container was seen that went on accepting connections for hours while no client could mount. Now it makes an NFSv4 request, and asks sacdfs itself instead of the kernel's cache. Such a container is shown as `unhealthy`; Docker does not restart it by itself. The entry above has the cause of that case. See [troubleshooting](docs/troubleshooting.md#shares-and-clients). (#1166)
+- **The log's memory of failed images no longer grows with a library whose albums come and go.** To write one line a minute and not one per read, sacdfs keeps the name of each image that failed. It kept up to 4,096 of them until it ended; now a name goes after ten minutes without a failure. It is small: about one name for each image that stopped answering, well under 1 MiB in all. (#1127)
+- **A mount that is read all the time no longer keeps the working memory of its busiest moment.** Each frame decoded or converted at the same time as others needs a decoder or a WAV converter of its own, of about 0.5 to 2.3 MB. sacdfs gave them back only after a minute in which nothing was read; until then it kept as many as had ever worked at once, so memory went up a step at each new peak, over hours. The number was limited by the CPU's threads, but by calculation that is over 100 MB on a CPU with 32 of them. Now one that has not been used for ten seconds goes. (#1127)
+- **A new container with `SMB_USER` set shares sooner on slow disks.** At its first start the container waited while Samba's password tool wrote its new databases to the disk in 48 small steps; about 10 seconds were seen on a NAS. It no longer waits for the disk there. If a power cut damages these databases, the next start makes them anew. (#1132)
+- **`install.sh --method ctl` no longer leaves the container of an old install running.** Where a container was installed with 0.6.3 or earlier on a QNAP, its Compose file is in the shared folder; a run with `--method ctl` deleted that file, and the container went on sharing the images with its old settings (before 0.12.0: open to everyone). Now the container is removed first; if no Docker or Podman answers, the file stays and a warning says so. The other way round, `--method compose` now stops the sacdfs of such an old folder and removes its start at boot. If you changed the route this way before, look for a container named `sacdfs` with `docker ps`, and remove it with `docker stop sacdfs` and `docker rm sacdfs`. (#1138)
+- **`install.sh` removes a start at boot that an earlier change to the container left behind.** On a QNAP, or an ASUSTOR with a `--prefix` in a shared folder, a run of 0.12.4 or earlier with `--method compose` deleted the old `sacdfs-ctl` but not its start at boot, which went on naming the deleted folder; the system runs as root whatever is put there. Now `--method compose` and `--uninstall` remove it, also when that folder is missing or empty. If you changed to the container this way, run the installer again, or look for it yourself: the block between `# sacdfs install.sh: begin` and `# sacdfs install.sh: end` in QNAP's `autorun.sh`, or `S99sacdfs` and `K01sacdfs` in `/usr/local/etc/init.d` on an ASUSTOR. (#1151)
+- **`sacdfs verify --resume` no longer stops on a damaged report.** A line whose `+N more` counts in the `loses` column add up to an impossibly large number ended it with a crash; sacdfs itself never writes such a line. (#1164)
+
+## [0.12.4] - 2026-12-25
+
+### Added
+
+- An SACD image whose name does not end in `.iso` is named in the log when its folder is first read, with what to do. It is still not listed. See [warnings in the log](docs/troubleshooting.md#warnings-in-the-log-that-are-not-faults). (#1110)
+
+### Changed
+
+- **`install.sh` asks which route to take when Docker or Podman is present and a terminal is there.** The container shares on ports 10445 and 12049; Roon and a Windows drive letter need port 445, which the route without a container gives. Where sacdfs is installed already, it asks nothing and keeps the route that is there. Without a terminal it takes the container as before, and prints how to take the other route. See [changing the route later](docs/install/installer.md#changing-the-route-later). (#1110)
+
+### Fixed
+
+- **Memory rises more slowly in mounts that run for weeks.** Since 0.12.0 sacdfs kept something for each album it had shown until a restart, also when the album was gone or renamed: its tags (about 2 KB with a tags file or a metadata sidecar) and a few small notes, and since 0.12.1 one per track opened. They now go with the album, the last of them a day later. In a 10-hour test in which albums were added and removed all the time, a test build with these repairs rose by about 0.2 MiB an hour after the first two hours (less than 0.1 in the second half), the code of 0.12.3 by about 1 MiB an hour, and 0.11.1 by about 0.1. What is left is not fully explained; one small entry for each different disc stays until a restart. A library that rarely changes was hardly affected. (#1127)
+- **A second run of `install.sh` without `--method` no longer adds a container beside a sacdfs that runs without one.** It happened where the first run had `--method systemd` or `ctl`, or where Docker came later. A run with `--method` for another route than the installed one says that both are there now. (#1110)
+- **`sacdfs-ctl start`, `stop` and `restart` as an ordinary user stop at once and say that they must be run as root.** Before, they waited two minutes and reported a lock that does not exist. (#1110)
+- A dry run of `install.sh` as an ordinary user says which checks it could not make.
+- The line `[Not Implemented] statx` of the FUSE library is information now, with a note that it is normal.
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
+
+## [0.12.3] - 2026-12-24
+
+0.12.2 was not published; its changes are in this release.
 
 ### Added
 
 - **The container takes `SACDFS_AREAS`** (`both`, `stereo` or `multichannel`), the setting of `--areas`. The Unraid and TrueNAS forms have it too. See [the settings](docs/deployment.md#settings).
+- **The system-call filter works on 64-bit ARM (aarch64) too.** Once sacdfs has mounted, it gives up the system calls it never needs and that an attacker would use to leave a container or gain rights, as it already did on x86. See [Privileges](docs/deployment.md#privileges). (#802)
+
+### Changed
+
+- The decoding library is scarletbook 1.5.0 (was 1.4.0). The audio is unchanged: the DSF files, the WAV files and the upsampled view are byte for byte the same as in 0.12.1 for the whole test corpus. <!-- release-note: skip -- an internal version change, the output is the same -->
+- The upsampling engine is dsd-upsample 0.3.1 (was 0.2.0). The files of the upsampled view are unchanged: byte for byte the same at DSD128, DSD256 and DSD512 for every track of the test corpus. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 
 ### Fixed
 
+- **A disc whose first master table of contents is damaged is listed and played from its backup copy.** Before, the image was missing from the mount (with `-v` the log said "not an SACD image: not listed"). The log has one warning per image that names the copy used. A disc with no usable copy is still not shown. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#975)
+- **A disc whose area lost its table of contents is not shown as the whole disc.** With scarletbook 1.5.0 an area whose table cannot be read is skipped. If that came from a read error of any kind, sacdfs refuses the open as before, and tries the image again later when the error is one that passes (a drive error, a share that was away for a moment), so such a disc does not stay without its multichannel or stereo folder; any other error (a stale handle, a refused access) keeps the image out until its file changes, as it did in 0.12.1. A file that is too short for an area's table is shown at once, with a warning that names the missing area. An area whose first table is damaged is read from its second copy, with one warning per image and area. See [limits](docs/limits.md).
+- **A file opened while its tags change is never a mix of old and new.** When a tags file was edited or a lookup wrote one while a player had the track open, another program could get the old end of the file, or the player the new file's header. Now a new open always gives the whole new file, and a player that had it open goes on reading the old one. The audio was never affected.
 - **`install.sh` no longer loses settings you added by hand.** When a run replaces `compose.yaml`, `sacdfs.conf` or `/etc/default/sacdfs`, the old file is first saved beside it as `...saved-DATE`, readable by root only, and the output names it. The newest five copies of each file are kept. A run that changes nothing saves nothing, and `--uninstall` removes the copies and names them. See [where the files go](docs/install/installer.md#where-the-files-go).
 - Started as an ordinary user, sacdfs no longer logs a warning that the seccomp deny-list is not installed (it cannot be there by design); it is information then, and still a warning for root. docs/troubleshooting.md also explains the `[Not Implemented] statx` line of the FUSE library.
 - `install.sh` named a step of the QNAP guide that does not exist; it names step 8.
@@ -2491,8 +2546,9 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.2...HEAD
-[0.12.2]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.2
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.4...HEAD
+[0.12.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.3...v0.12.4
+[0.12.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.3
 [0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.11.0...v0.11.1

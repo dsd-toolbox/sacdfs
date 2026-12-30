@@ -109,6 +109,12 @@ Each of these is a line in the container's log.
 - **NFS clients get `Permission denied` or I/O errors, and the log shows
   `vfs_open_by_handle ... Operation not permitted`.** The container lacks
   `DAC_READ_SEARCH`, or it runs without root.
+- **NFS clients cannot mount any more, and the container is `unhealthy`.** Run
+  `docker inspect -f '{{json .State.Health}}' sacdfs`. `the mount does not answer` means
+  sacdfs hangs (often because the images' disk or network folder does); `NFS accepts no NFSv4
+  request, or does not answer it` alone means the NFS server. Save `docker logs sacdfs` and
+  restart the container. In 0.12.4 and earlier, the health check could stay green in the
+  second case, and a client closing a file after a minute or more of silence could cause it.
 - **`Stale file handle` over NFS.** The image of that file changed. Open the file again; if
   that fails, mount again.
 - **A Mac lost the share after a restart of the container.** Connect again
@@ -165,11 +171,15 @@ Open an [issue](https://github.com/dsd-toolbox/sacdfs/issues) with the log of a 
 version), and what you did. What else helps is in
 [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-a-bug).
 
-## Log lines that are not faults
+## Warnings in the log that are not faults
 
-- **`WARN fuser [Not Implemented] statx(...)`**, once near the start of a mount. A program
-  asked for a file's creation time, which an image does not have. The program gets
-  everything else. Nothing needs doing.
+- **`fuser [Not Implemented] statx(...)`** (a `WARN` line up to 0.12.3, an `INFO` line with
+  a note after it), once near the start of a mount. A program asked for a file's creation
+  time, which an image does not have. The program gets everything else. Nothing needs doing.
+- **`<file>: looks like an SACD image, but its name does not end in .iso: not listed`**, once
+  per file when its folder is first read: sacdfs lists only `.iso` and `.ISO`. Rename the file
+  to end in `.iso`; it appears at the next listing. Up to 1,000 files of 64 MiB or more are
+  checked once until a restart.
 - **`seccomp deny-list not installed: Permission denied`** when you started sacdfs as a
   normal user (shown with `-v`). The filter that blocks unneeded system calls needs root, so
   it is not there, and the mount works the same. When sacdfs runs as root (the container,

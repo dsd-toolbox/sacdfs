@@ -149,8 +149,11 @@ Roon reads the library over SMB on port 445, as a network share.
 ## MinimServer
 
 Give MinimServer the tracks as a folder and set it as the content directory. Use
-`SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`. MinimServer serves DSF as it is; a player that
-cannot play DSD needs MinimStreamer to convert, which we did not run.
+`SACDFS_FORMATS=dsf` and `SACDFS_FLATTEN=1`. Checked with MinimServer 2.2, updates 275 and
+279 (on 0.12.0). MinimServer leaves the disc number at the end of an album title out ("Box
+set, disc 2" is shown as "Box set") and puts the discs of a set together. It serves DSF as it
+is; a player that cannot play DSD needs MinimStreamer to convert, which we did not run.
+`dsf,wav` was not tried with MinimServer.
 
 ## foobar2000
 

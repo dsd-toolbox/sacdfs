@@ -42,7 +42,7 @@ scan the library need, install with YAML.
    services:
      sacdfs:
        # facts:release repo=dsd-toolbox/sacdfs fmt='image: ghcr.io/dsd-toolbox/sacdfs:{version}'
-       image: ghcr.io/dsd-toolbox/sacdfs:0.12.2
+       image: ghcr.io/dsd-toolbox/sacdfs:0.12.4
        # /facts
        restart: unless-stopped
        devices:

@@ -1,6 +1,6 @@
 [package]
 name = "sacdfs"
-version = "0.12.2"
+version = "0.12.4"
 edition = "2024"
 rust-version = "1.85"
 description = "Read-only FUSE filesystem that shows SACD disc images as DSF files, decoded on demand"
@@ -23,7 +23,7 @@ include = [
 [dependencies]
 # The engine: SACD parsing, demultiplexing and DST decoding, from crates.io, pinned exactly
 # (published from the release tag).
-scarletbook = "=1.4.0"
+scarletbook = "=1.5.0"
 # The DSD-to-PCM converter behind the WAV files, from crates.io, pinned exactly. Without its FLAC
 # reader (default feature `flac`), which sacdfs does not use.
 dsd2pcm = { version = "=0.3.1", default-features = false }
@@ -53,7 +53,7 @@ num-derive = { version = "0.5", optional = true }
 num-traits = { version = "0.2", optional = true }
 # Not used by any code, and not part of the `nfs` feature: upstream's NFSv3 server, here so that
 # Cargo.lock names it and `cargo deny` / `cargo audit` see its advisories (the vendored copy in
-# src/nfs/proto is invisible to them). Never enable it. docs/notes/nfs-upstream.md (#287).
+# src/nfs/proto is invisible to them). Never enable it. docs/notes/nfs-upstream.md at v0.12.0 (#287).
 nfs3_server = { version = "0.12.0", optional = true }
 
 # Unix: the platform layer's calls (src/platform/unix.rs).
@@ -74,7 +74,7 @@ fuser = { version = "0.19", default-features = false }
 windows-sys = { version = "0.101", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading"] }
 
 # The upsampled view (docs: docs/design.md): the engine, from crates.io, pinned exactly. It
-# brings dsd2pcm 0.1.2, so two dsd2pcm versions are in the binary on purpose: this one, used only
+# brings dsd2pcm 0.2.1, so two dsd2pcm versions are in the binary on purpose: this one, used only
 # by src/upsample (through `dsd_upsample::dsd2pcm`), and the `=0.3.1` above, used for the WAV
 # files; deny.toml allows exactly that pair. That copy has its default `flac` feature (the claxon FLAC
 # reader) on, because the engine asks for it: sacdfs never gives the engine a file from SOURCE; the
@@ -82,7 +82,7 @@ windows-sys = { version = "0.101", features = ["Wdk_Foundation", "Wdk_Storage_Fi
 # on a `Read + Seek` of the track's own bytes), so no FLAC (or WAV or DFF) parser sees anything an
 # image or a user put there.
 [target.'cfg(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), all(windows, target_arch = "x86_64"), target_os = "macos"))'.dependencies]
-dsd-upsample = "=0.2.0"
+dsd-upsample = "=0.3.1"
 
 [dev-dependencies]
 # The converter benchmark (benches/pcm.rs); no plots, no rayon.
@@ -99,6 +99,9 @@ crossbeam-epoch = "=0.9.21"
 # The soak's build only (#296), never a release's: SACDFS_MOCK_ACOUSTID and SACDFS_MOCK_MUSICBRAINZ
 # may point the lookups at a loopback stand-in (scripts/mock-lookup.py), over plain HTTP.
 mock-endpoints = []
+# The soak's counting build only (#1127), never a release's: src/heap_count.rs counts the live heap
+# by block size for `scripts/soak.py --heap-counts`. Linux only; elsewhere it has no effect.
+count-heap = []
 
 # Windows cache folder (src/upsample/cachefs_windows.rs): its tests pass on Windows (#450), so it is on by
 # default. It only has an effect on Windows x86_64.
@@ -123,6 +126,12 @@ required-features = ["nfs"]
 [[bench]]
 name = "pcm"
 harness = false
+
+# The player check (docs/test-plan.md); its own tests run with all others.
+[[example]]
+name = "player_check"
+path = "examples/player_check/main.rs"
+test = true
 
 # One process per trial, and no libtest thread that could take the signal (#334).
 [[test]]

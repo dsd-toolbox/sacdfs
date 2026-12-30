@@ -36,12 +36,13 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use scarletbook::{MASTER_TOC_LSN, SectorFormat, Slot};
+use scarletbook::Slot;
 
-use crate::disc::{Disc, Tuning};
+use crate::disc::{Disc, OnLost, Refused, Tuning};
 use crate::handles::Stamp as FileStamp;
 use crate::ident::{self, Ids};
 use crate::image_looks::{Changed, ImageLooks};
+use crate::incomplete::Incomplete;
 use crate::names::{Deduper, track_file_name};
 use crate::pcm::PcmConfig;
 use crate::sidecar::{self, Meta, Sidecar, SidecarKind, Sidecars};
@@ -89,6 +90,10 @@ impl Output {
 
 /// Inode number of the root directory.
 pub const ROOT: u64 = 1;
+
+/// How long the first layout of an image that went is kept: the kernel may remember its names
+/// for about a day.
+const LAYOUT_MEMORY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Name of the directory of the 2-channel area.
 pub const STEREO: &str = "Stereo";
@@ -358,6 +363,13 @@ impl SourceDir {
                 let mtime = mtime_of(&path);
                 stamp.other = stamp.other.max(mtime);
                 sidecars.push(Sidecar { name, path, kind, mtime });
+            } else if known.is_none()
+                && ft.is_file()
+                && !sidecar::hidden(&name)
+                && !sidecar::is_audio_name(&name)
+            {
+                // Only at the first look at a folder, so that listing it again costs nothing more.
+                tell_if_unnamed_image(&path);
             }
         }
         // A metadata sidecar (#899) is read by sacdfs, not shown: the `<image name>.xml` of an
@@ -557,7 +569,8 @@ type Looks = HashMap<PathBuf, (u64, Option<SystemTime>, bool)>;
 /// What a look at each image found (SACD or not), with its size and time then: a rescan of
 /// its folder reads nothing of it until one changes (#175). Without it every periodic rescan
 /// would read each image again and keep a sleeping disk awake. One small entry per image
-/// seen; a removed image's is dropped by the next sweep of its folder ([`forget_looks`]).
+/// seen; a removed image's is dropped with its folder's node or its own ([`Tree::forget`]), or by the
+/// next sweep of its folder ([`forget_looks`]).
 static LOOKED_AT: Mutex<Option<Looks>> = Mutex::new(None);
 
 /// Whether `p` is directly in one of `dirs` and no longer there.
@@ -576,13 +589,13 @@ fn forget_looks(dirs: &HashSet<PathBuf>) {
 
 #[cfg(test)]
 thread_local! {
-    /// Images read by [`may_be_sacd`] on this thread.
+    /// Files read by [`has_signature`] on this thread.
     static PROBES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether the image at `path` can be an SACD: it holds the master TOC signature where any
-/// sector format puts it (what opening the image checks first, with one small read per
-/// format tried). *Why here and not when the folder is listed:* the parents of a folder
+/// Whether the image at `path` can be an SACD: one of its master TOC copies has the signature
+/// where any sector format puts it ([`crate::disc::find_master_toc`], one small read per place
+/// tried). *Why here and not when the folder is listed:* the parents of a folder
 /// are listed before it, and must not show it if nothing below it is an SACD (#175). An image
 /// that cannot be read now counts as a candidate: opening it later reports why. An answer is kept
 /// while the image's size and time stay the same ([`LOOKED_AT`]).
@@ -599,29 +612,62 @@ fn may_be_sacd(path: &Path) -> bool {
             return answer;
         }
     }
-    #[cfg(test)]
-    PROBES.with(|c| c.set(c.get() + 1));
-    let Ok(file) = crate::disc::open_image(path) else { return true };
-    let mut sig = [0u8; 8];
-    let mut answer = false;
-    for format in SectorFormat::DETECTION_ORDER {
-        let at = u64::from(MASTER_TOC_LSN) * format.stored_size() + format.data_offset();
-        if at + 8 > len {
-            continue;
-        }
-        match crate::platform::read_exact_at(&file, &mut sig, at) {
-            Ok(()) if &sig == b"SACDMTOC" => {
-                answer = true;
-                break;
-            }
-            Ok(()) => {}
-            Err(_) => return true,
-        }
-    }
+    let Some(answer) = has_signature(path, len) else { return true };
     with_map(&mut |m| {
         m.insert(path.to_owned(), (len, mtime, answer));
     });
     answer
+}
+
+/// Whether one of the master TOC copies of the file at `path`, `len` bytes long, has the SACD
+/// signature. `None`: it could not be read, so nobody knows.
+fn has_signature(path: &Path, len: u64) -> Option<bool> {
+    #[cfg(test)]
+    PROBES.with(|c| c.set(c.get() + 1));
+    let file = crate::disc::open_image(path).ok()?;
+    Some(crate::disc::find_master_toc(&file, len).ok()?.is_some())
+}
+
+/// The smallest size a file without the name `*.iso` must have to be looked at for an SACD
+/// image: a real album image is hundreds of megabytes, so the booklets, cue sheets and scans that
+/// lie beside images cost no read at all.
+const UNNAMED_IMAGE_MIN: u64 = 64 << 20;
+
+/// Files [`tell_if_unnamed_image`] has read, SACD images or not: each is read and told about once,
+/// however often its folder is read again. At [`UNNAMED_MAX`] no more files are looked at, so that
+/// it cannot grow without bound.
+static UNNAMED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+const UNNAMED_MAX: usize = 1000;
+
+/// A file whose name does not end in `.iso` (so it is skipped) but that is an SACD image by size
+/// and content: logs that once, with what to do. A file that cannot be read is not mentioned, and
+/// looked at again the next time. Cost for an ordinary file: one `stat` for a name that is not a
+/// sidecar or an audio file, and a read, once, only above [`UNNAMED_IMAGE_MIN`]. That is when its
+/// folder is read for the first time; a folder without any image is not kept, so its files get
+/// the `stat` again when a folder above it changes. True when it logged.
+fn tell_if_unnamed_image(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else { return false };
+    is_new_unnamed_image(path, meta.len(), || has_signature(path, meta.len()))
+        && {
+            log::warn!(
+                "{}: looks like an SACD image, but its name does not end in .iso: not listed. Rename it to end in .iso to list it",
+                path.display()
+            );
+            true
+        }
+}
+
+/// Whether the file at `path`, `len` bytes long, is to be told about: `look` finds the signature
+/// in it, for the first time. `None` from `look` (it could not be read) says nothing about the file.
+fn is_new_unnamed_image(path: &Path, len: u64, look: impl FnOnce() -> Option<bool>) -> bool {
+    let known = |f: &mut dyn FnMut(&mut HashSet<PathBuf>) -> bool| {
+        f(UNNAMED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashSet::new))
+    };
+    if len < UNNAMED_IMAGE_MIN || known(&mut |k| k.len() >= UNNAMED_MAX || k.contains(path)) {
+        return false;
+    }
+    let Some(sacd) = look() else { return false };
+    known(&mut |k| k.insert(path.to_owned())) && sacd
 }
 
 /// Whether the symbolic link `path` resolves to something inside `mount`.
@@ -812,7 +858,7 @@ struct Retry {
 /// `n` such listings in a row: 1 s, doubling up to [`RETRY_MAX`]. *Why a wait:* an image on a
 /// failing disk or share can take seconds to fail, and its folder would otherwise be listed
 /// again at every listing and lookup.
-fn retry_after(n: u32) -> Duration {
+pub(crate) fn retry_after(n: u32) -> Duration {
     Duration::from_secs(1u64 << n.saturating_sub(1).min(16)).min(RETRY_MAX)
 }
 
@@ -823,6 +869,37 @@ const RETRY_MAX: Duration = Duration::from_secs(60);
 /// passing for it: it is left out like an image refused for its content, until its file
 /// changes or the mount restarts.
 pub const EIO_TRIES: u32 = 3;
+
+/// How long a read error in the table of one area must last, at least, before the disc is shown without
+/// that area, besides [`EIO_TRIES`] opens in a row that lost it (#1104): the waits between those opens.
+/// *Why a time too:* a directory let go of under the memory bound is opened again at every request, so
+/// that many tries can come within a millisecond.
+const LOST_FOR: Duration = Duration::from_secs(3);
+
+/// The opens of an image that failed with `EIO`.
+#[derive(Debug, Default)]
+struct Failures {
+    /// The image file's modification time then: a changed file starts again.
+    mtime: Option<SystemTime>,
+    /// Opens in a row that gave nothing to show ([`Tree::passing`]).
+    eio: u32,
+    /// Opens in a row that lost an area and had another one to show ([`Tree::count_open`]).
+    lost: u32,
+    /// When the first of those ended.
+    lost_since: Option<Instant>,
+}
+
+/// The layouts ([`Disc::layout_id`]) of the discs under one image number in this mount.
+#[derive(Debug)]
+struct Layouts {
+    /// The disc listed first.
+    first: u64,
+    /// The whole disc that took the place of an incomplete one (#1104), and the salt it took over: the
+    /// same disc with another layout number, since more of its tables were read.
+    whole: Option<(u64, u32)>,
+    /// When the image went, if it did.
+    went: Option<Instant>,
+}
 
 #[derive(Debug)]
 enum Snapshot {
@@ -1033,7 +1110,7 @@ static NEXT_DISC: AtomicU32 = AtomicU32::new(1);
 /// 2. `held`, the images kept under the bound. `Tree::keep_to_budget` takes it only if it is
 ///    free, and with it lets go of images (`Tree::let_go`), which takes `nodes`.
 /// 3. `tagged`, then `bumps` (`Tree::sweep_tags`).
-/// 4. `nodes`, `bumps`, `looks`' own, `eio_failures`, `art_told`, `first_layouts` and an [`Art`]'s state: nothing else is
+/// 4. `nodes`, `bumps`, `looks`' own, `failures`, `art_told`, `first_layouts`, `incomplete`'s own and an [`Art`]'s state: nothing else is
 ///    taken while one of them is held. An art's state is held while its folder is read again.
 ///
 /// `sweep` is taken only if it is free, with no listing lock held, and then `tagged` and `bumps`.
@@ -1071,9 +1148,14 @@ pub struct Tree {
     /// How often a directory's source is looked at for changes.
     refresh: Duration,
     /// The layout ([`Disc::layout_id`]) of the disc first listed under each image number in this
-    /// mount: another one there gets a salt ([`Disc::salt`], #1037). Kept when the image goes:
-    /// the kernel may remember its names for a day.
-    first_layouts: Mutex<HashMap<u64, u64>>,
+    /// mount: another one there gets a salt ([`Disc::salt`], #1037). Kept when the image goes,
+    /// for [`LAYOUT_MEMORY`] (the kernel may remember its names for a day), with the time it
+    /// went; then it is dropped, so that a library whose albums come and go does not grow it
+    /// for ever (#1127). Dropped only when some image goes: with none going, nothing is added
+    /// either (an entry is made when an image opens), so nothing grows meanwhile.
+    first_layouts: Mutex<HashMap<u64, Layouts>>,
+    /// How long a gone image's first layout is kept.
+    layout_memory: Duration,
     /// What changed below each source directory since it was read (#123), by path.
     bumps: RwLock<HashMap<PathBuf, Stamp>>,
     /// Every source directory and sidecar folder, looked at for changes (#123).
@@ -1096,9 +1178,10 @@ pub struct Tree {
     refusing: AtomicBool,
     /// The images held, with no bound: nothing.
     held: Mutex<Held>,
-    /// Images whose opens failed with `EIO`, by path: how many times in a row, and the image
-    /// file's mtime then ([`Tree::passing`]).
-    eio_failures: Mutex<HashMap<PathBuf, (u32, Option<SystemTime>)>>,
+    /// Images whose opens failed with `EIO`, by path.
+    failures: Mutex<HashMap<PathBuf, Failures>>,
+    /// Discs shown without an area that a lasting read error hides, looked at again later (#1104).
+    incomplete: Arc<Incomplete>,
     /// Images let go of since the persistent seek index last let go of its own.
     released: AtomicUsize,
     /// Moves on when a folder's art file is found changed or gone behind a listing's back
@@ -1198,6 +1281,7 @@ impl Tree {
             root_fd: OnceLock::new(),
             exclude: None,
             first_layouts: Mutex::default(),
+            layout_memory: LAYOUT_MEMORY,
             watching: false,
             watching_image: false,
             sel: Sidecars::none(),
@@ -1212,7 +1296,8 @@ impl Tree {
             budget_now: AtomicUsize::new(usize::MAX),
             refusing: AtomicBool::new(false),
             held: Mutex::new(Held::default()),
-            eio_failures: Mutex::new(HashMap::new()),
+            failures: Mutex::new(HashMap::new()),
+            incomplete: Arc::default(),
             released: AtomicUsize::new(0),
             art_epoch: AtomicU64::new(0),
             art_told: Mutex::new(HashMap::new()),
@@ -1273,6 +1358,9 @@ impl Tree {
     /// under a bound.
     fn hold(&self, ino: u64, disc: &Arc<Disc>) {
         self.saw(&disc.path, disc.stamp(), Arc::downgrade(disc));
+        if disc.is_incomplete() {
+            self.incomplete.note(disc);
+        }
         if !self.bounded() {
             return;
         }
@@ -1762,7 +1850,7 @@ impl Tree {
         let Node::Dir(dir) = &*node else { return Some(false) };
         if !wait {
             let (listed, retry) = match dir.children.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
-                Some(l) => (true, l.retry.is_some()),
+                Some(l) => (true, l.retry.is_some() || self.lists_incomplete(dir, l)),
                 None => (false, false),
             };
             let replaced = dir.disc().is_some_and(|d| d.is_replaced());
@@ -1776,16 +1864,38 @@ impl Tree {
             return Some(false);
         }
         let mut guard = dir.children.lock().unwrap_or_else(|p| p.into_inner());
-        // A listing that left out an image for a passing reason is never kept by the kernel.
-        Some(guard.as_mut().is_some_and(|l| std::mem::replace(&mut l.kept, true) && l.retry.is_none()))
+        // A listing that left out an image, or an area of one, for a read error is never kept by the kernel.
+        Some(guard.as_mut().is_some_and(|l| {
+            std::mem::replace(&mut l.kept, true) && l.retry.is_none() && !self.lists_incomplete(dir, l)
+        }))
     }
 
-    /// Whether directory `ino`'s listing left out an image for a passing reason, and is made
-    /// again later: a name missing from it is not known to be missing.
+    /// Whether `l`, the listing of `dir`, is of a disc shown without an area that a lasting read error
+    /// hides (#1104): the area may be there at the next.
+    fn lists_incomplete(&self, dir: &Dir, l: &Listing) -> bool {
+        match &dir.kind {
+            DirKind::Image(d) | DirKind::Area(d, _) | DirKind::Up(d, ..) => d.is_incomplete(),
+            DirKind::Flat(..) | DirKind::Closed(_) => self.incomplete_in(&l.entries).is_some(),
+            DirKind::Source(_) | DirKind::Folder(..) => false,
+        }
+    }
+
+    /// The incomplete disc whose areas are among `entries`, if one is.
+    fn incomplete_in(&self, entries: &[Entry]) -> Option<Arc<Disc>> {
+        let nodes = self.nodes.read().unwrap_or_else(|p| p.into_inner());
+        entries.iter().filter(|e| e.is_dir).find_map(|e| match &**nodes.get(&e.ino)? {
+            Node::Dir(d) => d.disc().filter(|d| d.is_incomplete()).cloned(),
+            _ => None,
+        })
+    }
+
+    /// Whether directory `ino`'s listing left out an image, or an area of one, for a read error, and is
+    /// made again later: a name missing from it is not known to be missing.
     pub fn retrying(&self, ino: u64) -> bool {
         let Some(node) = self.loaded(ino) else { return false };
         let Node::Dir(dir) = &*node else { return false };
-        dir.children.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|l| l.retry.is_some())
+        let guard = dir.children.lock().unwrap_or_else(|p| p.into_inner());
+        guard.as_ref().is_some_and(|l| l.retry.is_some() || self.lists_incomplete(dir, l))
     }
 
     /// Makes the next open of directory `ino` drop what the kernel cached of its listing: a
@@ -1807,9 +1917,12 @@ impl Tree {
     /// a client that holds the directory itself (an NFS client, a program in it) never asks
     /// its parent, whose listing would show the change.
     pub fn children(&self, ino: u64) -> Option<Arc<Vec<Entry>>> {
+        self.look_for_areas();
         let node = self.get(ino)?;
         let Node::Dir(dir) = &*node else { return None };
-        if let Some(disc) = dir.disc() {
+        // An image let go of and opened again is held by its areas only.
+        let below = if matches!(dir.kind, DirKind::Closed(_)) { self.incomplete_of(dir) } else { None };
+        if let Some(disc) = dir.disc().or(below.as_ref()) {
             if !self.still_there(disc) {
                 self.renew_replaced(disc);
                 return self.list(ino);
@@ -1898,11 +2011,18 @@ impl Tree {
     /// folders above show a new modification time, also when the image was rewritten in place
     /// (which moves no folder's), so that they are listed again at the next request, whatever the
     /// refresh interval, and so that clients that go by a folder's time look again. No I/O.
+    ///
+    /// The same for an incomplete disc that can be read whole now (#1104).
     pub fn note_replaced(&self, disc: &Disc) {
-        if !disc.is_replaced() || !disc.mark_noted() {
+        if !(disc.is_replaced() || disc.is_outgrown()) || !disc.mark_noted() {
             return;
         }
-        log::info!("{}: another disc is in the image file now: reading it again", disc.path.display());
+        let p = disc.path.display();
+        if disc.is_replaced() {
+            log::info!("{p}: another disc is in the image file now: reading it again");
+        } else {
+            log::info!("{p}: every area can be read again: the whole disc is shown");
+        }
         self.bump(&disc.path, Stamp { own: None, other: None, image: Some(SystemTime::now()) });
     }
 
@@ -1926,21 +2046,114 @@ impl Tree {
         }
     }
 
+    /// Passes on what the looks at the incomplete discs found (#1104), and starts the next one if it is
+    /// due. No I/O and no wait: one atomic load when every disc is whole.
+    fn look_for_areas(&self) {
+        for disc in self.incomplete.look() {
+            self.note_replaced(&disc);
+        }
+    }
+
+    /// The whole disc that takes the place of `disc`, if that is incomplete and can be read whole now.
+    fn whole_of(&self, disc: &Disc) -> Option<Disc> {
+        let mut whole = disc.take_whole()?;
+        whole.id = self.disc_id();
+        let as_was = Some((whole.layout_id(), whole.salt));
+        let ino = self.ids.image(&disc.path);
+        let mut first = self.first_layouts.lock().unwrap_or_else(|p| p.into_inner());
+        first.entry(ino).or_insert(Layouts { first: disc.layout_id(), whole: None, went: None }).whole =
+            as_was;
+        drop(first);
+        self.opened_ok(&disc.path);
+        Some(whole)
+    }
+
+    /// What the opens of image `path` that failed with `EIO` are counted in, for `f`; those of a file
+    /// that changed since are forgotten first.
+    fn failures<R>(&self, path: &Path, f: impl FnOnce(&mut Failures) -> R) -> R {
+        let mtime = mtime_of(path);
+        let mut m = self.failures.lock().unwrap_or_else(|p| p.into_inner());
+        let of = m.entry(path.to_owned()).or_default();
+        if of.mtime != mtime {
+            *of = Failures { mtime, ..Failures::default() };
+        }
+        f(of)
+    }
+
+    /// What the next open of image `path` does if a read error takes an area from it (#1104): it shows
+    /// the disc without that area once that happened in the [`EIO_TRIES`] - 1 opens before it, over
+    /// [`LOST_FOR`] at least; until then the disc is not shown, and a short failure of a share never shows
+    /// one with an area missing.
+    fn on_lost(&self, path: &Path) -> OnLost {
+        let known = self.failures.lock().unwrap_or_else(|p| p.into_inner()).contains_key(path);
+        let lasted = known
+            && self.failures(path, |f| {
+                f.lost + 1 >= EIO_TRIES && f.lost_since.is_some_and(|t| t.elapsed() >= LOST_FOR)
+            });
+        if lasted { OnLost::Show } else { OnLost::Refuse }
+    }
+
+    /// Counts how an open of image `path` went, for [`Tree::on_lost`].
+    fn count_open(&self, path: &Path, opened: &Result<Disc, Refused>) {
+        let lost = match opened {
+            Ok(d) if d.is_incomplete() => true,
+            Ok(_) => return self.opened_ok(path),
+            Err(r) => r.lost_area,
+        };
+        if lost {
+            self.failures(path, |f| {
+                f.eio = 0;
+                f.lost = f.lost.saturating_add(1);
+                f.lost_since.get_or_insert_with(Instant::now);
+            });
+        } else if let Some(f) = self.failures.lock().unwrap_or_else(|p| p.into_inner()).get_mut(path) {
+            (f.lost, f.lost_since) = (0, None);
+        }
+    }
+
     /// Opens the image at `path` to show it.
-    fn open_disc(&self, path: &Path) -> Result<Disc, scarletbook::Error> {
+    fn open_disc(&self, path: &Path) -> Result<Disc, Refused> {
         // Looked at before it is read: a copy in progress that does not open yet changes later.
         let before = if self.watching { FileStamp::at(path).ok() } else { None };
-        let opened = Disc::open(path, self.disc_id(), self.tuning);
+        let cache = crate::index_cache::global().map(Arc::as_ref);
+        let opened = Disc::open_as(path, self.disc_id(), self.tuning, cache, self.on_lost(path));
+        self.count_open(path, &opened);
         if let (Err(_), Some(stamp)) = (&opened, before) {
             self.saw(path, stamp, Weak::new());
         }
         let mut disc = opened?;
         let id = disc.layout_id();
         let mut first = self.first_layouts.lock().unwrap_or_else(|p| p.into_inner());
-        if *first.entry(self.ids.image(path)).or_insert(id) != id {
-            disc.salt = (id as u32).max(1);
-        }
+        let known =
+            first.entry(self.ids.image(path)).or_insert(Layouts { first: id, whole: None, went: None });
+        known.went = None;
+        disc.salt = match known.whole {
+            Some((whole, salt)) if whole == id => salt,
+            _ if known.first == id => 0,
+            _ => (id as u32).max(1),
+        };
         Ok(disc)
+    }
+
+    /// Notes that the images `gone` went, and drops the first layouts of those gone for longer
+    /// than [`LAYOUT_MEMORY`] (#1127): what is kept per image name must not grow for ever.
+    fn layouts_gone(&self, gone: &[&Path]) {
+        let now = Instant::now();
+        let mut first = self.first_layouts.lock().unwrap_or_else(|p| p.into_inner());
+        for p in gone {
+            if let Some(e) = first.get_mut(&self.ids.image(p)) {
+                e.went.get_or_insert(now);
+            }
+        }
+        let memory = self.layout_memory;
+        first.retain(|_, l| l.went.is_none_or(|t| now.saturating_duration_since(t) < memory));
+    }
+
+    /// Sets how long the first layout of an image that went is kept (default one day).
+    #[must_use]
+    pub fn with_layout_memory(mut self, memory: Duration) -> Tree {
+        self.layout_memory = memory;
+        self
     }
 
     /// Frees the nodes `inos`, entries that directory `dir` no longer lists, and every node
@@ -1998,6 +2211,12 @@ impl Tree {
                     h.bytes -= i.bytes;
                 }
             }
+            // The queue drops an image that went when its turn comes, which it does only over the
+            // bound: under it, the queue would grow with every album that comes and goes (#1127).
+            let Held { images, queue, .. } = &mut *h;
+            if queue.len() > 2 * images.len() + MIN_HELD {
+                queue.retain(|i| images.contains_key(i));
+            }
         }
         // What the tree notes by source path for them goes too, for the paths that are gone:
         // the mtimes passed up (#123) and the tags files watched (#81).
@@ -2033,11 +2252,33 @@ impl Tree {
                 b.remove(*p);
             }
         }
+        if !paths.is_empty() {
+            // The looks at the images there, and their failures. Here too, not only in the sweep: it
+            // never knew a folder that came and went between two. By folder, as an image that was
+            // never opened has no node (#1127).
+            let gone: HashSet<&Path> = paths.iter().copied().collect();
+            let below = |p: &Path| p.ancestors().any(|a| gone.contains(a));
+            let mut looks = LOOKED_AT.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(m) = looks.as_mut() {
+                m.retain(|p, _| !below(p));
+            }
+            drop(looks);
+            self.failures.lock().unwrap_or_else(|p| p.into_inner()).retain(|p, _| !below(p));
+            self.incomplete.forget(below);
+        }
         if !images.is_empty() && crate::tags::watching() {
             let mut w = self.tagged.lock().unwrap_or_else(|p| p.into_inner());
             for i in &images {
                 w.forget(i);
             }
+            drop(w);
+            // Not under the lock: the store may be reading a tags file.
+            for i in &images {
+                crate::tags::forget(i);
+            }
+        }
+        if !images.is_empty() {
+            self.layouts_gone(&images);
         }
         // The discs are dropped here, outside the lock (each closes its image handle).
         drop(paths);
@@ -2049,8 +2290,9 @@ impl Tree {
     /// source at most once per refresh interval.
     fn stale(&self, dir: &Dir, l: &mut Listing) -> bool {
         if !self.watching {
-            // A single image as SOURCE: its file is looked at (#1045), its folder is not.
-            return matches!(dir.kind, DirKind::Source(_))
+            // A single image as SOURCE: its file is looked at (#1045), its folder is not. On any
+            // mount, a disc that was incomplete can be whole now (#1104).
+            return matches!(dir.kind, DirKind::Source(_) | DirKind::Flat(..))
                 && l.entries.iter().any(|e| self.disc_of(e.ino).is_some_and(|d| !self.still_there(&d)));
         }
         if !live(dir) {
@@ -2099,21 +2341,24 @@ impl Tree {
     /// listed again later ([`retry_after`]). Running out of descriptors or memory always is;
     /// `EIO` is until it has happened [`EIO_TRIES`] times in a row, and then no longer until
     /// the image file changes, so that an image on a failing disk is left out like a damaged one.
-    fn passing(&self, path: &Path, e: &scarletbook::Error) -> bool {
+    ///
+    /// So is an area lost to a read error: the disc is shown without it if that lasts
+    /// ([`Tree::on_lost`]), so it's tried again however often.
+    fn passing(&self, path: &Path, refused: &Refused) -> bool {
+        // Its line is in the log already.
+        if refused.lost_area {
+            return true;
+        }
+        let e = &refused.error;
         if !crate::disc::transient(e) {
             return false;
         }
-        let eio =
-            matches!(e, scarletbook::Error::Io(io) if io.raw_os_error() == Some(crate::platform::IO_ERROR));
+        let eio = crate::disc::io_cause(e).is_some_and(crate::disc::device_error);
         let tries = if eio {
-            let mtime = mtime_of(path);
-            let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
-            let f = m.entry(path.to_owned()).or_insert((0, mtime));
-            if f.1 != mtime {
-                *f = (0, mtime);
-            }
-            f.0 += 1;
-            f.0
+            self.failures(path, |f| {
+                f.eio += 1;
+                f.eio
+            })
         } else {
             0
         };
@@ -2131,34 +2376,47 @@ impl Tree {
 
     /// Notes that image `path` opened: its `EIO` failures in a row, if any, are forgotten.
     fn opened_ok(&self, path: &Path) {
-        let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
+        let mut m = self.failures.lock().unwrap_or_else(|p| p.into_inner());
         if !m.is_empty() {
             m.remove(path);
         }
     }
 
     /// Whether node `ino`, if it is an image's or an area's directory, still has its image file
-    /// hold its disc ([`Disc::current`]); `true` for any other node, or none.
+    /// hold its disc ([`Disc::current`]), all of it if that is incomplete; `true` for any other node, or
+    /// none.
     fn image_current(&self, ino: u64) -> bool {
-        self.disc_of(ino).is_none_or(|disc| disc.current())
+        self.disc_of(ino).is_none_or(|disc| !disc.is_outgrown() && disc.current())
     }
 
     /// Whether `disc` still stands for its image file: on a tree that watches, the file is looked
-    /// at ([`Disc::fresh`]); on another, only what an open or a read found counts.
+    /// at ([`Disc::fresh`]); on another, only what an open or a read found counts. Not for an
+    /// incomplete disc that can be read whole now (#1104).
     fn still_there(&self, disc: &Disc) -> bool {
+        if disc.is_outgrown() {
+            return false;
+        }
         if self.watching || self.watching_image { disc.fresh() } else { !disc.is_replaced() }
     }
 
-    /// The disc of node `ino`, if it is an image's directory or one in it.
+    /// The disc of node `ino`, if it is an image's directory or one in it. For an image let go of and
+    /// opened again, whose areas hold the disc, only an incomplete one.
     fn disc_of(&self, ino: u64) -> Option<Arc<Disc>> {
         match &*self.loaded(ino)? {
+            Node::Dir(d) if matches!(d.kind, DirKind::Closed(_)) => self.incomplete_of(d),
             Node::Dir(d) => d.disc().cloned(),
             _ => None,
         }
     }
 
+    /// The incomplete disc whose areas `dir` lists; none while `dir` is being listed.
+    fn incomplete_of(&self, dir: &Dir) -> Option<Arc<Disc>> {
+        let entries = try_lock(&dir.children)?.as_ref()?.entries.clone();
+        self.incomplete_in(&entries)
+    }
+
     /// Whether node `ino` exists already.
-    fn exists(&self, ino: u64) -> bool {
+    pub(crate) fn exists(&self, ino: u64) -> bool {
         self.nodes.read().unwrap_or_else(|p| p.into_inner()).contains_key(&ino)
     }
 
@@ -2195,10 +2453,15 @@ impl Tree {
     pub fn generation(&self, node: &Node) -> u64 {
         match node {
             Node::Dir(_) => 0,
-            Node::File(f) => ident::generation(f, self.wav_flavour),
+            Node::File(f) => self.generation_of(f),
             Node::Up(u) => ident::up_generation(u.key()),
             Node::Sidecar(s) => s.generation,
         }
+    }
+
+    /// [`Tree::generation`] of a track file.
+    pub(crate) fn generation_of(&self, file: &TrackFile) -> u64 {
+        ident::generation(file, self.wav_flavour)
     }
 
     /// The generation the kernel is told for `node` (FUSE entries): the real one ([`Tree::generation`]), except
@@ -2332,8 +2595,11 @@ impl Tree {
     /// Notes `disc`, just opened, for the tag layer (#81): its tags file is looked at by
     /// [`Tree::sweep`], and if it has one, the image's directories and every directory above
     /// show an mtime no older than it (its files' are, see [`ident::mtime`]).
+    ///
+    /// Not an incomplete disc (#1104): its key, made of the tables that can be read, is not the
+    /// disc's, and what is noted is kept across mounts.
     fn opened(&self, disc: &Disc) {
-        if !crate::tags::watching() {
+        if disc.is_incomplete() || !crate::tags::watching() {
             return;
         }
         let t = self.tagged.lock().unwrap_or_else(|p| p.into_inner()).opened(&disc.path, disc.toc());
@@ -2411,6 +2677,7 @@ impl Tree {
     /// looked at too ([`crate::image_looks`]), and with a single image as SOURCE, that one
     /// ([`Tree::watching_image`]).
     pub fn sweep(&self) {
+        self.look_for_areas();
         if self.watching_image {
             self.look_at_image();
         }
@@ -2459,6 +2726,8 @@ impl Tree {
         while let Some((path, folder)) = changed.pop() {
             let Some(now) = mtime_of(&path) else {
                 st.dirs.retain(|p, _| !p.starts_with(&path));
+                // What was kept for its images goes below, as for a folder read again (#1127).
+                reread.insert(path);
                 continue;
             };
             // Its subdirectories already looked at are not read again: their own changes
@@ -2539,9 +2808,10 @@ impl Tree {
                 Err(e) => log::warn!("{}: {e}: not looked at", path.display()),
             }
         }
-        // What was kept for images that are gone from the directories read again.
+        // What was kept for images that are gone from the directories read again, or with them.
         forget_looks(&reread);
-        let mut m = self.eio_failures.lock().unwrap_or_else(|p| p.into_inner());
+        self.incomplete.forget(|p| gone_from(&reread, p));
+        let mut m = self.failures.lock().unwrap_or_else(|p| p.into_inner());
         m.retain(|p, _| !gone_from(&reread, p));
     }
 
@@ -2669,6 +2939,8 @@ impl Tree {
             }
             out.push(Entry { name: dedup.unique(name, false), ino, is_dir: true });
         }
+        // Discs that were incomplete, opened whole by a look at them.
+        let mut whole: HashMap<PathBuf, Disc> = HashMap::new();
         if prev.is_some() {
             // An image file now holding another disc (or another length) is opened again as a
             // new image: what was made from the one before is let go of.
@@ -2680,6 +2952,7 @@ impl Tree {
                 .collect();
             for disc in replaced.iter().filter_map(|&ino| self.disc_of(ino)) {
                 self.note_replaced(&disc);
+                whole.extend(self.whole_of(&disc).map(|w| (disc.path.clone(), w)));
             }
             self.forget(dir, replaced.into_iter());
         }
@@ -2692,20 +2965,21 @@ impl Tree {
         // set aside for images.
         let files = crate::handles::global().max_open();
         let batch = if self.bounded() { OPEN_BATCH } else { new.len().max(1) }.min(files);
+        let whole = Mutex::new(whole);
         for images in new.chunks(batch) {
             let opened: Vec<Result<_, Option<(Watched, bool)>>> = crate::vfs::par_map(images, |&p| {
+                if let Some(d) = whole.lock().unwrap_or_else(|p| p.into_inner()).remove(p) {
+                    return Ok((p, d));
+                }
                 let before = mtime_of(p);
                 match self.open_disc(p) {
-                    Ok(d) => {
-                        self.opened_ok(p);
-                        Ok((p, d))
-                    }
+                    Ok(d) => Ok((p, d)),
                     Err(e) if self.passing(p, &e) => Err(None),
                     // Opened again when the file changes: it may be a copy in progress, whose
                     // later writes move no folder's time (#1037).
                     Err(e) => {
-                        log::info!("{}: not shown: {e}", p.display());
-                        Err(Some(((p.clone(), before), crate::disc::transient(&e))))
+                        log::info!("{}: not shown: {}", p.display(), e.error);
+                        Err(Some(((p.clone(), before), crate::disc::transient(&e.error))))
                     }
                 }
             });
@@ -2802,7 +3076,7 @@ impl Tree {
                 *out = self.load(&img, parent, None, &mut Cx::default());
             }
             Err(e) => {
-                log::warn!("{}: not opened again: {e}", image.display());
+                log::warn!("{}: not opened again: {}", image.display(), e.error);
                 cx.unreadable = true;
             }
         }
@@ -2940,12 +3214,14 @@ impl Tree {
         let sidecars = chain.chain_sidecars();
         // The image's own entries are kept, unless its file now holds another disc: then
         // they are let go of, and the image is opened again as a new one.
+        let mut whole = None;
         let prev = prev.filter(|p| {
             let head = &p.entries[..p.head];
             let current = head.iter().all(|e| self.image_current(e.ino));
             if !current {
                 if let Some(disc) = head.iter().find_map(|e| self.disc_of(e.ino)) {
                     self.note_replaced(&disc);
+                    whole = self.whole_of(&disc);
                 }
                 self.forget(dir, head.iter().map(|e| e.ino));
             }
@@ -2962,11 +3238,10 @@ impl Tree {
             }
             _ => {
                 let before = mtime_of(image);
-                match self.open_disc(image) {
+                match whole.map_or_else(|| self.open_disc(image), Ok) {
                     // Listed exactly as the image's own directory would be, then the
                     // sidecars of the chain.
                     Ok(disc) => {
-                        self.opened_ok(image);
                         self.opened(&disc);
                         let mtime = dir.mtime;
                         let art = self.art_of(chain.chain_dirs(), &sidecars);
@@ -2982,7 +3257,7 @@ impl Tree {
                     }
                     Err(e) if self.passing(image, &e) => cx.retry = true,
                     Err(e) => {
-                        log::info!("{}: not shown: {e}", image.display());
+                        log::info!("{}: not shown: {}", image.display(), e.error);
                         if self.watching {
                             cx.watch.push((image.to_owned(), before));
                         }
@@ -3139,7 +3414,7 @@ impl Tree {
     /// Makes `file` the track file `ino` when listing its area again: the node there is kept
     /// if its tag is the same (open files and caches stay as they are), else replaced;
     /// `false` if that number is taken by something else.
-    fn renew(&self, ino: u64, file: TrackFile) -> bool {
+    fn renew(&self, ino: u64, mut file: TrackFile) -> bool {
         let mut nodes = self.nodes.write().unwrap_or_else(|p| p.into_inner());
         match nodes.get(&ino).map(|n| &**n) {
             None => {}
@@ -3147,6 +3422,7 @@ impl Tree {
                 if old.tags == file.tags && old.size == file.size {
                     return true;
                 }
+                file.changes = old.changes.saturating_add(1);
             }
             Some(_) => return false,
         }
@@ -3850,6 +4126,37 @@ mod tests {
     }
 
     #[test]
+    fn an_image_with_a_damaged_first_master_toc_is_still_a_candidate() {
+        // 975: the signature was looked for in the first of the disc's three copies only.
+        let dir = tempfile::tempdir().unwrap();
+        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images");
+        let mut formats = 0;
+        for entry in fs::read_dir(images).unwrap() {
+            let image = entry.unwrap().path();
+            let file = fs::File::open(&image).unwrap();
+            let len = file.metadata().unwrap().len();
+            let Some((format, 510)) = crate::disc::find_master_toc(&file, len).unwrap() else { continue };
+            let mut data = fs::read(&image).unwrap();
+            let at = |lsn: u64| usize::try_from(lsn * format.stored_size() + format.data_offset()).unwrap();
+            // An image cut off inside its tables has no later copy to find.
+            if data.len() < at(531) || (520..=530).step_by(10).any(|l| &data[at(l)..at(l) + 8] != b"SACDMTOC")
+            {
+                continue;
+            }
+            let hurt = dir.path().join(image.file_name().unwrap());
+            for (lsn, candidate) in [(510, true), (520, true), (530, false)] {
+                data[at(lsn)..at(lsn) + 8].fill(0);
+                // Another length each time: the answer for an image is kept while it stays the same.
+                data.push(0);
+                fs::write(&hurt, &data).unwrap();
+                assert_eq!(may_be_sacd(&hurt), candidate, "{} without {lsn}", image.display());
+            }
+            formats |= 1 << format.data_offset().min(31);
+        }
+        assert!(u32::count_ones(formats) >= 2, "the corpus has images of several sector formats");
+    }
+
+    #[test]
     fn folders_without_an_sacd_image_are_hidden_with_their_sidecars() {
         // 175: a folder whose only image is not an SACD showed its art, and its parents showed.
         let dir = source(&["Good/Album/x.iso", "Good/Album/cover.jpg", "Good/Album/Artwork/front.jpg"]);
@@ -3958,6 +4265,63 @@ mod tests {
     }
 
     #[test]
+    fn an_image_with_another_name_is_told_about_once() {
+        // 1110: an SACD image named x.bin is skipped; the log says so, once. A big file that
+        // is not an image, and a small one that holds the signature, are not told about.
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = source(&["Artist/Other/y.iso"]);
+        let mk = |name: &str, len: u64, sig: bool| {
+            let path = dir.path().join("Artist/Other").join(name);
+            let mut f = fs::File::create(&path).unwrap();
+            f.set_len(len).unwrap();
+            if sig {
+                f.seek(SeekFrom::Start(510 * 2048)).unwrap();
+                f.write_all(b"SACDMTOC").unwrap();
+            }
+            path
+        };
+        let named = mk("album.bin", UNNAMED_IMAGE_MIN, true);
+        let video = mk("film.mkv", UNNAMED_IMAGE_MIN, false);
+        let small = mk("booklet.pdf", 4 << 20, true);
+        let t = watching(dir.path(), "default", false);
+        assert_eq!(names(&t, "Artist"), ["Other"]);
+        // A file added to a folder that is known already costs no look when that is read again.
+        let scanned = PROBES.with(std::cell::Cell::get);
+        mk("added.bin", UNNAMED_IMAGE_MIN, true);
+        for (folder, secs) in [("Artist/Other", 20), ("Artist", 30)] {
+            let later = std::time::SystemTime::now() + Duration::from_secs(secs);
+            crate::platform::set_modified(&dir.path().join(folder), later).unwrap();
+        }
+        assert_eq!(names(&t, "Artist/Other"), ["y"]);
+        assert_eq!(PROBES.with(std::cell::Cell::get), scanned, "a listing looked at the new file");
+        // The scan told about the first and only the first; asking again says nothing new.
+        assert!(!tell_if_unnamed_image(&named), "told about it again");
+        assert!(!tell_if_unnamed_image(&video));
+        assert!(!tell_if_unnamed_image(&small));
+        // A file the scan did not see is told about the first time and not the second.
+        let late = mk("late.img", UNNAMED_IMAGE_MIN, true);
+        assert!(tell_if_unnamed_image(&late));
+        assert!(!tell_if_unnamed_image(&late));
+        // One that cannot be read is not called an image, and is told about once it can be.
+        let locked = mk("locked.tar", UNNAMED_IMAGE_MIN, true);
+        assert!(
+            !is_new_unnamed_image(&locked, UNNAMED_IMAGE_MIN, || None),
+            "an unread file was called an image"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |m| fs::set_permissions(&locked, fs::Permissions::from_mode(m)).unwrap();
+            mode(0);
+            if fs::File::open(&locked).is_err() {
+                assert!(!tell_if_unnamed_image(&locked), "a file nobody could read was called an image");
+            } // (else: root reads it all the same)
+            mode(0o644);
+        }
+        assert!(tell_if_unnamed_image(&locked), "not told about once it could be read");
+    }
+
+    #[test]
     fn a_rejected_image_is_probed_again_only_when_it_changes() {
         // 175: a rescan reads nothing of an image it rejected, until its size or time moves.
         let dir = source(&["Artist/Other/y.iso"]);
@@ -4000,6 +4364,83 @@ mod tests {
         fs::remove_file(&path).unwrap();
         forget_looks(&dirs);
         assert!(!kept(&path), "the look at a removed image was kept");
+    }
+
+    #[test]
+    fn nothing_is_kept_for_an_album_whose_folder_went() {
+        // #1127: each album that came and went left its tags and the look at its image behind.
+        let dir = source(&["Artist/Other/y.iso"]);
+        let root = dir.path().canonicalize().unwrap();
+        let (artist, album) = (root.join("Artist"), root.join("Artist/Album"));
+        let image = album.join("x.iso");
+        let t = watching(&root, "default", false);
+        let at = |s| std::time::SystemTime::now() + Duration::from_secs(s);
+        t.sweep();
+        for round in 0..4 {
+            // Swept, or only listed: an album that comes and goes between two sweeps.
+            let sweep = || {
+                if round < 2 {
+                    t.sweep();
+                }
+            };
+            fs::create_dir(&album).unwrap();
+            fs::copy(corpus_image(), &image).unwrap();
+            fs::write(crate::sidecar_tags::path_for(&image), "<not a store>").unwrap();
+            crate::platform::set_modified(&artist, at(10 + 20 * round)).unwrap();
+            sweep();
+            paths(&t);
+            let looked = |p: &Path| LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(p));
+            assert!(looked(&image) && crate::tags::keeps(&image), "round {round}: nothing to forget");
+            fs::remove_dir_all(&album).unwrap();
+            crate::platform::set_modified(&artist, at(20 + 20 * round)).unwrap();
+            sweep();
+            paths(&t);
+            assert!(!crate::tags::keeps(&image), "round {round}: the tags were kept");
+            assert!(!looked(&image), "round {round}: the look was kept");
+        }
+        // Only its folder was listed, and that between two sweeps.
+        fs::create_dir(&album).unwrap();
+        fs::copy(corpus_image(), &image).unwrap();
+        crate::platform::set_modified(&artist, at(100)).unwrap();
+        let looked = || LOOKED_AT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&image));
+        assert_eq!(names(&t, "Artist"), ["Album", "Other"]);
+        assert!(looked(), "nothing to forget");
+        fs::remove_dir_all(&album).unwrap();
+        crate::platform::set_modified(&artist, at(120)).unwrap();
+        assert_eq!(names(&t, "Artist"), ["Other"]);
+        assert!(!looked(), "the look at an image never opened was kept");
+    }
+
+    #[test]
+    fn what_is_kept_for_an_incomplete_disc_goes_with_its_image() {
+        // #1104, #1127: the looks at incomplete discs keep an entry per disc. Found by a sweep, or by a
+        // listing between two.
+        let dir = source(&["Artist/Other/y.iso"]);
+        let root = dir.path().canonicalize().unwrap();
+        let (artist, album) = (root.join("Artist"), root.join("Artist/Album"));
+        let image = album.join("x.iso");
+        let t = watching(&root, "default", false);
+        let at = |s| std::time::SystemTime::now() + Duration::from_secs(s);
+        t.sweep();
+        for (round, sweep) in [true, false].into_iter().enumerate() {
+            let round = round as u64;
+            fs::create_dir(&album).unwrap();
+            fs::copy(corpus_image(), &image).unwrap();
+            crate::platform::set_modified(&artist, at(10 + 20 * round)).unwrap();
+            t.sweep();
+            paths(&t);
+            let disc = Arc::new(Disc::open(&image, 0, Tuning::default()).unwrap());
+            t.incomplete.note(&disc);
+            t.incomplete.forget(|p| p != image);
+            assert!(t.incomplete.keeps(&image), "sweep {sweep}: nothing to forget");
+            fs::remove_dir_all(&album).unwrap();
+            crate::platform::set_modified(&artist, at(20 + 20 * round)).unwrap();
+            if sweep {
+                t.sweep();
+            }
+            paths(&t);
+            assert!(!t.incomplete.keeps(&image), "sweep {sweep}: kept for an image that went");
+        }
     }
 
     #[test]

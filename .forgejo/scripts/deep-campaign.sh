@@ -3,7 +3,8 @@
 # Rust we ship). Product-agnostic: run from the repository root inside the lab Rust CI image.
 #
 #   deep-campaign.sh fuzz [SECONDS]   every cargo-fuzz target (fuzz/), in parallel, SECONDS each (default 7200)
-#   deep-campaign.sh miri             cargo miri test --lib over the workspace (nightly)
+#   deep-campaign.sh miri             scripts/miri.sh of the product (one Miri process per test) where it has one,
+#                                     else cargo miri test --lib over the workspace (nightly)
 #   deep-campaign.sh asan             cargo test --lib with AddressSanitizer (nightly)
 #   deep-campaign.sh lsan             cargo test --lib with LeakSanitizer (nightly)
 #   deep-campaign.sh valgrind         every unit-test binary under valgrind memcheck
@@ -82,6 +83,22 @@ case "$SUITE" in
     ;;
   miri)
     cargo +"$NIGHTLY" miri --version >/dev/null 2>&1 || broken "miri missing for $NIGHTLY"
+    if [ -f scripts/miri.sh ]; then
+      # An operation Miri does not support ends the whole process, and with it every test that has not run yet. The
+      # product's script runs each test in its own process, lists what Miri cannot run, and fails on undefined
+      # behaviour, a new failure or a test that was not checked. As in nightly.yml: 6 jobs, no unlisted time-out.
+      MIRI_TOOLCHAIN="$NIGHTLY" MIRI_MAX_TIMEOUTS=0 timeout -k 60 "${DEEP_TIMEOUT:-14400}" nice -n 10 \
+        bash scripts/miri.sh "$OUT/miri" "$(( JOBS < 6 ? JOBS : 6 ))" >>"$LOG" 2>&1; rc=$?
+      tail -n 50 "$LOG" >&2
+      [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || broken "timed out after ${DEEP_TIMEOUT:-14400}s"
+      res="$OUT/miri/results.tsv"
+      [ -s "$res" ] || broken "miri checked no tests (rc=$rc)"
+      n() { grep -cE "^($1)" "$res"; }
+      counts="passed=$(n PASS) known=$(n KNOWN) unsupported=$(n UNSUPPORTED) timeout=$(n TIMEOUT) failed=$(n 'FAIL|FIXED')"
+      if [ "$rc" -ne 0 ]; then result FAIL "rc=$rc $counts"; exit 1; fi
+      [ "$(n PASS)" -gt 0 ] || broken "no test passed ($counts)"
+      result PASS "$counts"; exit 0
+    fi
     # shellcheck disable=SC2046
     MIRIFLAGS="${MIRIFLAGS:--Zmiri-disable-isolation}" timeout -k 60 "${DEEP_TIMEOUT:-14400}" nice -n 10 \
       cargo +"$NIGHTLY" miri test $(ws) $(excl) --lib -j "$JOBS" >>"$LOG" 2>&1; rc=$?

@@ -14,7 +14,10 @@ thread spike added at a chosen minute. The checks they pin down:
 import argparse
 import errno
 import random
+import re
+import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -28,7 +31,7 @@ MIB = 1024  # KiB
 
 def args(**kw):
     a = argparse.Namespace(warmup=600, cache_mb=64, noise_mb=32, max_slope=4, trend_floor_mb=3,
-                           thread_spike=16, spike_hold=120)
+                           thread_spike=16, spike_hold=120, long_hours=5, long_max_slope=0.25)
     for k, v in kw.items():
         setattr(a, k, v)
     return a
@@ -97,6 +100,17 @@ class Classify(unittest.TestCase):
 class MemoryTrend(unittest.TestCase):
     def test_flat_run_passes(self):
         ok, out = run(series())
+        self.assertTrue(ok, out)
+
+    def test_slow_climb_of_a_long_run_fails_and_the_level_one_passes(self):
+        # The two 12-hour soaks of #1127: 0.12.0-rc5 rose 0.47 MiB/h, 0.11.1 0.15, the same
+        # rig. A planted leak of 0.47 must fail, the older rate must pass.
+        ok, out = run(series(hours=12, leak=0.47))
+        self.assertFalse(ok, out)
+        ok, out = run(series(hours=12, leak=0.15))
+        self.assertTrue(ok, out)
+        # A 4-hour run cannot tell them apart (11.1's windows swing to 0.33): the wide limit.
+        ok, out = run(series(hours=4, leak=0.47))
         self.assertTrue(ok, out)
 
     def test_single_step_passes_wherever_it_falls(self):
@@ -299,6 +313,50 @@ class AcoustidVerdict(unittest.TestCase):
         finally:
             soak.acoustid_run = orig
         self.assertEqual(len(soak.AID_ERRORS), 1)
+
+
+class HeapCounts(unittest.TestCase):
+    """The table of a `count-heap` build and what the soak says about it (#1127)."""
+
+    def test_class_sizes_match_the_allocator(self):
+        # The same pairs as in src/heap_count.rs: the class of a size, and the largest size in it.
+        for size, cls in ((1, 0), (8, 0), (9, 1), (82, 10), (4096, 511), (4097, 512), (8192, 512), (8193, 513)):
+            self.assertLessEqual(size, soak.heap_class_size(cls))
+            self.assertTrue(cls == 0 or size > soak.heap_class_size(cls - 1), size)
+
+    def test_a_table_is_read_and_one_not_ready_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "counts"
+            p.write_bytes(struct.pack("=Q6q", soak.HEAP_MAGIC, 3, 20, 0, 0, 2, 48))
+            self.assertEqual(soak.read_heap_counts(p), {8: (3, 20), 24: (2, 48)})
+            p.write_bytes(bytes(56))
+            with self.assertRaises(ValueError):
+                soak.read_heap_counts(p)
+
+    def samples(self, leak_per_hour):
+        """Two hours: a size that swings, and one that keeps `leak_per_hour` blocks of 82 bytes."""
+        rng = random.Random(3)
+        out = []
+        for t in range(60, 7201, 60):
+            kept = 1000 + int(leak_per_hour * t / 3600)
+            busy = 500 + rng.randint(-40, 40)
+            out.append((t, {88: (kept, kept * 82), 4096: (busy, busy * 4096)}))
+        return out
+
+    def test_a_planted_leak_of_the_suspected_size_is_named(self):
+        lines = soak.heap_growth(self.samples(47), 600)
+        self.assertTrue(any(re.search(r"up to 88 bytes: .*\(\+4[678]/h\)", s) for s in lines), lines)
+
+    def test_a_few_large_buffers_are_named_beside_many_small_blocks(self):
+        # 20 small sizes that each gain more blocks than the one large size, which gains most bytes.
+        out = [(t, {**{8 * i: (t, t * 8 * i) for i in range(1, 21)}, 131072: (t // 600, t // 600 * 131072)})
+               for t in range(60, 7201, 60)]
+        lines = soak.heap_growth(out, 600)
+        self.assertTrue(any(re.search(r"up to 131072 bytes: .*KiB \+[78]\d\d/h$", s) for s in lines), lines)
+
+    def test_a_level_size_is_not_named(self):
+        lines = soak.heap_growth(self.samples(0), 600)
+        self.assertFalse(any("up to 88 bytes" in s for s in lines), lines)
 
 
 if __name__ == "__main__":

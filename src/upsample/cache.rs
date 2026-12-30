@@ -1068,6 +1068,8 @@ mod tests {
         allowed: Mutex<u64>,
         fail_at: Mutex<Option<u64>>,
         wrong_size: AtomicBool,
+        /// The offset of one byte the render writes wrong at its end; the size stays right.
+        spoil: Mutex<Option<u64>>,
         /// Time each step of a render takes (a render that is not instant).
         step_sleep: Mutex<Duration>,
         /// How many times each file was started.
@@ -1132,6 +1134,10 @@ mod tests {
             }
             sink.seek(SeekFrom::Start(0)).map_err(w)?;
             sink.write_all(&v.plan.header).map_err(w)?;
+            if let Some(at) = *self.spoil.lock().unwrap() {
+                sink.seek(SeekFrom::Start(at)).map_err(w)?;
+                sink.write_all(&[!expected(v)[at as usize]]).map_err(w)?;
+            }
             sink.seek(SeekFrom::End(0)).map_err(w)?;
             self.finished.fetch_add(1, Ordering::SeqCst);
             Ok(String::new())
@@ -1319,6 +1325,33 @@ mod tests {
         assert_eq!(f.started.load(Ordering::SeqCst), before + 1, "a file that failed its check was reused");
     }
 
+    /// Readers get the header and the tag from the plan, so a file that holds others would mix two files.
+    #[test]
+    fn a_render_with_another_header_or_tag_is_not_kept() {
+        let v = view("A", 4);
+        // The first and the last byte of each.
+        for at in [0, HEADER_LEN - 1, v.plan.data_end, v.plan.size - 1] {
+            let d = private_dir();
+            let f = Fake::open();
+            *f.spoil.lock().unwrap() = Some(at);
+            let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
+            // Audio already written may be served before the check at the end of the render.
+            let _ = c.read(&v, HEADER_LEN, 10);
+            let t = Instant::now();
+            while c.stats().failed + c.stats().finished == 0 {
+                assert!(t.elapsed() < Duration::from_secs(60), "byte {at}: the render never ended");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!((c.stats().failed, c.stats().finished), (1, 0), "byte {at}");
+            assert!(files(d.path()).is_empty(), "byte {at}: kept: {:?}", files(d.path()));
+            assert_eq!(c.used(), 0, "byte {at}");
+            // Rendered again, right this time, it is served and kept.
+            *f.spoil.lock().unwrap() = None;
+            assert_eq!(read_all(&c, &v, 1 << 20).unwrap(), expected(&v), "byte {at}");
+            settle(d.path(), 1);
+        }
+    }
+
     #[test]
     fn closing_cancels_a_render_and_deletes_the_part() {
         let d = private_dir();
@@ -1433,6 +1466,28 @@ mod tests {
         let w = view("p", 4);
         assert_eq!(read_all(&c, &w, 1 << 20).unwrap(), expected(&w));
         assert_eq!(g.started.load(Ordering::SeqCst), 1);
+    }
+
+    /// A file kept under the key with a good digest, but of another size than the plan's now.
+    #[test]
+    fn a_kept_file_of_another_size_is_rendered_again_and_counted_once() {
+        let d = private_dir();
+        let f = Fake::open();
+        let (old, new) = (view("B", 4), view("B", 6));
+        assert_eq!(old.key, new.key);
+        {
+            let c = cache(d.path(), 1 << 30, 60_000, 1, &f);
+            read_all(&c, &old, 1 << 20).unwrap();
+            settle(d.path(), 1);
+            c.close();
+        }
+        let g = Fake::open();
+        let c = cache(d.path(), 1 << 30, 60_000, 1, &g);
+        assert_eq!(c.used(), old.plan.size, "the old file was not adopted");
+        assert_eq!(read_all(&c, &new, 1 << 20).unwrap(), expected(&new));
+        settle(d.path(), 1);
+        assert_eq!(g.started.load(Ordering::SeqCst), 1);
+        assert_eq!(c.used(), new.plan.size, "the old file stays in the books");
     }
 
     fn plant_victim(dir: &Path) -> std::path::PathBuf {
@@ -1582,6 +1637,30 @@ mod tests {
         // Queued behind the running render: it waits its time (it is judged when it starts, not before).
         assert_eq!(c.read(&b, 100_000, 10), Err(Error::Timeout));
         c.close();
+    }
+
+    #[test]
+    fn a_file_with_no_room_beside_the_running_renders_is_refused_and_not_cooled_off() {
+        let d = private_dir();
+        let f = Fake::gated();
+        let one = plan(8, 100).size;
+        // Two slots, but room for one file only.
+        let c = cache(d.path(), one + one / 2, 200, 2, &f);
+        let (a, b) = (view("C", 8), view("D", 8));
+        assert_eq!(c.read(&a, 100_000, 10), Err(Error::Timeout), "the first renders (gated)");
+        // More often than failures are allowed: a refusal is none.
+        for _ in 0..=FAILS {
+            let e = c.read(&b, 100_000, 10).unwrap_err();
+            assert!(matches!(e, Error::Refused(ref m) if m.contains("taken by renders")), "{e:?}");
+        }
+        assert_eq!((c.stats().started, c.stats().failed, c.used()), (1, 0, one));
+        // The first is not disturbed, and once it is finished it makes room for the second.
+        f.allow(u64::MAX);
+        assert_eq!(patient(|| read_all(&c, &a, 1 << 20)).unwrap(), expected(&a));
+        settle(d.path(), 1);
+        assert_eq!(patient(|| read_all(&c, &b, 1 << 20)).unwrap(), expected(&b));
+        settle(d.path(), 1);
+        assert_eq!(c.used(), one);
     }
 
     #[test]

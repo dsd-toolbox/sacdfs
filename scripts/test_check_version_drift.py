@@ -165,14 +165,14 @@ CHANGELOG = """# Changelog
 
 
 class Changelog(unittest.TestCase):
-    def problems(self, published, text=CHANGELOG):
+    def problems(self, published, text=CHANGELOG, under_way=lambda v: False):
         old = os.getcwd()
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "CHANGELOG.md").write_text(text)
             os.chdir(d)
             try:
                 out = []
-                drift.check_changelog("0.9.2", published, out)
+                drift.check_changelog("0.9.2", published, out, under_way)
                 return out
             finally:
                 os.chdir(old)
@@ -190,10 +190,116 @@ class Changelog(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertIn("0.9.1 has no published release", out[0])
 
+    def test_an_older_version_whose_release_is_under_way_passes(self):
+        asked = []
+        out = self.problems(
+            {"0.9.0": "2026-11-25"}, CHANGELOG.replace(" [YANKED]", ""), lambda v: asked.append(v) or True
+        )
+        self.assertEqual((out, asked), ([], ["0.9.1"]))
+
+    def under_way(self, tag, runs):
+        def get(path):
+            if path == "git/ref/tags/v0.9.1":
+                return {"ref": "refs/tags/v0.9.1"} if tag else None
+            self.assertEqual(path, "actions/workflows/release.yml/runs?event=push&branch=v0.9.1&per_page=20")
+            return {"workflow_runs": runs}
+
+        return drift.release_under_way("0.9.1", get)
+
+    def test_a_release_is_under_way_only_with_a_tag_and_an_unfinished_run_of_it(self):
+        def run(i, status, branch="v0.9.1"):
+            return {"id": i, "status": status, "head_branch": branch}
+
+        self.assertTrue(self.under_way(True, [run(1, "queued")]))
+        self.assertTrue(self.under_way(True, [run(1, "completed"), run(2, "waiting")]))
+        self.assertFalse(self.under_way(True, [run(2, "completed"), run(1, "in_progress")]))
+        self.assertFalse(self.under_way(True, []))
+        self.assertFalse(self.under_way(True, [run(1, "queued", "v0.9.10")]))
+        self.assertFalse(self.under_way(False, [run(1, "queued")]))
+
     def test_a_wrong_date_is_reported(self):
         out = self.problems({"0.9.0": "2026-11-24"})
         self.assertEqual(len(out), 1)
         self.assertIn("0.9.0 dated 2026-11-25, released 2026-11-24", out[0])
+
+
+PAGE = """Notes.
+
+## Downloads
+
+- a file
+
+## Tested before release
+
+Counted by a script.
+
+- **Fuzz inputs:** 5
+
+[Test plan](https://example.org/plan)
+"""
+README = "# x\n\n<!-- tested-release -->\nold\n<!-- /tested-release -->\n\n## After\n"
+
+
+class Tested(unittest.TestCase):
+    """README.md carries the block of the published release's page."""
+
+    def in_readme(self, act, text=README):
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "README.md").write_text(text)
+            os.chdir(d)
+            try:
+                return act(), (Path(d) / "README.md").read_text()
+            finally:
+                os.chdir(old)
+
+    def problems(self, text, published=("0.9.0",), page=PAGE):
+        out = []
+        self.in_readme(lambda: drift.check_tested("0.9.0", published, out, lambda v: page), text)
+        return out
+
+    def written(self, page):
+        return self.in_readme(lambda: drift.write_tested("0.9.0", lambda v: page))[1]
+
+    def test_what_is_written_is_the_block_and_passes(self):
+        for page in (PAGE, PAGE.replace("\n", "\r\n"), PAGE + "\n## Later\n\nmore\n"):
+            text = self.written(page)
+            self.assertIn("[0.9.0](https://github.com/dsd-toolbox/sacdfs/releases/tag/v0.9.0)", text)
+            self.assertIn(
+                "\nCounted by a script.\n\n- **Fuzz inputs:** 5\n\n[Test plan](https://example.org/plan)\n<!-- /", text
+            )
+            self.assertTrue(text.startswith("# x\n\n<!--") and text.endswith("-->\n\n## After\n"))
+            for other in ("old", "a file", "more"):
+                self.assertNotIn(other, text)
+            self.assertEqual(self.problems(text, page=page), [])
+
+    def test_other_figures_than_the_page_are_reported(self):
+        out = self.problems(self.written(PAGE), page=PAGE.replace("5", "6"))
+        self.assertEqual(len(out), 1)
+        self.assertIn("README.md:3: not the figures on the page of 0.9.0", out[0])
+
+    def test_before_the_release_the_older_figures_stay(self):
+        self.assertEqual(self.problems(README, published=("0.8.0",)), [])
+
+    def test_a_page_without_the_block_leaves_no_older_figures(self):
+        text = self.written("Notes.\n")
+        self.assertIn("has no figures", text)
+        self.assertNotIn("old", text)
+        self.assertEqual(self.problems(text, page="Notes.\n"), [])
+
+    def test_missing_markers_and_a_page_that_cannot_be_read_are_reported(self):
+        self.assertIn("0 parts between", self.problems("# x\n", published=())[0])
+
+        def down(v):
+            raise OSError("down")
+
+        out = []
+        self.in_readme(lambda: drift.check_tested("0.9.0", ("0.9.0",), out, down))
+        self.assertIn("cannot read the figures of 0.9.0 (down)", out[0])
+
+    def test_a_block_with_a_comment_is_refused(self):
+        with self.assertRaises(ValueError):
+            drift.tested_text("0.9.0", PAGE.replace("5", "<!-- /tested-release -->"))
 
 
 if __name__ == "__main__":
