@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Re-run the nightly jobs that GitHub never gave a runner.
+"""Re-run the nightly jobs that GitHub itself stopped: no runner, or no artifact download.
 
 Usage: rerun-unstarted.py [--dry-run] WORKFLOW.yml...
 Needs GITHUB_REPOSITORY and, except for a dry run, GITHUB_TOKEN with `actions: write`.
 
 GitHub ends a job that finds no free hosted runner ("The job was not acquired by Runner of type
-hosted") after about 15 minutes, and the whole run is then red although nothing was tested. For each
-workflow this looks at its newest run on main and re-runs the failed jobs if every one of them is
-such a job: no runner and no step. If any job failed on a runner, the run is left as it is: that is
-a real failure, and a second try must not hide it. After MAX_ATTEMPTS the run stays red as well.
+hosted") after about 15 minutes, and the whole run is then red although nothing was tested. A job can
+also fail because the download of an artifact from GitHub times out. For each workflow this looks at
+its newest run on main and re-runs the failed jobs if every one of them is such a job: no runner and
+no step, or no failed step but the download. If any job failed in another step, the run is left as it
+is: that is a real failure, and a second try must not hide it. After MAX_ATTEMPTS the run stays red
+as well, so an artifact that is really missing is still reported.
 """
 import argparse
 import json
@@ -21,6 +23,19 @@ API = "https://api.github.com"
 # apart, can come from outside this script; the rest leaves it four tries of its own, hours apart.
 MAX_ATTEMPTS = 8
 PASSED = ("success", "skipped", "neutral")
+DOWNLOAD = "Run actions/download-artifact@"  # GitHub's name for such a step without a name of its own
+
+
+def fault(job):
+    """What GitHub did to the red `job`, or None if the job failed by itself."""
+    steps = job.get("steps") or []
+    if not job.get("runner_id") and not steps:
+        return "got no runner"
+    bad = [s for s in steps if s["conclusion"] not in PASSED]
+    if job["conclusion"] == "failure" and bad and all(
+            s["conclusion"] == "failure" and s["name"].startswith(DOWNLOAD) for s in bad):
+        return "could not download an artifact"
+    return None
 
 
 def decide(run, jobs):
@@ -32,13 +47,13 @@ def decide(run, jobs):
     bad = [j for j in jobs if j["conclusion"] not in PASSED]
     if not bad:
         return False, "red, but no job of it is"
-    started = [j["name"] for j in bad if j.get("runner_id") or j.get("steps")]
-    if started:
-        return False, "a real failure, left red: " + ", ".join(started)
-    names = ", ".join(j["name"] for j in bad)
+    real = [j["name"] for j in bad if not fault(j)]
+    if real:
+        return False, "a real failure, left red: " + ", ".join(real)
+    faults = ", ".join(f"{j['name']} {fault(j)}" for j in bad)
     if run["run_attempt"] >= MAX_ATTEMPTS:
-        return False, f"no runner in {run['run_attempt']} attempts, left red: {names}"
-    return True, f"got no runner in attempt {run['run_attempt']}: {names}"
+        return False, f"attempt {run['run_attempt']} was the last, left red: {faults}"
+    return True, f"attempt {run['run_attempt']}: {faults}"
 
 
 def call(path, method="GET"):
@@ -63,7 +78,7 @@ def all_jobs(runs, run_id):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Re-run the nightly jobs that GitHub never gave a runner.")
+    parser = argparse.ArgumentParser(description="Re-run the nightly jobs that GitHub itself stopped.")
     parser.add_argument("--dry-run", action="store_true", help="say what would be done, change nothing")
     parser.add_argument("workflows", nargs="+", metavar="WORKFLOW.yml")
     args = parser.parse_args()

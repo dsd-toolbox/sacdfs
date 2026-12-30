@@ -46,10 +46,11 @@ on `main`. `docs` (shared docs lint, facts and command runs) is not started by a
 `main`; `docs-check` is. `dependency-review` stays on pull requests only.
 
 GitHub drops a job that gets no hosted runner within about 15 minutes, and the run is then red
-with nothing tested. This happens to the Apple silicon jobs. `rerun-unstarted` runs every three
-hours and starts such jobs of the newest `sacdfs-nfs` and `core-portable` run on `main` again,
-until the run has had eight attempts, those started by hand or by other tools included. If any
-job of that run failed on a runner, it does nothing: the run stays red.
+with nothing tested. This happens to the Apple silicon jobs. A job can also fail because the
+download of an artifact from GitHub times out. `rerun-unstarted` runs every three hours and
+starts such jobs of the newest `sacdfs-nfs` and `core-portable` run on `main` again, until the
+run has had eight attempts, those started by hand or by other tools included. If any job of that
+run failed in another step, it does nothing: the run stays red.
 
 A workflow that runs on a push of `main` uses one concurrency group, the workflow name and
 the ref, and cancels the older run. Only the newest commit on `main` keeps its run. A
