@@ -370,7 +370,10 @@ mod linux {
         ready_rx.recv().unwrap();
         let t = std::time::Instant::now();
         let e = drop_mount_caps().expect_err("a thread that blocks the signal must be reported");
-        assert!(t.elapsed() < std::time::Duration::from_secs(5), "reported only after {:?}", t.elapsed());
+        // It must give up when a round changed nothing, not go through all 50. A round waits 500 times 1 ms
+        // for the handlers, so 50 rounds take at least 25 s on any host; the one round it needs took 5.4 s
+        // under valgrind on a loaded runner. The limit lies between the two.
+        assert!(t.elapsed() < std::time::Duration::from_secs(20), "reported only after {:?}", t.elapsed());
         assert!(e.to_string().contains("signal") || e.to_string().contains("reached"), "{e}");
         // The calling thread was cut; the blocked one was not, and the error says so.
         let caps = task_caps().unwrap();
@@ -405,7 +408,7 @@ mod linux {
             ("with both held only CAP_DAC_OVERRIDE is kept", &both_held_keeps_only_override),
             ("an ambient capability is cleared in every thread", &ambient_is_cleared),
             (
-                "a thread that blocks the signal is reported, not skipped, within 5 s",
+                "a thread that blocks the signal is reported, not skipped, and not after all 50 rounds",
                 &blocked_thread_is_reported,
             ),
         ];
