@@ -17,7 +17,9 @@ import sys
 import urllib.request
 
 API = "https://api.github.com"
-MAX_ATTEMPTS = 4
+# Counted by GitHub for the run, whoever asked for the attempt. Up to three quick repeats, half an hour
+# apart, can come from outside this script; the rest leaves it four tries of its own, hours apart.
+MAX_ATTEMPTS = 8
 PASSED = ("success", "skipped", "neutral")
 
 
