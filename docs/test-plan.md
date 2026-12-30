@@ -132,6 +132,7 @@ On every release candidate the workflow `players` (`.github/workflows/players.ym
 
 **What a failure means.** The workflow is a job of the release's dry run (`release.yml`), which is started by itself on every release candidate. It does not pass for one of two reasons, and its message says which. "sacdfs shows something wrong" (exit code 1): a player shows something else than the files say, or the mount did not start or stopped answering. "Not checked" (any other exit code): a player or its download failed, after three tries, or was not ready in time (10 minutes a player, 35 for the whole job) while the mount still answered (each check asks the mount first, past the cache of the kernel). That says nothing about sacdfs, and it never counts as a pass. In the dry run both are only warnings until the check has been green once on GitHub's machines; then it stops a release ([release.md](release.md) says when to switch). Started by hand it is strict now. By hand: `gh workflow run players.yml`, which builds the binary itself, or on a Linux machine with rootless podman:
 
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
 ```bash
 cargo build --release --bins --example player_check
 target/release/examples/player_check check target/release/sacdfs tests/corpus/images out 0.12.4
