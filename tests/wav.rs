@@ -474,7 +474,7 @@ fn side_by_side_names() {
 }
 
 /// The same checks on real discs, run by `scripts/real-discs.sh DIR`
-/// ([docs/development.md](../docs/development.md#real-disc-tests); optionally `SACDFS_PCM_RATE=88200`).
+/// ([CONTRIBUTING.md](../CONTRIBUTING.md#what-must-pass); optionally `SACDFS_PCM_RATE=88200`).
 /// Every WAV file's audio equals its positions of the area stream (compared by SHA-256,
 /// streaming, so that a whole area need not fit in memory), and random ranges equal the
 /// straight read.

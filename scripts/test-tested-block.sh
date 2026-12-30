@@ -23,10 +23,10 @@ step "The notes, with the block" > "$work/notes"
 
 # The words after "Not covered" on the release page say what the test plan's list says: every item of the list has its words here.
 text=$(awk '/^          NOT_COVERED: >-$/ { on = 1; next } on && /^            / { sub(/^ +/, ""); printf "%s ", $0; next } on { exit }' "$yml")
-list=$(awk '/^## What no release job tests$/ { on = 1; next } on && /^## / { exit } on && /^- / { n++ } END { print n + 0 }' docs/test-plan.md)
+list=$(awk '/^## What no release job tests$/ { on = 1; next } on && /^## / { exit } on && /^- / { n++ } END { print n + 0 }' docs/quality/README.md)
 words=("images of real discs" "NAS hardware" "listening and playback on a DAC" "Windows 10 and 11 as a desktop" "the Finder and players on macOS")
 [ "$list" = "${#words[@]}" ] || fail "the test plan lists $list things no release job tests, this script knows ${#words[@]}: change the plan, release.yml and this list together"
-plan=$(sed -n '/^## What no release job tests$/,/^## Player check$/p' docs/test-plan.md | tr -d ',')
+plan=$(sed -n '/^## What no release job tests$/,/^## How it works$/p' docs/quality/README.md | tr -d ',')
 for w in "${words[@]}"; do
     case $text in *"$w"*) ;; *) fail "release.yml does not name: $w" ;; esac
     grep -qiF "$w" <<< "$plan" || fail "the test plan does not name: $w"

@@ -2162,7 +2162,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
-      # NOT_COVERED follows docs/test-plan.md, "What no release job tests"; change both together.
+      # NOT_COVERED follows docs/quality/README.md, "What no release job tests"; change both together.
       - name: Count what was run
         continue-on-error: true
         timeout-minutes: 10
@@ -2174,7 +2174,7 @@ jobs:
             as a desktop (the jobs run on Windows Server), the Finder and players on macOS.
         run: |
           timeout 480 bash .github/scripts/tested-before-release.sh \
-            --plan "https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/test-plan.md#what-no-release-job-tests" \
+            --plan "https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quality/README.md#what-no-release-job-tests" \
             --not-covered "$NOT_COVERED" > tested.md || rm -f tested.md
           [ -s tested.md ] || { rm -f tested.md; echo "::warning title=Tested before release::no figures"; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

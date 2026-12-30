@@ -1,15 +1,16 @@
 #!/bin/bash
 # The exact heap gate of the upsampled view (tests/upsample_memory.rs, dhat; its three positive controls run
 # in the same process and must fail their checks), repeated: N runs quiet, N runs of the glibc 2.17 build,
-# N runs under busy processes (3 times the CPUs). docs/test-plan.md, "Memory of the upsampled view".
+# N runs under busy processes (3 times the CPUs). The gate file is pinned by its hash in upsample-memory.sha256,
+# next to this script: a changed hash is a changed check, to be reviewed again.
 # usage: heap-flat.sh OUTDIR [N]   (run in the source tree)
 set -u
 out=$1 N=${2:-10}; mkdir -p "$out"
-# shellcheck disable=SC2016
-want=$(grep -o 'sha256 `[0-9a-f]\{64\}`' docs/test-plan.md | head -n 1 | grep -o '[0-9a-f]\{64\}')
+pin=$(dirname "$0")/upsample-memory.sha256
+want=$(grep -o '^[0-9a-f]\{64\}' "$pin" | head -n 1)
 have=$(sha256sum tests/upsample_memory.rs | cut -d' ' -f1)
-echo "gate file tests/upsample_memory.rs sha256 $have (docs/test-plan.md says $want)" | tee "$out/gate-hash.txt"
-[[ $have == "$want" ]] || { echo "FAIL: the gate file is not the one the test plan names: a changed gate is reviewed again"; exit 1; }
+echo "gate file tests/upsample_memory.rs sha256 $have (upsample-memory.sha256 says $want)" | tee "$out/gate-hash.txt"
+[[ $have == "$want" ]] || { echo "FAIL: the gate file is not the one upsample-memory.sha256 names: a changed gate is reviewed again"; exit 1; }
 exe() { python3 -I -c 'import json,sys
 for l in sys.stdin:
     m = json.loads(l)

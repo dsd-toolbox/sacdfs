@@ -1,66 +1,191 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › Release quality comparison
+[sacdfs](../../README.md) › [Documentation](../README.md) › Quality
 
-# Release quality comparison
+# Quality
 
-Every release from 0.9.0 on publishes `docs/quality/<version>.md`, which measures the WAV view
-of that release against the previous one.
+What sacdfs promises about the audio it serves, how that is checked, and what was measured.
+A figure is written as current only if a check repeats it before every release. Every other
+figure names the release, the date and the tool it was measured with.
 
-- [0.9.0](0.9.0.md): `precise` becomes the default filter
-- [0.10.0](0.10.0.md): converter unchanged; not measured
-- [0.10.1](0.10.1.md): converter unchanged; not measured
-- [0.11.0](0.11.0.md): the upsampled view measured for the first time; both builds equal
-- [0.11.1](0.11.1.md): dsd-upsample 0.1.0 to 0.2.0; the upsampled view measured, both builds equal
-- [0.12.0](0.12.0.md): converters unchanged; the upsampled view measured with the Rust dsd-measure, both builds equal
-- [0.12.1](0.12.1.md): dsd2pcm 0.2.1 to 0.3.1; the WAV view measured with audioproof, both builds equal
-- [0.12.3](0.12.3.md): the decoding library changed, and dsd-upsample 0.2.0 to 0.3.1; output compared byte for byte, the upsampled view measured, both builds equal; against 0.12.1 (0.12.2 was not published)
+## DSF files: the disc's own audio
 
-The WAV view is measured with [audioproof](https://github.com/dsd-toolbox/audioproof) 0.2.1
-(pinned in [suites/sacdfs.toml](../../suites/sacdfs.toml); dsd-measure is its older name): the same synthetic
-DSD64 signals go through the converter of the new build and of the previous release's tag, at
-every output rate, and the table gives SINAD and THD+N of a 1 kHz tone at 0 dB SACD, the noise
-floor from 20 Hz to 20 kHz, alias rejection (88.2 and 176.4 kHz only) and a null test against
-the previous release on the suite's multitone signal. The converter is the code behind the WAV
-files (`sacdfs::pcm`, through the example `dsf_to_wav`): the mount adds the header, tags and
-frame cache and leaves the samples as they are, which the release test plan checks against the
-mount. DSF, DFF and ISO output is not measured: it is passed through bit for bit, which the
-test suite checks. The figures are what the suite reads; they make no claim about audibility.
-A change of 0.01 dB or more, or a null that is no longer identical, is flagged, and a
-regression blocks the release unless it is accepted and recorded in that version's page and its
-CHANGELOG entry.
+The DSF files hold the DSD of the disc, bit for bit. For a disc stored with DST compression,
+sacdfs decodes the DST, which is lossless. Nothing else is done to the audio.
 
-> **Older pages:** the figures up to 0.11.1 are from dsd-measure 0.1.2, the retired Python version. Its level figures read 3.01 dB lower than audioproof's; the others are the same.
+How this is checked:
 
-## The upsampled view
+- **Against known results, on every change.** The test images in `tests/corpus/` (136 cases
+  from [sacd-spec](https://github.com/dsd-toolbox/sacd-spec)) come with the SHA-256 of every
+  channel of every track. `tests/corpus.rs` reads each track through sacdfs and compares the
+  checksums. It also reads at random offsets and compares with the whole file.
+- **Against a second, independent program, on every change.** `tests/differential.rs` reads
+  the same images with pysacd 0.2.2, the last version of that program with its own parser
+  and DST decoder. It compares the track list, and the start, the length and the SHA-256 of
+  each channel of each track. The job runs on the project's own test machines; the test
+  skips where pysacd 0.2.2 is not installed.
+- **Against the previous release, on every release candidate.** The candidate and the
+  previous release both mount the test images in five output configurations. Every file name
+  and the SHA-256 of every file must be the same, DSF and WAV. A wanted change of the bytes
+  has to be declared.
 
-The DSD128, DSD256 and DSD512 files of `--upsample` are made by a separate converter, the `dsd-upsample`
-engine, and have a suite of their own, [suites/sacdfs-upsample.toml](../../suites/sacdfs-upsample.toml),
-with the same pinned audioproof. The example `dsf_upsample` runs the engine's file conversion
-with the view's options, which the test suite holds the view's files to byte for byte. audioproof
-has no device class that is fed DSD and returns DSD, so the suite's devices use `source = "dsd64"` and
-(a `source = "dsd64"` device) first makes each test signal into DSD64 with audioproof's
-reference modulator; the figures (SINAD and THD of a 1 kHz tone at 0 dB SACD, A-weighted noise
-floor and dynamic range) include that DSD64 stage and compare two builds on equal input. They
-are not absolute figures of the upsampling step. A change of 0.1 dB or more between the previous
-release and the candidate is flagged.
+The test images are synthetic. Tests on real discs exist (`scripts/real-discs.sh`) and are
+run by hand, because disc images cannot be part of the repository.
 
-`scripts/quality-upsample.sh PREVIOUS_TAG` builds both examples, runs the suite and prints the
-figures; it runs on a dedicated test machine, not on a small host. [0.11.0](0.11.0.md) carries
-the first figures (0.10.0 to 0.10.4 all used dsd-upsample 0.1.0, so old and new were equal
-there), and [0.11.1](0.11.1.md) measures the bump to dsd-upsample 0.2.0.
+## WAV files: the conversion
 
-## When the converter did not change
+The WAV files are made by the crate `dsd2pcm` (0.3.1).
 
-If the converter's path is byte for byte the same as in the previous release's tag, the page may
-say so instead of carrying a table: the page names the two tags and shows the empty result of
-`git diff --stat <previous tag> <tag> -- src/pcm.rs examples/dsf_to_wav.rs`, and lists any change
-of a dependency that the converter uses (`cargo tree -p dsd2pcm`). The same synthetic signals through
-identical code give identical output, so a measurement would only repeat the previous page. If the
-converter or one of its dependencies did change, the measurement above is required; a release
-that cannot be measured is not published until it is, or until the owner changes this rule.
+**Asserted on every change.** `tests/pcm.rs` measures the `fast` filter with a test signal
+from a fifth-order one-bit modulator, at every rate and cutoff, and fails if a limit is
+missed:
+
+| Property | Limit in the test | Measured |
+|---|---|---|
+| Ripple up to 20 kHz | ±0.01 dB | ±0.004 dB |
+| Stopband, from 48 kHz with the 40 kHz filter | at least 105 dB down | 110.8 to 111.1 dB |
+| Stopband, from 36 kHz with the 30 kHz filter | at least 105 dB down | 109.6 to 110.2 dB |
+| Level: 100 % DSD modulation is PCM full scale | 1 kHz at -6 dBFS within the ripple | within 0.004 dB |
+| DSD silence | exact digital zero | exact zero at every rate and cutoff |
+| Timing | no offset between DSF and WAV | below 0.0001 samples |
+| Same input, same output | every frame alone equals the whole-area conversion | holds for 1 to 6 channels |
+
+The same tests pin a checksum of the output for both filters (the first 8 bytes of its
+SHA-256), so a change of a single sample fails them.
+
+**Measured for release 0.12.1, for both filters.** On 2026-12-24, when dsd2pcm went from
+0.2.1 to 0.3.1, on synthetic DSD64 signals: a 1 kHz tone at 0 dB SACD, 24-bit output, 40 kHz
+cutoff. The tool was [audioproof](https://github.com/dsd-toolbox/audioproof) 0.2.0, which
+was called dsd-measure before. The current pin in [suites/sacdfs.toml](../../suites/sacdfs.toml)
+is audioproof 0.2.1.
+
+| Rate (kHz) | Filter | SINAD (dB) | Noise, 20 Hz to 20 kHz (dBFS) | Alias rejection (dB) |
+|---:|---|---:|---:|---:|
+| 88.2 | `fast` | 121.89 | -126.63 | -111.77 |
+| 88.2 | `precise` | 141.81 | -148.93 | -158.64 |
+| 176.4 | `fast` | 122.03 | -126.65 | -137.92 |
+| 176.4 | `precise` | 143.60 | -151.45 | -161.80 |
+| 352.8 | `fast` | 122.04 | -126.65 | not measurable |
+| 352.8 | `precise` | 144.81 | -153.53 | not measurable |
+
+The build of 0.12.0 gave the same figures and byte-identical WAV files in the same run. The
+whole table, with the wide cutoff and the upsampled files, is on the page of
+[0.12.1](0.12.1.md). Compare figures only within one page: an earlier measurement with the
+older tool read up to 0.2 dB (SINAD) and 3.5 dB (alias rejection) differently.
+
+### When the converter did not change
+
+When the converter or its version changes, the release gate (`.forgejo/gate/quality.sh` in
+this repository) refuses the release unless a page `docs/quality/<version>.md` with a table
+of results exists. When neither changed, the page says so and shows that the code and the
+versions are the same. The pages: [0.12.3](0.12.3.md) (scarletbook 1.5.0 and dsd-upsample
+0.3.1, output compared byte for byte and upsampled view measured; 0.12.2 was not published),
+[0.12.1](0.12.1.md) (WAV view measured), [0.12.0](0.12.0.md) (the upsampled files measured).
+
+`precise` takes about 1.8 times the converter's CPU time of `fast`.
+
+## Speed
+
+Nothing is decoded until a file's audio is read, so mounting and listing cost almost nothing.
+The table shows how fast tracks are read. Each row names the release it was measured on.
+They are guides to a class of machine, not promises.
+
+| Machine | Release | Result |
+|---|---|---|
+| 8 CPUs of a Ryzen 9 5950X, the image in memory | 0.12.0 | DSF: plain DSD stereo 2.9 GB/s (4,100 times playing speed), DST stereo 246 MB/s (350 times), DST with 6 channels 257 MB/s (120 times). WAV at 176.4 kHz: 780, 250 and 80 times playing speed |
+| A 16-core desktop (Zen 5), images on NVMe | 0.1.0 | A first seek in a DSF file takes 1.5 to 2 ms, in a WAV file about 3 ms |
+| A NAS with hard disks (Core i5-1235U), sacdfs in the container on it | 0.1.0 | A first seek over NFS or SMB takes 15 to 22 ms when the NAS has that part of the image in memory, 31 to 61 ms from its disks. DST with 6 channels reads at about 40 times playing speed |
+| Two cores of a Ryzen AI Max+ 395, one decoding thread, WAV at 176.4 kHz, `precise` | 0.9.0, on a busy desktop | Plain DSD stereo about 214 times playing speed, DST stereo about 54, DST 5.1 about 18 |
+| Fast cores held to about half a CPU, standing in for a 2-core 32-bit Atom NAS | 0.7 | DST with 6 channels decodes at about 2 times playing speed as DSF and 1.05 to 1.4 times as WAV. Starting a track can stutter for a few seconds |
+
+**Checked on every release candidate.** The `perf` job reads DST stereo, DST multichannel and
+plain DSD from the test images with the candidate and with the previous release, 11 rounds
+each on a quiet machine. A workload more than 10 % slower than the previous release fails the
+candidate.
+
+To measure your own machine, time a copy of an album out of the mount:
+`time cp -r MOUNTPOINT/Artist/Album /tmp/album`.
+
+## What is tested
+
+| When | Linux x86-64 | Linux ARM 64-bit | 32-bit x86 | Windows x64 | macOS |
+|---|---|---|---|---|---|
+| Every change | unit, corpus and mount tests; container shares and NFS export; a short fuzz run | unit, corpus and mount tests on a hosted ARM machine | unit, corpus and mount tests | when the change touches code that Windows uses: the files are compared with those Linux serves | when the change touches code that macOS uses: mount tests through the Mac's own NFS client |
+| Every night | address and thread sanitizers, Miri, fuzzing, the tests of the row above | the tests of the row above | the tests of the row above | the tests of the row above | the tests of the row above |
+| Every week | fuzzing of every target, leak check with Valgrind, a 20-minute soak on the test images | | | | |
+| Every release candidate | the release gate, listed below the table. A failure stops the release | a release check on an ARM board of our own. A failure is reported and does not stop the release | | a check in a virtual machine. A failure is reported and does not stop the release | a check in a virtual machine. A failure is reported and does not stop the release |
+| Every release | packages installed and upgraded from the previous release, on Fedora, RHEL, Debian and Ubuntu containers | the ARM files are built and tested after the release and added to it | build and corpus checksums | build and tests on a hosted Windows machine. Not code-signed | mount tests on Apple silicon (macOS 26) and Intel (macOS 15); signed and notarised |
+
+The release gate runs on the project's own test machines; its scripts are in `.forgejo/gate/`.
+These jobs must pass:
+
+- `tests`: all tests, with FUSE mounts and the NFS front end.
+- `privileged-real`: the unmount helper, the dropping of privileges and file handles, as root.
+- `glibc217`: the release build and its tests on glibc 2.17.
+- `heap-flat`: memory of the upsampled files does not grow over repeated runs.
+- `memcheck`: every test program under Valgrind.
+- `soak`: 2 hours of reading, with stalls made on purpose.
+- `fuzz`: 20 minutes for every fuzz target.
+- `stop-checks` and `stop-checks-root`: sacdfs stops cleanly with files held open, on an
+  early stop signal and on an unmount from outside.
+- `audio-identity`: file names and SHA-256 of every file against the previous release.
+- `perf`: speed against the previous release.
+- `quality`: the results page described under [WAV files](#wav-files-the-conversion).
+
+These jobs report and do not stop a release: `players`, `acoustid-soak` (one hour of
+fingerprint lookups against a mock service), and the Windows and macOS checks in virtual
+machines.
+
+Not tested by any job: real NAS hardware of any vendor, and players other than Jellyfin,
+Navidrome, Lyrion and MPD, which the release candidate check drives against a mount. Their
+result does not stop a release. What was tried by hand is on the [players](../clients.md)
+page and on each install page.
+
+## What no release job tests
+
+The release page names these after its test figures ("Not covered"; the text is `NOT_COVERED` in `release.yml`, job `tested`: change both together). Some are tested by hand on a candidate.
+
+- Images of real discs: the jobs use synthetic test images.
+- NAS hardware.
+- Listening, and playback on a DAC.
+- Windows 10 and 11 as a desktop: the Windows jobs run on Windows Server.
+- The Finder and players on macOS: the macOS jobs mount and read only.
+
+## How it works
+
+These facts explain why the output can be trusted.
+
+- **Tracks are made when they are read.** sacdfs keeps no copy of the audio. Each read of a
+  DSF file maps to frames of the image, which are read, decoded if they are DST, and returned.
+- **Sizes are known before anything is decoded.** The disc's table of contents gives every
+  track's length, so a file's size is exact from the first listing. Listing folders and
+  reading tags decode no audio.
+- **Read-only by construction.** The file system has no code path that writes to an image or
+  to the mount. Every image is treated as untrusted input: a broken one can lose its own
+  folder or file, and never stops the mount.
+- **Damage is filled and logged.** A frame that is missing from an image becomes DSD silence
+  (the byte 0x69). An invalid DST frame becomes the byte 0x55. The log has a warning each
+  time, so silence in a file is never unexplained.
+- **WAV files are gapless.** The first and last frames of a track are converted together
+  with the audio of the neighbouring tracks. Played one after the other, the WAV files of an
+  area are one continuous stream. DSD silence converts to exact zero.
+- **Same input, same bytes.** A release gives the same bytes for the same image and options
+  on every CPU and with any number of threads. File times and NFS identities are derived
+  from the image and the options, so they are the same after every restart.
+- **Memory is bounded.** Decoded audio is held in one cache of fixed size (`--cache-mb`),
+  shared by all open files. The rest grows only with the number of images listed.
+
+### Libraries
+
+- [scarletbook](https://github.com/dsd-toolbox/scarletbook-rs) reads the images and decodes
+  DST. The pin is scarletbook 1.5.0, from crates.io (`=1.5.0`).
+- [dsd2pcm](https://github.com/dsd-toolbox/dsd2pcm-rs) converts DSD to PCM.
+- [dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs) makes the DSD128, DSD256 and
+  DSD512 files. Its measured quality is on its own
+  [quality page](https://github.com/dsd-toolbox/dsd-upsample-rs/blob/main/docs/quality/README.md).
 
 ## See also
 
-- [PCM quality](../pcm-quality.md): the targets and how they are tested
-- [Performance](../performance.md): throughput by release
+- [User guide](../user-guide.md)
+- [Options](../options.md)
+- [Contributing](../../CONTRIBUTING.md): how to run the tests
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

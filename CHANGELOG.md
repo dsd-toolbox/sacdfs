@@ -14,7 +14,7 @@ All notable changes to sacdfs are recorded here. The format follows
 ### Fixed
 
 - **One NFS client can no longer stop the container's NFS share for everybody.** If a client was silent for more than a minute with a file open and then closed it, NFS-Ganesha could lock itself up: soon no client could mount or read over NFS until the container was restarted. SMB is a separate server. The fault is in NFS-Ganesha 9.16 and is still in 14.1; the image now has Fedora's package with a fix. (#1166)
-- **The container's health check notices an NFS server that no longer answers, and a sacdfs that hangs.** It only tested that the NFS port was open, and a container was seen that went on accepting connections for hours while no client could mount. Now it makes an NFSv4 request, and asks sacdfs itself instead of the kernel's cache. Such a container is shown as `unhealthy`; Docker does not restart it by itself. The entry above has the cause of that case. See [troubleshooting](docs/troubleshooting.md#clients-cannot-connect-or-find-no-files). (#1166)
+- **The container's health check notices an NFS server that no longer answers, and a sacdfs that hangs.** It only tested that the NFS port was open, and a container was seen that went on accepting connections for hours while no client could mount. Now it makes an NFSv4 request, and asks sacdfs itself instead of the kernel's cache. Such a container is shown as `unhealthy`; Docker does not restart it by itself. The entry above has the cause of that case. See [troubleshooting](docs/troubleshooting.md#shares-and-clients). (#1166)
 - **The log's memory of failed images no longer grows with a library whose albums come and go.** To write one line a minute and not one per read, sacdfs keeps the name of each image that failed. It kept up to 4,096 of them until it ended; now a name goes after ten minutes without a failure. It is small: about one name for each image that stopped answering, well under 1 MiB in all. (#1127)
 - **A mount that is read all the time no longer keeps the working memory of its busiest moment.** Each frame decoded or converted at the same time as others needs a decoder or a WAV converter of its own, of about 0.5 to 2.3 MB. sacdfs gave them back only after a minute in which nothing was read; until then it kept as many as had ever worked at once, so memory went up a step at each new peak, over hours. The number was limited by the CPU's threads, but by calculation that is over 100 MB on a CPU with 32 of them. Now one that has not been used for ten seconds goes. (#1127)
 - **A new container with `SMB_USER` set shares sooner on slow disks.** At its first start the container waited while Samba's password tool wrote its new databases to the disk in 48 small steps; about 10 seconds were seen on a NAS. It no longer waits for the disk there. If a power cut damages these databases, the next start makes them anew. (#1132)
@@ -96,7 +96,7 @@ Which of the install guides that are followed by hand were followed on this rele
 
 - **sacdfs gives up `CAP_SYS_ADMIN` on systems with audit rules too, and starts there without a 10-second wait.** Where a system call rule was loaded (`auditctl -l` lists them), its unmount helper could not arm: the log said `cannot arm`, and sacdfs kept the capability. See [privileges](docs/deployment.md#privileges). (#1038)
 - **NFS clients of `sacdfs-nfs` see an image that was overwritten in place without a restart.** sacdfs now also looks at the image files, not only at their folders, and shows a new time on the folders above one that changed. Before, a client that had read the old disc kept its names and sound. See [images that change](docs/user-guide.md#images-that-change-and-damaged-images). (#1045)
-- `install.sh`, container route: a second run also keeps which of SMB and NFS run. It stops before it changes anything when the Compose file has `SMB_PASSWORD_FILE` or a password with a single `$`, and says what to do. See [who can reach the shares](docs/install/installer.md#who-can-reach-the-shares).
+- `install.sh`, container route: a second run also keeps which of SMB and NFS run. It stops before it changes anything when the Compose file has `SMB_PASSWORD_FILE` or a password with a single `$`, and says what to do. See [who can reach the shares](docs/deployment.md#who-can-reach-the-shares).
 - The `.deb` packages name the C library they need, `libc6` 2.17 or later, next to `fuse3`. Their manual pages are compressed, and they carry a Debian changelog, as Debian's policy asks. See [the package details](docs/install/packages.md#details).
 - Opening a file no longer computes the disc's key when there are no tags for the disc, neither in a tags directory nor in a metadata sidecar. 0.12.0 did it for every file, which cost a few microseconds each. (#1034)
 
@@ -123,7 +123,7 @@ Which of the install guides that are followed by hand were followed on this rele
 ### Changed
 
 - **The container refuses to start SMB with neither `SMB_USER` nor `SMB_GUEST=1`, and NFS without `NFS_CLIENTS`.** It used to start them open to every client and warn. Add `SMB_GUEST=1` and `NFS_CLIENTS=*` to keep the old behaviour, or set the user and the clients you want ([Who can reach the shares](docs/deployment.md#who-can-reach-the-shares)).
-- **The installer gives the container's shares a login.** `install.sh` with Docker or Podman now sets the SMB user `sacdfs` with a password it makes and shows once, and lets the computer's own private network use NFS. Choose otherwise with `--smb-user`, `--smb-guest` and `--nfs-clients`. A second run keeps what is set. **Updating with the installer from 0.11 or earlier,** where the shares were open: your players need the new user and password, or run it with `--smb-guest --nfs-clients '*'` to keep them open. The Compose file is now readable by root only. The TrueNAS and Unraid forms ask for the same choices. See [who can reach the shares](docs/install/installer.md#who-can-reach-the-shares).
+- **The installer gives the container's shares a login.** `install.sh` with Docker or Podman now sets the SMB user `sacdfs` with a password it makes and shows once, and lets the computer's own private network use NFS. Choose otherwise with `--smb-user`, `--smb-guest` and `--nfs-clients`. A second run keeps what is set. **Updating with the installer from 0.11 or earlier,** where the shares were open: your players need the new user and password, or run it with `--smb-guest --nfs-clients '*'` to keep them open. The Compose file is now readable by root only. The TrueNAS and Unraid forms ask for the same choices. See [who can reach the shares](docs/deployment.md#who-can-reach-the-shares).
 - The decoding library is scarletbook 1.3.4 (was 1.3.2). Both releases fix `AreaIndex::absorb` for an index the caller holds; sacdfs uses only the disc's own index, so its behaviour is unchanged. <!-- release-note: skip -- an internal version of the library; no user-visible change -->
 - When the helper process that unmounts for sacdfs cannot take over the mount, so that sacdfs keeps `CAP_SYS_ADMIN`, the log now says why: `no answer in 5 s` instead of `Resource temporarily unavailable`, what the helper was doing, and how long each step took. A slow start of the helper is logged too. (#1038) <!-- release-note: skip -- a clearer log line; nothing to set or to do -->
 - A cover picture embedded through a tags file or a metadata sidecar is held in memory once per disc, not once or twice per track file. The files served are the same. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#798)
@@ -154,7 +154,7 @@ Which of the install guides that are followed by hand were followed on this rele
 
 ### Added
 
-- **DSD512 in the upsampled view.** `--upsample` takes `dsd512` beside `dsd128` and `dsd256`, so each stereo area can also show as `Stereo [DSD512]` (as a mount option `upsample=dsd512`, in a container `SACDFS_UPSAMPLE=dsd512`). Off unless asked for, stereo only, as for the other rates. DSD1024 is not offered: sacdfs converts while the player reads and the converter's noise shaping caps it at about 2.4 times real time per channel; DSD1024 stays a feature of dsd-upsample, for converting files ahead of time. See [the user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
+- **DSD512 in the upsampled view.** `--upsample` takes `dsd512` beside `dsd128` and `dsd256`, so each stereo area can also show as `Stereo [DSD512]` (as a mount option `upsample=dsd512`, in a container `SACDFS_UPSAMPLE=dsd512`). Off unless asked for, stereo only, as for the other rates. DSD1024 is not offered: sacdfs converts while the player reads and the converter's noise shaping caps it at about 2.4 times real time per channel; DSD1024 stays a feature of dsd-upsample, for converting files ahead of time. See [the user guide](https://github.com/dsd-toolbox/sacdfs/blob/v0.11.1/docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
 
 ### Changed
 
@@ -177,16 +177,16 @@ This release adds the upsampled view on Windows (x86-64) and on Linux aarch64, a
 ### Added
 
 - **`--areas stereo|multichannel|both`: show one area of each disc.** A stereo-only (or multichannel-only) mount shows each disc once in players and servers that scan both the `Stereo` and `Multichannel` folders. It applies to DSF and WAV files, the upsampled view, `--flatten` and the NFS, SMB and Windows front ends. A disc that has only the left-out area still shows that one; `-v` names such discs. The default, `both`, is unchanged. See [one area of each disc](docs/user-guide.md#one-area-of-each-disc---areas).
-- **The upsampled view on Linux aarch64.** `--upsample` now works in the aarch64 packages and binaries too, with the same options; the converter runs at about 4 times real time for DSD128 on a small 6-core Arm board. (#302) See [the user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
+- **The upsampled view on Linux aarch64.** `--upsample` now works in the aarch64 packages and binaries too, with the same options; the converter runs at about 4 times real time for DSD128 on a small 6-core Arm board. (#302) See [the user guide](https://github.com/dsd-toolbox/sacdfs/blob/v0.11.0/docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
 - **A Windows setup that installs WinFsp too (#220).** `sacdfs-<version>-x86_64-windows-setup.exe` installs WinFsp (its own signed installer, only when it is missing or older than 2.1) and sacdfs in one step with one administrator prompt, puts `sacdfs-win.exe` on the path and registers it with the WinFsp launcher. Uninstall it in Apps: it removes sacdfs and its registry keys and leaves WinFsp. It is not code-signed yet, so Windows warns before it runs; the zip and the hand steps in the Windows guide stay. See [the setup program](docs/install/windows.md#the-setup-program).
 
-- **The upsampled view on Windows (x86-64).** `sacdfs-win` takes `--upsample`, with the same options. The cache folder is made with an access list for its owner only, and the cache is on by default. The release's automated check lists the view, reads one file whole and compares it with the converter's own bytes; checked on GitHub's Windows machine, not walked by hand. (#453) See [the user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
+- **The upsampled view on Windows (x86-64).** `sacdfs-win` takes `--upsample`, with the same options. The cache folder is made with an access list for its owner only, and the cache is on by default. The release's automated check lists the view, reads one file whole and compares it with the converter's own bytes; checked on GitHub's Windows machine, not walked by hand. (#453) See [the user guide](https://github.com/dsd-toolbox/sacdfs/blob/v0.11.0/docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
 
 - **The whole library in one mount: `--sidecars all`.** The mount shows every folder of `SOURCE`, also those with no image, and every file that is not an image, read-only and byte for byte, so one mount can serve SACD images and FLAC or MP3 albums together. Every change (create, write, rename, delete) is refused. Extracted audio next to an image shows twice; with `-v` the log names those folders. Off by default; the default mount is unchanged. (#507) See [the whole library](docs/user-guide.md#the-whole-library---sidecars-all).
 
 ### Changed
 
-- Where the upsampled view is, said the same in the user guide, the layout page, the limits, the options, the Windows and macOS install guides and the packages page: Linux x86-64 and aarch64, macOS and Windows x86-64 have it (on macOS and Windows checked on GitHub's machines, not walked by hand). (#453) See [the user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
+- Where the upsampled view is, said the same in the user guide, the layout page, the limits, the options, the Windows and macOS install guides and the packages page: Linux x86-64 and aarch64, macOS and Windows x86-64 have it (on macOS and Windows checked on GitHub's machines, not walked by hand). (#453) See [the user guide](https://github.com/dsd-toolbox/sacdfs/blob/v0.11.0/docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample).
 - Install guide: a table says, for each NAS, how a client that cannot name a port (Windows drive mapping, Roon, Plex's SMB storage) reaches sacdfs on port 445, and what was checked. See [install](docs/install/README.md#pick-a-guide). (#522)
 - Dependency updates: scarletbook 1.3.0, fuser 0.19, nix 0.32 and the other crates of the cargo groups; the build tools' updates (GitHub Actions, the base image digest, ruff 0.17.6). <!-- release-note: skip -- dependency and build-tool updates with no change a user sees -->
 
@@ -243,7 +243,7 @@ Which of the install guides that are followed by hand were followed on this rele
 ### Added
 
 - `--musicbrainz=acoustid`: the mount's background lookup can identify discs by audio fingerprint (AcoustID) when no barcode, name or track times find them, as `sacdfs tags fetch --acoustid` does. It needs your own AcoustID application key (`ACOUSTID_API_KEY`) and `fpcalc`, fingerprints at most 20 discs a day and only while nobody is playing, and the mount refuses to start without the key or `fpcalc`. Off by default. Tested so far only against a local stand-in for the service, not the real one. See [tags](docs/tags.md#by-audio-fingerprint---acoustid). (#296)
-- The upsampled view (`--upsample`) is now built for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86-64, with the same options. Not yet tested on a Mac. Windows still refuses `--upsample`. See [the user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample). (#23)
+- The upsampled view (`--upsample`) is now built for macOS (`sacdfs-nfs`, Apple Silicon and Intel) as well as Linux x86-64, with the same options. Not yet tested on a Mac. Windows still refuses `--upsample`. See [the user guide](https://github.com/dsd-toolbox/sacdfs/blob/v0.10.2/docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample). (#23)
 
 ### Changed
 
@@ -275,7 +275,7 @@ This release adds the upsampled view.
   DSF only in this version. Options: `--upsample`, `--upsample-cache`, and the tuning options
   `--upsample-cache-gb`, `--upsample-keep-free-gb`, `--upsample-wait`, `--upsample-renders`; in a
   container `SACDFS_UPSAMPLE` and its companions
-  ([user guide](docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
+  ([user guide](https://github.com/dsd-toolbox/sacdfs/blob/v0.10.0/docs/user-guide.md#listening-in-dsd128-dsd256-and-dsd512---upsample)).
 
 <!-- docs-lint: ignore changelog-format -- a release candidate sits below its release, with the same x.y.z -->
 ## [0.10.0-rc.2] - 2026-11-30
@@ -327,7 +327,7 @@ A pre-release of 0.10.0. What it adds is under 0.10.0.
 ### Added
 
 - **A WAV quality comparison per release.** The WAV view is measured against the previous release;
-  the first page is [docs/quality/0.9.0.md](docs/quality/0.9.0.md).
+  the first page is [docs/quality/0.9.0.md](https://github.com/dsd-toolbox/sacdfs/blob/v0.9.0/docs/quality/0.9.0.md).
 
 ### Changed
 
@@ -337,7 +337,7 @@ A pre-release of 0.10.0. What it adds is under 0.10.0.
   the filter of 0.8.x and earlier. **The default WAV output changes.** With `precise`, the 1 kHz
   test tone measures 141.9 to 145.0 dB SINAD instead of 116.0 to 122.1 dB, the 20 Hz to 20 kHz noise
   floor is 22.3 to 32.5 dB lower, and the worst alias image at 88.2 and 176.4 kHz is 26.7 to 47.5 dB
-  lower ([quality page](docs/quality/0.9.0.md)). The converter takes about 1.8 times the CPU time of
+  lower ([quality page](https://github.com/dsd-toolbox/sacdfs/blob/v0.9.0/docs/quality/0.9.0.md)). The converter takes about 1.8 times the CPU time of
   `fast`; against 0.8.0 on an i9-13900H, a whole-track WAV read with `precise` was 12 % slower on
   DST discs and 38 % slower on plain DSD. Use `--pcm-filter fast` for the old samples and the old
   speed. The 32-bit x86 build defaults to `fast`, because the Atom-class NAS CPUs it runs on spend
@@ -350,7 +350,7 @@ A pre-release of 0.10.0. What it adds is under 0.10.0.
   configuration and on eight real discs), the WAV header and channel mask, and the fingerprint of
   `tags fetch --acoustid`, which keeps the `fast` filter. With `--pcm-filter fast` the WAV files
   equal the previous release's byte for byte on the test corpus.
-  Details: [PCM quality](docs/pcm-quality.md#what-changed-in-090). (#599)
+  Details: [PCM quality](https://github.com/dsd-toolbox/sacdfs/blob/v0.9.0/docs/pcm-quality.md#what-changed-in-090). (#599)
 - Known limit: the Linux aarch64 builds and the arm64 image have not been run on ARM hardware
   yet.
 
@@ -406,12 +406,12 @@ A pre-release of 0.10.0. What it adds is under 0.10.0.
   3 calls and 335,872 bytes in 90 s of idle. Tracked in
   [scarletbook-rs#431](https://github.com/dsd-toolbox/scarletbook-rs/issues/431).
   `scripts/read_phases.py` now measures the reads by phase and compares two builds, so a jump
-  like this fails a release test ([test plan](docs/test-plan.md#read-counts-by-phase)).
+  like this fails a release test ([test plan](https://github.com/dsd-toolbox/sacdfs/blob/v0.8.0/docs/test-plan.md#read-counts-by-phase)).
 - **scarletbook 1.0.1 (`=1.0.1`); scarletbook-pcm stays at 0.7.0.** 1.0.0 is 0.7.0's code under
   a 1.0 version, with the Rust API frozen under Semantic Versioning, and 1.0.1 is 1.0.0 released
   again so that `scarletbook-ffi` 1.x reaches crates.io
   ([release notes](https://github.com/dsd-toolbox/scarletbook-rs/releases/tag/v1.0.1)). No API change:
-  only the version moves. The corpus and eight real discs are byte-identical to 0.7.0's, so `DSF_VERSION` and `WAV_VERSION` stay, and whole-area reads on an i9-13900H take the same time ([figures](docs/notes/performance-measurements.md#by-scarletbook-release-101)). `scarletbook-pcm` is outside the freeze and keeps 0.7.0; it does not
+  only the version moves. The corpus and eight real discs are byte-identical to 0.7.0's, so `DSF_VERSION` and `WAV_VERSION` stay, and whole-area reads on an i9-13900H take the same time ([figures](https://github.com/dsd-toolbox/sacdfs/blob/v0.8.0/docs/notes/performance-measurements.md#by-scarletbook-release-101)). `scarletbook-pcm` is outside the freeze and keeps 0.7.0; it does not
   depend on `scarletbook`, so the build holds one copy of each.
 
 - **scarletbook 1.0.2 (`=1.0.2`).** A documentation and comments release of scarletbook: no code,
@@ -451,7 +451,7 @@ A pre-release of 0.10.0. What it adds is under 0.10.0.
   files and eight real discs are byte-identical to 0.6.1's, so `DSF_VERSION` and `WAV_VERSION`
   stay. Whole-area reads on an i9-13900H take the same time as on 0.6.2 and 2 to 12 % less
   than on 0.5.9, on P-cores and E-cores alike
-  ([figures](docs/notes/performance-measurements.md#by-scarletbook-release-070-596)).
+  ([figures](https://github.com/dsd-toolbox/sacdfs/blob/v0.8.0/docs/notes/performance-measurements.md#by-scarletbook-release-070-596)).
 
 - **The installer on TrueNAS points to the catalog app.** It names Apps, Discover Apps,
   search sacdfs, Install, as the [TrueNAS guide](docs/install/truenas-scale.md) does, instead
@@ -821,13 +821,13 @@ once. The gate results are in docs/test-plan.md ("Results: 0.7.0 gate").
   built from a tags file may now be up to 1 MiB (`MAX_TAG_BYTES`) long, where 0.5.9 refused the
   last 10 bytes before it and served the disc's own tag; such a track now gets its tags file,
   with a new mtime and generation from its tag stamp
-  ([design](docs/design.md#engine)).
+  ([design](https://github.com/dsd-toolbox/sacdfs/blob/v0.7.0-rc.1/docs/design.md#engine)).
 - **Tag items lose their control characters in sacdfs before the ID3 writer.** scarletbook 0.6.0
   keeps them in a TOC's strings, and the writer removed them on its own; sacdfs now does it
   first, the same way, so every disc's files keep their bytes. Only a tags file's track or disc
   number or date that holds one changes: it is now read without it, where the writer dropped
   the number and the year in TCOP
-  ([design](docs/design.md#dsf-files)).
+  ([design](https://github.com/dsd-toolbox/sacdfs/blob/v0.7.0-rc.1/docs/design.md#dsf-files)).
 
 ### Fixed
 - **Windows: read-ahead survives in the frame cache (#481).** Without the anonymous mappings the
@@ -858,7 +858,7 @@ once. The gate results are in docs/test-plan.md ("Results: 0.7.0 gate").
   image that isn't a regular file, so the soak's FIFO stalls were refused before any read. The
   soak now stalls a regular file served by `examples/stallfs.rs`, a small FUSE filesystem, on a
   new album each time, and fails if the watchdog doesn't fail a stalled read
-  ([development](docs/development.md#the-soak)). Build it with
+  ([development](https://github.com/dsd-toolbox/sacdfs/blob/v0.7.0-rc.1/docs/development.md#the-soak)). Build it with
   `cargo build --release --bins --example stallfs`.
 - **The first listing of a library on an NFS share is as fast as 0.6.4's again (#451).** The
   hole check of #402 made one `lseek` per disc area, an NFS round trip each. On an NFS or SMB
@@ -911,7 +911,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   restart, open files included, and the volume's size is the images' total, as on Linux. With
   a MOUNTPOINT it mounts and, when stopped, unmounts. The protocol layer is vendored from
   nfsserve 0.11.0 (BSD-3-Clause), with bounded decoding and a fuzz target
-  ([design](docs/design.md#the-nfs-front-end)). Part of #420.
+  ([design](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/design.md#the-nfs-front-end)). Part of #420.
 - **macOS: mount sacdfs on a Mac (#420).** `sacdfs-nfs SOURCE MOUNTPOINT` mounts with the Mac's
   own NFS client, as the user, with nothing else installed, and takes the same options as the
   Linux mount. `--launch-agent` writes a launchd agent that mounts at each login. Built from source for now
@@ -942,7 +942,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   `fuser` is Linux-only and `nix` and `signal-hook` are Unix-only. The Linux mount moved to
   `src/linux_main.rs`. On other systems the `sacdfs` binary runs `verify` and `tags` and
   doesn't mount
-  ([design](docs/design.md#the-platform-layer)).
+  ([design](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/design.md#the-platform-layer)).
 - **The mount options and start-up steps that every front end shares are in the library
   (`sacdfs::serve`).** The Windows and macOS front ends take the same options, defaults and help
   text as the Linux mount. The Linux `--help` is unchanged.
@@ -958,7 +958,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   32 MiB, 0.6.3 and main are 5 to 11 % faster than 0.4.1. The larger cache takes about 16 MiB
   more, which the memory watch gives back above 85 % of the limit. `SACDFS_CACHE_MB` or
   `--cache-mb` still set it
-  ([performance](docs/notes/performance-measurements.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
+  ([performance](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/notes/performance-measurements.md#one-reader-over-smb-by-release-and-the-cache-under-a-memory-limit-271-2026-11-14)).
 - **The security policy says more about disclosure and about how a report is handled.**
   [SECURITY.md](SECURITY.md) now has the terms of coordinated disclosure (private until a fixed
   release or 90 days, a CVE when warranted), what to do when GitHub's private reporting can't
@@ -989,7 +989,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   did. Nothing else changes: still at most one `GETXATTR` reaches sacdfs per mount. Checked on
   Debian 12 in a VM with docker.io: all 910 corpus files hash the same over NFS, over SMB and
   inside the container; SMB is unchanged
-  ([design](docs/design.md#kernel-caching), "Extended attributes").
+  ([design](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/design.md#kernel-caching), "Extended attributes").
 - **The installer's container route no longer warns that nothing answers on its ports on
   ASUSTOR (#340).** BusyBox `nc` there has no `-z`, so the check failed although SMB and NFS
   answered; it now falls back to the listening sockets. On TrueNAS, its pointer names the
@@ -1019,7 +1019,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   image. Each change is logged at info with the reason. Images whose tracks fit and don't
   overlap list exactly as before (every other corpus case is unchanged); listing the corpus takes
   the same time, and a 4 GiB image about 0.7 ms more on btrfs with compression
-  ([design](docs/design.md#track-sizes)).
+  ([design](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/design.md#track-sizes)).
 - **A player that starts beside copies gets its first reads sooner (#363).** A player starting
   while another plays and copies start can't be told from the copies in its first half second, and
   every one of them read ahead 2 s of audio, so its first reads waited behind about 600 frames of
@@ -1028,7 +1028,7 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   SMB on 4 cores, a second player starting with four copies beside a first: worst read 517 ms,
   median 171 (0.6.3: 1,210 and 749; 0.6.2: 727 and 695), and with no copies on 2 slow cores 38 ms
   (0.6.3: 218). The other cells are unchanged within the spread of the runs
-  ([performance](docs/notes/performance-measurements.md#a-second-player-beside-copies-and-copies-behind-nfs-363-362)).
+  ([performance](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/notes/performance-measurements.md#a-second-player-beside-copies-and-copies-behind-nfs-363-362)).
 - **A player beside copies starting on a busy server no longer waits for them to be told apart
   (#362).** A reader not yet judged reads ahead little beside a player (#363), so on a busy
   server copies that started beside a player read no faster than it in their first half second,
@@ -1040,9 +1040,9 @@ docs/test-plan.md ("Results: 0.6.5 gate").
   and 361), and the copies never counted as players for their whole run (0.6.3: 2 runs of 7).
   Over SMB, a second player starting with four copies beside a first on 4 cores: 142 ms and 136
   (main 2,498 and 753, 0.6.3 1,933 and 1,208). Other cells are level within the spread of the
-  runs ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-starting-on-a-busy-server-362)).
+  runs ([performance](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/notes/performance-measurements.md#a-player-beside-copies-starting-on-a-busy-server-362)).
   A file server in a PID namespace sacdfs can't see still counts by the order of its reads
-  ([design](docs/design.md#the-file-servers-process)).
+  ([design](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.5-rc.1/docs/design.md#the-file-servers-process)).
 - **Copies served by a network file server count as behind a network client from their first
   read (part of #362).** A file opened by Samba (`smbd`), NFS-Ganesha (`ganesha.nfsd`), the
   kernel's NFS server (`nfsd`) or `ksmbd` is read for a network client, whatever the order of its
@@ -1302,7 +1302,7 @@ stalls the player for seconds, as 0.6.2 does.
   CPU. Still stalls there (four copies at real time need more than those cores). Slower: a second
   player starting beside four copies on 4 cores waits longer for its first reads than on 0.6.2
   (worst 1.3 s against 0.8 s; 0.6.1 2.6 s). Over NFS, copies whose reads reach sacdfs in order
-  are not covered ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-on-a-slow-server-357)).
+  are not covered ([performance](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.3-rc.1/docs/notes/performance-measurements.md#a-player-beside-copies-on-a-slow-server-357)).
   Audio bytes are unchanged: only when frames are decoded ahead changes.
 
 ### Changed
@@ -1313,7 +1313,7 @@ stalls the player for seconds, as 0.6.2 does.
   unchanged. `cache=none` cuts it to 99 KB, with a round trip per player read; the share setting
   `smb2 max read = 262144` does what `rsize` does for every Linux client. No default changed. New
   `scripts/tag-scan.py` repeats the scan
-  ([performance](docs/notes/performance-measurements.md#client-settings-on-a-nas-062), deployment, Linux client and
+  ([performance](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.3-rc.1/docs/notes/performance-measurements.md#client-settings-on-a-nas-062), deployment, Linux client and
   Navidrome guides, clients).
 
 - **A tag scan through a Linux SMB mount with default settings uses 2–10 % more CPU than on
@@ -1383,7 +1383,7 @@ longer than on 0.6.1 (#357); it stalls on 0.6.1 too.
   23.06 s), six channels 73.84 s (81.41 s, 75.60 s). Local reads take no new rule (and were not
   affected by #323's). The change decides only when frames are decoded ahead, not what they hold.
   Needs a soak in the next release
-  ([performance](docs/notes/performance-measurements.md#a-player-beside-copies-starting-together-271)).
+  ([performance](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.2-rc.1/docs/notes/performance-measurements.md#a-player-beside-copies-starting-together-271)).
 - **`sacdfs-ctl start` could report a start that worked as a failure.** It looked at the new process's
   name right after starting it; before `setsid` had started sacdfs, the name was still the shell's, so a
   slow first start (seen right after the binary was replaced) gave "sacdfs did not mount", removed the
@@ -1485,7 +1485,7 @@ could stall a player beside four starting copies (#338); 0.6.1 keeps 0.6.0's pac
   file's header and tags. `cache=none` on the client mount, or `oplocks = no` on the share,
   brings it down to the direct mount's cost; `smb2 max read = 262144` halves it. Copies and
   playback were measured with each. The defaults are unchanged
-  ([performance](docs/notes/performance-measurements.md#a-players-import-over-smb-266), Navidrome guide).
+  ([performance](https://github.com/dsd-toolbox/sacdfs/blob/v0.6.1/docs/notes/performance-measurements.md#a-players-import-over-smb-266), Navidrome guide).
 
 ## [0.6.0] - 2026-11-10
 
@@ -1634,7 +1634,7 @@ What to do, or what you may see, after the move from 0.4.1 to 0.5.0.
   `SACDFS_CACHE_MB` yourself, your value is used.
 - **Your own Samba:** the container's Samba settings changed for fewer requests (#205). If you share
   the mount with your own Samba, see the settings in
-  [deployment](docs/deployment.md#what-a-listing-costs-over-smb). Over SMB, files and folders now carry
+  [deployment](https://github.com/dsd-toolbox/sacdfs/blob/v0.5.0/docs/deployment.md#what-a-listing-costs-over-smb). Over SMB, files and folders now carry
   the read-only attribute (#217); `SMB_EXTRA_GLOBAL=map readonly = no` goes back. This was not tried
   on Windows, macOS, Roon or Plex.
 - **Reading a hung image:** once 4 reads of an image are blocked past the timeout, its new reads fail
@@ -1729,7 +1729,7 @@ What to do, or what you may see, after the move from 0.4.1 to 0.5.0.
   kept for a day again: since folder art in the areas (#95) they were kept for 2 s, and every listing after
   that asked for every track once more. The container's Samba also keeps the free space for a minute
   (`dfree cache time = 60`). What a client sees and reads is unchanged. See
-  [deployment](docs/deployment.md#what-a-listing-costs-over-smb), which lists the Samba settings to use
+  [deployment](https://github.com/dsd-toolbox/sacdfs/blob/v0.5.0/docs/deployment.md#what-a-listing-costs-over-smb), which lists the Samba settings to use
   with your own Samba.
 
 

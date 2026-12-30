@@ -3,7 +3,7 @@
 //! Tag corrections from a metadata sidecar (#895, #899): the foobar2000 "metabase" file
 //! `<image name without extension>.xml` next to an image, read as a layer between the disc's own
 //! text and the tags directory ([`crate::tags`]). sacdfs only reads it; the mount stays
-//! read-only. The plan and the format are in `docs/research/sidecar-formats.md`.
+//! read-only. The plan and the format are in `docs/research/sidecar-formats.md` at v0.12.0.
 //!
 //! ```xml
 //! <root><store id="C7D3E02E..." type="SACD" version="1.2">

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Records one player's read trace of a sacdfs mount (#507, docs/notes/trace-replay.md): mounts the test corpus with the
+# Records one player's read trace of a sacdfs mount (#507, docs/notes/trace-replay.md at v0.12.0): mounts the test corpus with the
 # candidate at -vv, lets the player scan it and play one track, and keeps sacdfs's trace and the player's own log.
 # The anonymised trace is written to OUTDIR/PLAYER.trace.gz and printed as base64 (a try run's log is what a Developer can read;
 # `base64 -d | tee tests/fixtures/traces/player-NAME.trace.gz` puts it back).

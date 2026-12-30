@@ -1,74 +1,154 @@
 # Contributing to sacdfs
 
-Thanks for helping. Bug reports, test images and pull requests are welcome.
+Bug reports, reports from your NAS or player, and pull requests are welcome.
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/dsd-toolbox/sacdfs/issues) with the command line, what you
-expected, what happened, and a log: run in the foreground with `sacdfs -f -vv ...`. Don't
-attach copyrighted disc images. If you tried sacdfs on a NAS or with a player, say which and what
-you saw: [beta testing](docs/beta-testing.md) lists what is useful to report, and a client report
-follows the checklist in [clients](docs/clients.md).
+Open an [issue](https://github.com/dsd-toolbox/sacdfs/issues) with:
 
-**Security problems** go through a private report instead, not an issue or a pull request: see
-[SECURITY.md](SECURITY.md).
+- the command line or the container settings you used;
+- what you expected and what happened;
+- a log. Run sacdfs in the foreground with `sacdfs -f -vv SOURCE MOUNTPOINT`, do what fails,
+  and attach what it prints. For the container, attach `docker logs sacdfs`.
+
+Do not attach disc images: they are copyrighted. If sacdfs ran or failed on a NAS that the
+install pages do not cover, use the
+[NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml).
+
+**Security problems** do not go into an issue or a pull request. Report them privately:
+[SECURITY.md](SECURITY.md). A fix's title, commits and tests carry no vulnerability detail
+before the advisory is out.
+
+## Build and test
+
+You need:
+
+- Rust 1.85 or newer and a C compiler (`gcc` or `clang`). `cargo build` sets the two
+  variables that the TLS library's C code needs (`.cargo/config.toml`); you set nothing.
+- For the mount tests: `/dev/fuse` and `fusermount3` (package `fuse3`).
+- For `make check`: Python 3, ShellCheck and `ruff`.
+- For the dependency check: `cargo-deny` (`cargo install cargo-deny`).
+
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+cargo build --release
+target/release/sacdfs --help
+make check
+```
+
+Run `make check` before every push. It runs the formatter, ShellCheck, ruff, clippy, the
+unit tests, the Python tests of `scripts/`, a check of the licence list, and
+`.github/scripts/check-copies.sh`, which checks that a few lines kept in two files are the
+same in both. It prints one line per step, and `make check: all steps passed` at the end.
+
+The mount tests and the dependency check take longer:
+
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+SACDFS_FUSE_TESTS=1 cargo test --locked
+cargo deny check advisories bans licenses sources
+```
+
+To run one test file, name it: `cargo test --locked --test corpus`. To run one test, add a
+part of its name: `cargo test --locked --test corpus track`. The files are in `tests/`:
+`corpus.rs` reads the test images, `pcm.rs` checks the conversion, and `mount.rs` is the
+main test of a FUSE mount.
+
+With `SACDFS_FUSE_TESTS=1`, a mount test fails where FUSE is missing. Without it, the test is
+skipped there and prints a `SKIPPED` line. In a container, pass
+`--device /dev/fuse --cap-add SYS_ADMIN`.
+
+CI runs more than you need to run yourself: the tests on ARM, 32-bit x86, Windows and macOS,
+the sanitizers, Miri, fuzzing and Valgrind. The table in
+[quality](docs/quality/README.md#what-is-tested) says what runs when.
+
+### What must pass
+
+**Before a merge.** The workflow `ci` runs on every pull request. It has two copies:
+`.github/workflows/ci.yml` runs on GitHub, with the jobs `no private names`, `fmt + clippy`,
+`tests`, `tests (i686)` and `readme options`. `.forgejo/workflows/ci.yml` runs on the
+project's own test machines and adds `miri (short, engine)`,
+`fuzz-smoke (headers + names)`, `cargo-deny` and `docs`. A job is left out when the pull
+request touches nothing it tests. Other workflows start when
+their part of the code changes, for example `windows`, `sacdfs-nfs` (macOS), `container`
+and `installer`. All jobs that ran must pass.
+
+**Before a release.** The release gate runs on the release candidate, on the project's own
+test machines. Its jobs, and which of them only report, are listed in
+[quality](docs/quality/README.md#what-is-tested).
+
+**Tests on real discs.** The test images in the repository are synthetic. If you have SACD
+images of your own, `scripts/real-discs.sh DIR` runs the read tests on them.
+
+**Fuzzing.** A new parser of anything that comes from outside gets a fuzz target, or joins
+one ([fuzz/README.md](fuzz/README.md)). A crash that a fuzzer finds becomes a test in
+`tests/fuzz_regressions.rs`.
 
 ## Changing code
 
-1. Start with an issue, so the change can be discussed first. Say in it that you are working on
-   it, so that nobody starts the same change.
-2. Work on a branch and open a pull request against `main`. The default branch only accepts
-   pull requests whose checks pass on a branch that is up to date with `main`. If `main` moves
-   while yours waits, merge it into your branch (no force-push) and let the checks run again.
-3. Run `make check` before you push: format, ShellCheck, ruff, the copies check, clippy and the
-   fast unit tests, the same target CI's lint job runs. The heavier checks run in CI; to run
-   the longer ones yourself:
+1. Start with an issue, so that the change can be discussed and nobody does the same work
+   twice.
+2. Work on a branch and open a pull request against `main`. A pull request is merged only
+   when its checks pass on a branch that includes the latest `main`. If `main` has moved,
+   merge it into your branch. Do not force-push.
+3. Change the documentation in the same pull request:
+   - What a user sees goes into `README.md`, `docs/options.md` or `docs/user-guide.md`.
+   - The options table in `docs/options.md` must match `sacdfs --help`. The manual pages are
+     generated from the options: after a change run
+     `cargo run --features man,nfs -- --generate-man-pages man`. CI checks both.
+   - A change that a user would notice gets an entry in `CHANGELOG.md` under "Unreleased".
+   - Every shell command block in the documentation carries a `docs-run` marker. CI runs
+     the block in a container, or skips it for the reason the marker gives.
+4. New behaviour comes with a test. If a test cannot run on some machines, call
+   `common::skip!`, never a bare `return`. List every skip that a CI job may have, with the
+   reason, in `tests/expected-skips.json`. CI fails on any other skip.
 
-   <!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
-   ```sh
-   cargo fmt --all --check
-   cargo clippy --all-targets --locked -- -D warnings
-   SACDFS_FUSE_TESTS=1 cargo test --locked
-   cargo deny check advisories bans licenses sources
-   ```
+## The documentation checks
 
-   The other [code acceptance rules](#code-acceptance-rules) have their own checks; for
-   changes outside Rust, `git ls-files -z '*.sh' deploy/sacdfs-ctl | xargs -0 shellcheck`,
-   `ruff check` and `sh .github/scripts/check-copies.sh`.
+<!-- docs-run: skip="builds or tests from a source checkout; the docs-run container holds only the commands, not the repository" -->
+```sh
+python3 scripts/check-docs.py
+python3 scripts/check-version-drift.py
+python3 scripts/check-release-pages.py
+```
 
-   The mount tests need `/dev/fuse` and `fusermount3` (package `fuse3`); without
-   `SACDFS_FUSE_TESTS=1` they are skipped where FUSE is missing, each with a `SKIPPED` line in
-   the output. In a container, pass
-   `--device /dev/fuse --cap-add SYS_ADMIN`. `tests/no_growth.rs` checks that mount cycles
-   leave no heap behind. For the long checks (the soak, heap profiles, memcheck), see
-   [docs/development.md](docs/development.md).
-4. Update the documentation with the code:
+- `check-docs.py`: every relative link and heading anchor, without the network.
+- `check-version-drift.py`: versions in the install pages, the deploy files and the
+  changelog, against `Cargo.toml` and the releases.
+- `check-release-pages.py`: the README links what the changelog's current section adds.
 
-   - **What a user sees** goes in README.md, docs/options.md and docs/user-guide.md. The
-     options table in docs/options.md must match `sacdfs --help`, and the manual pages are
-     generated from the options, so a changed option means running
-     `cargo run --features man,nfs -- --generate-man-pages man`. CI checks both
-     (`.github/scripts/check-readme-options.py`, `.github/scripts/check-man.py`).
-   - **A design change** goes in docs/design.md, with the reason for each decision; new
-     measurements go in docs/notes/performance-measurements.md, and docs/performance.md says
-     what speed to expect.
-   - **Every change a user would notice** gets an entry in CHANGELOG.md under "Unreleased"
-     (see [The changelog](#the-changelog)).
-   - **Every command block** in the docs carries a `docs-run` marker: CI runs the block, or
-     skips it for the reason the marker gives.
+CI also runs the shared
+[DSD Toolbox docs tools](https://github.com/dsd-toolbox/dsd-toolbox/tree/main/tools/docs):
+page shape, spelling (British), every link, that a code change also changes the
+documentation, and that the documented commands run. Their settings are in `.docs.toml`.
 
-   Before you push, run `python3 scripts/check-docs.py` (relative links and anchors, offline)
-   and `python3 scripts/check-version-drift.py` (versions and dates in the install guides,
-   deploy files and CHANGELOG against Cargo.toml and the releases). CI runs both, and also the
-   shared docs tools of the
-   [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox/blob/main/docs/docs-tooling.md):
-   page shape, spelling, every link, that a code change also changes the docs, and that the
-   documented commands run (settings in `.docs.toml`).
+## Where things are
+
+| Path | What is there |
+|---|---|
+| `src/main.rs`, `src/linux_main.rs`, `src/fuse.rs` | the command line and the Linux mount |
+| `src/vfs/`, `src/serve.rs` | the core that every front end shares |
+| `src/tree.rs`, `src/names.rs`, `src/ident.rs` | the folder tree, the file names, the lasting file identities |
+| `src/disc.rs`, `src/track.rs`, `src/dsf.rs`, `src/wav.rs` | one disc image, and a track as a DSF or WAV file |
+| `src/engine.rs`, `src/decode_pool.rs`, `src/pcm.rs` | decoding, the cache, the conversion to PCM |
+| `src/tags.rs`, `src/tags_cli.rs`, `src/lookup/`, `src/sidecar.rs`, `src/sidecar_tags.rs` | tags, `sacdfs tags`, the lookups, sidecar files |
+| `src/verify/`, `src/upsample/` | `sacdfs verify`, and the upsampled view |
+| `src/nfs/`, `src/bin/` | the NFS front end `sacdfs-nfs`, used on macOS |
+| `winfsp/` | the Windows front end `sacdfs-win`, a crate of its own |
+| `tests/` | integration tests; `tests/corpus/` holds the test images |
+| `fuzz/`, `benches/`, `examples/` | fuzz targets, the converter benchmark, measuring tools |
+| `deploy/`, `packaging/`, `Containerfile` | the installer, the container, the systemd unit, the packages |
+| `scripts/` | the documentation checks and the measuring scripts |
+
+Reading images and decoding DST are not in this repository. They come from the
+[scarletbook](https://github.com/dsd-toolbox/scarletbook-rs) crate. The conversion to PCM
+comes from [dsd2pcm](https://github.com/dsd-toolbox/dsd2pcm-rs).
 
 ## Code acceptance rules
 
-A pull request is merged only when it keeps these rules. CI checks each one; the second column
-names the check, so that you can run it or find it when it fails.
+A pull request is merged only if it follows these rules. CI checks each rule. The second
+column names the check and, in brackets, the workflow and job that runs it, so that you can
+run it yourself or find it when it fails.
 
 | Rule | Check |
 |---|---|
@@ -93,53 +173,46 @@ Clippy warnings fail CI (`-D warnings`). Silence a lint at one place with
 
 ## The changelog
 
-CHANGELOG.md is for people who install and use sacdfs. An entry says what changed for them, in
-words they would use: an option, a behaviour, a platform, a package, an install step, a bug they
-could have hit, a known limit. Keep option names and link the documentation section; leave out
-file, test and script names. Changes to CI, tests, the soak, packaging scripts, the release job
-and repository tooling get no entry: the pull request text and the commit message record them.
-Use at most one issue number, at the end, where it helps a reader find the discussion.
-
-## Releasing
-
-The release steps, the repair runs for an earlier release and crates.io publishing are in
-[docs/release.md](docs/release.md).
+`CHANGELOG.md` is for people who install and use sacdfs. An entry says what changed for
+them, in words they would use: an option, a behaviour, a platform, a package, an install
+step, a bug they could have hit, a known limit. Keep option names and link the documentation
+section. Leave out file, test and script names. Changes to CI, tests, packaging scripts and
+repository tooling get no entry: the pull request and the commit message record them. Use at
+most one issue number, at the end.
 
 ## Ground rules
 
-- **Licences.** sacdfs is GPL-3.0-or-later. Code may be adapted from projects whose licence
-  allows it into GPL-3.0-or-later (GPL-2.0-or-later, GPL-3.0, LGPL-2.1-or-later, Apache-2.0,
-  MIT, BSD, ...; not GPL-2.0-only), keeping its copyright notices and naming the source in the
-  commit and in a comment. Dependencies are checked by `deny.toml`.
-- **The clean-room wall.** sacdfs is outside the clean room of scarletbook-rs. Nothing from
-  sacdfs (code, issues, design notes) may be offered to scarletbook-rs, and sacdfs code must
-  never be pointed to from there. Integration needs go to scarletbook-rs as requirements.
-- **No SACD format or DST code from elsewhere.** Disc parsing and DST decoding come only from
-  scarletbook's public API; don't adapt them from pysacd, sacd-ripper or any other reader
-  (and never from the DST reference implementation). Code for other parts (DSD to PCM
-  conversion, file formats, FUSE techniques) may be adapted as above.
-- **SACD knowledge lives in scarletbook.** sacdfs uses its public API only. A parsing or
-  decoding problem is fixed there.
-- **Output versions move with the bytes.** The WAV files' audio is dsd2pcm's, and a release of
-  it may change its bytes without changing its API. So a dsd2pcm or scarletbook bump, or any
-  change, that alters the pinned PCM hashes in `tests/pcm.rs` must also
-  bump `WAV_VERSION` in `src/ident.rs` (and the test's `GOLDEN_WAV_VERSION`), and the CHANGELOG
-  records it as an output change. Likewise for the DSF files and `DSF_VERSION`, pinned by
-  `golden_dsf_corpus` in `tests/corpus.rs`. The PCM pins cover 1, 2 and 6 channels at gains of
-  -3, 0 and +6 dB (`golden_output_channels_and_gains`). The version
-  moves each file's mtime and NFS generation, so players, taggers and rsync see the change.
-- **Hostile input.** Every image is untrusted. Nothing an image contains may panic, hang or
-  grow memory without bound; `clippy::unwrap_used`, `expect_used` and `panic` are warnings,
-  and CI treats warnings as errors.
-- **Tests.** New behaviour comes with a test. A test that can't run here says so with
-  `common::skip!`, never a bare `return`, and a skip that a CI job may have is listed in
-  `tests/expected-skips.json` with why it's legitimate; CI fails on any other change
-  ([docs/development.md](docs/development.md#skipped-tests)). Tests on real discs run by hand with `scripts/real-discs.sh DIR` ([docs/development.md](docs/development.md#real-disc-tests)); they are a release step. Test images in the repository are synthetic: the corpus in
-  `tests/corpus/` (CC0), never audio from a real disc. A new parser of anything from outside
-  gets a fuzz target or joins one ([fuzz/README.md](fuzz/README.md)), and a crash a fuzzer finds
-  becomes a test in `tests/fuzz_regressions.rs`.
-- **Commits.** Small commits with a message that says why. Set your git identity in every clone
-  before committing *or merging*: a merge made without one takes the machine's default, which can
-  leak a private host name. A check fails a pull request whose commits or files carry private
-  details such as host names or home folders (`scripts/check-private-names.sh`). Actions in
-  workflows are pinned by full commit SHA with a version comment.
+- **Licence.** sacdfs is GPL-3.0-or-later. Code may be adapted from projects whose licence
+  allows it (GPL-2.0-or-later, GPL-3.0, LGPL-2.1-or-later, Apache-2.0, MIT, BSD; not
+  GPL-2.0-only). Keep the copyright notices and name the source in the commit and in a
+  comment. `deny.toml` checks the dependencies.
+- **No SACD format or DST code from elsewhere.** Disc parsing and DST decoding come only
+  from scarletbook's public API. Do not adapt them from another reader. A parsing or
+  decoding problem is fixed in scarletbook.
+- **The clean room.** scarletbook-rs is written only from the public specification. Do not
+  copy sacdfs code, issues or notes into it. To ask for a change, file a requirement there:
+  what the library should do, without code.
+- **Hostile input.** Every image is untrusted. Nothing in an image may make sacdfs panic,
+  hang or use memory without bound.
+- **Output versions move with the bytes.** A change that alters the pinned hashes of the WAV
+  output in `tests/pcm.rs` must also raise `WAV_VERSION` in `src/ident.rs`, and the changelog
+  records it as a change of output. The same holds for DSF files and `DSF_VERSION`. The
+  version moves each file's time, so players and sync tools see the change.
+- **Test images are synthetic.** Never add audio from a real disc.
+- **Private details.** Do not put host names, private network addresses, home folder paths
+  or personal details into text, commits or files. Set your git name and email in each
+  clone first; otherwise git uses the machine's default name.
+  `scripts/check-private-names.sh` fails a pull request that carries such details.
+- **Workflows.** Actions are pinned by full commit SHA with a version comment.
+
+<!-- docs-audit:begin -->
+## After the release: run the docs audit
+
+After the release: run the docs audit. Do it once the tag, the packages and the release notes are public, and before the release is announced.
+
+1. Run the `docs-audit` workflow from the Actions tab of the repository (Run workflow). It runs the docs lint, the link check with external URLs and the docs facts check, and fails if any of them does.
+2. Open the checklist it prints: every page that mentions a version, a command-line option or a platform, to compare with the release just published. Fix each mismatch in a docs-only change, or write down why it is right.
+3. Record the result in the release notes or the release checklist: the workflow run, and how many checklist items were fixed.
+
+Every project also runs this audit each month (the `docs-monthly` workflow in the DSD Toolbox repository), so a missed audit shows up within a month.
+<!-- docs-audit:end -->
