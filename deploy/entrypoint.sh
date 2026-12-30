@@ -415,6 +415,27 @@ with_caps() {
 
 # --- start ------------------------------------------------------------------------------
 pids=()
+names=() # the program behind each PID, for the log
+watcher=
+# watch_nfs: one line in the log when NFS does not answer after the start or stops answering, and one
+# when it answers again (#1186). NFS-Ganesha can hang while it runs and its port is open (#1166), and
+# the health check's own message is only in the container's health state. Three requests in a row must
+# fail, so that one slow answer is not reported.
+watch_nfs() {
+    local failed=0 before="has not answered since the start"
+    sleep 30
+    while :; do
+        if /usr/local/bin/healthcheck.sh nfs >/dev/null 2>&1; then
+            [ "$failed" -lt 3 ] || log "NFS answers again"
+            failed=0 before="stopped answering"
+            sleep 30
+        else
+            failed=$((failed + 1))
+            [ "$failed" != 3 ] || log "warning: NFS $before: clients cannot mount or read. If it stays so, restart the container (docs/troubleshooting.md, \"Shares and clients\")"
+            sleep 5
+        fi
+    done
+}
 # Stop in order: the servers first (NFS-Ganesha drops its exports and file handles, smbd
 # its open files), then sacdfs, so that no server is left serving an unmounting or empty
 # directory. Startup is the reverse: sacdfs mounts first, the servers start after (below).
@@ -422,6 +443,7 @@ stop_all() {
     trap - TERM INT
     log "stopping the servers"
     local p
+    [ -z "$watcher" ] || kill -TERM "$watcher" 2>/dev/null || true
     for p in "${pids[@]:1}"; do kill -TERM "$p" 2>/dev/null || true; done
     # Until no process but sacdfs uses the mount (NFS-Ganesha keeps the export's root open
     # until it has exited), at most 10 s. Only while the mount exists: once it is gone (sacdfs
@@ -461,6 +483,7 @@ fi
 log "sacdfs ${args[*]} $SOURCE $MNT"
 with_caps "$CAPS_SACDFS" sacdfs "${args[@]}" "$SOURCE" "$MNT" &
 pids+=($!)
+names+=(sacdfs)
 for _ in $(seq $((MOUNT_TIMEOUT * 10))); do
     mountpoint -q "$MNT" && break
     if ! kill -0 "${pids[0]}" 2>/dev/null; then
@@ -479,19 +502,27 @@ if on "${SMB:-1}"; then
     mkdir -p /run/samba /var/lib/samba/private /var/log/samba
     with_caps "$CAPS_SMBD" smbd --foreground --no-process-group --debug-stdout &
     pids+=($!)
+    names+=("smbd (SMB)")
 fi
 if on "${NFS:-1}"; then
     write_ganesha_conf
     mkdir -p /var/lib/nfs/ganesha /run/ganesha
     with_caps "$CAPS_GANESHA" ganesha.nfsd -F -L STDOUT -f /etc/ganesha/ganesha.conf -p /run/ganesha/ganesha.pid &
     pids+=($!)
+    names+=("ganesha.nfsd (NFS)")
 fi
 printf '%s\n' "${pids[@]}" >/run/sacdfs-pids
+if on "${NFS:-1}"; then
+    watch_nfs &
+    watcher=$!
+fi
 
 # Any of them stopping ends the container.
 set +e
-wait -n "${pids[@]}"
+wait -n -p stopped "${pids[@]}"
 rc=$?
-log "a server stopped (status $rc)"
+name="a server"
+for i in "${!pids[@]}"; do [ "${pids[i]}" != "${stopped:-}" ] || name=${names[i]}; done
+log "$name stopped (status $rc), so the container stops"
 stop_all
 exit $((rc == 0 ? 1 : rc))

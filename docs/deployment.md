@@ -17,8 +17,9 @@ To install it, use the [installer](install/README.md), or the steps for
   container share that folder, read-only. The SMB share is `sacd`, the NFS export `/sacd`.
 - A volume at `/cache` keeps the seek index, so seeks stay fast after an update.
 - Everything logs to the container's log. A health check passes while the mount answers and
-  both servers listen. If one of the three programs stops, the container stops, and the
-  restart policy starts it again.
+  both servers listen. If one of the three programs stops, the log names it, the container
+  stops, and the restart policy starts it again. If NFS stops answering while its server runs,
+  the log says so once, and once more when it answers again.
 
 The servers are inside the container because a NAS's own file sharing cannot see a mount made
 inside an app container. If the NAS already uses ports 445 and 2049, publish the container's
