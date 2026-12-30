@@ -15,10 +15,13 @@ spec = importlib.util.spec_from_file_location("rerun_unstarted", ROOT / "scripts
 rerun = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rerun)
 
-PASSED = {"name": "linux", "conclusion": "success", "runner_id": 7, "steps": [{"name": "x"}]}
+PASSED = {"name": "linux", "conclusion": "success", "runner_id": 7, "steps": [{"name": "x", "conclusion": "success"}]}
 UNSTARTED = {"name": "mac", "conclusion": "cancelled", "runner_id": 0, "steps": []}
-FAILED = {"name": "intel", "conclusion": "failure", "runner_id": 8, "steps": [{"name": "x"}]}
+FAILED = {"name": "intel", "conclusion": "failure", "runner_id": 8, "steps": [{"name": "x", "conclusion": "failure"}]}
 SKIPPED = {"name": "after", "conclusion": "skipped", "runner_id": 0, "steps": []}
+DOWNLOAD = {"name": "Run actions/download-artifact@9000827c", "conclusion": "failure"}
+NO_ARTIFACT = {"name": "arm", "conclusion": "failure", "runner_id": 9, "steps": [
+    {"name": "The tests", "conclusion": "success"}, DOWNLOAD, {"name": "Compare", "conclusion": "skipped"}]}
 
 
 def run(**changes):
@@ -28,6 +31,22 @@ def run(**changes):
 class Decide(unittest.TestCase):
     def test_a_job_without_a_runner_is_run_again(self):
         self.assertTrue(rerun.decide(run(), [PASSED, UNSTARTED, SKIPPED])[0])
+
+    def test_a_failed_artifact_download_is_run_again(self):
+        self.assertTrue(rerun.decide(run(), [PASSED, NO_ARTIFACT])[0])
+        again, why = rerun.decide(run(), [UNSTARTED, NO_ARTIFACT])
+        self.assertTrue(again)
+        self.assertIn("mac got no runner, arm could not download an artifact", why)
+        self.assertFalse(rerun.decide(run(), [NO_ARTIFACT, FAILED])[0])
+        self.assertFalse(rerun.decide(run(run_attempt=rerun.MAX_ATTEMPTS), [NO_ARTIFACT])[0])
+
+    def test_a_download_beside_another_failed_step_is_a_real_failure(self):
+        for conclusion in ("failure", "cancelled", None):
+            steps = [{"name": "The tests", "conclusion": conclusion}, DOWNLOAD]
+            self.assertFalse(rerun.decide(run(), [{**NO_ARTIFACT, "steps": steps}])[0])
+        # A job that ran into its time limit during the download.
+        steps = [{**DOWNLOAD, "conclusion": "cancelled"}]
+        self.assertFalse(rerun.decide(run(), [{**NO_ARTIFACT, "conclusion": "cancelled", "steps": steps}])[0])
 
     def test_a_real_failure_is_left_red(self):
         for jobs in ([FAILED], [UNSTARTED, FAILED], [{**FAILED, "runner_id": None}], [{**FAILED, "steps": []}]):

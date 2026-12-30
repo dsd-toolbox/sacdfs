@@ -1,6 +1,7 @@
-# The nightly macOS jobs that GitHub never gave a runner, run again (scripts/rerun-unstarted.py).
+# The nightly macOS jobs that GitHub itself stopped, run again (scripts/rerun-unstarted.py).
 # When the hosted macOS runners are short, GitHub drops a waiting job after about 15 minutes and the run
-# is red with nothing tested. Only such jobs are run again; a job that failed on a runner stays red.
+# is red with nothing tested. Such jobs are run again, and jobs whose only failed step is the download of
+# an artifact from GitHub; a job that failed in any other step stays red.
 name: rerun-unstarted
 
 on:
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   rerun:
-    name: re-run jobs that got no runner
+    name: re-run jobs that GitHub stopped
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
