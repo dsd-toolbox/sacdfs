@@ -31,9 +31,9 @@ administrator prompt.
    ```powershell
    cd $HOME\Downloads
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows-setup.exe\ncurl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows-setup.exe.sha256\n(Get-FileHash sacdfs-{version}-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-{version}-x86_64-windows-setup.exe.sha256).Split(" ")[0]'
-   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-windows-setup.exe
-   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-windows-setup.exe.sha256
-   (Get-FileHash sacdfs-0.12.4-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-0.12.4-x86_64-windows-setup.exe.sha256).Split(" ")[0]
+   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-windows-setup.exe
+   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-windows-setup.exe.sha256
+   (Get-FileHash sacdfs-0.12.5-x86_64-windows-setup.exe).Hash -eq (Get-Content sacdfs-0.12.5-x86_64-windows-setup.exe.sha256).Split(" ")[0]
    # /facts
    ```
 
@@ -84,8 +84,8 @@ window.
    ```powershell
    cd $HOME\Downloads
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows.zip\ncurl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-windows.zip.sha256'
-   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-windows.zip
-   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-windows.zip.sha256
+   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-windows.zip
+   curl.exe -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-windows.zip.sha256
    # /facts
    ```
 3. **Check the download.**
@@ -93,7 +93,7 @@ window.
    <!-- docs-run: skip="Windows PowerShell commands; the docs-run container is Linux" -->
    ```powershell
    # facts:release repo=dsd-toolbox/sacdfs fmt='(Get-FileHash sacdfs-{version}-x86_64-windows.zip).Hash -eq (Get-Content sacdfs-{version}-x86_64-windows.zip.sha256).Split(" ")[0]'
-   (Get-FileHash sacdfs-0.12.4-x86_64-windows.zip).Hash -eq (Get-Content sacdfs-0.12.4-x86_64-windows.zip.sha256).Split(" ")[0]
+   (Get-FileHash sacdfs-0.12.5-x86_64-windows.zip).Hash -eq (Get-Content sacdfs-0.12.5-x86_64-windows.zip.sha256).Split(" ")[0]
    # /facts
    ```
 
@@ -103,7 +103,7 @@ window.
    <!-- docs-run: skip="Windows PowerShell commands; the docs-run container is Linux" -->
    ```powershell
    # facts:release repo=dsd-toolbox/sacdfs fmt='Expand-Archive sacdfs-{version}-x86_64-windows.zip $env:LOCALAPPDATA\Programs\sacdfs'
-   Expand-Archive sacdfs-0.12.4-x86_64-windows.zip $env:LOCALAPPDATA\Programs\sacdfs
+   Expand-Archive sacdfs-0.12.5-x86_64-windows.zip $env:LOCALAPPDATA\Programs\sacdfs
    # /facts
    Unblock-File $env:LOCALAPPDATA\Programs\sacdfs\sacdfs-win.exe
    ```

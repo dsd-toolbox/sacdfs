@@ -57,8 +57,8 @@ and ASUSTOR go on with step 5.
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-linux.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-linux.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-linux.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 4. **Check the download.**
@@ -66,23 +66,23 @@ and ASUSTOR go on with step 5.
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   sha256sum -c sacdfs-0.12.4-x86_64-linux.tar.gz.sha256
+   sha256sum -c sacdfs-0.12.5-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.4-x86_64-linux.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.5-x86_64-linux.tar.gz: OK`<!-- /facts -->.
 5. **Unpack it and copy out the program and its start script.** (Use `cp`: on TerraMaster `install` is a different tool.)
 
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz\ncp sacdfs-{version}-x86_64-linux/sacdfs sacdfs-{version}-x86_64-linux/sacdfs-ctl /volume1/sacdfs/'
-   tar -xzf sacdfs-0.12.4-x86_64-linux.tar.gz
-   cp sacdfs-0.12.4-x86_64-linux/sacdfs sacdfs-0.12.4-x86_64-linux/sacdfs-ctl /volume1/sacdfs/
+   tar -xzf sacdfs-0.12.5-x86_64-linux.tar.gz
+   cp sacdfs-0.12.5-x86_64-linux/sacdfs sacdfs-0.12.5-x86_64-linux/sacdfs-ctl /volume1/sacdfs/
    # /facts
    /volume1/sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.4`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.5`<!-- /facts -->.
 6. **Write the settings file.** Change the first line to your images folder.
 
    <!-- docs-run: -->
@@ -121,17 +121,17 @@ systemd then starts sacdfs at boot and stops it cleanly.
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz'
-   tar -xzf sacdfs-0.12.4-x86_64-linux.tar.gz
+   tar -xzf sacdfs-0.12.5-x86_64-linux.tar.gz
    # /facts
    mkdir -p /usr/local/bin
    # facts:release repo=dsd-toolbox/sacdfs fmt='cp sacdfs-{version}-x86_64-linux/sacdfs /usr/local/bin/sacdfs\ncp sacdfs-{version}-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service'
-   cp sacdfs-0.12.4-x86_64-linux/sacdfs /usr/local/bin/sacdfs
-   cp sacdfs-0.12.4-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service
+   cp sacdfs-0.12.5-x86_64-linux/sacdfs /usr/local/bin/sacdfs
+   cp sacdfs-0.12.5-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service
    # /facts
    /usr/local/bin/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.4`<!-- /facts -->. (`/usr/local/bin` may not exist on your system; the `mkdir -p` makes it.)
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.5`<!-- /facts -->. (`/usr/local/bin` may not exist on your system; the `mkdir -p` makes it.)
 2. **Write the settings file.** Change the two paths to yours.
 
    <!-- docs-run: -->

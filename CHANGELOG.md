@@ -6,14 +6,16 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.5] - 2026-12-31
+
 ### Changed
 
 - **A disc with an area that cannot be read for good is shown with its other area.** A lasting read error in the table of contents of the stereo or the multichannel area kept the whole disc out of the mount. Now sacdfs tries it three times over at least 3 seconds, then shows the area that can be read, with one warning in the log that names the missing one and the error. It looks again in the background, and the whole disc appears without a remount once the area can be read. See [damaged images](docs/user-guide.md#images-that-change-and-damaged-images). (#1104)
-- **The container image is built on Fedora 45,** which brings Samba 4.25 and NFS-Ganesha 14.1 in place of 4.24 and 9.16. No setting changes. (#1168)
+- **The container image is built on Fedora 45,** which brings Samba 4.25 and NFS-Ganesha 14.1 in place of 4.24 and 9.16. No setting changes. (#1168) <!-- release-note: skip -- newer versions of the servers in the image; nothing to set or learn -->
 
 ### Fixed
 
-- **One NFS client can no longer stop the container's NFS share for everybody.** If a client was silent for more than a minute with a file open and then closed it, NFS-Ganesha could lock itself up: soon no client could mount or read over NFS until the container was restarted. SMB is a separate server. The fault is in NFS-Ganesha 9.16 and is still in 14.1; the image now has Fedora's package with a fix. (#1166)
+- **One NFS client can no longer stop the container's NFS share for everybody.** What you saw: NFS stopped answering, soon for every client, and none could mount or read until the container was restarted. SMB, a separate server, was not affected. It happened when a client was silent for more than a minute with a file open and then closed it; NFS-Ganesha, the NFS server in the image, could then lock itself up. All container images up to and including 0.12.4 have the fault; an installation without the container does not. Until you update, `docker restart sacdfs` brings NFS back, but it can happen again. The fault is also in newer NFS-Ganesha versions, so the image now has Fedora's package with a fix. (#1166)
 - **The container's health check notices an NFS server that no longer answers, and a sacdfs that hangs.** It only tested that the NFS port was open, and a container was seen that went on accepting connections for hours while no client could mount. Now it makes an NFSv4 request, and asks sacdfs itself instead of the kernel's cache. Such a container is shown as `unhealthy`; Docker does not restart it by itself. The entry above has the cause of that case. See [troubleshooting](docs/troubleshooting.md#shares-and-clients). (#1166)
 - **The log's memory of failed images no longer grows with a library whose albums come and go.** To write one line a minute and not one per read, sacdfs keeps the name of each image that failed. It kept up to 4,096 of them until it ended; now a name goes after ten minutes without a failure. It is small: about one name for each image that stopped answering, well under 1 MiB in all. (#1127)
 - **A mount that is read all the time no longer keeps the working memory of its busiest moment.** Each frame decoded or converted at the same time as others needs a decoder or a WAV converter of its own, of about 0.5 to 2.3 MB. sacdfs gave them back only after a minute in which nothing was read; until then it kept as many as had ever worked at once, so memory went up a step at each new peak, over hours. The number was limited by the CPU's threads, but by calculation that is over 100 MB on a CPU with 32 of them. Now one that has not been used for ten seconds goes. (#1127)
@@ -21,6 +23,16 @@ All notable changes to sacdfs are recorded here. The format follows
 - **`install.sh --method ctl` no longer leaves the container of an old install running.** Where a container was installed with 0.6.3 or earlier on a QNAP, its Compose file is in the shared folder; a run with `--method ctl` deleted that file, and the container went on sharing the images with its old settings (before 0.12.0: open to everyone). Now the container is removed first; if no Docker or Podman answers, the file stays and a warning says so. The other way round, `--method compose` now stops the sacdfs of such an old folder and removes its start at boot. If you changed the route this way before, look for a container named `sacdfs` with `docker ps`, and remove it with `docker stop sacdfs` and `docker rm sacdfs`. (#1138)
 - **`install.sh` removes a start at boot that an earlier change to the container left behind.** On a QNAP, or an ASUSTOR with a `--prefix` in a shared folder, a run of 0.12.4 or earlier with `--method compose` deleted the old `sacdfs-ctl` but not its start at boot, which went on naming the deleted folder; the system runs as root whatever is put there. Now `--method compose` and `--uninstall` remove it, also when that folder is missing or empty. If you changed to the container this way, run the installer again, or look for it yourself: the block between `# sacdfs install.sh: begin` and `# sacdfs install.sh: end` in QNAP's `autorun.sh`, or `S99sacdfs` and `K01sacdfs` in `/usr/local/etc/init.d` on an ASUSTOR. (#1151)
 - **`sacdfs verify --resume` no longer stops on a damaged report.** A line whose `+N more` counts in the `loses` column add up to an impossibly large number ended it with a crash; sacdfs itself never writes such a line. (#1164)
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
 
 ## [0.12.4] - 2026-12-25
 
@@ -2546,7 +2558,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.4...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.5...HEAD
+[0.12.5]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.3
 [0.12.1]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.0...v0.12.1

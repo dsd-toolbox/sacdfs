@@ -26,8 +26,8 @@ already has, so it needs no macFUSE, no kernel extension and no restart. It take
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-aarch64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-aarch64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-aarch64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
@@ -38,8 +38,8 @@ already has, so it needs no macFUSE, no kernel extension and no restart. It take
    mkdir -p ~/sacdfs
    cd ~/sacdfs
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-macos.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-macos.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.4/sacdfs-0.12.4-x86_64-macos.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-macos.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-macos.tar.gz.sha256
    # /facts
    ```
 
@@ -50,12 +50,12 @@ already has, so it needs no macFUSE, no kernel extension and no restart. It take
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256'
-   shasum -a 256 -c sacdfs-0.12.4-aarch64-macos.tar.gz.sha256
+   shasum -a 256 -c sacdfs-0.12.5-aarch64-macos.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.12.4-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
-   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.12.4-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-aarch64-macos.tar.gz: OK`' -->`sacdfs-0.12.5-aarch64-macos.tar.gz: OK`<!-- /facts -->. On a computer with the GitHub CLI,
+   <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`gh attestation verify sacdfs-{version}-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`' -->`gh attestation verify sacdfs-0.12.5-aarch64-macos.tar.gz -R dsd-toolbox/sacdfs`<!-- /facts --> also checks that
    GitHub's release workflow built it.
 
 3. **Unpack it:**
@@ -63,12 +63,12 @@ already has, so it needs no macFUSE, no kernel extension and no restart. It take
    <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-   tar -xzf sacdfs-0.12.4-aarch64-macos.tar.gz
-   ~/sacdfs/sacdfs-0.12.4-aarch64-macos/sacdfs-nfs --version
+   tar -xzf sacdfs-0.12.5-aarch64-macos.tar.gz
+   ~/sacdfs/sacdfs-0.12.5-aarch64-macos/sacdfs-nfs --version
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.12.4`<!-- /facts -->. The folder holds `sacdfs-nfs`, which mounts,
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-nfs {version}`' -->`sacdfs-nfs 0.12.5`<!-- /facts -->. The folder holds `sacdfs-nfs`, which mounts,
    and `sacdfs`, for `sacdfs verify` and `sacdfs tags`.
 
 4. **Make an empty folder and mount your images on it.**
@@ -77,7 +77,7 @@ already has, so it needs no macFUSE, no kernel extension and no restart. It take
    ```sh
    mkdir -p ~/SACD
    # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD'
-   ~/sacdfs/sacdfs-0.12.4-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
+   ~/sacdfs/sacdfs-0.12.5-aarch64-macos/sacdfs-nfs ~/Music/"SACD images" ~/SACD
    # /facts
    ```
 
@@ -100,13 +100,13 @@ program, check the archive and remove the download mark before you unpack it:
 ```sh
 cd ~/Downloads
 # facts:release repo=dsd-toolbox/sacdfs fmt='shasum -a 256 -c sacdfs-{version}-aarch64-macos.tar.gz.sha256\nxattr -d com.apple.quarantine sacdfs-{version}-aarch64-macos.tar.gz'
-shasum -a 256 -c sacdfs-0.12.4-aarch64-macos.tar.gz.sha256
-xattr -d com.apple.quarantine sacdfs-0.12.4-aarch64-macos.tar.gz
+shasum -a 256 -c sacdfs-0.12.5-aarch64-macos.tar.gz.sha256
+xattr -d com.apple.quarantine sacdfs-0.12.5-aarch64-macos.tar.gz
 # /facts
 mkdir -p ~/sacdfs
 # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-aarch64-macos.tar.gz -C ~/sacdfs\n~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --version'
-tar -xzf sacdfs-0.12.4-aarch64-macos.tar.gz -C ~/sacdfs
-~/sacdfs/sacdfs-0.12.4-aarch64-macos/sacdfs-nfs --version
+tar -xzf sacdfs-0.12.5-aarch64-macos.tar.gz -C ~/sacdfs
+~/sacdfs/sacdfs-0.12.5-aarch64-macos/sacdfs-nfs --version
 # /facts
 ```
 
@@ -121,7 +121,7 @@ this in a Terminal window on the Mac's own screen, not over SSH:
 <!-- docs-run: skip="macOS commands; the docs-run container is Linux" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='~/sacdfs/sacdfs-{version}-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD'
-~/sacdfs/sacdfs-0.12.4-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
+~/sacdfs/sacdfs-0.12.5-aarch64-macos/sacdfs-nfs --launch-agent ~/Music/"SACD images" ~/SACD
 # /facts
 launchctl load -w ~/Library/LaunchAgents/io.github.aclater.sacdfs-nfs.plist
 ```
