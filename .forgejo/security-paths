@@ -34,6 +34,7 @@ deploy/healthcheck.sh       # runs inside the container
 packaging/scripts/**        # package post-install/remove scripts, run as root
 packaging/nfpm.yaml         # what the .deb/.rpm installs and with which permissions
 packaging/sacdfs.spec       # RPM spec
+packaging/copr-build.py     # starts the COPR build with the COPR API token
 # Promises to users
 SECURITY.md                 # reporting and support promises
 .github/workflows/release.yml       # builds, signs and publishes releases (holds signing secrets)
