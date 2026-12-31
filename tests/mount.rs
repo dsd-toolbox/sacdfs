@@ -630,6 +630,9 @@ fn pcm_filter_option() {
 /// A test that holds `FUSE_TESTS` shared and takes it shared again (`skip_without_fuse!` and then
 /// `spawns_children!`) does not wait for a writer that is queued behind its first hold: that was a deadlock
 /// until the writer's limit failed it (`pcm_filter_option` held the lock for 10 to 30 min on a slow job).
+///
+/// The first hold may wait for the other tests of this program, under the lock's own limit. The 20 s start
+/// after it, so that they measure the second hold only (#1179).
 #[test]
 fn a_second_shared_hold_of_one_test_does_not_wait_for_a_writer() {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -637,6 +640,7 @@ fn a_second_shared_hold_of_one_test_does_not_wait_for_a_writer() {
         .name("nested-shared".into())
         .spawn(move || {
             let first = common::fuse_shared();
+            tx.send(()).unwrap();
             let writer = std::thread::Builder::new()
                 .name("queued-writer".into())
                 .spawn(|| drop(common::fuse_exclusive()))
@@ -650,6 +654,7 @@ fn a_second_shared_hold_of_one_test_does_not_wait_for_a_writer() {
             writer.join().unwrap();
         })
         .unwrap();
+    rx.recv().expect("the first shared hold was not taken: see the panic of the thread nested-shared");
     rx.recv_timeout(std::time::Duration::from_secs(20))
         .expect("the second shared hold of one thread waited for a queued writer: a deadlock");
 }
