@@ -2,23 +2,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Container health: the sacdfs mount answers, and every server the entry point started is
 # still running and answers. Cheap: one stat of the mount root (no decoding), a few kill -0, one
-# connection to smbd and one NFSv4 request.
+# connection to smbd and one NFSv4 request. `healthcheck.sh nfs` makes only the NFSv4 request: the
+# entry point's watch_nfs runs that.
 set -u
-timeout 5 mountpoint -q /srv/sacd
-case $? in
-    0) ;;
-    124) echo "the mount does not answer"; exit 1 ;;
-    *) echo "sacdfs is not mounted"; exit 1 ;;
-esac
-# --cached=never: the kernel would answer from its cache while sacdfs hangs (#1166).
-timeout 5 stat --cached=never -t /srv/sacd >/dev/null || { echo "the mount does not answer"; exit 1; }
-[ -r /run/sacdfs-pids ] || { echo "starting"; exit 1; }
-while read -r p; do
-    kill -0 "$p" 2>/dev/null || { echo "process $p is gone"; exit 1; }
-done </run/sacdfs-pids
-case "${SMB:-1}" in 1 | yes | true | on)
-    timeout 5 bash -c '</dev/tcp/127.0.0.1/445' 2>/dev/null || { echo "smbd is not listening"; exit 1; } ;;
-esac
+if [ "${1:-}" != nfs ]; then
+    timeout 5 mountpoint -q /srv/sacd
+    case $? in
+        0) ;;
+        124) echo "the mount does not answer"; exit 1 ;;
+        *) echo "sacdfs is not mounted"; exit 1 ;;
+    esac
+    # --cached=never: the kernel would answer from its cache while sacdfs hangs (#1166).
+    timeout 5 stat --cached=never -t /srv/sacd >/dev/null || { echo "the mount does not answer"; exit 1; }
+    [ -r /run/sacdfs-pids ] || { echo "starting"; exit 1; }
+    while read -r p; do
+        kill -0 "$p" 2>/dev/null || { echo "process $p is gone"; exit 1; }
+    done </run/sacdfs-pids
+    case "${SMB:-1}" in 1 | yes | true | on)
+        timeout 5 bash -c '</dev/tcp/127.0.0.1/445' 2>/dev/null || { echo "smbd is not listening"; exit 1; } ;;
+    esac
+fi
 # An NFSv4 request, not only an open port (#1166): NFS-Ganesha went on accepting connections, and
 # answering the empty call that rpcinfo makes, while no client could mount any more. This is one call
 # with what a mount asks for: a client id (never confirmed, and the same one each time, so nothing

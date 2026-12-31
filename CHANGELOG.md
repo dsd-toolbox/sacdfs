@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The container's log says when NFS stops answering, and which server ended.** When the NFS server hung, the log said nothing; only the health state showed it, which many NAS systems hide. Now there is one line when NFS stops answering or does not answer after the start, usually within a minute, and one when it answers again. When a program in the container ends and the container stops with it, the log names the program: sacdfs, `smbd` (SMB) or `ganesha.nfsd` (NFS). See [troubleshooting](docs/troubleshooting.md#shares-and-clients). (#1186)
+
 ## [0.12.5] - 2026-12-30
 
 ### Changed

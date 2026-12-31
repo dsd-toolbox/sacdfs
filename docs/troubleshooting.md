@@ -115,6 +115,10 @@ Each of these is a line in the container's log.
   request, or does not answer it` alone means the NFS server. Save `docker logs sacdfs` and
   restart the container. In 0.12.4 and earlier, the health check could stay green in the
   second case, and a client closing a file after a minute or more of silence could cause it.
+- **The container's log says `NFS stopped answering` or `NFS has not answered since the start`.**
+  The NFS server runs but answers no request. If no `NFS answers again` follows within a few
+  minutes, save the log and restart the container. The entry above tells sacdfs and the NFS
+  server apart. Versions up to 0.12.5 do not write these lines.
 - **`Stale file handle` over NFS.** The image of that file changed. Open the file again; if
   that fails, mount again.
 - **A Mac lost the share after a restart of the container.** Connect again

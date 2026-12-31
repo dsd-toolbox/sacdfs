@@ -3,8 +3,8 @@
 #
 # The container share test (CI): serve the corpus from an image of the Containerfile and read
 # it back over SMB and NFS from a client container with kernel mounts, checking every track's
-# hashes against the corpus manifest; NFSv4 clients that are killed; the health check on programs that
-# hang; keep reading open files across a server restart, under
+# hashes against the corpus manifest; NFSv4 clients that are killed; the health check and the log on programs
+# that hang or are killed; keep reading open files across a server restart, under
 # Docker and Podman (deploy/ci-restart-test.sh); a player container on the same host reading the
 # mount directly (deploy/ci-same-host-test.sh); then user access, DSF only, flattened.
 #
@@ -110,6 +110,32 @@ for p in ganesha.nfsd sacdfs; do
     echo "$p stopped: status $rc, $out"
     [ "$rc" = 1 ] || { echo "the health check did not notice it"; exit 1; }
 done
+"$here/ci-wait-healthy.sh" sacdfs
+endgroup
+
+# The log says so too, once, and names a server that ended (#1186). The entry point asks NFS every 30 s.
+group "The log tells of a hung NFS server and of a killed one"
+in_log() { # in_log TEXT: how many of the entry point's lines have TEXT
+    docker logs sacdfs 2>&1 | grep -c " entrypoint: .*$1" || true
+}
+wait_log() { # wait_log TEXT: until the log has it, at most 90 s
+    for _ in $(seq 90); do [ "$(in_log "$1")" = 0 ] || return 0; sleep 1; done
+    echo "not in the log: $1"
+    docker logs sacdfs 2>&1 | tail -n 60
+    return 1
+}
+docker exec sacdfs pkill -STOP -x ganesha.nfsd
+wait_log "NFS stopped answering"
+sleep 40
+docker exec sacdfs pkill -CONT -x ganesha.nfsd
+wait_log "NFS answers again"
+docker logs sacdfs 2>&1 | grep " entrypoint: .*NFS "
+[ "$(in_log "NFS stopped answering")" = 1 ]
+[ "$(in_log "NFS answers again")" = 1 ]
+docker exec sacdfs pkill -KILL -x ganesha.nfsd
+[ "$(docker wait sacdfs)" = 137 ]
+[ "$(in_log "ganesha.nfsd (NFS) stopped (status 137)")" = 1 ]
+docker start sacdfs
 "$here/ci-wait-healthy.sh" sacdfs
 endgroup
 
