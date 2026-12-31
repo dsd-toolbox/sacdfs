@@ -58,19 +58,19 @@ sacdfs ([players](docs/clients.md)). A 32-bit x86 NAS takes the
 ### Tested before release
 
 <!-- tested-release -->
-Release [0.12.4](https://github.com/dsd-toolbox/sacdfs/releases/tag/v0.12.4), as on its page:
+Release [0.12.5](https://github.com/dsd-toolbox/sacdfs/releases/tag/v0.12.5), as on its page:
 
 Counted by a script from the job records of the released commit; the checks of the single changes before it are not included.
 
-- **Machine hours:** 19.4 in 154 jobs (12.6 in 34 on our own machines, 6.8 in 120 on GitHub)
-- **Longest continuous job:** 2.0 hours
-- **Tests passed:** 13,514, counted in the job logs; a test that runs in several jobs counts in each
-- **Fuzz inputs:** 104,110,695, counted in the job logs
+- **Machine hours:** 20.8 in 145 jobs (13.7 in 33 on our own machines, 7.1 in 112 on GitHub)
+- **Longest continuous job:** 2.1 hours
+- **Tests passed:** 13,787, counted in the job logs; a test that runs in several jobs counts in each
+- **Fuzz inputs:** 83,847,984, counted in the job logs
 - **Systems:** Linux ARM64, Linux x86-64, Windows x86-64, macOS ARM64, macOS x86-64
-- **Not finished when this was counted:** 1 job
+- **Not finished when this was counted:** 3 jobs
 - **Not covered:** images of real discs (the jobs use synthetic ones), NAS hardware, listening and playback on a DAC, Windows 10 and 11 as a desktop (the jobs run on Windows Server), the Finder and players on macOS.
 
-[Test plan](https://github.com/dsd-toolbox/sacdfs/blob/v0.12.4/docs/test-plan.md#what-no-release-job-tests)
+[Test plan](https://github.com/dsd-toolbox/sacdfs/blob/v0.12.5/docs/quality/README.md#what-no-release-job-tests)
 <!-- /tested-release -->
 
 ## Quick start
