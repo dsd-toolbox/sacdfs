@@ -6,8 +6,8 @@
 [![crates.io](https://img.shields.io/crates/v/sacdfs)](https://crates.io/crates/sacdfs)
 [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](COPYING)
 
-sacdfs shows Super Audio CD images (`.iso` files) as folders of DSF and WAV tracks with tags.
-Your player or music server reads those tracks like any other files. Nothing is extracted: the
+sacdfs shows Super Audio CD images (`.iso` files) as folders of DSF and WAV tracks with tags,
+which your player or music server reads like any other files. Nothing is extracted: the
 tracks are made while they are read, and the images are never changed.
 
 On a NAS or a Linux computer, one command installs it. Type the folder that holds your
