@@ -55,7 +55,10 @@
 #     container share test passed on each very image.
 #   - the crate on crates.io (#155), for final versions only (no hyphen: not 0.4.0-rc.1),
 #     through crates.io trusted publishing (no token stored here). A version already on
-#     crates.io is skipped, so the first one, published by hand, doesn't fail the release.
+#     crates.io is skipped, so the first one, published by hand, doesn't fail the release;
+#   - the packages for dnf (#1184), for final versions only: COPR builds the release's source RPM
+#     (job "copr-publish"). When that fails the release stays as it is and job "copr-issue" opens
+#     an issue.
 #
 # Linux aarch64 may follow the other platforms. The release above is published without any
 # aarch64 file and its notes say that they follow; no job of the main release waits for an
@@ -95,6 +98,9 @@
 # tested artifact image-amd64, checks that the run is the push of the tag and built the tag's
 # commit, then pushes, moves :latest and attests as job "image-publish" does. amd64 only.
 #
+# An earlier release in COPR: run by hand on main with `copr_tag` (job "copr-publish"). It builds
+# nothing here: COPR gets the address of that release's source RPM.
+#
 # Signing check: run by hand with `sign_check` set to "true" on a branch, it also runs job
 # "macos-sign" on the run's unsigned macOS archives (signs, notarises, verifies), then discards
 # the signed archives: nothing is uploaded, attached to a release or published. It uses the
@@ -127,6 +133,10 @@ on:
         default: ""
       image_run:
         description: "With image_tag: the tag's release run whose tested artifact image-amd64 is pushed"
+        required: false
+        default: ""
+      copr_tag:
+        description: "Publish only: an existing release's tag (e.g. v0.12.5) to build in COPR, for dnf (empty: dry run)"
         required: false
         default: ""
       arm_fail:
@@ -173,9 +183,9 @@ jobs:
   preflight:
     name: version and notes
     # Not when adding an earlier run's macOS archives, an earlier release's packages or
-    # its container image:
+    # its container image, or when building it in COPR:
     # then nothing is built.
-    if: inputs.macos_run == '' && inputs.packages_tag == '' && inputs.image_tag == ''
+    if: inputs.macos_run == '' && inputs.packages_tag == '' && inputs.image_tag == '' && inputs.copr_tag == ''
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -774,7 +784,7 @@ jobs:
     if: >-
       github.ref_type == 'tag'
       || (github.event_name == 'workflow_dispatch' && inputs.sign_check == 'true'
-      && inputs.macos_run == '' && inputs.packages_tag == '' && inputs.image_tag == '')
+      && inputs.macos_run == '' && inputs.packages_tag == '' && inputs.image_tag == '' && inputs.copr_tag == '')
     needs: [preflight, macos]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -3545,6 +3555,91 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked
+
+  # The packages for dnf (#1184): Fedora's COPR builds the source RPM of the release page, which
+  # job "srpm-test" rebuilt before, for every system of the project aclater/sacdfs, and signs
+  # them. packaging/copr-build.py starts the build, waits for it and checks that each system has
+  # the version; final versions only. By hand on main with `copr_tag` for an earlier release.
+  # COPR_LOGIN and COPR_TOKEN are secrets of an environment of their own, "copr" (branch main and
+  # tags v*): "release" allows only tags, and the signing keys in it are not for this job. It fails
+  # closed without them. Nothing waits for it but job "copr-issue".
+  copr-publish:
+    name: publish to COPR
+    if: >-
+      !cancelled() && ((github.ref_type == 'tag' && !contains(needs.preflight.outputs.version, '-')
+      && needs.preflight.result == 'success' && needs.release.result == 'success')
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.copr_tag != ''))
+    needs: [preflight, release]
+    runs-on: ubuntu-latest
+    # The script itself stops waiting after 90 minutes and says so.
+    timeout-minutes: 100
+    environment: copr
+    # Two runs at once would both start a build.
+    concurrency:
+      group: copr-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.copr_tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging
+      - name: Build it in COPR and wait
+        env:
+          COPR_LOGIN: ${{ secrets.COPR_LOGIN }}
+          COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
+        run: python3 -I packaging/copr-build.py "${TAG#v}"
+
+  # The issue that says the version is not in COPR: opened when the release is out and job
+  # "copr-publish" is not green, closed when it is.
+  copr-issue:
+    name: issue about the COPR packages
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && !contains(needs.preflight.outputs.version, '-')
+      && needs.preflight.result == 'success' && needs.release.result == 'success'
+    needs: [preflight, release, copr-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      COPR_PUBLISH: ${{ needs.copr-publish.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      ISSUE_LABEL: ${{ vars.RELEASE_ISSUE_LABEL }}
+    steps:
+      - name: Open or close the issue
+        run: |
+          title="Release $TAG: dnf does not offer it yet (COPR)"
+          n=$(gh issue list --state open --limit 100 --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [[ "$COPR_PUBLISH" == success ]]; then
+            if [[ -n "$n" ]]; then
+              gh issue close "$n" --comment "COPR has $TAG for every system. ($RUN_URL)"
+            fi
+            exit 0
+          fi
+          [[ -z "$n" ]] || { echo "issue #$n is open already"; exit 0; }
+          label=()
+          if [[ -n "$ISSUE_LABEL" ]]; then
+            gh label create "$ISSUE_LABEL" --color 0e8a16 2>/dev/null || true
+            label=(--label "$ISSUE_LABEL")
+          fi
+          {
+            echo "$TAG is published, but not in the COPR project: \`dnf upgrade\` on Fedora and RHEL still brings an older version. The packages on the release page are not affected."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "What to do: read job \"publish to COPR\" of that run; its last line has the reason. If COPR refused the token, renew it (it ends after 180 days) and set the secrets COPR_LOGIN and COPR_TOKEN of the environment \"copr\". Then run the failed jobs of that run again. No new version is needed."
+            echo
+            echo "This issue closes itself when that run's job is green."
+          } > body.md
+          gh issue create --title "$title" "${label[@]}" --body-file body.md
 
   # The apt repository (#74) on GitHub Pages (branch gh-pages), for final versions only, after
   # the GitHub release exists and the repository test passed. It publishes the amd64 package;
