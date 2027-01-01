@@ -101,7 +101,21 @@ removes it. A field it does not name stays.
   multichannel area. `0` is the whole disc.
 - **Fields:** `title`, `artist`, `album`, `album artist`, `composer`, `genre`, `date`,
   `tracknumber`, `discnumber`, `comment`, `publisher`, `copyright`, `isrc` and the
-  `musicbrainz_*` names. Other names and `replaygain` elements become user-defined frames.
+  `musicbrainz_*` names. These have a standard place in the tag too:
+
+  | Name in the file | ID3 frame |
+  |---|---|
+  | `originaldate` or `original release date`, else `originalyear` | `TDOR` |
+  | `bpm` | `TBPM` |
+  | `initialkey` | `TKEY` |
+  | `acoustid_id` | `TXXX:Acoustid Id` |
+  | `acoustid_fingerprint` | `TXXX:Acoustid Fingerprint` |
+
+  Of several original dates the fullest counts, so a year never replaces a date of that year.
+  Write dates as `1959-08-17`, `1959-08` or `1959`. Other names and `replaygain` elements
+  become user-defined frames (`TXXX`) under their own name.
+- **Limits:** 64 fields and 32 KiB of text for a track, 16 KiB for one value. An AcoustID
+  fingerprint of a few KiB fits.
 - **Picture:** the front cover (`albumart id="3"`, JPEG or PNG) is embedded.
 - **Edits** are served at once. One exception: the first sidecar file you add to a library
   that had none can take up to a day to show on files that were already looked at. Restart

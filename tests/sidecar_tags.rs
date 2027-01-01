@@ -136,6 +136,47 @@ fn a_sidecar_changes_the_tag_and_never_the_audio() {
 }
 
 #[test]
+fn standard_frames_reach_the_file_beside_a_long_fingerprint() {
+    // 1204: a fingerprint of a long track is about 4 KB of text; the limits on a track stay as they are.
+    let _g = serial();
+    let (_dir, lib) = library();
+    let before = files(&watching(&lib));
+    let id = sidecar_tags::toc_id(&lib.join("disc.iso")).unwrap();
+    let print = "AQADtEmUaEkS".repeat(350);
+    assert!(print.len() > 4096);
+    let body = format!(
+        "<track id=\"0\"><meta name=\"originalyear\" value=\"1959\"/>\
+         <meta name=\"originaldate\" value=\"1959-08-17\"/><meta name=\"bpm\" value=\"136\"/>\
+         <meta name=\"initialkey\" value=\"Gm\"/><meta name=\"isrc\" value=\"USSM15900113\"/>\
+         <meta name=\"musicbrainz_releasegroupid\" value=\"a-release-group\"/>\
+         <meta name=\"acoustid_id\" value=\"an-acoustid\"/>\
+         <meta name=\"acoustid_fingerprint\" value=\"{print}\"/></track>"
+    );
+    std::fs::write(lib.join("disc.xml"), sidecar(&id, &body)).unwrap();
+    let after = files(&watching(&lib));
+    assert_eq!(after.len(), before.len());
+    for (p, (f, bytes, _)) in &after {
+        let s = p.display();
+        let (_, old, _) = &before[p];
+        let (h, e) = (f.header_len() as usize, f.data_end() as usize);
+        assert!(bytes[h..e] == old[h..e], "{s}: the audio");
+        let frames = sacdfs::verify::id3::frames(&bytes[e..]);
+        for (key, want) in [
+            ("TDOR", "1959-08-17"),
+            ("TBPM", "136"),
+            ("TKEY", "Gm"),
+            ("TSRC", "USSM15900113"),
+            ("TXXX:MusicBrainz Release Group Id", "a-release-group"),
+            ("TXXX:Acoustid Id", "an-acoustid"),
+            ("TXXX:Acoustid Fingerprint", print.as_str()),
+        ] {
+            let got: Vec<&str> = frames.iter().filter(|f| f.key == key).map(|f| f.value.as_str()).collect();
+            assert_eq!(got, [want], "{s}: {key}");
+        }
+    }
+}
+
+#[test]
 fn the_first_sidecar_is_noticed_while_mounted() {
     // One tree all along, first without any sidecar (#1034: nothing is made for that case).
     let _g = serial();

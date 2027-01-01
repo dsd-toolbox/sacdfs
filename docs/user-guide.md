@@ -195,6 +195,11 @@ Explorer.
 - **Your own tags.** The mount is read-only, so a tag editor cannot change the files. Put
   your corrections into a tags file per disc, or a sidecar file next to the image, and sacdfs
   serves them ([tags](tags.md)).
+- **A sidecar file from foobar2000.** Put `Album.xml` in the same folder as `Album.iso`. It
+  can correct the disc's text and add what the disc does not have: the original release date
+  (`originaldate`), tempo (`bpm`), key (`initialkey`), `isrc`, and MusicBrainz and AcoustID
+  ids. Players get each as the usual tag
+  ([all fields](tags.md#tag-corrections-from-a-sidecar-file)).
 
 ### Looking tags up
 
