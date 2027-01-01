@@ -41,6 +41,7 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       miri_fuzz: ${{ steps.diff.outputs.miri_fuzz }}
       cli: ${{ steps.diff.outputs.cli }}
+      coverage: ${{ steps.diff.outputs.coverage }}
     steps:
       - id: diff
         env:
@@ -55,12 +56,15 @@ jobs:
           code = "true"
           miri_fuzz = "true"
           cli = "true"
+          coverage = "true"
           try:
               if os.environ["EVENT"] == "pull_request":
                   docs = re.compile(r"^docs/(?!quality/|options\.md$)")
                   mf = re.compile(r"^(src/|Cargo\.(toml|lock)$|fuzz/|scripts/miri|\.forgejo/workflows/ci\.yml$)")
                   # what the options table and the man pages are checked against: the program (src/, manifests), the man sources, the table, the two checkers, this workflow
                   cl = re.compile(r"^(src/|Cargo\.(toml|lock)$|man/|docs/options\.md$|README\.md$|\.github/scripts/check-(readme-options|man)\.|\.forgejo/workflows/ci\.yml$)")
+                  # coverage of the changed lines: only the program's own source has any; and what the job is made of
+                  cv = re.compile(r"^(src/.*\.rs$|scripts/(changed-lines-coverage|coverage-rustc)\.sh$|\.github/requirements/diff-cover\.txt$|\.forgejo/workflows/ci\.yml$)")
                   names, page = [], 1
                   while True:
                       req = urllib.request.Request(
@@ -81,11 +85,14 @@ jobs:
                       miri_fuzz = "false"
                   if names and not any(cl.search(n) for n in names):
                       cli = "false"
+                  if names and not any(cv.search(n) for n in names):
+                      coverage = "false"
           except Exception as e:  # unreadable: run everything
               print(f"::warning::changes: {e}; running all jobs", file=sys.stderr)
           print("code=" + code)
           print("miri_fuzz=" + miri_fuzz)
           print("cli=" + cli)
+          print("coverage=" + coverage)
           PY
   private-names:
     # Stays on a push of main (devsys#2410): the leak scan is cheap and stays as a backstop on main; GitHub scans again after the mirror (second opinion, devsys#2410).
@@ -224,6 +231,27 @@ jobs:
       - name: Build cache statistics
         if: ${{ always() }}
         run: if command -v ci-cache; then ci-cache stats; fi
+
+  changed-lines:
+    # Advisory, not a required check: which changed lines of src/ no test runs. A low figure is green; a build or a tool that fails is red.
+    # A narrower set than `tests` (no mounts), so it takes no FUSE seat; the whole suite under coverage runs nightly (nightly.yml).
+    needs: [changes]
+    if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.coverage != 'false' }}
+    name: coverage of changed lines (advisory)
+    runs-on: lab-container
+    container: {image: "${{ vars.CI_SACDFS_IMAGE || 'localhost/lab/ci-sacdfs:5' }}"}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: diff-cover
+        run: |
+          python3 -m venv "$HOME/diff-cover"
+          "$HOME/diff-cover/bin/pip" install -q --only-binary :all: --require-hashes -r .github/requirements/diff-cover.txt
+      - name: Coverage of the changed lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: DIFF_COVER="$HOME/diff-cover/bin/diff-cover" bash scripts/changed-lines-coverage.sh "$BASE_SHA"
 
   miri-short:
     # Non-required, path-filtered short Miri smoke check on the hand-written unsafe slab pool
