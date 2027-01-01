@@ -176,6 +176,23 @@ fi
 # No /dev/fuse and no way to load it (a container without the device), on a supported machine.
 if [ ! -e /dev/fuse ] && [ "$(id -u)" = 0 ]; then
     stops no-fuse "$f/noengine" 'FUSE'
+    # Synology's place for modules: where modprobe fails, the file there is tried (#1110). The
+    # fake insmod fails too, so the installer still stops and changes nothing.
+    if [ ! -e /lib/modules/fuse.ko ]; then
+        mkdir -p "$f/insmod" /lib/modules
+        cp "$f/noengine"/* "$f/insmod/"
+        printf '#!/bin/sh\nexit 1\n' >"$f/insmod/modprobe"
+        printf '#!/bin/sh\necho "$*" >>"%s"\nexit 1\n' "$work/insmod.log" >"$f/insmod/insmod"
+        chmod 0755 "$f/insmod"/*
+        : >/lib/modules/fuse.ko
+        stops no-fuse-insmod "$f/insmod" 'FUSE'
+        rm -f /lib/modules/fuse.ko
+        if grep -qx '/lib/modules/fuse.ko' "$work/insmod.log" 2>/dev/null; then
+            res no-fuse-insmod-tried pass
+        else
+            res no-fuse-insmod-tried FAIL
+        fi
+    fi
 fi
 
 # --report: status 0, the block, nothing written (an empty folder as the working and temporary
