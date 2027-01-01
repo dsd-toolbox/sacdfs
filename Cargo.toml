@@ -67,7 +67,7 @@ signal-hook = { version = "0.4", default-features = false, features = ["iterator
 # build time and supports neither FUSE-T nor FSKit (#420); Windows has WinFsp (#419).
 [target.'cfg(target_os = "linux")'.dependencies]
 # Pure-Rust FUSE: no libfuse needed, mounts through fusermount3.
-fuser = { version = "0.19", default-features = false }
+fuser = { version = "0.20", default-features = false }
 
 # Windows: the platform layer's calls (src/platform/windows.rs). Already in the graph.
 [target.'cfg(windows)'.dependencies]

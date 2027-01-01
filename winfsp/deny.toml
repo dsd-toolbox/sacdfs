@@ -18,11 +18,12 @@ ignore = [
 version = 2
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "GPL-3.0-or-later", "LGPL-2.1-or-later", "GPL-2.0-or-later", "ISC", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
-# WinFsp's Rust bindings are GPL-3.0-only ("GPL-3.0", the deprecated identifier), which
+# WinFsp's Rust bindings: winfsp is GPL-3.0-only ("GPL-3.0", the deprecated identifier), which
 # GPL-3.0-or-later code may link; the Windows binary is then under GPL-3.0 (winfsp/README.md).
+# The raw bindings under it, winfsp-sys, are LGPL-3.0-only since 0.12.2, which GPL-3.0 code may link.
 exceptions = [
     { name = "winfsp", allow = ["GPL-3.0"] },
-    { name = "winfsp-sys", allow = ["GPL-3.0"] },
+    { name = "winfsp-sys", allow = ["LGPL-3.0-only"] },
 ]
 
 [bans]
