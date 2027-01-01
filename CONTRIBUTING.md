@@ -37,9 +37,10 @@ make check
 ```
 
 Run `make check` before every push. It runs the formatter, ShellCheck, ruff, clippy, the
-unit tests, the Python tests of `scripts/`, a check of the licence list, and
+unit tests, the Python tests of `scripts/`, a check of the licence list,
 `.github/scripts/check-copies.sh`, which checks that a few lines kept in two files are the
-same in both. It prints one line per step, and `make check: all steps passed` at the end.
+same in both, and `.github/scripts/check-binaries.sh`, which refuses a committed program,
+package or disc image outside `tests/corpus/images/`. It prints one line per step, and `make check: all steps passed` at the end.
 
 The mount tests and the dependency check take longer:
 
@@ -163,6 +164,7 @@ run it yourself or find it when it fails.
 | The docs build without warnings, with and without `nfs`. | `RUSTDOCFLAGS=-D warnings cargo doc --no-deps --locked [--features nfs]` (ci, sacdfs-nfs) |
 | Copies that must be equal are equal: one `RUST_STABLE`; `entry_unsafe` and `path_unsafe` identical in install.sh and sacdfs-ctl. | .github/scripts/check-copies.sh (ci, no private names) |
 | Shipped container definitions drop all capabilities, set no-new-privileges, and are never privileged. | .github/scripts/check-copies.sh (ci, no private names) |
+| No program, library, package or disc image is committed outside tests/corpus/images/. | .github/scripts/check-binaries.sh (ci, fmt + clippy) |
 | No function over 200 code lines. | `too_many_lines`, threshold in clippy.toml (clippy jobs) |
 | The core's test code is linted on Windows. | `cargo clippy --lib --profile test --locked -- -D warnings` (windows) |
 | No lossy `as` cast in verify's untrusted-file readers. | `#![warn(clippy::cast_possible_truncation)]` in src/verify/container.rs, src/verify/id3.rs and src/tags_cli.rs |

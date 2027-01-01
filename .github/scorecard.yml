@@ -1,0 +1,8 @@
+# Notes for OpenSSF Scorecard: https://github.com/ossf/scorecard/blob/main/config/README.md
+# An annotated check is left out of the code scanning results as a whole, not for one folder:
+# .github/scripts/check-binaries.sh (`make check`) refuses a program or an image anywhere else.
+annotations:
+  - checks:
+      - binary-artifacts
+    reasons:
+      - reason: test-data # tests/corpus/images: small disc images that the tests read
