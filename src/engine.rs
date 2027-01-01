@@ -2405,9 +2405,17 @@ mod tests {
         assert!(c.get(&key(2)).is_some() && c.get(&key(3)).is_some());
     }
 
+    /// An engine for the tests that make PCM converters. Under Miri its converters use the fast
+    /// filter, whose tables are smaller and take less of the time limit to build; what those tests
+    /// check, the pools of converters, is the same for both filters.
+    fn converter_engine() -> Engine {
+        let filter = if cfg!(miri) { crate::pcm::Filter::Fast } else { crate::pcm::Filter::default() };
+        Engine::with_pcm(2, 4 << 20, PcmConfig { filter, ..PcmConfig::default() }).unwrap()
+    }
+
     #[test]
     fn an_idle_engine_drops_its_pools() {
-        let e = Arc::new(Engine::new(2, 4 << 20).unwrap());
+        let e = Arc::new(converter_engine());
         e.start_idle_release().unwrap();
         // A converter and a decoder are pooled after use.
         e.with_converter(2, |_| ());
@@ -2429,7 +2437,7 @@ mod tests {
     /// (#1127).
     #[test]
     fn a_busy_engine_drops_the_converters_of_an_old_peak() {
-        let e = Engine::new(2, 4 << 20).unwrap();
+        let e = converter_engine();
         let mine = |ch: u8| CONVERTERS.count(|(id, c, _)| *id == e.id && *c == ch);
         e.with_converter(6, |_| {
             e.with_converter(2, |_| e.with_converter(2, |_| e.with_converter(2, |_| ())))
@@ -2445,14 +2453,15 @@ mod tests {
     /// engine's pool, so that `convert_one` and `convert_run` take them.
     #[test]
     fn a_failed_conversion_is_an_error_not_a_frame() {
-        let e = Engine::new(2, 4 << 20).unwrap();
+        let e = converter_engine();
         let fb = e.pcm_frame_bytes(2);
         // A pool slot with old bytes in it, given back: the next buffer of that length reuses it.
         let mut b = e.cache().buffer(fb);
         b.fill(0xab);
         e.cache().insert(key(0), Arc::new(Frame { data: b, fill: Fill::Audio, clips: 0 }));
         e.cache().release_if_idle(Duration::ZERO);
-        for _ in 0..8 {
+        // Each conversion below takes one and gives it back.
+        for _ in 0..if cfg!(miri) { 2 } else { 8 } {
             CONVERTERS.give((e.id, 2, Converter::failing(2, &e.pcm)));
         }
         let dsd = || Dsd { data: vec![0x5au8; 2 * FRAME_BYTES_PER_CHANNEL].into(), fill: Fill::Audio };
