@@ -5,3 +5,5 @@
 Containerfile
 # Hash-pinned gate files; their pins are in .forgejo/gate/, covered above (devsys#2610): a changed hash is a changed check, read again by a Reviewer on the exact head.
 tests/upsample_memory.rs
+# The recorded SHA-256 list that deploy/check-share.py compares shares and mounts with (CI and release.yml): a changed hash here is a changed check too.
+tests/corpus/manifest.json
