@@ -11,10 +11,10 @@ WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos,
 ## Licence
 
 The front end's own code is GPL-3.0-or-later, as sacdfs. It links the
-[winfsp](https://crates.io/crates/winfsp) crate, which is GPL-3.0-only, so the Windows binary as
-a whole is under GPL-3.0. It loads WinFsp's DLL, which WinFsp's licence allows for free
-software under its FLOSS exception, on the condition that the program shows the notice above in
-its user interface (`sacdfs-win --version`) and its documentation.
+[winfsp](https://crates.io/crates/winfsp) crate, which is LGPL-3.0-only (GPL-3.0-only before
+0.13.3); the Windows binary as a whole is under GPL-3.0. It loads WinFsp's DLL, which WinFsp's
+licence allows for free software under its FLOSS exception, on the condition that the program
+shows the notice above in its user interface (`sacdfs-win --version`) and its documentation.
 
 ## Layout
 
@@ -57,12 +57,6 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 ```
 
 The tests of the portable modules run anywhere: `cargo test` in `winfsp/`.
-
-## Advisories
-
-`paste` (RUSTSEC-2024-0436, unmaintained, not vulnerable) comes in through winfsp as a build-time
-macro. `deny.toml` ignores it for cargo-deny and `osv-scanner.toml` for OSV-Scanner (which
-OpenSSF Scorecard runs); both entries are to be dropped when a winfsp release no longer uses it.
 
 ## Design notes
 

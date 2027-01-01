@@ -117,7 +117,7 @@ def covered(expr, ids):
     """True if one choice of the SPDX expression `expr` has only identifiers of `ids`."""
     if not expr:
         return False
-    ids = ids | {"GPL-3.0"}  # the Windows-only winfsp crates, GPL-3.0-only, in a GPL-3.0 binary
+    ids = ids | {"LGPL-3.0-only"}  # the Windows-only winfsp crates, in a GPL-3.0 binary
     for alt in expr.replace("(", "").replace(")", "").replace("/", " OR ").split(" OR "):
         used = {w for w in alt.replace(" AND ", " ").split() if w != "WITH"}
         used = {w for w in used if not w.endswith("-exception")}
