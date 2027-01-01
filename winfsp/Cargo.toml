@@ -34,7 +34,7 @@ upsample = ["sacdfs/win-cachefs"]
 # the binary starts without WinFsp and can say that it is missing. `notify` for change
 # notification. Not its `system` feature: that reads the registry in the build script, so it
 # only builds on Windows; the front end finds WinFsp's install folder itself (`load_winfsp`).
-winfsp = { version = "=0.13.2", default-features = false, features = ["delayload", "notify"] }
+winfsp = { version = "=0.13.3", default-features = false, features = ["delayload", "notify"] }
 # The bindings winfsp is built on, for the open's response (DisableCache), at winfsp's version.
 winfsp-sys = { version = "=0.12.2", default-features = false }
 windows = { version = "0.101", features = [
@@ -49,7 +49,7 @@ windows = { version = "0.101", features = [
 ] }
 
 [build-dependencies]
-winfsp = { version = "=0.13.2", default-features = false, features = ["delayload"] }
+winfsp = { version = "=0.13.3", default-features = false, features = ["delayload"] }
 
 [lints.rust]
 missing_debug_implementations = "allow"
