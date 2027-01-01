@@ -186,8 +186,10 @@ systems.
 
 - **Paths:** `/volume1`, as in the steps.
 - **SSH:** in DSM, Control Panel, Terminal & SNMP, tick "Enable SSH service".
-- **FUSE:** DSM does not load it. In step 1 type `modprobe fuse` first. `sacdfs-ctl` loads
-  it at every later start.
+- **FUSE:** DSM does not load it. In step 1 type `modprobe fuse` first. If `/dev/fuse` is
+  still missing, type `insmod /lib/modules/fuse.ko`. `/dev/fuse` must be there before the
+  first start. `sacdfs-ctl` loads FUSE at every later start; 0.12.5 and earlier try only
+  `modprobe`.
 - **Start and stop with the NAS (step 8):** two tasks in DSM's Task Scheduler. The
   shut-down task matters: it stops sacdfs cleanly.
 
@@ -209,8 +211,10 @@ systems.
   `sacdfs-stop`.
 
 - **Share the folder (step 9):** share `/volume1/sacd` with DSM's own file sharing (SMB or
-  NFS). We have not tried this step: DSM's web screens and its SMB service were not part of
-  our run, so we cannot give the clicks. sacdfs runs as root, so other users and services
+  NFS). We have not tried this step: our virtual machine has neither DSM's web screens nor
+  its SMB service, so we cannot give the clicks. What we did try there, with sacdfs 0.12.5:
+  DSM's NFS server, started by hand, gave another computer a DSF and a WAV file over NFSv4
+  without an error in a single byte. sacdfs runs as root, so other users and services
   of the NAS can read the folder. The way of sharing that is tested is the
   [container](docker-podman.md), with its own shares on ports 10445 and 12049. If you get it to work, or not, please tell us in the
   [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml).
@@ -219,7 +223,9 @@ systems.
 
 Run by us on DSM 7.4.1 in a virtual machine, not on Synology hardware, with sacdfs 0.6.0:
 the steps above, and the boot task after a restart. Not run: the shut-down task on its own,
-DSM's web screens, SMB, and Container Manager. Later releases were not run on DSM.
+DSM's web screens, SMB, and Container Manager. With 0.12.5, in such a virtual machine: the
+installer with `--method ctl`, after FUSE was loaded by hand, and reading the files. The boot
+task could not be checked in that run.
 
 ## QNAP
 
@@ -263,12 +269,15 @@ DSM's web screens, SMB, and Container Manager. Later releases were not run on DS
   QNAP has no shut-down script. Its own restart sends every program a stop signal, and
   sacdfs unmounts on it.
 - **Share the folder (step 9):** in Control Panel, Shared Folders, make a shared folder
-  named `sacd` on the same volume.
+  named `sacd` on the same volume. We could not test reading it from another
+  computer: our virtual machine has no SMB service, and its NFS server did not start.
 - **Remove:** delete `autorun.sh` the same way (`mount`, delete the file, `umount`). If it
   holds other lines, delete only the sacdfs block.
 
 Run by us on QuTScloud 5.2.9 in a virtual machine, not on QNAP hardware, with sacdfs 0.6.0
-and 0.6.3. QTS and QuTS hero may differ.
+and 0.6.3. With 0.12.5, in such a virtual machine: the installer with `--method ctl`, and
+reading the files on it; the start after a restart was not checked. QTS and QuTS hero may
+differ.
 
 ## ASUSTOR ADM
 
@@ -382,7 +391,8 @@ If you installed with the installer, run it with `--uninstall` instead.
 ## If something goes wrong
 
 - **You see:** `sacdfs: FUSE is not loaded: /dev/fuse does not exist.` **Do this:**
-  `modprobe fuse`, then start sacdfs again.
+  `modprobe fuse`, on a Synology `insmod /lib/modules/fuse.ko` if that fails, then start
+  sacdfs again.
 - **You see:** `no properly formatted SHA256 checksum lines found`, or
   `gzip: stdin: not in gzip format`. **Do this:** the download saved an error page. Delete
   the two files and do step 3 again later.

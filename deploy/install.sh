@@ -904,7 +904,8 @@ check_binary() {
 
 ensure_fuse() {
     [ -e /dev/fuse ] && return 0
-    run modprobe fuse ||
+    # Synology keeps its modules in /lib/modules itself, where modprobe may not find them.
+    run modprobe fuse || { [ -f /lib/modules/fuse.ko ] && run insmod /lib/modules/fuse.ko; } ||
         unsupported "FUSE (/dev/fuse missing, modprobe fuse failed)" "/dev/fuse is missing and 'modprobe fuse' failed: sacdfs needs FUSE. Nothing was downloaded or changed."
 }
 

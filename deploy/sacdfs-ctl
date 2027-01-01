@@ -296,9 +296,11 @@ start_unlocked() {
         echo "sacdfs is already running (pid $pid) on $SACDFS_MOUNT"
         return 1
     fi
-    [ -e /dev/fuse ] || modprobe fuse 2>/dev/null
+    # Synology keeps its modules in /lib/modules itself, where modprobe may not find them.
+    [ -e /dev/fuse ] || modprobe fuse 2>/dev/null ||
+        { [ -f /lib/modules/fuse.ko ] && insmod /lib/modules/fuse.ko; }
     if [ ! -e /dev/fuse ]; then
-        echo "sacdfs-ctl: /dev/fuse is missing and modprobe fuse did not help" >&2
+        echo "sacdfs-ctl: /dev/fuse is missing and FUSE could not be loaded (modprobe fuse)" >&2
         return 1
     fi
     t=$(mount_type)
