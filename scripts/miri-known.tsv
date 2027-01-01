@@ -15,5 +15,4 @@ platform::tests::a_plain_file_is_all_data	platform/mod.rs:493	SEEK_DATA is not s
 watchdog::tests::a_request_left_unanswered_fails_with_eio_and_logs	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 vfs::volume::up_pool_tests::a_failed_thread_start_takes_back_its_own_job_and_the_pool_goes_on	without waiting for all remaining threads	the test ends without joining its threads (developer to decide whether it should)
 ident::tests::mtime_offsets	TIMEOUT	compute-heavy under the interpreter
-index_cache::tests::encode_decode_round_trip	TIMEOUT	compute-heavy under the interpreter
 lookup::fingerprint::tests::the_decimator_passes_low_tones_and_stops_high_ones	TIMEOUT	compute-heavy under the interpreter

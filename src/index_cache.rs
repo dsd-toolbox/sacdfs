@@ -664,6 +664,9 @@ mod tests {
     }
 
     proptest! {
+        // Fewer cases under Miri only: with all of them a test here can pass the time limit that miri.sh gives each test.
+        #![proptest_config(ProptestConfig { cases: if cfg!(miri) { 32 } else { ProptestConfig::default().cases }, ..ProptestConfig::default() })]
+
         /// Arbitrary bytes, and arbitrary damage to a valid entry, never panic.
         #[test]
         fn decode_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..400)) {
