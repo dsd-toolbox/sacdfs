@@ -288,7 +288,7 @@ Remove WinFsp like any other app if nothing else uses it. Your images stay.
 - **WinFsp:** sacdfs-win uses WinFsp - Windows File System Proxy, Copyright (C) Bill
   Zissimopoulos, <https://github.com/winfsp/winfsp>, under WinFsp's FLOSS exception.
 - **Licence:** sacdfs is GPL-3.0-or-later. The Windows program links the winfsp crate,
-  which is GPL-3.0-only, so the Windows program is under GPL-3.0.
+  which is LGPL-3.0-only; the Windows program as a whole is under GPL-3.0.
 
 ### Names on Windows
 
