@@ -23,7 +23,8 @@ use std::time::{Duration, SystemTime};
 use fuser::{
     AccessFlags, Config, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
     InitFlags, KernelConfig, LockOwner, OpenAccMode, OpenFlags, ReplyAttr, ReplyData, ReplyDirectory,
-    ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request, Session,
+    ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyXattr, Request, RequestId,
+    Session,
 };
 
 use crate::engine::Engine;
@@ -358,6 +359,12 @@ impl Filesystem for SacdFs {
             log::info!("the kernel offers no FUSE POSIX ACL support ({missing:?})");
         }
         Ok(())
+    }
+
+    // No interrupts: a request runs to its end, and the kernel, told so once (ENOSYS), sends no
+    // more of them. fuser's default gives the same answer, with a warning in the log.
+    fn interrupt(&self, _req: &Request, _unique: RequestId) -> Result<(), Errno> {
+        Err(Errno::ENOSYS)
     }
 
     fn lookup(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {

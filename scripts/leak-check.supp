@@ -23,20 +23,6 @@
    fun:*sacdfs*run
 }
 
-# fuser 0.18.0 (fuse_pure.rs, receive_fusermount_message) reads fusermount's reply with nix
-# 0.31's recvmsg::<SockaddrStorage>. The reply comes over a connected socketpair, so the
-# kernel fills in no sender address (msg_namelen is 0), and nix still reads the family out of
-# the uninitialised SockaddrStorage in set_length (addr.rs), whose result nix then discards
-# (`let _ = address.set_length(..)`). A read in nix of a value nobody uses: not sacdfs's,
-# once per mount, not a leak.
-{
-   nix-recvmsg-sockaddr-storage-set-length-unused
-   Memcheck:Cond
-   fun:*SockaddrStorage*set_length
-   ...
-   fun:*receive_fusermount_message
-}
-
 # A leak report inside /usr/bin/bash, seen in the acoustid test's log (#100: command_connect,
 # 32 + 510 bytes; gate run 7323: make_group_command and make_simple_command, 16 to 48 bytes). bash
 # is a system tool that the test starts (the stand-in for fpcalc is a shell script), not sacdfs.

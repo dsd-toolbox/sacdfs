@@ -2269,7 +2269,8 @@ mod tests {
             b.fill(i as u8);
             Arc::new(Frame { data: b, fill: Fill::Audio, clips: 0 })
         };
-        for i in 0..400 {
+        // Fewer under Miri only, for its time limit: still more slabs than the heads need.
+        for i in 0..if cfg!(miri) { 150 } else { 400 } {
             c.insert(key(i), frame_of(&c, i));
         }
         // Heads: frames 100 to 139.
@@ -2305,27 +2306,34 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn kept_heads_hold_no_slab_of_other_frames() {
-        let (two, six) = (9408, 28224);
-        let c = FrameCache::new(8 << 20);
+        // Under Miri, whose time goes with the bytes mapped: half the cache, and fewer and longer
+        // frames that fill all of its slabs but one, as in a normal run.
+        let (cap, two, six) =
+            if cfg!(miri) { (4 << 20, 2 * 9408, 2 * 28224) } else { (8 << 20, 9408, 28224) };
+        let (n, step, sixes) = if cfg!(miri) { (185, 8, 80) } else { (800, 20, 200) };
+        let c = FrameCache::new(cap);
         let frame_of =
             |c: &FrameCache, len: usize| Arc::new(Frame { data: c.buffer(len), fill: Fill::Audio, clips: 0 });
-        for i in 0..800 {
+        for i in 0..n {
             c.insert(key(i), frame_of(&c, two));
         }
         // One kept head in every few frames: one in every slab.
-        c.keep((0..800).step_by(20).map(key));
-        let heads: Vec<u32> = (0..800).step_by(20).filter(|&i| c.get(&key(i)).is_some()).collect();
-        assert!(heads.len() >= 30, "{heads:?}");
-        for i in 1000..1200 {
+        c.keep((0..n).step_by(step).map(key));
+        let heads: Vec<u32> = (0..n).step_by(step).filter(|&i| c.get(&key(i)).is_some()).collect();
+        assert!(heads.len() * step >= n as usize * 3 / 4, "{heads:?}");
+        for i in 1000..1000 + sixes {
             let f = frame_of(&c, six);
             assert!(matches!(f.data.home, Home::Slab { .. }), "frame {i} on the heap");
             c.insert(key(i), f);
         }
-        assert!((1150..1200).all(|i| c.get(&key(i)).is_some()), "recent frames evicted");
+        assert!(
+            (1000 + sixes * 3 / 4..1000 + sixes).all(|i| c.get(&key(i)).is_some()),
+            "recent frames evicted"
+        );
         assert!(heads.iter().all(|&i| c.get(&key(i)).is_some()), "kept heads evicted");
-        assert!(c.mapped() <= 8 << 20);
+        assert!(c.mapped() <= cap);
         // Heads make room among heads only, within half the cache.
-        assert!(c.pool.lock().head_mapped <= heads_cap(8 << 20));
+        assert!(c.pool.lock().head_mapped <= heads_cap(cap));
     }
 
     /// A few kept heads in a mostly empty pool are not copied (#589); they move to slabs of
@@ -2333,8 +2341,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn heads_kept_in_an_empty_pool_move_when_it_fills() {
-        let (two, six) = (9408, 28224);
-        let c = FrameCache::new(8 << 20);
+        // Under Miri: fewer and longer frames fill half the cache in less time.
+        let (cap, two, six) =
+            if cfg!(miri) { (4 << 20, 2 * 9408, 2 * 28224) } else { (8 << 20, 9408, 28224) };
+        let sixes = if cfg!(miri) { 80 } else { 400 };
+        let c = FrameCache::new(cap);
         let frame_of =
             |c: &FrameCache, len: usize| Arc::new(Frame { data: c.buffer(len), fill: Fill::Audio, clips: 0 });
         for i in 0..20 {
@@ -2344,13 +2355,13 @@ mod tests {
         assert_eq!(c.pool.lock().head_mapped, 0, "copied at once");
         assert_eq!(c.lock().head_bytes, 20 * two);
         // Fill the pool past half with other frames: the heads move.
-        for i in 1000..1400 {
+        for i in 1000..1000 + sixes {
             c.insert(key(i), frame_of(&c, six));
         }
         assert!(c.pool.lock().head_mapped > 0, "never moved");
         assert!(c.lock().heads.iter().all(|(_, f)| matches!(f.data.home, Home::Slab { head: true, .. })));
         assert!((0..20).all(|i| c.get(&key(i)).is_some()), "kept heads evicted");
-        assert!(c.mapped() <= 8 << 20);
+        assert!(c.mapped() <= cap);
     }
 
     /// Within a while of a read for throughput, no heads are kept.
@@ -2394,9 +2405,17 @@ mod tests {
         assert!(c.get(&key(2)).is_some() && c.get(&key(3)).is_some());
     }
 
+    /// An engine for the tests that make PCM converters. Under Miri its converters use the fast
+    /// filter, whose tables are smaller and take less of the time limit to build; what those tests
+    /// check, the pools of converters, is the same for both filters.
+    fn converter_engine() -> Engine {
+        let filter = if cfg!(miri) { crate::pcm::Filter::Fast } else { crate::pcm::Filter::default() };
+        Engine::with_pcm(2, 4 << 20, PcmConfig { filter, ..PcmConfig::default() }).unwrap()
+    }
+
     #[test]
     fn an_idle_engine_drops_its_pools() {
-        let e = Arc::new(Engine::new(2, 4 << 20).unwrap());
+        let e = Arc::new(converter_engine());
         e.start_idle_release().unwrap();
         // A converter and a decoder are pooled after use.
         e.with_converter(2, |_| ());
@@ -2418,7 +2437,7 @@ mod tests {
     /// (#1127).
     #[test]
     fn a_busy_engine_drops_the_converters_of_an_old_peak() {
-        let e = Engine::new(2, 4 << 20).unwrap();
+        let e = converter_engine();
         let mine = |ch: u8| CONVERTERS.count(|(id, c, _)| *id == e.id && *c == ch);
         e.with_converter(6, |_| {
             e.with_converter(2, |_| e.with_converter(2, |_| e.with_converter(2, |_| ())))
@@ -2434,14 +2453,15 @@ mod tests {
     /// engine's pool, so that `convert_one` and `convert_run` take them.
     #[test]
     fn a_failed_conversion_is_an_error_not_a_frame() {
-        let e = Engine::new(2, 4 << 20).unwrap();
+        let e = converter_engine();
         let fb = e.pcm_frame_bytes(2);
         // A pool slot with old bytes in it, given back: the next buffer of that length reuses it.
         let mut b = e.cache().buffer(fb);
         b.fill(0xab);
         e.cache().insert(key(0), Arc::new(Frame { data: b, fill: Fill::Audio, clips: 0 }));
         e.cache().release_if_idle(Duration::ZERO);
-        for _ in 0..8 {
+        // Each conversion below takes one and gives it back.
+        for _ in 0..if cfg!(miri) { 2 } else { 8 } {
             CONVERTERS.give((e.id, 2, Converter::failing(2, &e.pcm)));
         }
         let dsd = || Dsd { data: vec![0x5au8; 2 * FRAME_BYTES_PER_CHANNEL].into(), fill: Fill::Audio };
@@ -2457,35 +2477,39 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn pooled_frames_stay_within_the_cap() {
-        let cap = 4 << 20;
+        // Under Miri: fewer and longer frames turn all of a smaller cache over in less time.
+        let (cap, two, six) =
+            if cfg!(miri) { (2 << 20, 2 * 9408, 2 * 28224) } else { (4 << 20, 9408, 28224) };
+        // The frames before `a` have length `two`, the others `six`; those from `h` to `b` are held.
+        let (a, h, b, end) = if cfg!(miri) { (150, 175, 200, 225) } else { (2000, 2300, 2400, 2600) };
         let c = FrameCache::new(cap);
         let insert = |c: &FrameCache, i: u32, len: usize| {
             let mut b = c.buffer(len);
             b.fill(i as u8);
             c.insert(key(i), Arc::new(Frame { data: b, fill: Fill::Audio, clips: 0 }));
         };
-        for i in 0..2000 {
-            insert(&c, i, 9408);
+        for i in 0..a {
+            insert(&c, i, two);
             assert!(c.mapped() <= cap && c.bytes() <= cap);
         }
         // The cache is full of pooled frames, and the newest are intact.
         assert!(c.bytes() > cap - (1 << 20));
-        let f = c.get(&key(1999)).unwrap();
+        let f = c.get(&key(a - 1)).unwrap();
         assert!(matches!(f.data.home, Home::Slab { .. }));
-        assert!(f.data.iter().all(|&b| b == (1999 % 256) as u8));
+        assert!(f.data.iter().all(|&x| x == (a - 1) as u8));
         drop(f);
         // Another length takes over the cap as the old frames are evicted.
-        for i in 2000..2400 {
-            insert(&c, i, 28224);
+        for i in a..b {
+            insert(&c, i, six);
             assert!(c.mapped() <= cap);
         }
-        let f = c.get(&key(2399)).unwrap();
-        assert!(matches!(f.data.home, Home::Slab { .. }) && f.data.len() == 28224);
-        assert!(c.get(&key(1999)).is_none());
+        let f = c.get(&key(b - 1)).unwrap();
+        assert!(matches!(f.data.home, Home::Slab { .. }) && f.data.len() == six);
+        assert!(c.get(&key(a - 1)).is_none());
         // A frame a reader holds keeps its slot until dropped; the cache stays usable.
-        let held: Vec<_> = (2300..2400).filter_map(|i| c.get(&key(i))).collect();
-        for i in 2400..2600 {
-            insert(&c, i, 28224);
+        let held: Vec<_> = (h..b).filter_map(|i| c.get(&key(i))).collect();
+        for i in b..end {
+            insert(&c, i, six);
         }
         assert!(c.mapped() <= cap);
         drop(held);
@@ -2558,13 +2582,15 @@ mod tests {
     #[test]
     fn concurrent_allocators_stay_within_the_cap() {
         let cap = 2 << 20;
+        // Fewer rounds under Miri only, for its time limit.
+        let rounds = if cfg!(miri) { 10 } else { 40 };
         let pool = std::sync::Arc::new(Pool { inner: std::sync::Mutex::new(PoolInner::default()), cap });
         std::thread::scope(|s| {
             for t in 0..4 {
                 let pool = std::sync::Arc::clone(&pool);
                 s.spawn(move || {
                     let len = if t == 0 { 8192 } else { 4096 };
-                    for _ in 0..40 {
+                    for _ in 0..rounds {
                         assert!(pool.mapped() <= cap, "{}", pool.mapped());
                         let mut bufs = Vec::new();
                         pool.alloc_into(len, 8, &mut bufs);
