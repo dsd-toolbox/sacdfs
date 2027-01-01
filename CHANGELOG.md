@@ -6,6 +6,10 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Original release date, tempo and key from a sidecar file reach the player as standard tags.** In a foobar2000 metabase file next to an image, `originaldate`, `original release date` or `originalyear` is now the original release date (`TDOR`), `bpm` the tempo (`TBPM`) and `initialkey` the key (`TKEY`). Before, each was a user-defined field that most players do not show. The AcoustID id and fingerprint get the names that tag editors use. Files with such a sidecar get a new size and time, so a player reads them again on its next scan. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#1204)
+
 ### Fixed
 
 - **The container's log says when NFS stops answering, and which server ended.** When the NFS server hung, the log said nothing; only the health state showed it, which many NAS systems hide. Now there is one line when NFS stops answering or does not answer after the start, usually within a minute, and one when it answers again. When a program in the container ends and the container stops with it, the log names the program: sacdfs, `smbd` (SMB) or `ganesha.nfsd` (NFS). See [troubleshooting](docs/troubleshooting.md#shares-and-clients). (#1186)
