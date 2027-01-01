@@ -62,7 +62,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/ruff"
           "$RUNNER_TEMP/ruff/bin/pip" install -q --require-hashes -r .github/requirements/ruff.txt
-      # fmt, winfsp fmt, ShellCheck, ruff, check-copies, clippy and the fast unit tests: the Makefile.
+      # fmt, winfsp fmt, ShellCheck, ruff, check-copies, check-binaries, clippy and the fast unit tests: the Makefile.
       - name: make check
         run: make check RUFF="$RUNNER_TEMP/ruff/bin/ruff"
       - name: NAS service file (deploy/systemd/sacdfs.service)

@@ -302,9 +302,11 @@ jobs:
         run: |
           cargo build --locked --quiet --features man,nfs
           python3 -I .github/scripts/check-man.py target/debug/sacdfs man docs/options.md
-      - name: Equal copies and container hardening; release hash lists; exposure warnings
+      - name: Equal copies and container hardening; no committed binaries; release hash lists; exposure warnings
         run: |
           sh .github/scripts/check-copies.sh
+          sh .github/scripts/check-binaries.sh
+          python3 -I scripts/test_check_binaries.py
           bash tests/hash-tree.sh
           bash deploy/test-exposure-warnings.sh
           bash deploy/test-entrypoint-options.sh

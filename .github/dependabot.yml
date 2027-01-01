@@ -48,9 +48,9 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: deps
-  # The base images of Containerfile, pinned by digest.
+  # The base images of Containerfile and of the ClusterFuzzLite build, pinned by digest.
   - package-ecosystem: docker
-    directory: /
+    directories: ["/", "/.clusterfuzzlite"]
     schedule:
       interval: weekly
     cooldown:
