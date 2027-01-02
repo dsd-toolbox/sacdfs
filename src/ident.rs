@@ -190,6 +190,30 @@ pub fn mtime(file: &TrackFile, pcm_offset: u64) -> SystemTime {
     }
 }
 
+/// Output versions of the upsampled view's files at `mult` after the first: how often their bytes changed
+/// for the same track's DSF file, so that their mtime moves forward as a DSF or WAV file's does. Add one
+/// when a new engine or new settings change the bytes at a rate. DSD128 and DSD256: 1, the noise filters of
+/// dsd-upsample 0.5.0 (#1210). DSD512: 0, the same bytes since the view has that rate.
+const fn up_changes(mult: u32) -> u32 {
+    match mult {
+        128 | 256 => 1,
+        _ => 0,
+    }
+}
+
+/// How far the changes of the upsampled view itself (`up_changes`) move the time of its files at `mult`.
+fn up_step(mult: u32) -> Duration {
+    Duration::from_secs(u64::from(up_changes(mult)) * VERSION_STEP)
+}
+
+/// The modification time shown for the file of the upsampled view made from `plain` at `mult`: the plain
+/// file's ([`mtime`]), moved on by what changed in the view itself (`up_changes`). *Why:* a file with the
+/// same name, size and time but other bytes is one that a sync tool never copies again. *Why after the time
+/// of a tags file is counted:* one newer than the image would otherwise hide the step.
+pub fn up_mtime(plain: &TrackFile, mult: u32) -> SystemTime {
+    mtime(plain, 0) + up_step(mult)
+}
+
 /// The output version of a track file: its format's, and one more if it has text its disc lacks
 /// (#185). *Why not move `DSF_VERSION` and `WAV_VERSION`:* those move every file of every
 /// library, and only these files' bytes changed; a scanner re-reads these and no others, as
@@ -234,6 +258,12 @@ pub fn newest_offset(dsf: bool, wav: bool, pcm_offset: u64) -> Duration {
     let d = if dsf { file_offset(DSF_VERSION + 1, 0) } else { Duration::ZERO };
     let w = if wav { file_offset(WAV_VERSION + 1, pcm_offset) } else { Duration::ZERO };
     d.max(w)
+}
+
+/// How far a folder's time moves for the upsampled view at the rates `mults`: the largest step of their
+/// files past the plain files' times (see [`up_mtime`]); zero without the view.
+pub fn newest_up_step(mults: &[u32]) -> Duration {
+    mults.iter().map(|&m| up_step(m)).max().unwrap_or(Duration::ZERO)
 }
 
 /// One source directory or image of the index.

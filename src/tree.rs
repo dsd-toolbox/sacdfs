@@ -2494,7 +2494,7 @@ impl Tree {
         match node {
             Node::Dir(d) => self.dir_mtime(d),
             Node::File(f) => ident::mtime(f, self.wav_mtime_offset),
-            Node::Up(u) => ident::mtime(&u.plain, self.wav_mtime_offset),
+            Node::Up(u) => ident::up_mtime(&u.plain, u.mult),
             Node::Sidecar(s) => s.meta.mtime,
         }
     }
@@ -2520,11 +2520,13 @@ impl Tree {
     /// With an image below, the sidecars' and source directories' times move one step too
     /// ([`ident::FILLED_STEP`], #185). *Why:* a folder newer than its images' files would
     /// otherwise keep its time when a file below it moves, and a scanner that prunes unchanged
-    /// folders would never reach that file.
+    /// folders would never reach that file. For the same reason all of it moves on by the step of the
+    /// upsampled view's files ([`ident::newest_up_step`]), whichever part is the newest.
     fn served(&self, stamp: &Stamp) -> SystemTime {
+        let view = self.upsample.as_ref().map_or(Duration::ZERO, |u| ident::newest_up_step(&u.mults));
         let off = ident::newest_offset(self.output.dsf, self.output.wav, self.wav_mtime_offset);
         match stamp.image {
-            Some(i) => stamp.other.map(|o| o + ident::FILLED_STEP).max(Some(i + off)),
+            Some(i) => stamp.other.map(|o| o + ident::FILLED_STEP).max(Some(i + off)).map(|t| t + view),
             None => stamp.other,
         }
         .unwrap_or(SystemTime::UNIX_EPOCH)

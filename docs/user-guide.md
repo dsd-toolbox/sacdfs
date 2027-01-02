@@ -231,7 +231,12 @@ Name several rates with commas: `dsd128,dsd256,dsd512`.
 - A file is made when a player first reads its audio, and kept in a cache folder
   (`--upsample-cache`, 10 GiB by default). Listing folders and reading tags make nothing.
 - The files play 6 dB quieter than the DSD64 ones. The converter leaves this headroom so that
-  it never has to limit the signal. Make it up with the volume control.
+  it does not have to limit the signal. Make it up with the volume control.
+- From 0.13.0 the DSD128 and DSD256 files are not the same bytes as before: the converter has
+  better noise filters at these rates ([figures](quality/0.13.0.md)). Whether that can be heard
+  was not tested. DSD512 did not change. Files that an older version left
+  in the cache folder are not played any more. They go when the room is needed, or you can
+  delete them while sacdfs is not running.
 - The conversion runs while you listen, so it needs a CPU that is faster than playback.
   DSD512 needs the most. Play one album at the rate you want before you rely on it. If the CPU
   is too slow, the track stutters and the log reports reads that had to wait.

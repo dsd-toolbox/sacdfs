@@ -76,7 +76,8 @@ older tool read up to 0.2 dB (SINAD) and 3.5 dB (alias rejection) differently.
 When the converter or its version changes, the release gate (`.forgejo/gate/quality.sh` in
 this repository) refuses the release unless a page `docs/quality/<version>.md` with a table
 of results exists. When neither changed, the page says so and shows that the code and the
-versions are the same. The pages: [0.12.3](0.12.3.md) (scarletbook 1.5.0 and dsd-upsample
+versions are the same. The pages: [0.13.0](0.13.0.md)
+(dsd-upsample 0.5.0, upsampled view measured), [0.12.3](0.12.3.md) (scarletbook 1.5.0 and dsd-upsample
 0.3.1, output compared byte for byte and upsampled view measured; 0.12.2 was not published),
 [0.12.1](0.12.1.md) (WAV view measured), [0.12.0](0.12.0.md) (the upsampled files measured).
 
