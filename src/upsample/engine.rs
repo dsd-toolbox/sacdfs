@@ -128,7 +128,7 @@ pub fn render<W: Write + Seek>(
 /// DSD128 and DSD256 that is a modulator made for the rate, with the soft input bound it needs to stay
 /// stable on any input; the library's own default is the older order 6, which the command still uses at
 /// DSD512. A test pins this; a change here needs a new [`super::VIEW_VERSION`] or engine, so that no cache
-/// serves the files of the old settings.
+/// serves the files of the old settings, and a step in `ident::up_changes`, which moves the files' time.
 pub fn options(mult: u32) -> Options {
     let mut o = Options::new(Output::Dsd { mult });
     let modulator = match mult {

@@ -182,12 +182,35 @@ pub fn mtime(file: &TrackFile, pcm_offset: u64) -> SystemTime {
         Format::Dsf => 0,
         Format::Wav => pcm_offset,
     };
-    let shown = shown_mtime(file.disc.mtime, file_version(file), offset);
+    dated(file, file_version(file), offset)
+}
+
+/// `file`'s image's time moved by `version` and `offset`.
+fn dated(file: &TrackFile, version: u32, offset: u64) -> SystemTime {
+    let shown = shown_mtime(file.disc.mtime, version, offset);
     // A file whose tag a tags file changed (#81): no older than the tags file.
     match file.tags {
         Some(t) => shown.max(t.mtime),
         None => shown,
     }
+}
+
+/// Output versions of the upsampled view's files at `mult` after the first: how often their bytes changed
+/// for the same track's DSF file, so that their mtime moves forward as a DSF or WAV file's does. Add one
+/// when a new engine or new settings change the bytes at a rate. DSD128 and DSD256: 1, the noise filters of
+/// dsd-upsample 0.5.0 (#1210). DSD512: 0, the same bytes since the view has that rate.
+const fn up_changes(mult: u32) -> u32 {
+    match mult {
+        128 | 256 => 1,
+        _ => 0,
+    }
+}
+
+/// The modification time shown for the file of the upsampled view made from `plain` at `mult`: the plain
+/// file's ([`mtime`]), moved on by what changed in the view itself ([`up_changes`]). *Why:* a file with the
+/// same name, size and time but other bytes is one that a sync tool never copies again.
+pub fn up_mtime(plain: &TrackFile, mult: u32) -> SystemTime {
+    dated(plain, file_version(plain) + up_changes(mult), 0)
 }
 
 /// The output version of a track file: its format's, and one more if it has text its disc lacks
@@ -234,6 +257,11 @@ pub fn newest_offset(dsf: bool, wav: bool, pcm_offset: u64) -> Duration {
     let d = if dsf { file_offset(DSF_VERSION + 1, 0) } else { Duration::ZERO };
     let w = if wav { file_offset(WAV_VERSION + 1, pcm_offset) } else { Duration::ZERO };
     d.max(w)
+}
+
+/// [`newest_offset`] for the files of the upsampled view at the rates `mults`: zero without the view.
+pub fn newest_up_offset(mults: &[u32]) -> Duration {
+    mults.iter().map(|&m| file_offset(DSF_VERSION + 1 + up_changes(m), 0)).max().unwrap_or(Duration::ZERO)
 }
 
 /// One source directory or image of the index.

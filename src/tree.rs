@@ -2494,7 +2494,7 @@ impl Tree {
         match node {
             Node::Dir(d) => self.dir_mtime(d),
             Node::File(f) => ident::mtime(f, self.wav_mtime_offset),
-            Node::Up(u) => ident::mtime(&u.plain, self.wav_mtime_offset),
+            Node::Up(u) => ident::up_mtime(&u.plain, u.mult),
             Node::Sidecar(s) => s.meta.mtime,
         }
     }
@@ -2522,7 +2522,8 @@ impl Tree {
     /// otherwise keep its time when a file below it moves, and a scanner that prunes unchanged
     /// folders would never reach that file.
     fn served(&self, stamp: &Stamp) -> SystemTime {
-        let off = ident::newest_offset(self.output.dsf, self.output.wav, self.wav_mtime_offset);
+        let view = self.upsample.as_ref().map_or(Duration::ZERO, |u| ident::newest_up_offset(&u.mults));
+        let off = ident::newest_offset(self.output.dsf, self.output.wav, self.wav_mtime_offset).max(view);
         match stamp.image {
             Some(i) => stamp.other.map(|o| o + ident::FILLED_STEP).max(Some(i + off)),
             None => stamp.other,

@@ -180,7 +180,8 @@ pub const VIEW_VERSION: u32 = 1;
 
 /// Names the engine build the cache keys depend on: its version and the first 8 digits of its
 /// checksum in `Cargo.lock`. A bit-exact engine gives the same bytes within a release, so a move of
-/// the engine changes every key. `tests/upsample.rs` (`the_engine_pin_is_what_the_lock_builds`)
+/// the engine changes every key. When the bytes at a rate change with it, `ident::up_changes` moves the
+/// files' time as well. `tests/upsample.rs` (`the_engine_pin_is_what_the_lock_builds`)
 /// fails when this and the lock disagree, so it cannot be forgotten.
 pub const ENGINE_PIN: &str = "dsd-upsample 0.5.0 52db3a9e";
 

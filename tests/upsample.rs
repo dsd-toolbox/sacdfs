@@ -149,6 +149,53 @@ fn a_render_stops_when_the_progress_says_so() {
     }
 }
 
+/// The bytes at DSD128 and DSD256 changed with dsd-upsample 0.5.0 and the sizes did not, so the files' time
+/// moves one step past the plain file's; DSD512's does not. No folder is older than what it shows, and a
+/// mount without the view, or with DSD512 only, shows the times it always did.
+#[test]
+fn the_times_of_the_view_files_move_with_their_bytes() {
+    use sacdfs::ident::FILLED_STEP;
+    use sacdfs::tree::{Node, ROOT};
+    use sacdfs::upsample::cache::{Cache, Limits};
+    use sacdfs::upsample::{EngineRenderer, Setup};
+    let dir = tempfile::tempdir().unwrap();
+    let case = cases().into_iter().find(|c| c["id"] == "dsd-stereo-mch-2048").unwrap();
+    let tree = |mults: &[u32]| {
+        let name = format!("cache-{mults:?}").replace([',', ' '], "-");
+        let setup = (!mults.is_empty()).then(|| {
+            let renderer = Arc::new(EngineRenderer { engine: Arc::new(Engine::new(1, 1 << 20).unwrap()) });
+            let cache =
+                Cache::open(&dir.path().join(name), Limits::new(1 << 30, 0), READ_WAIT, 1, renderer).unwrap();
+            Arc::new(Setup { mults: mults.to_vec(), cache })
+        });
+        Tree::new(SourceDir::scan(&image(&case)).unwrap()).with_upsample(setup)
+    };
+    let top = |t: &Tree| t.children(ROOT).unwrap()[0].ino;
+    let time = |t: &Tree, ino: u64| t.mtime(&t.get(ino).unwrap());
+    let plain = tree(&[]);
+    let plain_file = child(&plain, top(&plain), "Stereo");
+    let plain_file = plain.children(plain_file.ino).unwrap()[0].clone();
+    let t0 = time(&plain, plain_file.ino);
+    let all = tree(&[128, 256, 512]);
+    for (mult, moved) in [(128, FILLED_STEP), (256, FILLED_STEP), (512, std::time::Duration::ZERO)] {
+        let folder = child(&all, top(&all), &format!("Stereo [DSD{mult}]"));
+        let file = all.children(folder.ino).unwrap()[0].clone();
+        assert!(matches!(&*all.get(file.ino).unwrap(), Node::Up(_)));
+        assert_eq!(time(&all, file.ino), t0 + moved, "DSD{mult}");
+        for above in [folder.ino, top(&all), ROOT] {
+            assert!(time(&all, above) >= t0 + moved, "DSD{mult}: a folder older than its file");
+        }
+    }
+    let only512 = tree(&[512]);
+    for t in [&all, &only512] {
+        let f = child(t, top(t), "Stereo");
+        assert_eq!(time(t, t.children(f.ino).unwrap()[0].ino), t0, "a plain file's time");
+    }
+    for ino in [ROOT, top(&plain)] {
+        assert_eq!(time(&only512, ino), time(&plain, ino), "a folder's time");
+    }
+}
+
 /// A cache folder with a finished file of the engine before (0.12.5: dsd-upsample 0.3.1): the new version
 /// has another key for the same track, renders its own file and serves only that. The old file is a file
 /// like any other to the cache and goes when the room is needed.
