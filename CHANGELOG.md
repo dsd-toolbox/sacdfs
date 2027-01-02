@@ -6,14 +6,27 @@ All notable changes to sacdfs are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-03
+
 ### Changed
 
+- **The DSD128 and DSD256 files of the upsampled view are different from before.** With `--upsample`, the converter now uses better noise filters at these two rates. They are the ones its own command line has used by default since dsd-upsample 0.5.0. In its tests with PCM sources they gave 18 dB (DSD128) and 9 dB (DSD256) more dynamic range up to 20 kHz. A disc is DSD64 and brings its own noise, so less of that is left: in our measurement the noise and distortion up to 20 kHz fell by 1 dB at DSD128 and did not change at DSD256. Nobody tested whether it can be heard. DSD512 and the normal DSF and WAV files are the same as before. These files get a new time, so a player or sync tool reads them again; files that an older version left in the cache folder are not played any more. A conversion to DSD256 takes about 10 to 15 % longer with music; at DSD128 the difference was too small to measure on a busy machine. See the [user guide](docs/user-guide.md#dsd128-dsd256-and-dsd512---upsample), the [figures for sacdfs](docs/quality/0.13.0.md) and [those of dsd-upsample](https://github.com/dsd-toolbox/dsd-upsample-rs/blob/v0.5.0/docs/quality.md#the-dsd128-modulator-crfb-dsd128-h144). (#1210)
 - **Original release date, tempo and key from a sidecar file reach the player as standard tags.** In a foobar2000 metabase file next to an image, `originaldate`, `original release date` or `originalyear` is now the original release date (`TDOR`), `bpm` the tempo (`TBPM`) and `initialkey` the key (`TKEY`). Before, each was a user-defined field that most players do not show. The AcoustID id and fingerprint get the names that tag editors use. Files with such a sidecar get a new size and time, so a player reads them again on its next scan. See [Tag corrections from a sidecar file](docs/tags.md#tag-corrections-from-a-sidecar-file). (#1204)
 
 ### Fixed
 
 - **The container's log says when NFS stops answering, and which server ended.** When the NFS server hung, the log said nothing; only the health state showed it, which many NAS systems hide. Now there is one line when NFS stops answering or does not answer after the start, usually within a minute, and one when it answers again. When a program in the container ends and the container stops with it, the log names the program: sacdfs, `smbd` (SMB) or `ganesha.nfsd` (NFS). See [troubleshooting](docs/troubleshooting.md#shares-and-clients). (#1186)
 - **`install.sh` and `sacdfs-ctl` also load FUSE on a Synology where `modprobe fuse` fails.** They then try DSM's own file, `/lib/modules/fuse.ko`. Before, the installer stopped, and you had to load it by hand. See [Synology DSM](docs/install/nas-binary.md#synology-dsm). (#1110)
+
+<!-- docs-lint: ignore changelog-format -- the release-pages check requires this list under its own heading -->
+### Install guides
+
+Which of the install guides that are followed by hand were followed on this release:
+
+- Windows: not walked, last on 0.10.2
+- macOS: not walked, last on 0.10.2
+- TrueNAS: not walked, last on 0.7.0
+- Store apps: not walked, last on 0.7.0
 
 ## [0.12.5] - 2026-12-30
 
@@ -2567,7 +2580,8 @@ The first release.
   signal handlers were set up after mounting. They are now set up before. SIGHUP's behaviour
   (unmount and stop, like SIGTERM) is documented.
 
-[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.5...HEAD
+[Unreleased]: https://github.com/dsd-toolbox/sacdfs/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.5...v0.13.0
 [0.12.5]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/dsd-toolbox/sacdfs/compare/v0.12.1...v0.12.3
