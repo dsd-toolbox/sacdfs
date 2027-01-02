@@ -21,8 +21,8 @@ computer there are four ways:
 
 | System | Package |
 |---|---|
-| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.12.5-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.12.5-1.aarch64.rpm`<!-- /facts --> |
-| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.12.5-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.12.5-1_arm64.deb`<!-- /facts --> |
+| Fedora 44 and 45, RHEL 9 and 10 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm`' -->`sacdfs-0.13.0-1.x86_64.rpm`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.aarch64.rpm`' -->`sacdfs-0.13.0-1.aarch64.rpm`<!-- /facts --> |
+| Debian 12 and 13, Ubuntu 22.04 and 24.04 | <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb`' -->`sacdfs_0.13.0-1_amd64.deb`<!-- /facts -->, <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_arm64.deb`' -->`sacdfs_0.13.0-1_arm64.deb`<!-- /facts --> |
 
 The aarch64 and arm64 packages can appear some time after the x86_64 ones of a new release.
 
@@ -130,18 +130,18 @@ its `.sha256` file. The commands are for x86_64; on aarch64 use the `aarch64` (r
 <!-- docs-run: group=packages-rpm image=fedora45 setup="dnf -y -q install sudo tar iproute && echo assumeyes=True >> /etc/dnf/dnf.conf" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-1.x86_64.rpm\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-1.x86_64.rpm.sha256\nsha256sum -c sacdfs-{version}-1.x86_64.rpm.sha256'
-curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-1.x86_64.rpm
-curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-1.x86_64.rpm.sha256
-sha256sum -c sacdfs-0.12.5-1.x86_64.rpm.sha256
+curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.13.0/sacdfs-0.13.0-1.x86_64.rpm
+curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.13.0/sacdfs-0.13.0-1.x86_64.rpm.sha256
+sha256sum -c sacdfs-0.13.0-1.x86_64.rpm.sha256
 # /facts
 ```
 
-*You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm: OK`' -->`sacdfs-0.12.5-1.x86_64.rpm: OK`<!-- /facts -->. Then install it:
+*You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-1.x86_64.rpm: OK`' -->`sacdfs-0.13.0-1.x86_64.rpm: OK`<!-- /facts -->. Then install it:
 
 <!-- docs-run: group=packages-rpm image=fedora45 expect="Complete!" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='sudo dnf install ./sacdfs-{version}-1.x86_64.rpm'
-sudo dnf install ./sacdfs-0.12.5-1.x86_64.rpm
+sudo dnf install ./sacdfs-0.13.0-1.x86_64.rpm
 # /facts
 ```
 
@@ -150,18 +150,18 @@ sudo dnf install ./sacdfs-0.12.5-1.x86_64.rpm
 <!-- docs-run: group=packages-deb image=debian setup="apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates && echo 'APT::Get::Assume-Yes \"true\";' > /etc/apt/apt.conf.d/90yes" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs_{version}-1_amd64.deb.sha256\nsha256sum -c sacdfs_{version}-1_amd64.deb.sha256'
-curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs_0.12.5-1_amd64.deb
-curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs_0.12.5-1_amd64.deb.sha256
-sha256sum -c sacdfs_0.12.5-1_amd64.deb.sha256
+curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.13.0/sacdfs_0.13.0-1_amd64.deb
+curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.13.0/sacdfs_0.13.0-1_amd64.deb.sha256
+sha256sum -c sacdfs_0.13.0-1_amd64.deb.sha256
 # /facts
 ```
 
-*You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb: OK`' -->`sacdfs_0.12.5-1_amd64.deb: OK`<!-- /facts -->. Then install it:
+*You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs_{version}-1_amd64.deb: OK`' -->`sacdfs_0.13.0-1_amd64.deb: OK`<!-- /facts -->. Then install it:
 
 <!-- docs-run: group=packages-deb image=debian -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='sudo apt install ./sacdfs_{version}-1_amd64.deb'
-sudo apt install ./sacdfs_0.12.5-1_amd64.deb
+sudo apt install ./sacdfs_0.13.0-1_amd64.deb
 # /facts
 ```
 
@@ -197,8 +197,8 @@ your images.
    ```sh
    cd ~
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-linux.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-linux.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.13.0/sacdfs-0.13.0-x86_64-linux.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.13.0/sacdfs-0.13.0-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
@@ -207,27 +207,27 @@ your images.
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   sha256sum -c sacdfs-0.12.5-x86_64-linux.tar.gz.sha256
+   sha256sum -c sacdfs-0.13.0-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.5-x86_64-linux.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.13.0-x86_64-linux.tar.gz: OK`<!-- /facts -->.
 
 4. **Unpack it and put the program in your own `bin` folder.**
 
    <!-- docs-run: expect="sacdfs {version}" -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz'
-   tar -xzf sacdfs-0.12.5-x86_64-linux.tar.gz
+   tar -xzf sacdfs-0.13.0-x86_64-linux.tar.gz
    # /facts
    mkdir -p ~/.local/bin
    # facts:release repo=dsd-toolbox/sacdfs fmt='install -m 0755 sacdfs-{version}-x86_64-linux/sacdfs ~/.local/bin/'
-   install -m 0755 sacdfs-0.12.5-x86_64-linux/sacdfs ~/.local/bin/
+   install -m 0755 sacdfs-0.13.0-x86_64-linux/sacdfs ~/.local/bin/
    # /facts
    ~/.local/bin/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.5`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.13.0`<!-- /facts -->.
 
 5. **Make an empty folder and mount your images on it.**
 

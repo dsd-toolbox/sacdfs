@@ -160,6 +160,10 @@ fn the_times_of_the_view_files_move_with_their_bytes() {
     use sacdfs::upsample::{EngineRenderer, Setup};
     let dir = tempfile::tempdir().unwrap();
     let case = cases().into_iter().find(|c| c["id"] == "dsd-stereo-mch-2048").unwrap();
+    // A folder with the image in it: the time of a root made from an image file alone follows nothing.
+    let lib = dir.path().join("lib");
+    std::fs::create_dir(&lib).unwrap();
+    std::fs::copy(image(&case), lib.join("disc.iso")).unwrap();
     let tree = |mults: &[u32]| {
         let name = format!("cache-{mults:?}").replace([',', ' '], "-");
         let setup = (!mults.is_empty()).then(|| {
@@ -168,7 +172,7 @@ fn the_times_of_the_view_files_move_with_their_bytes() {
                 Cache::open(&dir.path().join(name), Limits::new(1 << 30, 0), READ_WAIT, 1, renderer).unwrap();
             Arc::new(Setup { mults: mults.to_vec(), cache })
         });
-        Tree::new(SourceDir::scan(&image(&case)).unwrap()).with_upsample(setup)
+        Tree::new(SourceDir::scan(&lib).unwrap()).with_upsample(setup)
     };
     let top = |t: &Tree| t.children(ROOT).unwrap()[0].ino;
     let time = |t: &Tree, ino: u64| t.mtime(&t.get(ino).unwrap());

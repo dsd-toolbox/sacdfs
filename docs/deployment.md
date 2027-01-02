@@ -38,8 +38,8 @@ Each release publishes one image for x86-64 and ARM 64-bit:
 <!-- docs-run: skip="needs a container engine and the GitHub CLI signed in" -->
 ```sh
 # facts:release repo=dsd-toolbox/sacdfs fmt='docker pull ghcr.io/dsd-toolbox/sacdfs:{version}       # a release; :latest is the newest\ngh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:{version} -R dsd-toolbox/sacdfs'
-docker pull ghcr.io/dsd-toolbox/sacdfs:0.12.5       # a release; :latest is the newest
-gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.12.5 -R dsd-toolbox/sacdfs
+docker pull ghcr.io/dsd-toolbox/sacdfs:0.13.0       # a release; :latest is the newest
+gh attestation verify oci://ghcr.io/dsd-toolbox/sacdfs:0.13.0 -R dsd-toolbox/sacdfs
 # /facts
 ```
 
