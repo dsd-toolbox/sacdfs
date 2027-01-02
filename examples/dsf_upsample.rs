@@ -8,8 +8,8 @@
 //! ```
 //!
 //! The conversion is the engine's own file conversion with the view's options
-//! (`sacdfs::upsample::options`: the engine's defaults, gain -6 dB). `tests/upsample.rs` holds the
-//! view's render to exactly these bytes for the plain DSF of a track, so what is measured here
+//! (`sacdfs::upsample::options`: the defaults of the engine's command, gain -6 dB). `tests/upsample.rs`
+//! holds the view's render to exactly these bytes for the plain DSF of a track, so what is measured here
 //! is what a mount serves. A conversion in which a modulator reset fails, as it does in the view.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

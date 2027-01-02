@@ -64,7 +64,7 @@ fn the_render_equals_the_engine_on_the_plain_dsf() {
             std::fs::write(&plain_path, &plain).unwrap();
             for mult in upsample::MULTS {
                 let what = format!("{id} {} DSD{mult}", path.display());
-                // The oracle: the engine's own file path, default options, on the plain file.
+                // The oracle: the engine's own file path, the view's options, on the plain file.
                 let out_path = dir.path().join("oracle.dsf");
                 let opts = upsample::options(mult);
                 let rep = dsd_upsample::convert_file(&plain_path, &out_path, &opts).unwrap();
@@ -104,14 +104,119 @@ fn the_render_equals_the_engine_on_the_plain_dsf() {
     eprintln!("{tracks} tracks, {bytes} bytes of output compared");
 }
 
-/// Nobody adds a setting: the render's options are exactly the engine's defaults for the output.
+/// Nobody adds a setting: the render's options are the defaults of the engine's command line at each rate
+/// (dsd-upsample 0.5.0, docs/library.md), and the engine's own defaults in everything else. If this has to
+/// change without a new engine version, `VIEW_VERSION` must change too: the cache key does not hold the options.
 #[test]
-fn the_options_are_the_engine_defaults() {
-    for mult in upsample::MULTS {
+fn the_options_are_the_defaults_of_the_engines_command() {
+    use dsd_upsample::modulator::InputBound;
+    use dsd_upsample::{DEFAULT_GAIN_DB, DEFAULT_INPUT_LIMIT, ModulatorKind, Options, Output};
+    let soft = |mult| InputBound::default_soft(mult, DEFAULT_INPUT_LIMIT);
+    let want = [
+        (128, ModulatorKind::CrfbDsd128H144, soft(128)),
+        (256, ModulatorKind::CrfbDsd256H140, soft(256)),
+        (512, ModulatorKind::Crfb, InputBound::Clip),
+    ];
+    assert_eq!(want.map(|w| w.0), upsample::MULTS);
+    for (mult, modulator, bound) in want {
         let o = upsample::options(mult);
-        let d = dsd_upsample::Options::new(dsd_upsample::Output::Dsd { mult });
-        assert_eq!(format!("{o:?}"), format!("{d:?}"));
-        assert_eq!(o.gain_db, dsd_upsample::DEFAULT_GAIN_DB);
+        let mut d = Options::new(Output::Dsd { mult });
+        d.modulator = modulator;
+        d.input_bound = bound;
+        assert_eq!(format!("{o:?}"), format!("{d:?}"), "DSD{mult}");
+        assert_eq!(o.gain_db, DEFAULT_GAIN_DB);
+    }
+}
+
+/// The progress callback is called after every chunk the engine writes, and the render stops at the first
+/// `false`: no further call, and `Cancelled`, not an engine error.
+#[test]
+fn a_render_stops_when_the_progress_says_so() {
+    let engine = Arc::new(Engine::new(1, 1 << 20).unwrap());
+    let case = cases().into_iter().find(|c| c["id"] == "dsd-stereo-mch-2048").unwrap();
+    let tree = Tree::new(SourceDir::scan(&image(&case)).unwrap());
+    let (_, file) = tree.all_files().into_iter().find(|(_, f)| f.format() == Format::Dsf).unwrap();
+    for mult in upsample::MULTS {
+        let plan = Plan::new(&file, mult).unwrap();
+        let mut calls = Vec::new();
+        let r = upsample::render(&file, &engine, &plan, Cursor::new(Vec::new()), &mut |done, total| {
+            calls.push((done, total));
+            false
+        });
+        assert!(matches!(r, Err(upsample::Error::Cancelled)), "DSD{mult}: {r:?}");
+        assert_eq!(calls.len(), 1, "DSD{mult}: {calls:?}");
+        assert!(calls[0].0 > 0 && calls[0].1 == plan.out_samples, "DSD{mult}: {calls:?}");
+    }
+}
+
+/// A cache folder with a finished file of the engine before (0.12.5: dsd-upsample 0.3.1): the new version
+/// has another key for the same track, renders its own file and serves only that. The old file is a file
+/// like any other to the cache and goes when the room is needed.
+#[test]
+fn a_file_of_the_old_engine_is_never_served() {
+    use sacdfs::upsample::cache::{Cache, Limits, View};
+    use sacdfs::upsample::{ENGINE_PIN, EngineRenderer, key, key_for};
+    const OLD_PIN: &str = "dsd-upsample 0.3.1 99c03b5b";
+    let dir = tempfile::tempdir().unwrap();
+    let cache_dir = dir.path().join("cache");
+    let engine = Arc::new(Engine::new(1, 1 << 20).unwrap());
+    let case = cases().into_iter().find(|c| c["id"] == "dsd-stereo-mch-2048").unwrap();
+    let tree = Tree::new(SourceDir::scan(&image(&case)).unwrap());
+    let (path, file) = tree.all_files().into_iter().find(|(_, f)| f.format() == Format::Dsf).unwrap();
+    for mult in upsample::MULTS {
+        let plan = Arc::new(Plan::new(&file, mult).unwrap());
+        let (old_key, new_key) = (key_for(OLD_PIN, &file, &plan), key(&file, &plan));
+        assert_eq!(new_key, key_for(ENGINE_PIN, &file, &plan));
+        assert_ne!(old_key, new_key);
+        // What the old version left: the right size, header and tag, other audio, and its valid digest.
+        let mut old = vec![0x69u8; plan.size as usize];
+        old[..92].copy_from_slice(&plan.header);
+        old[plan.data_end as usize..].copy_from_slice(&plan.tag.to_vec());
+        let sum: String = {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(&old).iter().map(|b| format!("{b:02x}")).collect()
+        };
+        let open = |cap| {
+            let renderer = Arc::new(EngineRenderer { engine: engine.clone() });
+            Cache::open(&cache_dir, Limits::new(cap, 0), READ_WAIT, 1, renderer).unwrap()
+        };
+        open(1 << 30).close(); // makes the folder
+        for (suffix, bytes) in [("dsf", &old[..]), ("sum", sum.as_bytes())] {
+            let p = cache_dir.join(format!("{old_key}.{suffix}"));
+            std::fs::write(&p, bytes).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let view = |key: &str| View {
+            key: key.to_owned(),
+            name: path.display().to_string(),
+            plan: plan.clone(),
+            source: Some(file.clone()),
+        };
+        // Room for one file only, so the new one pushes the old one out.
+        let cache = open(plan.size);
+        // The control: under the old key the old file IS served, so the files above are valid to the cache.
+        assert!(cache.read(&view(&old_key), 0, plan.size).unwrap() == old, "DSD{mult}: the control");
+        let mut want = Cursor::new(Vec::new());
+        upsample::render(&file, &engine, &plan, &mut want, &mut |_, _| true).unwrap();
+        let want = want.into_inner();
+        // From the middle first, as a seek does, then all of it: every byte is the new engine's.
+        let (new, mid) = (view(&new_key), plan.data_end / 2);
+        assert!(cache.read(&new, mid, 5000).unwrap() == want[mid as usize..][..5000], "DSD{mult}: a seek");
+        assert!(cache.read(&new, 0, plan.size).unwrap() == want, "DSD{mult}: the whole file");
+        assert!(want != old);
+        // The last byte can be read a moment before the file is finished and the old one pushed out.
+        let t = std::time::Instant::now();
+        while cache.stats().finished == 0 {
+            assert!(t.elapsed() < READ_WAIT, "DSD{mult}: never finished");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        cache.close();
+        let left: Vec<_> = std::fs::read_dir(&cache_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert!(!left.iter().any(|n| n.starts_with(&old_key)), "DSD{mult}: the old file stayed: {left:?}");
+        std::fs::remove_dir_all(&cache_dir).unwrap();
     }
 }
 
@@ -174,6 +279,10 @@ fn the_cache_serves_the_engines_bytes_progressively_and_keeps_them() {
             let cache = &cache;
             s.spawn(move || {
                 let chunk = [1u64 << 20, 4096, 777_777][i % 3];
+                // A seek first: a part from the middle is that part of the whole file.
+                let mid = v.plan.size / 2 + i as u64;
+                let part = cache.read(v, mid, 10_000).unwrap();
+                assert!(!part.is_empty() && part[..] == oracle[mid as usize..][..part.len()], "{}", v.name);
                 let mut got = Vec::new();
                 while (got.len() as u64) < v.plan.size {
                     let d = cache.read(v, got.len() as u64, chunk).unwrap();

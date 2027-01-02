@@ -9,10 +9,12 @@
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use dsd_upsample::Input;
 use dsd_upsample::dsd2pcm::dsf::{DsfReader, DsfWriter};
-use dsd_upsample::{Options, Output};
+use dsd_upsample::dsd2pcm::{self, prodash};
+use dsd_upsample::modulator::InputBound;
+use dsd_upsample::{DEFAULT_INPUT_LIMIT, DsdWrite, Input, ModulatorKind, Options, Output};
 
 use super::{Error, Plan, cache};
 use crate::disc::ReadError;
@@ -61,6 +63,33 @@ impl Seek for PlainDsf {
     }
 }
 
+/// The engine's DSF writer, which also calls `progress(done, total)` after every chunk the engine
+/// writes and sets `cancel` when it returns `false`; the engine reads the flag right after the chunk.
+/// *Why not the engine's own progress:* it must be `Send + Sync`, and the callback is neither.
+struct Reporting<'a, W: Write + Seek> {
+    writer: DsfWriter<W>,
+    progress: &'a mut dyn FnMut(u64, u64) -> bool,
+    cancel: &'a AtomicBool,
+    done: u64,
+    total: u64,
+}
+
+impl<W: Write + Seek> DsdWrite for Reporting<'_, W> {
+    fn write_bytes(&mut self, data: &[Vec<u8>]) -> dsd2pcm::Result<()> {
+        self.writer.write_bytes(data)?;
+        let bytes = data.first().map_or(0, Vec::len) as u64;
+        self.done = self.done.saturating_add(bytes.saturating_mul(8)).min(self.total);
+        if !(self.progress)(self.done, self.total) {
+            self.cancel.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, samples: u64) -> dsd2pcm::Result<()> {
+        self.writer.finish(samples)
+    }
+}
+
 /// Renders `file` at `plan.mult` into `sink` (a seekable writer: the engine's DSF writer patches
 /// the header at the end). `progress(done, total)` is called as output is written and returns
 /// `false` to cancel. Returns the engine's report: its counters (limited, clipped, resets) are
@@ -81,20 +110,35 @@ pub fn render<W: Write + Seek>(
     let meta = dsd_upsample::DsdRead::metadata(&dsf).map(<[u8]>::to_vec);
     let mut writer = DsfWriter::new(sink, plan.channels, rate, ctype).map_err(|e| engine_error(e.into()))?;
     writer.set_metadata(meta);
-    // The engine's defaults only, built in one place: `options()`.
+    let cancel = AtomicBool::new(false);
+    let mut writer = Reporting { writer, progress, cancel: &cancel, done: 0, total: plan.out_samples };
+    // The settings are built in one place: `options()`.
     let report = dsd_upsample::convert_with(
         Input::Dsd(Box::new(dsf)),
         &mut writer,
         &options(plan.mult),
-        Some(progress),
+        &mut prodash::progress::Discard,
+        &cancel,
     )
     .map_err(engine_error)?;
     Ok(report)
 }
 
-/// The engine options of a render: `Options::new` and nothing else. A test pins this.
+/// The engine options of a render: what the `dsd-upsample` command uses by default at this rate. At
+/// DSD128 and DSD256 that is a modulator made for the rate, with the soft input bound it needs to stay
+/// stable on any input; the library's own default is the older order 6, which the command still uses at
+/// DSD512. A test pins this; a change here needs a new [`super::VIEW_VERSION`] or engine, so that no cache
+/// serves the files of the old settings.
 pub fn options(mult: u32) -> Options {
-    Options::new(Output::Dsd { mult })
+    let mut o = Options::new(Output::Dsd { mult });
+    let modulator = match mult {
+        128 => ModulatorKind::CrfbDsd128H144,
+        256 => ModulatorKind::CrfbDsd256H140,
+        _ => return o,
+    };
+    o.modulator = modulator;
+    o.input_bound = InputBound::default_soft(mult, DEFAULT_INPUT_LIMIT);
+    o
 }
 
 /// The production [`cache::Renderer`]: the engine, on the view's plain DSF. A render in which a

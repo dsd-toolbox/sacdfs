@@ -7,8 +7,9 @@
 //! engine reads it through its own DSF reader, exactly as it reads a file on disk, so the
 //! input bytes are the ones the reference procedure uses by construction. The sink is the
 //! engine's own `DsfWriter`, fed the tag the plain file carries, as the engine's file
-//! conversion does. Nothing but the engine's `Options::new` sets the engine's options: no gain, no order,
-//! no threads setting (the level is the engine's default, -6 dB, by design).
+//! conversion does. The engine's options are the defaults of its command line at each rate
+//! (`engine::options`): no gain, no order, no threads setting of our own (the level is the engine's
+//! default, -6 dB, by design).
 //!
 //! [`Plan`] knows the exact size and the header and tag bytes of the output before anything is
 //! rendered, so a listing never renders; a test compares it with what the engine writes.
@@ -94,7 +95,7 @@ fn le64(b: &[u8], at: usize) -> u64 {
 }
 
 /// The engine's header for `samples` samples per channel, as `DsfWriter` patches it in at the
-/// end (dsd2pcm 0.2.1, `DsfWriter::finish`): reproduced here so that it is known up front.
+/// end (dsd2pcm 0.3.1, `DsfWriter::finish`): reproduced here so that it is known up front.
 fn header(
     channels: u16,
     rate: u32,
@@ -174,14 +175,14 @@ impl Plan {
 }
 
 /// Bumps when the bytes of a view file change for the same input without the engine changing
-/// (the file layout around the engine's output): it is part of every cache key.
+/// (the file layout around the engine's output, or the settings in `engine::options`): it is part of every cache key.
 pub const VIEW_VERSION: u32 = 1;
 
 /// Names the engine build the cache keys depend on: its version and the first 8 digits of its
 /// checksum in `Cargo.lock`. A bit-exact engine gives the same bytes within a release, so a move of
 /// the engine changes every key. `tests/upsample.rs` (`the_engine_pin_is_what_the_lock_builds`)
 /// fails when this and the lock disagree, so it cannot be forgotten.
-pub const ENGINE_PIN: &str = "dsd-upsample 0.3.1 99c03b5b";
+pub const ENGINE_PIN: &str = "dsd-upsample 0.5.0 52db3a9e";
 
 /// What a mount with the view on shares: the rates offered and the cache.
 pub struct Setup {
@@ -246,10 +247,16 @@ impl UpFile {
 /// width, so two different inputs cannot give the same byte string; a disc can choose its text and
 /// numbers but not a SHA-256 preimage, so it cannot steer one key onto another.
 pub fn key(plain: &TrackFile, plan: &Plan) -> String {
+    key_for(ENGINE_PIN, plain, plan)
+}
+
+/// [`key`] with another engine pin: for the test that a file of an older engine is never served.
+#[doc(hidden)]
+pub fn key_for(pin: &str, plain: &TrackFile, plan: &Plan) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(b"sacdfs upsample key v1\0");
-    h.update(ENGINE_PIN.as_bytes());
+    h.update(pin.as_bytes());
     h.update(VIEW_VERSION.to_be_bytes());
     h.update(plan.mult.to_be_bytes());
     h.update(plan.header);

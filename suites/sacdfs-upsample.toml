@@ -8,8 +8,8 @@
 #
 # What is measured: the conversion behind the upsampled files of a mount, through the example
 # `dsf_upsample`, which runs the engine's file conversion (dsd-upsample) with the view's options
-# (`sacdfs::upsample::options`: the engine's defaults, gain -6 dB) on a DSD64 DSF. The test
-# suite holds the view's render to exactly these bytes (tests/upsample.rs). Two builds of the
+# (`sacdfs::upsample::options`: the defaults of the engine's command, gain -6 dB) on
+# a DSD64 DSF. The test suite holds the view's render to exactly these bytes (tests/upsample.rs). Two builds of the
 # example sit under target/quality/ (new: the release candidate; old: the previous release from
 # its tag):
 #   cargo build --locked --release --example dsf_upsample
