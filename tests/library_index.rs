@@ -271,7 +271,7 @@ fn provisional_readings_that_differ_are_refuted() {
 }
 
 /// The same checks on real discs, run by `scripts/real-discs.sh DIR`
-/// ([docs/development.md](../docs/development.md#real-disc-tests)). Each area is read straight
+/// ([CONTRIBUTING.md](../CONTRIBUTING.md#what-must-pass)). Each area is read straight
 /// by sacdfs and compared with a straight library read; 300 random ranges per area located
 /// by sacdfs (default search) equal reads through a complete library index (interval 64,
 /// the library's default). An image that doesn't open, or has no area to compare, fails the
@@ -332,7 +332,7 @@ fn settle_speculation_counts_the_verdicts() {
     eprintln!("provisional {provisional}, verdicts {verdicts}");
 }
 
-/// The measurement behind `docs/notes/speculation-verify.md`: on the images of
+/// The measurement behind `docs/notes/speculation-verify.md` (at v0.12.0): on the images of
 /// `SACDFS_REAL_IMAGES`, the readings of a session of 64 cold seeks per area, their verdicts,
 /// and the time of the verifying pass. Prints one line per image.
 #[test]

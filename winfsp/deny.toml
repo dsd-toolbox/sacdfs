@@ -8,21 +8,18 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-    # paste is unmaintained (archived), not vulnerable: a macro winfsp uses at build time for its
-    # volume parameter setters. Revisit when a winfsp release drops it.
-    { id = "RUSTSEC-2024-0436", reason = "build-time macro of winfsp; unmaintained, no vulnerability" },
-]
+ignore = []
 
 [licenses]
 version = 2
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "GPL-3.0-or-later", "LGPL-2.1-or-later", "GPL-2.0-or-later", "ISC", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
-# WinFsp's Rust bindings are GPL-3.0-only ("GPL-3.0", the deprecated identifier), which
-# GPL-3.0-or-later code may link; the Windows binary is then under GPL-3.0 (winfsp/README.md).
+# WinFsp's Rust bindings, winfsp (since 0.13.3) and the raw bindings under it, winfsp-sys (since
+# 0.12.2), are LGPL-3.0-only, which GPL-3.0-or-later code may link; the Windows binary is under
+# GPL-3.0 (winfsp/README.md).
 exceptions = [
-    { name = "winfsp", allow = ["GPL-3.0"] },
-    { name = "winfsp-sys", allow = ["GPL-3.0"] },
+    { name = "winfsp", allow = ["LGPL-3.0-only"] },
+    { name = "winfsp-sys", allow = ["LGPL-3.0-only"] },
 ]
 
 [bans]

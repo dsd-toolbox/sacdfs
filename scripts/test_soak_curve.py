@@ -60,6 +60,13 @@ class Curve(unittest.TestCase):
         self.assertGreater(last_third(out), 2.5, out)
         self.assertGreater(last_third(out, "heap"), 2.5, out)
 
+    def test_pair_slope_tells_the_climb_and_not_a_step(self):
+        """The issue's sizes (#1127): +0.46 MiB/h is told, a step of 1 MiB late in the run is not."""
+        def pair(out):
+            return float(re.search(r"^trend heap: median pair slope from hour 2 ([+-][0-9.]+)", out, re.MULTILINE).group(1))
+        self.assertAlmostEqual(pair(curve(series(lambda t: 104 * 1024 + 0.46 * 1024 * t / 3600))), 0.46, delta=0.05)
+        self.assertLess(abs(pair(curve(series(lambda t: 104 * 1024 + (1024 if t > 5 * 3600 else 0))))), 0.3)
+
     def test_too_few_samples(self):
         self.assertIn("too few", curve(HEAD + "700\t1\t1\t1\t0\t1\t1\t1\t1\n"))
 

@@ -64,4 +64,10 @@ export FUZZ_ARGS
 printf '%s\n' "${targets[@]}" | xargs -P "$jobs" -I{} bash -c 'run_one {}'
 status=$?
 [ "$status" -eq 0 ] && echo "no crashes" || echo "crashes found"
+# The inputs of all targets together, from libFuzzer's own counts: the release page reads this line from the job log.
+if [ "$status" -eq 0 ]; then
+    inputs=$(for t in "${targets[@]}"; do sed -n 's/^stat::number_of_executed_units: *//p' "fuzz/logs/$t.log" | tail -n 1; done \
+        | awk '{ n += $1 } END { printf "%.0f", n }')
+    [ "$inputs" -eq 0 ] || echo "release-figure: fuzz_inputs=$inputs"
+fi
 exit "$status"

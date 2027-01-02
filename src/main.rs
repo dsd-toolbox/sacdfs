@@ -8,6 +8,8 @@ use std::process::ExitCode;
 
 #[cfg(target_os = "linux")]
 mod deny_list;
+#[cfg(all(feature = "count-heap", target_os = "linux"))]
+mod heap_count;
 #[cfg(target_os = "linux")]
 mod linux_main;
 #[cfg(target_os = "linux")]
@@ -21,7 +23,16 @@ mod stop_signals;
 #[cfg(target_os = "linux")]
 mod unmount_helper;
 
+#[cfg(all(feature = "count-heap", target_os = "linux"))]
+#[global_allocator]
+static ALLOC: heap_count::Counting = heap_count::Counting;
+
 fn main() -> ExitCode {
+    #[cfg(all(feature = "count-heap", target_os = "linux"))]
+    if let Err(e) = heap_count::share() {
+        eprintln!("sacdfs: SACDFS_HEAP_COUNTS: {e}");
+        return ExitCode::FAILURE;
+    }
     // `sacdfs verify ...` (#80) has options of its own: see `sacdfs verify --help`.
     if std::env::args_os().nth(1).is_some_and(|a| a == "verify") {
         return sacdfs::verify::main(std::env::args_os().skip(1));

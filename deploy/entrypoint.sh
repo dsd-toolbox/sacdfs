@@ -128,6 +128,21 @@ warn_exposure() {
     fi
 }
 warn_exposure
+# add_smb_user USER PASSWORD: USER in Samba's password database. smbpasswd flushes its new databases
+# to the disk 48 times at a container's first start: 10 s where a flush takes 0.2 s (#1132).
+# TDB_NO_FSYNC (Samba's database library) leaves the writing to the kernel. Nothing here needs to
+# outlast a power cut: the user is written again at every start, and databases that one damaged are
+# made anew.
+add_smb_user() {
+    local try
+    for try in 1 2; do
+        printf '%s\n%s\n' "$2" "$2" | TDB_NO_FSYNC=1 smbpasswd -s -a "$1" >/dev/null && return 0
+        [ "$try" = 1 ] || break
+        log "SMB: the password database can't be used; making it anew"
+        rm -f /var/lib/samba/private/passdb.tdb /var/lib/samba/private/secrets.tdb /var/lib/samba/account_policy.tdb
+    done
+    die "SMB: could not add the user '$1' (smbpasswd's message is above)"
+}
 write_smb_conf() {
     local access
     if [ -n "${SMB_USER:-}" ]; then
@@ -136,7 +151,7 @@ write_smb_conf() {
         if [ -z "$pw" ] && [ -n "${SMB_PASSWORD_FILE:-}" ]; then pw=$(<"$SMB_PASSWORD_FILE"); fi
         [ -n "$pw" ] || die "SMB_USER needs SMB_PASSWORD or SMB_PASSWORD_FILE"
         id "$SMB_USER" >/dev/null 2>&1 || useradd -M -N -s /sbin/nologin "$SMB_USER"
-        printf '%s\n%s\n' "$pw" "$pw" | smbpasswd -s -a "$SMB_USER" >/dev/null
+        add_smb_user "$SMB_USER" "$pw"
         # Nothing after this reads the password, and the servers started next don't inherit it.
         unset SMB_PASSWORD
         access="valid users = $SMB_USER
@@ -287,10 +302,9 @@ EXPORT {
         Access_Type = RO;
     }
 }
-LOG {
-    Default_Log_Level = $NFS_LEVEL;
-    Facility { name = STDOUT; destination = STDOUT; enable = active; }
-}
+# Where the log goes is set by -L STDOUT alone. A Facility block for STDOUT here as well makes
+# NFS-Ganesha 16.0 crash at its start (#1174).
+LOG { Default_Log_Level = $NFS_LEVEL; }
 CONF
     log "NFS: export /$SHARE, clients $clients"
 }
@@ -401,6 +415,27 @@ with_caps() {
 
 # --- start ------------------------------------------------------------------------------
 pids=()
+names=() # the program behind each PID, for the log
+watcher=
+# watch_nfs: one line in the log when NFS does not answer after the start or stops answering, and one
+# when it answers again (#1186). NFS-Ganesha can hang while it runs and its port is open (#1166), and
+# the health check's own message is only in the container's health state. Three requests in a row must
+# fail, so that one slow answer is not reported.
+watch_nfs() {
+    local failed=0 before="has not answered since the start"
+    sleep 30
+    while :; do
+        if /usr/local/bin/healthcheck.sh nfs >/dev/null 2>&1; then
+            [ "$failed" -lt 3 ] || log "NFS answers again"
+            failed=0 before="stopped answering"
+            sleep 30
+        else
+            failed=$((failed + 1))
+            [ "$failed" != 3 ] || log "warning: NFS $before: clients cannot mount or read. If it stays so, restart the container (docs/troubleshooting.md, \"Shares and clients\")"
+            sleep 5
+        fi
+    done
+}
 # Stop in order: the servers first (NFS-Ganesha drops its exports and file handles, smbd
 # its open files), then sacdfs, so that no server is left serving an unmounting or empty
 # directory. Startup is the reverse: sacdfs mounts first, the servers start after (below).
@@ -408,6 +443,7 @@ stop_all() {
     trap - TERM INT
     log "stopping the servers"
     local p
+    [ -z "$watcher" ] || kill -TERM "$watcher" 2>/dev/null || true
     for p in "${pids[@]:1}"; do kill -TERM "$p" 2>/dev/null || true; done
     # Until no process but sacdfs uses the mount (NFS-Ganesha keeps the export's root open
     # until it has exited), at most 10 s. Only while the mount exists: once it is gone (sacdfs
@@ -447,6 +483,7 @@ fi
 log "sacdfs ${args[*]} $SOURCE $MNT"
 with_caps "$CAPS_SACDFS" sacdfs "${args[@]}" "$SOURCE" "$MNT" &
 pids+=($!)
+names+=(sacdfs)
 for _ in $(seq $((MOUNT_TIMEOUT * 10))); do
     mountpoint -q "$MNT" && break
     if ! kill -0 "${pids[0]}" 2>/dev/null; then
@@ -465,19 +502,27 @@ if on "${SMB:-1}"; then
     mkdir -p /run/samba /var/lib/samba/private /var/log/samba
     with_caps "$CAPS_SMBD" smbd --foreground --no-process-group --debug-stdout &
     pids+=($!)
+    names+=("smbd (SMB)")
 fi
 if on "${NFS:-1}"; then
     write_ganesha_conf
     mkdir -p /var/lib/nfs/ganesha /run/ganesha
     with_caps "$CAPS_GANESHA" ganesha.nfsd -F -L STDOUT -f /etc/ganesha/ganesha.conf -p /run/ganesha/ganesha.pid &
     pids+=($!)
+    names+=("ganesha.nfsd (NFS)")
 fi
 printf '%s\n' "${pids[@]}" >/run/sacdfs-pids
+if on "${NFS:-1}"; then
+    watch_nfs &
+    watcher=$!
+fi
 
 # Any of them stopping ends the container.
 set +e
-wait -n "${pids[@]}"
+wait -n -p stopped "${pids[@]}"
 rc=$?
-log "a server stopped (status $rc)"
+name="a server"
+for i in "${!pids[@]}"; do [ "${pids[i]}" != "${stopped:-}" ] || name=${names[i]}; done
+log "$name stopped (status $rc), so the container stops"
 stop_all
 exit $((rc == 0 ? 1 : rc))

@@ -50,6 +50,10 @@ while a run is going (`seek_*_aid`) and while none is (`seek_*_idle`). FAIL also
 if a run's peak RSS passes `--acoustid-max-rss-mb`, or if the mean seek read while fingerprinting
 is over `--acoustid-slowdown` times the idle one (plus 1 ms).
 
+`--heap-counts` (#1127; a binary built with `--features count-heap`) also reads the main sacdfs's
+live heap by block size at every sample, writes it to <out>.heap.tsv and prints the sizes whose
+number of live blocks rises. It judges nothing: it shows where to look.
+
 `--wrap 'heaptrack -o OUT'` (or valgrind massif) runs the main sacdfs under a profiler.
 """
 import argparse
@@ -61,6 +65,7 @@ import random
 import shlex
 import signal
 import statistics
+import struct
 import subprocess
 import sys
 import threading
@@ -227,6 +232,8 @@ class Mount:
                                    "--request-timeout", str(args.request_timeout),
                                    "--log-file", str(args.work / logname), str(lib), str(mp)]
         env = dict(os.environ, XDG_CACHE_HOME=str(args.work / "cache"), RUST_LOG=args.log_level)
+        if args.heap_counts and logname == "main.log":  # one table, for the main mount only
+            env["SACDFS_HEAP_COUNTS"] = str(args.work / "heap.counts")
         # sacdfs keeps its own copy of the file; ours is closed once it has started.
         with open(args.work / f"{logname}.stderr", "ab") as err:
             self.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -676,6 +683,56 @@ def sample_maps(pid, t):
     return out
 
 
+HEAP_MAGIC = 0x5341434448454150  # as in src/heap_count.rs
+HEAP_FINE_CLASSES = 512
+
+
+def heap_class_size(i):
+    """The largest block size, in bytes, that class `i` of src/heap_count.rs holds."""
+    return (i + 1) * 8 if i < HEAP_FINE_CLASSES else 8192 << (i - HEAP_FINE_CLASSES)
+
+
+def read_heap_counts(path):
+    """The live heap by block size, {size: (blocks, bytes)}, from the table of a `count-heap` build."""
+    raw = Path(path).read_bytes()
+    if len(raw) < 8 or struct.unpack_from("=Q", raw)[0] != HEAP_MAGIC:
+        raise ValueError(f"{path} is no table of heap counts")
+    cells = struct.iter_unpack("=qq", raw[8:])
+    return {heap_class_size(i): c for i, c in enumerate(cells) if c != (0, 0)}
+
+
+def heap_growth(samples, warmup, top=12):
+    """Lines that say how the live heap moved after `warmup`, from [(t, {size: (blocks, bytes)})]:
+    all of it, then the `top` sizes whose blocks rose most and the `top` whose bytes did (a few large
+    buffers hold more than many small blocks). The rate is from the median of the
+    first third of the samples to the median of the last, so that what a request in flight holds
+    at one sample counts for little."""
+    after = [s for s in samples if s[0] >= warmup]
+    third = len(after) // 3
+    if third < 3:
+        return ["heap: too few samples after the warm-up"]
+    first, last = after[:third], after[-third:]
+    hours = (statistics.median(t for t, _ in last) - statistics.median(t for t, _ in first)) / 3600
+
+    def moved(value):
+        a, b = (statistics.median(value(c) for _, c in part) for part in (first, last))
+        return a, b, (b - a) / hours
+
+    a, b, rate = moved(lambda c: sum(n for n, _ in c.values()))
+    ka, kb, krate = moved(lambda c: sum(n for _, n in c.values()) / 1024)
+    lines = [(f"heap: live blocks {a:g} -> {b:g} ({rate:+.0f}/h), live KiB {ka:.0f} -> {kb:.0f} ({krate:+.0f}/h), "
+             f"medians {hours:.2f} h apart")]
+    sizes = sorted(set().union(*(c for _, c in after)))
+    blocks = {size: moved(lambda c, size=size: c.get(size, (0, 0))[0]) for size in sizes}
+    kib = {size: moved(lambda c, size=size: c.get(size, (0, 0))[1] / 1024) for size in sizes}
+    most = [size for size in sorted(sizes, key=lambda s: -blocks[s][2])[:top] if blocks[size][2] > 0]
+    most += [size for size in sorted(sizes, key=lambda s: -kib[s][2])[:top] if kib[size][2] > 0 and size not in most]
+    for size in most:
+        (a, b, rate), (_, _, krate) = blocks[size], kib[size]
+        lines.append(f"heap: up to {size} bytes: blocks {a:g} -> {b:g} ({rate:+.0f}/h), KiB {krate:+.0f}/h")
+    return lines
+
+
 def malloc_info(pid, path):
     """Asks the process for glibc's malloc_info XML through gdb (it stops the process for a
     moment; for diagnosis only, `--malloc-info-every`)."""
@@ -775,11 +832,16 @@ def verdict(rows, args):
         else:
             slope, hours, step = trend[0] / 1024, trend[2], trend[3] / 1024
         limit = max(args.max_slope, args.trend_floor_mb / hours if hours else args.max_slope)
+        # A long second half is long enough to see a slow climb: of two 12-hour soaks, 0.11.1 rose 0.15 MiB/h
+        # and 0.12.0-rc5 0.47 (#1127); both passed the 4 MiB/h of a short run. Windows of 2 to 4 hours swing
+        # more than that (0.11.1 up to 0.33), so a shorter second half keeps the wide limit.
+        if (late[-1]["t"] - late[0]["t"]) / 3600 >= args.long_hours:
+            limit = args.long_max_slope
         good = peak - base <= allowed and slope <= limit
         ok &= good
         lines.append(f"{key}: warm {base / 1024:.1f} MiB, peak {peak / 1024:.1f} MiB (+{(peak - base) / 1024:.1f}, "
                      f"allowed {allowed / 1024:.0f}), second-half trend {slope:+.2f} MiB/h "
-                     f"(allowed {limit:.1f}; steps set aside {step:+.1f} MiB; resident plus swapped"
+                     f"(allowed {limit:.2f}; steps set aside {step:+.1f} MiB; resident plus swapped"
                      f"{f', up to {swapped / 1024:.1f} MiB of it swapped out' if swapped else ''}) "
                      f"{'ok' if good else 'FAIL'}")
     # Threads are judged by level, not by the maximum of a half: the staller makes sacdfs spawn
@@ -869,6 +931,10 @@ def main():
     ap.add_argument("--remount-every", type=float, default=300)
     ap.add_argument("--noise-mb", type=float, default=32)
     ap.add_argument("--max-slope", type=float, default=4, help="MiB per hour")
+    ap.add_argument("--long-hours", type=float, default=5,
+                    help="a second half this long (a run of twice as many hours) is judged by --long-max-slope")
+    ap.add_argument("--long-max-slope", type=float, default=0.25,
+                    help="MiB per hour for a long run (12-hour soaks: 0.11.1 +0.15, 0.12.0-rc5 +0.47)")
     ap.add_argument("--trend-floor-mb", type=float, default=3,
                     help="second-half growth (by the trend, a step set aside) that passes whatever the slope")
     ap.add_argument("--thread-spike", type=int, default=16,
@@ -883,6 +949,9 @@ def main():
                     help="also write <out>.smaps.tsv: each sample's larger mappings (#247)")
     ap.add_argument("--malloc-info-every", type=float, default=0,
                     help="every this many seconds, write glibc's malloc_info XML (via gdb) to <out>.malloc-info/")
+    ap.add_argument("--heap-counts", action="store_true",
+                    help="also write <out>.heap.tsv, the live heap by block size, and print the sizes that rise; "
+                         "needs a sacdfs built with --features count-heap")
     ap.add_argument("--wrap", default="", help="command line to run the main sacdfs under")
     ap.add_argument("--log-level", default="warn",
                     help="sacdfs's log level (RUST_LOG), in mount.log and remount.log of the work "
@@ -941,6 +1010,9 @@ def main():
         signal.signal(sig, lambda *_: STOP.set())
     log(f"work directory {args.work}; {len(images)} of {len(all_images)} images; {args.hours} h")
     main_mount = Mount(args, lib, args.work / "mnt", "main.log", args.wrap)
+    if args.heap_counts and not (args.work / "heap.counts").exists():
+        main_mount.stop()
+        sys.exit("--heap-counts needs a sacdfs built with --features count-heap")
     TIMES["listed"] = time.monotonic()
     state = {"files": files_under(args.work / "mnt")}
     threads = [threading.Thread(target=reader, args=(i, args, state), daemon=True) for i in range(args.readers)]
@@ -954,10 +1026,10 @@ def main():
         t.start()
 
     keys_out = ["t", "rss_kb", "hwm_kb", "anon_kb", "swap_kb", "threads", "fds", "cache_kb"] + list(COUNTS)
-    rows = []
+    rows, heap = [], []
     t0 = time.monotonic()
     try:
-        run(args, main_mount, keys_out, rows, t0)
+        run(args, main_mount, keys_out, rows, t0, heap)
     finally:
         STOP.set()
         for t in threads:
@@ -970,6 +1042,8 @@ def main():
         bad, note = acoustid_verdict(rows[-1], args)
         lines += bad + [note]
         ok = ok and not bad
+    if args.heap_counts:
+        lines += heap_growth(heap, args.warmup)
     if not alive:
         ok = False
         lines.append("the main sacdfs exited before the end")
@@ -983,12 +1057,15 @@ def main():
     sys.exit(0 if ok else 1)
 
 
-def run(args, main_mount, keys_out, rows, t0):
+def run(args, main_mount, keys_out, rows, t0, heap):
     with open(args.out, "w") as out, contextlib.ExitStack() as files:
         out.write("\t".join(keys_out) + "\n")
         maps_out = files.enter_context(open(args.out.with_suffix(".smaps.tsv"), "w")) if args.smaps else None
         if maps_out:
             maps_out.write("t\tstart\tperms\tsize_kb\trss_kb\tanon_kb\tname\n")
+        heap_out = files.enter_context(open(args.out.with_suffix(".heap.tsv"), "w")) if args.heap_counts else None
+        if heap_out:
+            heap_out.write("t\tsize\tblocks\tbytes\n")
         mi_dir = args.out.with_suffix(".malloc-info")
         mi_next = 0.0
         if args.malloc_info_every:
@@ -1009,6 +1086,12 @@ def run(args, main_mount, keys_out, rows, t0):
                     maps_out.flush()
                 except OSError:
                     pass
+            if heap_out:
+                counts = read_heap_counts(args.work / "heap.counts")
+                heap.append((r["t"], counts))
+                for size, (blocks, size_bytes) in counts.items():
+                    heap_out.write(f"{r['t']}\t{size}\t{blocks}\t{size_bytes}\n")
+                heap_out.flush()
             if args.malloc_info_every and r["t"] >= mi_next:
                 mi_next = r["t"] + args.malloc_info_every
                 malloc_info(main_mount.pid, str((mi_dir / f"{r['t']:06d}.xml").resolve()))

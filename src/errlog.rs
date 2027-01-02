@@ -31,11 +31,19 @@ pub const MAX_LINES_PER_WINDOW: u32 = 50;
 /// Keys remembered at most; older ones are forgotten first (a key forgotten logs again).
 const MAX_KEYS: usize = 4096;
 
+/// A key with no failure for this many windows is forgotten: a library whose images come and go must
+/// not keep a name for each one that ever failed, up to [`MAX_KEYS`] of them (#1127). *Why 10:* the
+/// lines left out are told on the key's next line, as those "in the last" window; after ten
+/// minutes without a failure that is no longer true.
+const FORGET_WINDOWS: u32 = 10;
+
 #[derive(Debug)]
 struct Key {
     /// When its last line was logged; `None` if none was (the cap left them all out).
     last: Option<Instant>,
     left_out: u64,
+    /// When it last failed, logged or not.
+    seen: Instant,
 }
 
 #[derive(Debug)]
@@ -86,11 +94,15 @@ impl Limiter {
             st.window_start = now;
             st.lines = 0;
             all_left_out = std::mem::take(&mut st.left_out);
+            let forget = self.window * FORGET_WINDOWS;
+            st.keys.retain(|_, k| now.duration_since(k.seen) < forget);
         }
         let window = self.window;
         let due = st.keys.get(key).and_then(|k| k.last).is_none_or(|last| now.duration_since(last) >= window);
         if !due || st.lines >= self.max_lines {
-            st.keys.entry(key.to_owned()).or_insert(Key { last: None, left_out: 0 }).left_out += 1;
+            let k = st.keys.entry(key.to_owned()).or_insert(Key { last: None, left_out: 0, seen: now });
+            k.left_out += 1;
+            k.seen = now;
             // Those of the last window are told on the next line logged.
             st.left_out += 1 + all_left_out;
             return None;
@@ -102,8 +114,9 @@ impl Limiter {
                 st.keys.clear();
             }
         }
-        let k = st.keys.entry(key.to_owned()).or_insert(Key { last: None, left_out: 0 });
+        let k = st.keys.entry(key.to_owned()).or_insert(Key { last: None, left_out: 0, seen: now });
         k.last = Some(now);
+        k.seen = now;
         let mine = std::mem::take(&mut k.left_out);
         // This key's lines left out are told here, not again in the count of all keys: those
         // still in this window's count first, then those of the last one.
@@ -237,6 +250,21 @@ pub(crate) mod tests {
         assert!(l.failed("cap-new", format_args!("cap-test after")));
         let after = lines_with("cap-test after");
         assert!(after[0].contains("17 other failed requests"), "{after:?}");
+    }
+
+    /// Images that fail once and go, each under a name of its own, are not remembered for ever
+    /// (#1127), whether their line was logged or left out.
+    #[test]
+    fn keys_that_no_longer_fail_are_forgotten() {
+        let l = Limiter::new(Duration::from_millis(20), 5);
+        for i in 0..50 {
+            l.failed(&format!("gone-{i}"), format_args!("forget-test {i}"));
+        }
+        assert!(l.state().keys.len() > 1);
+        std::thread::sleep(Duration::from_millis(20) * FORGET_WINDOWS + Duration::from_millis(50));
+        assert!(l.failed("new", format_args!("forget-test new")));
+        let keys: Vec<String> = l.state().keys.keys().cloned().collect();
+        assert_eq!(keys, ["new"]);
     }
 
     #[test]

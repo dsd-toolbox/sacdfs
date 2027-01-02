@@ -74,7 +74,93 @@ pub static FUSE_TESTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
 const FUSE_LOCK_LIMIT: Duration = Duration::from_secs(1800);
 
 /// The tests that hold [`FUSE_TESTS`] now, with how: named in the failure of one that waits too long.
-static FUSE_HOLDERS: std::sync::Mutex<Vec<(String, &'static str)>> = std::sync::Mutex::new(Vec::new());
+static FUSE_HOLDERS: std::sync::Mutex<Vec<(String, &'static str, Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// How long one test may hold [`FUSE_TESTS`] (times the time scale) before its test program is ended
+/// (#1133): a mount test that hangs must not keep its mount until somebody finds it. Below
+/// [`FUSE_LOCK_LIMIT`], so that the test that hangs is named before those that wait for it fail, and
+/// above the 10 min that the tests of tests/mount.rs took on a loaded runner.
+const FUSE_HOLD_LIMIT: Duration = Duration::from_secs(1200);
+
+/// Overrides [`FUSE_HOLD_LIMIT`], in seconds: for the test of the limit (tests/mount_reaper.rs).
+pub const HOLD_LIMIT_VAR: &str = "SACDFS_TEST_HOLD_LIMIT";
+
+/// Starts the thread that ends this program when a test holds [`FUSE_TESTS`] beyond the limit, once.
+/// A stuck thread cannot be ended alone, so the whole program goes, and the mount reaper
+/// ([`arm_mount_reaper`]) ends its mounts.
+fn watch_hold_limit() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let limit = std::env::var(HOLD_LIMIT_VAR)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .map_or(FUSE_HOLD_LIMIT * time_scale(), Duration::from_secs);
+        let watch = move || loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let held = FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((name, ..)) = held.iter().find(|(_, _, since)| since.elapsed() > limit) {
+                let text = format!(
+                    "TIME LIMIT: {name} ran for more than {} s; ending this test program\n",
+                    limit.as_secs()
+                );
+                let _ = std::io::stderr().write_all(text.as_bytes());
+                end_this_program();
+            }
+        };
+        std::thread::Builder::new().name("hold-limit".to_owned()).spawn(watch).unwrap();
+    });
+}
+
+/// Ends this program with SIGKILL. Not with an abort: a core dump waits for every thread, also for one
+/// that is stuck on a mount. Not with `kill`: a forked child that holds a file on that mount can block
+/// before its exec (see [`FUSE_TESTS`]).
+fn end_this_program() -> ! {
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    // SAFETY: a signal to this process itself; no memory is involved.
+    unsafe {
+        libc::kill(libc::getpid(), libc::SIGKILL);
+    }
+    std::process::abort()
+}
+
+/// Puts all further temporary folders of this program into one of its own and starts
+/// `mount-reaper.sh` for it, once (#1133). When this program ends in whatever way, SIGKILL included, the
+/// reaper ends the mounts and the sacdfs processes that are left below that folder. The `Drop` guards
+/// of the tests do that for a test that fails, but none of them runs in a program that is killed.
+/// [`skip_without_fuse!`] calls it, so a test makes its temporary folders after that, with `tempfile`.
+pub fn arm_mount_reaper() {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+        static REAPER: std::sync::OnceLock<std::process::Child> = std::sync::OnceLock::new();
+        REAPER.get_or_init(|| {
+            // 0711: the folders in it are private themselves, and a test may open one to another user.
+            let dir = tempfile::Builder::new()
+                .prefix("sacdfs-test.")
+                .permissions(std::fs::Permissions::from_mode(0o711))
+                .tempdir()
+                .unwrap()
+                .keep()
+                .canonicalize()
+                .unwrap();
+            // A process group of its own: a Ctrl-C or a `timeout` that ends the tests must not end it.
+            let reaper = Command::new("sh")
+                .args(["-c", include_str!("mount-reaper.sh"), "mount-reaper"])
+                .arg(std::process::id().to_string())
+                .arg(&dir)
+                .current_dir("/")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            tempfile::env::override_temp_dir(&dir).unwrap();
+            reaper
+        });
+    }
+}
 
 fn thread_name() -> String {
     std::thread::current().name().unwrap_or("?").to_owned()
@@ -103,7 +189,7 @@ impl<G> Drop for FuseHold<G> {
             HOLDS_SHARED.with(|h| h.set(false));
         }
         let mut h = FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(i) = h.iter().position(|(n, _)| *n == self.name) {
+        if let Some(i) = h.iter().position(|(n, ..)| *n == self.name) {
             h.remove(i);
         }
     }
@@ -112,6 +198,7 @@ impl<G> Drop for FuseHold<G> {
 /// Takes [`FUSE_TESTS`] with `try`, polling, and fails with the name of the lock, of this test and
 /// of the tests that hold it when [`FUSE_LOCK_LIMIT`] passes.
 fn fuse_take<G>(how: &'static str, mut attempt: impl FnMut() -> Option<G>) -> FuseHold<G> {
+    watch_hold_limit();
     let name = thread_name();
     let start = Instant::now();
     let guard = loop {
@@ -120,7 +207,7 @@ fn fuse_take<G>(how: &'static str, mut attempt: impl FnMut() -> Option<G>) -> Fu
         }
         if start.elapsed() > FUSE_LOCK_LIMIT * time_scale() {
             let held = FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
-            let held: Vec<String> = held.iter().map(|(n, h)| format!("{n} ({h})")).collect();
+            let held: Vec<String> = held.iter().map(|(n, h, _)| format!("{n} ({h})")).collect();
             panic!(
                 "{name}: waited {} s for the FUSE_TESTS lock ({how}); held by: {}",
                 start.elapsed().as_secs(),
@@ -133,7 +220,7 @@ fn fuse_take<G>(how: &'static str, mut attempt: impl FnMut() -> Option<G>) -> Fu
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner()).push((name.clone(), how));
+    FUSE_HOLDERS.lock().unwrap_or_else(|e| e.into_inner()).push((name.clone(), how, Instant::now()));
     FuseHold { _guard: Some(guard), name, shared_outer: false }
 }
 
@@ -197,18 +284,21 @@ macro_rules! spawns_children {
     };
 }
 /// Skips the enclosing test if FUSE is missing, or fails it under `SACDFS_FUSE_TESTS=1`; else
-/// holds [`FUSE_TESTS`] until the test ends, shared, or exclusive for `skip_without_fuse!(exclusive)`.
+/// holds [`FUSE_TESTS`] until the test ends, shared, or exclusive for `skip_without_fuse!(exclusive)`,
+/// under a time limit, with the mount reaper armed ([`arm_mount_reaper`]).
 macro_rules! skip_without_fuse {
     () => {
         if !$crate::common::fuse_available() {
             $crate::common::skip!($crate::common::NO_FUSE);
         }
+        $crate::common::arm_mount_reaper();
         let _fuse_tests = $crate::common::fuse_shared();
     };
     (exclusive) => {
         if !$crate::common::fuse_available() {
             $crate::common::skip!($crate::common::NO_FUSE);
         }
+        $crate::common::arm_mount_reaper();
         let _fuse_tests = $crate::common::fuse_exclusive();
     };
 }
@@ -216,6 +306,9 @@ macro_rules! skip_without_fuse {
 /// The reasons of the partial skips: the part of a test that needs a tool which is not installed.
 pub const NO_GETFATTR: &str = "no getfattr: install attr (the getfattr checks did not run)";
 pub const NO_FFPROBE: &str = "no ffprobe: install ffmpeg (the ffprobe check did not run)";
+
+/// The reason the tests of a stuck mount give when they skip.
+pub const NO_FUSE_ABORT: &str = "cannot abort a FUSE connection: /sys/fs/fuse/connections is not writable";
 
 /// The reason the real-disc tests give when they skip.
 pub const NO_REAL_IMAGES: &str = "needs real disc images: set SACDFS_REAL_IMAGES";

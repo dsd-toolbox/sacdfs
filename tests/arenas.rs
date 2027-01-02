@@ -14,25 +14,13 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Top-level folders in the test source: more than the walk's threads.
 const FOLDERS: usize = 40;
 /// The size glibc reserves for one non-main arena's heap.
 const ARENA_HEAP: u64 = 64 << 20;
-
-fn fuse_available() -> bool {
-    let ok = Path::new("/dev/fuse").exists()
-        && Command::new("fusermount3").arg("-V").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok();
-    if !ok && std::env::var_os("SACDFS_FUSE_TESTS").is_some_and(|v| v == "1") {
-        panic!("SACDFS_FUSE_TESTS=1 but /dev/fuse or fusermount3 is missing");
-    }
-    if !ok {
-        eprintln!("skipping: no /dev/fuse or fusermount3");
-    }
-    ok
-}
 
 fn is_mounted(mountpoint: &Path) -> bool {
     let info = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
@@ -66,9 +54,7 @@ fn arena_heaps(pid: u32) -> usize {
 
 #[test]
 fn the_start_up_walk_leaves_no_arenas() {
-    if !fuse_available() {
-        return;
-    }
+    common::skip_without_fuse!();
     // A user's own setting of the limit takes the choice away from sacdfs (and from this test).
     if std::env::var_os("MALLOC_ARENA_MAX").is_some() || std::env::var_os("GLIBC_TUNABLES").is_some() {
         eprintln!("skipping: the arena limit is set in the environment");

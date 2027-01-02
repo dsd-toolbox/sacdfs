@@ -5,8 +5,8 @@
 #   b. entry_unsafe and path_unsafe identical in deploy/install.sh and deploy/sacdfs-ctl;
 #   c. the shipped container definitions drop all capabilities, set no-new-privileges, and are
 #      never privileged (the TrueNAS app's library drops all and sets no-new-privileges itself);
-#   d. one digest for each of the UBI 10 and Fedora 44 base images across the workflows and the
-#      Containerfile (other images, such as Fedora 45, are separate repositories and not compared);
+#   d. one digest for each of the UBI 10, Fedora 44 and Fedora 45 base images across the workflows
+#      and the Containerfile;
 #   e. the zig and cargo-zigbuild pins of .github/scripts/zig-setup.sh and of the lab image.
 set -u
 fail=0
@@ -44,8 +44,8 @@ for img in 'registry.access.redhat.com/ubi10/ubi' 'registry.fedoraproject.org/fe
         | sed 's/.*@sha256://' | sort -u | wc -l)
     [ "$n" -le 1 ] || bad "$img has $n different digests in .github/workflows and Containerfile"
 done
-# Fedora 44 in release.yml is written without the tag ("fedora@sha256:"), so compare it as well.
-n=$(grep -rhoE 'registry\.fedoraproject\.org/fedora(:44)?@sha256:[0-9a-f]{64}' .github/workflows Containerfile \
+# release.yml writes Fedora 44 and 45 without the tag ("fedora@sha256:"), so compare those as well.
+n=$(grep -rhoE 'registry\.fedoraproject\.org/fedora(:4[45])?@sha256:[0-9a-f]{64}' .github/workflows Containerfile \
     | sed 's/.*@sha256://' | sort -u | wc -l)
 [ "$n" -le 2 ] || bad "Fedora base images: more digests than Fedora 44 and 45 (found $n)"
 

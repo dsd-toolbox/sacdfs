@@ -164,7 +164,7 @@ GUIDE_TEXT = {
     "docs/install/windows.md": "# Windows\n\n**Tested:** 0.10.2, on Windows 11.\n",
     "docs/install/macos.md": "# macOS\n\n**Tested:** 0.10.2, on macOS 27.\n",
     "docs/install/truenas-scale.md": "# TrueNAS\n\n**Tested:** 0.7.0, the catalog app.\n",
-    "docs/install/store-apps.md": "# Stores\n\n**Tested:** 0.7.0, the catalog app.\n",
+    "docs/install/docker-podman.md": "# Stores\n\n**Tested:** 0.7.0, the catalog app.\n",
 }
 GUIDE_LIST = [
     "- Windows: not walked, last on 0.10.2",

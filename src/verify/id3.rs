@@ -368,7 +368,7 @@ impl Losses {
             if self.other.len() < MAX_OTHER || self.other.contains(&key) {
                 self.other.insert(key);
             } else {
-                self.more += 1;
+                self.more = self.more.saturating_add(1);
             }
         }
     }
@@ -416,9 +416,11 @@ impl Losses {
                 _ => {
                     if let Some(k) = p.strip_prefix("other=") {
                         for k in k.split('|') {
+                            // A count only as `render` writes it: a key cut to MAX_KEY_CHARS may
+                            // look like one with zeros in front (#1164).
                             let more = k.strip_prefix('+').and_then(|n| n.strip_suffix(" more"));
-                            match more.and_then(|n| n.parse::<usize>().ok()) {
-                                Some(n) => l.more += n,
+                            match more.and_then(|n| n.parse::<usize>().ok().filter(|v| v.to_string() == n)) {
+                                Some(n) => l.more = l.more.saturating_add(n),
                                 None => l.add(k),
                             }
                         }

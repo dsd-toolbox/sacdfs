@@ -26,7 +26,8 @@ def find_section(lines: list[str], name: str) -> str | None:
                 if rest.startswith("## ") or re.match(r"^\[[^\]]+\]:\s", rest):
                     break
                 body.append(rest)
-            return "\n".join(body).strip()
+            # Comments are for the checks of the repository (docs-lint, release-note: skip), not for readers.
+            return re.sub(r"[ \t]*<!--.*?-->", "", "\n".join(body), flags=re.DOTALL).strip()
     return None
 
 

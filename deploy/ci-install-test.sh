@@ -329,6 +329,7 @@ case $mode in
             failed+=("$mode")
         if [ "$method" = compose ]; then
             sudo env PATH="$PATH" sh "$here/ci-install-access-steps.sh" "$url" "$work/music" || failed+=("$mode-access")
+            sudo env PATH="$PATH" sh "$here/ci-install-route-steps.sh" "$url" "$work/music" switch || failed+=("$mode-route")
         fi
         if [ "$method" = systemd ]; then
             sudo env PATH="$PATH" sh "$here/ci-install-saved-steps.sh" "$url" "$work/music" || failed+=("$mode-saved")

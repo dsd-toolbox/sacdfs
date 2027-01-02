@@ -7,7 +7,8 @@
 Prints, after the warm-up, the median of resident plus swapped memory and of anonymous plus
 swapped memory for each `--bucket` seconds, then the least-squares trend over the whole
 measured part, over its second half and over its last third, and the trend with steps set
-aside (`step_trend` of scripts/soak.py, on the whole measured part). A leak keeps climbing
+aside (`step_trend` of scripts/soak.py, on the whole measured part), and the median of the slopes
+between samples at least 30 minutes apart, from hour 2 on (#1127), which no single step moves much. A leak keeps climbing
 into the last third; an allocator that grows in steps and then holds shows a flat last third.
 It judges nothing and always exits 0 when the TSV can be read.
 """
@@ -34,6 +35,13 @@ def read_rows(path):
         swap = r.get("swap_kb", 0)
         rows.append(dict(r, mem_kb=r["rss_kb"] + swap, heap_kb=r["anon_kb"] + swap))
     return rows
+
+
+def pair_slope(rows, key, apart=1800):
+    """The median of the slopes of `key`, per hour, between rows at least `apart` seconds apart; None without any."""
+    slopes = [(b[key] - a[key]) / (b["t"] - a["t"]) * 3600
+              for i, a in enumerate(rows) for b in rows[i + 1:] if b["t"] - a["t"] >= apart]
+    return statistics.median(slopes) if slopes else None
 
 
 def main():
@@ -68,6 +76,9 @@ def main():
         st = soak.step_trend(rows, key)
         aside = f", steps set aside {st[3] / 1024:+.1f} MiB: {st[0] / 1024:+.2f} MiB/h" if st else ""
         print(f"trend {key[:-3]}: whole {whole:+.2f} MiB/h, second half {half:+.2f}, last third {third:+.2f}{aside}")
+    pair = pair_slope([r for r in rows if r["t"] >= 7200], "heap_kb")
+    if pair is not None:
+        print(f"trend heap: median pair slope from hour 2 {pair / 1024:+.2f} MiB/h")
 
 
 if __name__ == "__main__":

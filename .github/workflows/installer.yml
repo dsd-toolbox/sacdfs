@@ -65,12 +65,14 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends devscripts busybox-static dash
-          sh_files="deploy/install.sh deploy/ci-install-steps.sh deploy/ci-install-fetch-steps.sh deploy/ci-install-unsupported-steps.sh deploy/ci-install-security-steps.sh deploy/ci-install-access-steps.sh deploy/ci-install-saved-steps.sh deploy/sacdfs-ctl .github/scripts/stamp-installer.sh .github/scripts/stamp-members.sh"
+          sh_files="deploy/install.sh deploy/ci-install-steps.sh deploy/ci-install-fetch-steps.sh deploy/ci-install-unsupported-steps.sh deploy/ci-install-security-steps.sh deploy/ci-install-access-steps.sh deploy/ci-install-saved-steps.sh deploy/ci-install-route-steps.sh deploy/test-ctl-not-root.sh deploy/sacdfs-ctl .github/scripts/stamp-installer.sh .github/scripts/stamp-members.sh"
           # shellcheck disable=SC2086 # a list of files
           shellcheck -s sh $sh_files
           # shellcheck disable=SC2086
           checkbashisms -p $sh_files
           dash -n deploy/install.sh
+          # sacdfs-ctl start, stop and restart as a normal user: at once, "run as root".
+          dash deploy/test-ctl-not-root.sh
           busybox sh -n deploy/install.sh
           # No terminal, no --iso-dir: an error that shows the usage, never a prompt.
           if dash deploy/install.sh </dev/null 2>err.txt; then echo "::error::install.sh without --iso-dir did not fail"; exit 1; fi

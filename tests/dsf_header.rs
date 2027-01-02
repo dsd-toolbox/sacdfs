@@ -29,7 +29,7 @@ fn dsf_tag_walk_starts_no_read_ahead() {
 
 /// [`dsf_tag_walk_starts_no_read_ahead`] on real discs, where a player's read-ahead starts,
 /// and a scanner's read of a file's head (Roon: 768 KiB in 128 KiB reads, #78) starts none.
-/// `scripts/real-discs.sh DIR` runs it ([docs/development.md](../docs/development.md#real-disc-tests)).
+/// `scripts/real-discs.sh DIR` runs it ([CONTRIBUTING.md](../CONTRIBUTING.md#what-must-pass)).
 #[test]
 #[ignore = "needs real disc images: set SACDFS_REAL_IMAGES"]
 fn real_discs_head_reads() {

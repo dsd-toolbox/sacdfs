@@ -1,24 +1,38 @@
-[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Any other NAS or Linux box with SSH: install sacdfs
+[sacdfs](../../README.md) › [Documentation](../README.md) › [Install](README.md) › Install on a NAS by hand
 
-# Any other NAS or Linux box with SSH: install sacdfs
+# Install on a NAS by hand
 
-sacdfs shows your SACD images (`.iso` files) as folders of DSF and WAV files that any player can read. This page installs the release file by hand on a NAS that has no guide of its own, or on a Linux box you reach over SSH.
+This page installs sacdfs from the release archive on a NAS you reach over SSH, step by
+step. [The installer](README.md#the-installer-one-line) does the same in one line; use this
+page if you want to do each step yourself. It takes about 15 minutes.
 
-It also holds the steps that the NAS guides share ([Synology](synology.md), [QNAP](qnap.md), [ASUSTOR](asustor.md), [TerraMaster](terramaster.md), [UGREEN](ugreen-ugos.md), [ReadyNAS](readynas.md)): if you have one of those, start in its guide, which sends you here for the steps it needs. [The installer](README.md#the-installer-one-line) does all of it in one line, and [docker-podman.md](docker-podman.md) covers a NAS with a container app. By hand it takes about 10 minutes.
-
-**Tested:** 0.6.0, on a Linux system with UGREEN's kernel in a VM: steps 1 to 7 and 9, and the systemd lines of B1 to B4. Not tested: step 8 on this page (it is checked per system in the NAS guides), any ARM NAS, systemd 215, the vendors' settings pages. [Record](../notes/install-tests.md#any-other-nas-or-linux-box-with-ssh-shared-steps).
+The steps are the same on every NAS except for a few things: the path of the data volume,
+how FUSE is loaded, and how the NAS starts a program at boot. First read the section for
+your system, then do the steps:
+[Synology DSM](#synology-dsm) · [QNAP](#qnap) · [ASUSTOR ADM](#asustor-adm) ·
+[TerraMaster TOS](#terramaster-tos) · [UGREEN UGOS Pro](#ugreen-ugos-pro) ·
+[Netgear ReadyNAS OS 6](#netgear-readynas-os-6) · [OpenMediaVault](#openmediavault).
 
 ## What you need
 
-- **An SSH login with administrator rights.** SSH is a way to type commands on the NAS from another computer. Turn it on in your NAS's settings (its help covers where), then log in from a terminal (Windows: PowerShell; macOS: Terminal) with `ssh admin@192.0.2.20` (replace `admin` with your NAS administrator's name and `192.0.2.20` with its address).
-- **Root.** The commands below run as root, the all-powerful account. `id -u` must print `0`. If it prints another number, type `sudo -i`, enter your password, and check again.
-- **Your data volume's path.** The examples use `/volume1` (Synology, ASUSTOR, UGREEN). TerraMaster uses `/Volume1`, ReadyNAS `/data`, and QNAP a shared folder such as `/share/CACHEDEV1_DATA/Multimedia`. Replace `/volume1` everywhere with yours.
-- **A folder of images.** The examples use `/volume1/music`; sacdfs looks for `.iso` files there and in every folder below it.
-- **An Intel or AMD chip:** `uname -m` prints `x86_64`. On `aarch64` write `aarch64` for `x86_64` in the file names (no ARM NAS was checked). On `i686`, a 32-bit system, use the `i686` archive: [32-bit x86](binary.md#32-bit-x86).
+- **An SSH login with administrator rights.** SSH is a way to type commands on the NAS from
+  another computer. Turn it on in the settings of your NAS (the section for your system says
+  where, if we know it), then
+  type `ssh admin@192.0.2.20` in a terminal (Windows: PowerShell; macOS: Terminal), with
+  your administrator's name and the address of your NAS.
+- **Root.** `id -u` must print `0`. If it prints another number, type `sudo -i`.
+- **The path of your data volume.** The steps use `/volume1`. Type your own everywhere.
+- **A folder of images.** The steps use `/volume1/music`. sacdfs finds `.iso` files there
+  and in every folder below it.
+- **A 64-bit Intel or AMD processor:** `uname -m` prints `x86_64`. If it prints `aarch64`,
+  write `aarch64` for `x86_64` in the file names. If it prints `i686`, see
+  [32-bit x86](packages.md#32-bit-x86).
 
 ## Steps
 
-Steps 1 to 4 are the same on every system. After step 4, a system with systemd (`systemctl --version` works: TerraMaster, UGREEN, ReadyNAS OS 6, Debian-based systems) goes to [B1](#steps-with-systemd); any other goes on with step 5.
+Steps 1 to 4 are the same everywhere. After step 4, a system with systemd (TerraMaster,
+UGREEN, ReadyNAS) goes on with [Steps with systemd](#steps-with-systemd). Synology, QNAP
+and ASUSTOR go on with step 5.
 
 1. **Check that FUSE is there.** FUSE is the part of the system that lets sacdfs show files.
 
@@ -27,8 +41,11 @@ Steps 1 to 4 are the same on every system. After step 4, a system with systemd (
    ls -l /dev/fuse
    ```
 
-   *You should see* a line starting with `crw`. If you see `No such file or directory`, type `modprobe fuse` and check again.
-2. **Make the folders and go into the first.** Keep sacdfs on the data volume, not in `/root` or `/usr/local/bin` (on some NAS systems those are small or read-only). `/volume1/sacd` is where the DSF and WAV files will appear; anything already in it is hidden while sacdfs runs. Keep both folders at the top of the data volume, `/volume1`, not inside a shared folder: sacdfs runs as root, and anyone who can write inside a shared folder could replace them ([why](installer.md#where-the-files-go)). `ls -ld /volume1` should show `drwxr-xr-x` and the owner `root`.
+   *You should see* a line starting with `crw`. If you see `No such file or directory`, type
+   `modprobe fuse` and look again.
+2. **Make the folders and go into the first.** The tracks will appear in `/volume1/sacd`.
+   Keep both folders at the top of the data volume, not inside a shared folder: root runs
+   these files, so nobody else may be able to change them.
 
    <!-- docs-run: setup="dnf -y -q install sudo tar iproute wget less && echo assumeyes=True >> /etc/dnf/dnf.conf && mkdir -p /volume1/music /etc/systemd/system" -->
    ```sh
@@ -40,34 +57,32 @@ Steps 1 to 4 are the same on every system. After step 4, a system with systemd (
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz\ncurl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/{tag}/sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.3/sacdfs-0.12.3-x86_64-linux.tar.gz
-   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.3/sacdfs-0.12.3-x86_64-linux.tar.gz.sha256
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-linux.tar.gz
+   curl -fLO https://github.com/dsd-toolbox/sacdfs/releases/download/v0.12.5/sacdfs-0.12.5-x86_64-linux.tar.gz.sha256
    # /facts
    ```
-
-   *You should see* two progress tables and no line starting `curl: (`.
 4. **Check the download.**
 
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='sha256sum -c sacdfs-{version}-x86_64-linux.tar.gz.sha256'
-   sha256sum -c sacdfs-0.12.3-x86_64-linux.tar.gz.sha256
+   sha256sum -c sacdfs-0.12.5-x86_64-linux.tar.gz.sha256
    # /facts
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.3-x86_64-linux.tar.gz: OK`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs-{version}-x86_64-linux.tar.gz: OK`' -->`sacdfs-0.12.5-x86_64-linux.tar.gz: OK`<!-- /facts -->.
 5. **Unpack it and copy out the program and its start script.** (Use `cp`: on TerraMaster `install` is a different tool.)
 
    <!-- docs-run: -->
    ```sh
    # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz\ncp sacdfs-{version}-x86_64-linux/sacdfs sacdfs-{version}-x86_64-linux/sacdfs-ctl /volume1/sacdfs/'
-   tar -xzf sacdfs-0.12.3-x86_64-linux.tar.gz
-   cp sacdfs-0.12.3-x86_64-linux/sacdfs sacdfs-0.12.3-x86_64-linux/sacdfs-ctl /volume1/sacdfs/
+   tar -xzf sacdfs-0.12.5-x86_64-linux.tar.gz
+   cp sacdfs-0.12.5-x86_64-linux/sacdfs sacdfs-0.12.5-x86_64-linux/sacdfs-ctl /volume1/sacdfs/
    # /facts
    /volume1/sacdfs/sacdfs --version
    ```
 
-   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.3`<!-- /facts -->.
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.5`<!-- /facts -->.
 6. **Write the settings file.** Change the first line to your images folder.
 
    <!-- docs-run: -->
@@ -79,6 +94,8 @@ Steps 1 to 4 are the same on every system. After step 4, a system with systemd (
    SACDFS_OPTIONS='--index-cache /volume1/sacdfs/cache'
    EOF
    ```
+
+   Other [options](../options.md) go into `SACDFS_OPTIONS`, separated by spaces.
 7. **Start sacdfs.**
 
    <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
@@ -87,140 +104,322 @@ Steps 1 to 4 are the same on every system. After step 4, a system with systemd (
    ls /volume1/sacd
    ```
 
-   *You should see* `sacdfs started`, then one folder per image. Each holds `Stereo` and, on multichannel discs, `Multichannel`, with files like `01 - Title.dsf` and `01 - Title.wav`. sacdfs goes on running after you log out. As root it lets every user on the NAS read the files.
-8. **Make it start with the NAS.** Until you do this, sacdfs does not come back after a restart. The NAS's own start-up tool runs `sacdfs-ctl` with `SACDFS_CONF` set; see [Start at boot and stop safely](#start-at-boot-and-stop-safely) for the tools of Synology, QNAP and ASUSTOR and for any other system.
-9. **To stop sacdfs,** type the line below. **Never stop sacdfs with `kill -9` or `killall -9`:** that gives it no chance to unmount, the mount stays behind with nobody serving it, and everything that touches the folder (a file manager, a share, a player) fails with `Transport endpoint is not connected` until someone runs `umount -l` on it. A plain `kill` or `killall sacdfs` is safe.
-
-   <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
-   ```sh
-   SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl stop
-   ```
-
-   *You should see* it return within a second or two. A file still open makes it wait up to 30 seconds, then it clears the mount.
+   *You should see* `sacdfs started`, then one folder per image. sacdfs goes on running
+   after you log out.
+8. **Make it start with the NAS.** Do the start-up step in the section for your system,
+   below. Until then sacdfs does not come back after a restart.
+9. **Share the folder.** Share `/volume1/sacd` with the file sharing of your NAS (SMB or
+   NFS), read-only, and open it from your player ([players](../clients.md)).
 
 ### Steps with systemd
 
-For a system with systemd. Do steps 1 to 4 first, in `/volume1/sacdfs` (on TerraMaster `/Volume1/sacdfs`, on ReadyNAS `/data/sacdfs`). The unit is the file that tells systemd how to run sacdfs; it expects the program at `/usr/local/bin/sacdfs` and the settings at `/etc/default/sacdfs`, so these steps do not use `sacdfs-ctl`.
+For TerraMaster, UGREEN, ReadyNAS and other systems with systemd. Do steps 1 to 4 first.
+systemd then starts sacdfs at boot and stops it cleanly.
 
-**B1. Unpack the program and the unit and put them in place.**
+1. **Unpack the program and the service file and put them in place.**
 
-<!-- docs-run: -->
-```sh
-# facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz'
-tar -xzf sacdfs-0.12.3-x86_64-linux.tar.gz
-# /facts
-mkdir -p /usr/local/bin
-# facts:release repo=dsd-toolbox/sacdfs fmt='cp sacdfs-{version}-x86_64-linux/sacdfs /usr/local/bin/sacdfs\ncp sacdfs-{version}-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service'
-cp sacdfs-0.12.3-x86_64-linux/sacdfs /usr/local/bin/sacdfs
-cp sacdfs-0.12.3-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service
-# /facts
-/usr/local/bin/sacdfs --version
-```
+   <!-- docs-run: -->
+   ```sh
+   # facts:release repo=dsd-toolbox/sacdfs fmt='tar -xzf sacdfs-{version}-x86_64-linux.tar.gz'
+   tar -xzf sacdfs-0.12.5-x86_64-linux.tar.gz
+   # /facts
+   mkdir -p /usr/local/bin
+   # facts:release repo=dsd-toolbox/sacdfs fmt='cp sacdfs-{version}-x86_64-linux/sacdfs /usr/local/bin/sacdfs\ncp sacdfs-{version}-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service'
+   cp sacdfs-0.12.5-x86_64-linux/sacdfs /usr/local/bin/sacdfs
+   cp sacdfs-0.12.5-x86_64-linux/sacdfs.service /etc/systemd/system/sacdfs.service
+   # /facts
+   /usr/local/bin/sacdfs --version
+   ```
 
-*You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.3`<!-- /facts -->. (`/usr/local/bin` may not exist on your system; the `mkdir -p` makes it.)
+   *You should see* <!-- facts:release repo=dsd-toolbox/sacdfs fmt='`sacdfs {version}`' -->`sacdfs 0.12.5`<!-- /facts -->. (`/usr/local/bin` may not exist on your system; the `mkdir -p` makes it.)
+2. **Write the settings file.** Change the two paths to yours.
 
-**B2. Write the settings file.** Change the two paths.
+   <!-- docs-run: -->
+   ```sh
+   cat > /etc/default/sacdfs <<'EOF'
+   SACDFS_IMAGES='/volume1/music'
+   SACDFS_MOUNT='/volume1/sacd'
+   EOF
+   ```
+3. **Start sacdfs, and make it start with the NAS.**
 
-<!-- docs-run: -->
-```sh
-cat > /etc/default/sacdfs <<'EOF'
-SACDFS_IMAGES='/volume1/music'
-SACDFS_MOUNT='/volume1/sacd'
-EOF
-```
+   <!-- docs-run: skip="starts a systemd service, which the docs-run container does not have" -->
+   ```sh
+   systemctl daemon-reload
+   systemctl enable --now sacdfs
+   systemctl is-active sacdfs
+   ls /volume1/sacd
+   ```
 
-**B3. Start sacdfs, and make it start with the NAS.**
+   *You should see* `active`, then one folder per image.
+4. **Share the folder,** as in step 9 above.
 
-<!-- docs-run: skip="starts a systemd service, which the docs-run container does not have" -->
-```sh
-systemctl daemon-reload
-systemctl enable --now sacdfs
-systemctl is-active sacdfs
-ls /volume1/sacd
-```
-
-*You should see* `active`, then one folder per image, as in step 7.
-
-**B4. To stop it,** `systemctl stop sacdfs` (it waits up to 30 seconds for open files, then clears the mount); to start it again, `systemctl start sacdfs`; the log is `journalctl -u sacdfs`. Do not use `kill -9` (see step 9).
-
-## Check it worked
-
-<!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
-```sh
-SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl status
-ls /volume1/sacd
-```
-
-*You should see* `sacdfs is running ... mounted on /volume1/sacd` and your images as folders. (With systemd: `systemctl is-active sacdfs` prints `active`.) To play, share `/volume1/sacd` with your NAS's own file sharing (SMB or NFS; [NFS notes](../user-guide.md#sharing-the-mount-over-nfs)) and open it from your player: [the player guides](README.md#which-player-or-music-server).
+`systemctl stop sacdfs` stops it, `systemctl start sacdfs` starts it again, and
+`journalctl -u sacdfs` shows its log.
 
 ## Start at boot and stop safely
 
-With systemd, B3 and B4 above do both: the unit starts sacdfs at boot and stops it cleanly. Without systemd, `sacdfs-ctl` is a short script for BusyBox `sh`, used in steps 7 and 9:
+Without systemd, the script `sacdfs-ctl` starts and stops sacdfs. The NAS runs it at boot
+and at shut-down, with `SACDFS_CONF` set to your settings file:
 
-| Command | What it does | Exit code |
-|---|---|---|
-| `sacdfs-ctl start` | Loads FUSE if needed, makes the folder, starts sacdfs with a pid file (`/var/run/sacdfs.pid`) and a log (`/var/log/sacdfs.log`). Refuses if sacdfs already runs. Clears a leftover mount first. | 0 started, 1 failed |
-| `sacdfs-ctl stop` | Sends SIGTERM and waits up to 30 s for the process to exit and the mount to go. Only then detaches the mount and uses SIGKILL. | 0 stopped, 1 failed |
-| `sacdfs-ctl status` | Says whether sacdfs runs and the folder is mounted. | 0 running, 3 not running, 1 half-way (for example a dead mount) |
-| `sacdfs-ctl restart` | stop, then start. | as for the two |
+| Command | What it does |
+|---|---|
+| `sacdfs-ctl start` | loads FUSE if needed and starts sacdfs. The log is `/var/log/sacdfs.log` |
+| `sacdfs-ctl stop` | asks sacdfs to stop and waits up to 30 seconds for open files |
+| `sacdfs-ctl status` | says whether sacdfs runs and the folder is mounted |
+| `sacdfs-ctl restart` | stop, then start |
 
-`SACDFS_PIDFILE` and `SACDFS_LOG` in the settings file move the pid file and log. One `sacdfs-ctl` runs at a time (a lock folder next to the pid file): a second `start` or `stop` waits for the first, which matters on ASUSTOR, whose start-up runs the script twice. The NAS's own start-at-boot tool runs the script with `SACDFS_CONF` set:
+<!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
+```sh
+SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl stop
+```
 
-| System | The tool | Guide |
-|---|---|---|
-| Synology DSM | Task Scheduler boot-up and shut-down tasks | [synology.md](synology.md) |
-| QNAP | `autorun.sh`, once "run user defined processes" is on | [qnap.md](qnap.md) |
-| ASUSTOR ADM | `S99sacdfs` and `K01sacdfs` in `/usr/local/etc/init.d` | [asustor.md](asustor.md) |
+**Never stop sacdfs with `kill -9`.** It then cannot unmount, and everything that touches
+the folder fails with `Transport endpoint is not connected` until someone runs `umount -l`
+on it. A plain `kill` is safe.
 
-Any other system: use its start-up hook to run `SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl start`, and its shut-down hook, if it has one, to run the same with `stop`. Nobody has tried this on another system.
+On a system that has no section below, put the `start` line into its start-up script and
+the `stop` line into its shut-down script, if it has one. We have not tried this on other
+systems.
+
+## Synology DSM
+
+- **Paths:** `/volume1`, as in the steps.
+- **SSH:** in DSM, Control Panel, Terminal & SNMP, tick "Enable SSH service".
+- **FUSE:** DSM does not load it. In step 1 type `modprobe fuse` first. If `/dev/fuse` is
+  still missing, type `insmod /lib/modules/fuse.ko`. `/dev/fuse` must be there before the
+  first start. `sacdfs-ctl` loads FUSE at every later start; 0.12.5 and earlier try only
+  `modprobe`.
+- **Start and stop with the NAS (step 8):** two tasks in DSM's Task Scheduler. The
+  shut-down task matters: it stops sacdfs cleanly.
+
+  <!-- docs-run: skip="runs on the NAS's own operating system, which is not available here" -->
+  ```sh
+  mkdir -p /usr/syno/etc/esynoscheduler
+  esynoscheduler --create task_name=sacdfs-start event=bootup enable=true owner='{"0":"root"}' \
+    operation_type=script operation='SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl start'
+  esynoscheduler --create task_name=sacdfs-stop event=shutdown enable=true owner='{"0":"root"}' \
+    operation_type=script operation='SACDFS_CONF=/volume1/sacdfs/sacdfs.conf /volume1/sacdfs/sacdfs-ctl stop'
+  esynoscheduler --list
+  ```
+
+  *You should see* both tasks. You can make the same tasks in Control Panel, Task
+  Scheduler, Create, Triggered Task, User-defined script, with the user `root`.
+- **Restart:** use `synopoweroff -r`, not `reboot`. A plain `reboot` skips the shut-down
+  task.
+- **Remove:** `esynoscheduler --delete task_name=sacdfs-start` and the same for
+  `sacdfs-stop`.
+
+- **Share the folder (step 9):** share `/volume1/sacd` with DSM's own file sharing (SMB or
+  NFS). We have not tried this step: our virtual machine has neither DSM's web screens nor
+  its SMB service, so we cannot give the clicks. What we did try there, with sacdfs 0.12.5:
+  DSM's NFS server, started by hand, gave another computer a DSF and a WAV file over NFSv4
+  without an error in a single byte. sacdfs runs as root, so other users and services
+  of the NAS can read the folder. The way of sharing that is tested is the
+  [container](docker-podman.md), with its own shares on ports 10445 and 12049. If you get it to work, or not, please tell us in the
+  [NAS test report form](https://github.com/dsd-toolbox/sacdfs/issues/new?template=nas-test-report.yml).
+- **Permission denied when a share or an app opens the folder:** sacdfs was started
+  without being root. Type `id -u` (it must print `0`), stop sacdfs and start it again.
+
+Run by us on DSM 7.4.1 in a virtual machine, not on Synology hardware, with sacdfs 0.6.0:
+the steps above, and the boot task after a restart. Not run: the shut-down task on its own,
+DSM's web screens, SMB, and Container Manager. With 0.12.5, in such a virtual machine: the
+installer with `--method ctl`, after FUSE was loaded by hand, and reading the files. The boot
+task could not be checked in that run.
+
+## QNAP
+
+- **Paths:** sacdfs's files go into `/share/CACHEDEV1_DATA/.sacdfs`, the tracks appear in
+  `/share/CACHEDEV1_DATA/sacd`. Write these for `/volume1/sacdfs` and `/volume1/sacd` in
+  every step. Your images are in a shared folder, for example
+  `/share/CACHEDEV1_DATA/Multimedia/music`. Use the path with `CACHEDEV1_DATA`, not
+  `/share/Multimedia`, which is a link.
+- **Login:** on QNAP `admin` is root.
+- **FUSE:** QNAP has it. Nothing to load.
+- **In step 2,** also type `chmod 0755 /share/CACHEDEV1_DATA/.sacdfs`.
+- **Start with the NAS (step 8).** First switch on "Run user defined processes during
+  startup" (Control Panel, System, Hardware, General), or type:
+
+  <!-- docs-run: skip="runs on the NAS's own operating system, which is not available here" -->
+  ```sh
+  setcfg Misc Autorun TRUE -f /etc/config/uLinux.conf
+  ```
+
+  Then write `autorun.sh`. QNAP runs it early, before the data volume is ready, so the
+  script waits for the volume, up to 10 minutes. The file is on a small flash partition,
+  which these commands open and close:
+
+  <!-- docs-run: skip="runs on the NAS's own operating system, which is not available here" -->
+  <!-- docs-lint: ignore placeholder -- the shell variables belong to the autorun script, and the boot partition differs per QNAP model -->
+  ```sh
+  mount $(/sbin/hal_app --get_boot_pd port_id=0)6 -t ext2 /tmp/config
+  cat > /tmp/config/autorun.sh <<'EOF'
+  #!/bin/sh
+  (
+    D=/share/CACHEDEV1_DATA/.sacdfs
+    i=0
+    while [ ! -x "$D/sacdfs-ctl" ] && [ $i -lt 120 ]; do sleep 5; i=$((i + 1)); done
+    SACDFS_CONF="$D/sacdfs.conf" "$D/sacdfs-ctl" start
+  ) > /tmp/sacdfs-autorun.log 2>&1 &
+  EOF
+  chmod +x /tmp/config/autorun.sh
+  umount /tmp/config
+  ```
+
+  QNAP has no shut-down script. Its own restart sends every program a stop signal, and
+  sacdfs unmounts on it.
+- **Share the folder (step 9):** in Control Panel, Shared Folders, make a shared folder
+  named `sacd` on the same volume. We could not test reading it from another
+  computer: our virtual machine has no SMB service, and its NFS server did not start.
+- **Remove:** delete `autorun.sh` the same way (`mount`, delete the file, `umount`). If it
+  holds other lines, delete only the sacdfs block.
+
+Run by us on QuTScloud 5.2.9 in a virtual machine, not on QNAP hardware, with sacdfs 0.6.0
+and 0.6.3. With 0.12.5, in such a virtual machine: the installer with `--method ctl`, and
+reading the files on it; the start after a restart was not checked. QTS and QuTS hero may
+differ.
+
+## ASUSTOR ADM
+
+- **Paths:** `/volume1`, as in the steps.
+- **FUSE:** ADM has it. Nothing to load.
+- **If `curl` or `umount` is "not found",** type
+  `export PATH=$PATH:/usr/builtin/bin:/usr/builtin/sbin`.
+- **Start and stop with the NAS (step 8):** ADM runs every `S` file in
+  `/usr/local/etc/init.d` at start-up and every `K` file at shut-down. One file does both:
+
+  <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
+  ```sh
+  cat > /usr/local/etc/init.d/S99sacdfs <<'EOT'
+  #!/bin/sh
+  export SACDFS_CONF=/volume1/sacdfs/sacdfs.conf
+  case $1 in
+      start | stop | restart | status) exec /volume1/sacdfs/sacdfs-ctl "$1" ;;
+  esac
+  EOT
+  chmod +x /usr/local/etc/init.d/S99sacdfs
+  ln -s S99sacdfs /usr/local/etc/init.d/K01sacdfs
+  ```
+- **Remove:** `rm /usr/local/etc/init.d/S99sacdfs /usr/local/etc/init.d/K01sacdfs`.
+
+Run by us on ADM 5.1.4 in a virtual machine, not on ASUSTOR hardware, with sacdfs 0.6.0.
+The stop at shut-down was not checked.
+
+## TerraMaster TOS
+
+- **Paths:** `/Volume1`, with a capital V. Write `/Volume1/sacdfs`, `/Volume1/sacd` and
+  `/Volume1/music` in the steps.
+- **FUSE:** TOS has it. Nothing to load.
+- **Start with the NAS:** TOS has systemd. Use [Steps with systemd](#steps-with-systemd).
+- **Copy with `cp`,** as the steps do. On TOS, `install` is a different program.
+- **NFS:** set the export in TOS's own NFS settings. A line added to `/etc/exports` by hand
+  is lost when the NFS service restarts.
+
+Run by us on TOS 7.0 in a virtual machine, not on TerraMaster hardware, with sacdfs 0.6.0.
+
+<!-- docs-lint: ignore heading-case -- UGOS Pro is the product name -->
+## UGREEN UGOS Pro
+
+- **Paths:** `/volume1`, as in the steps. Check with `ls /` that your system has it.
+- **FUSE:** UGREEN's kernel has it. Nothing to load.
+- **Start with the NAS:** UGOS Pro has systemd. Use
+  [Steps with systemd](#steps-with-systemd).
+
+Not run on UGOS Pro or on UGREEN hardware. Run by us on Debian 12 with UGREEN's kernel in a
+virtual machine, with sacdfs 0.6.0.
+
+## Netgear ReadyNAS OS 6
+
+- **Paths:** `/data`. Write `/data/sacdfs`, `/data/sacd` and `/data/music` in the steps.
+- **FUSE:** it is built into the kernel. Nothing to load.
+- **Start with the NAS:** ReadyNAS OS 6 has systemd. Use
+  [Steps with systemd](#steps-with-systemd). Its old systemd logs `Unknown lvalue` for
+  some lines of the service file and runs it without them.
+
+Run by us on ReadyNAS OS 6.10.10 in a virtual machine, not on Netgear hardware, with
+sacdfs 0.6.0.
+
+## OpenMediaVault
+
+On OpenMediaVault, run sacdfs as a container from OMV's Compose plugin. The steps above do
+not apply.
+
+1. In System, Plugins, install `openmediavault-omvextrasorg` (from the omv-extras
+   [install script](https://github.com/OpenMediaVault-Plugin-Developers/installScript) if
+   it is missing), then `openmediavault-compose`.
+2. In Storage, Shared Folders, make a folder `compose` for Compose's own files.
+3. In Services, Compose, Settings, choose the `compose` folder, press Save, then Reinstall
+   Docker.
+4. In Services, Compose, Files, press Add. Name the file `sacdfs` and paste the content of
+   [deploy/nas-compose.yaml](../../deploy/nas-compose.yaml). Change the marked line to the
+   absolute path of your images folder. Set `SMB_USER` and `SMB_PASSWORD`, and
+   `NFS_CLIENTS`: the container starts no share without them
+   ([who can reach the shares](../deployment.md#who-can-reach-the-shares)).
+5. Press Save, select the file and press Up.
+
+*You should see* the file listed as running, and `sudo docker ps` shows the container as
+`(healthy)` within a minute. The shares are on ports 10445 (SMB) and 12049 (NFS). To update,
+change the image tag in the file and press Up again.
+
+Run by us on OMV 8.6 in a virtual machine with sacdfs 0.4.0, not with the present Compose
+file.
 
 ## Update
 
-Stop sacdfs (step 9, or B4), go into its folder (`cd /volume1/sacdfs`), do steps 3 to 5 again with the new release (with systemd, steps 3, 4 and B1), then start it (step 7, or `systemctl start sacdfs`). Your settings file and the start-at-boot hook stay as they are. Copying over the program while it runs fails with `Text file busy`, which is why it is stopped first.
+Stop sacdfs (`sacdfs-ctl stop`, or `systemctl stop sacdfs`), go into its folder
+(`cd /volume1/sacdfs`), do steps 3 to 5 again (with systemd: steps 3 and 4, then step 1 of
+[Steps with systemd](#steps-with-systemd)), and start it again. The settings file and the
+start-up hook stay as they are. The program cannot be replaced while it runs, which is why
+you stop it first.
 
 ## Remove
 
-1. Stop sacdfs (step 9, or B4) and remove the start-at-boot hook of your NAS (its guide says how). With systemd: `systemctl disable --now sacdfs`, then delete `/etc/systemd/system/sacdfs.service`, `/etc/default/sacdfs` and `/usr/local/bin/sacdfs`, and run `systemctl daemon-reload`.
-2. Delete the folders: `rm -r /volume1/sacdfs /volume1/sacd` (the second is empty once sacdfs has stopped). Your images stay.
+1. Stop sacdfs and remove the start-up hook of your system (its section says how). With
+   systemd:
 
-If you installed with [the installer](README.md#the-installer-one-line), run its `--uninstall` instead.
+   <!-- docs-run: skip="needs /dev/fuse, a mount or systemd, which the docs-run container does not have" -->
+   ```sh
+   systemctl disable --now sacdfs
+   rm /etc/systemd/system/sacdfs.service /etc/default/sacdfs /usr/local/bin/sacdfs
+   systemctl daemon-reload
+   ```
+2. Delete the two folders: `rm -r /volume1/sacdfs /volume1/sacd`. The second is empty once
+   sacdfs has stopped. Your images stay.
+
+If you installed with the installer, run it with `--uninstall` instead.
 
 ## If something goes wrong
 
-- **You see:** `sacdfs: FUSE is not loaded: /dev/fuse does not exist.` **Do this:** `modprobe fuse`, then step 7 again.
-- **You see:** `sha256sum: ... no properly formatted SHA256 checksum lines found`, or `gzip: stdin: not in gzip format`. **Do this:** the download saved an error page (GitHub may have been down). Delete the two downloaded files and run step 3 again later.
-- **You see:** `curl: (28) Operation timed out`. **Do this:** GitHub did not answer; try again later.
-- **You see:** `sacdfs: the folder to mount on, /volume1/sacd, does not exist.` **Do this:** `mkdir -p /volume1/sacd` (step 2), then step 7 again.
-- **You see:** `./sacdfs: No such file or directory` or `not found`. **Do this:** `./` means "in this folder", and sacdfs is in another. Use the full path: `/volume1/sacdfs/sacdfs`.
-- **You see:** `sacdfs: a user other than root needs FUSE's mount helper, fusermount3, and it isn't installed ...`. **Do this:** you are not root and the NAS has no mount helper for other users. `sudo -i`, then step 7 again.
-- **You see:** `Permission denied` when a share, an app or another user opens the folder. **Do this:** sacdfs was not started as root, or with `--no-allow-other`. `umount /volume1/sacd`, check `id -u` prints `0`, then start it again as in step 7.
-- **You see:** `sacdfs-ctl: not run as root: /volume1/... can be written by its group or by other users ...`. **Do this:** another user could change a file root runs. Do what the message says (`chmod go-w` or `chown 0` on that folder), or move sacdfs's folder to the top of the data volume.
-- **You see:** `umount: ... Device or resource busy`. **Do this:** something is using the folder: a share, an app, or a login whose current folder is inside it. Stop that, or `cd /`, then `umount` again.
-- **You see:** `... a sacdfs mount of this user's is still mounted there ...`. **Do this:** sacdfs already runs on that folder. `sacdfs-ctl stop` or `umount /volume1/sacd` first.
-- **You see:** `flag provided but not defined: -m` (TerraMaster). **Do this:** on TOS, `install` is TerraMaster's own tool. Use `cp`, as in step 5.
-- **You see:** `` weak version `GLIBC_2.28' not found `` (QNAP). **Do this:** that is sacdfs 0.4.1 or earlier; use 0.5.0 or later.
-- **You see:** `Illegal instruction`. **Do this:** the `x86_64-v3` build on a CPU without AVX2. Use the `x86_64` build ([binary.md](binary.md#binaries)).
-- **You see:** the systemd unit logs `Unknown lvalue` lines. **Do this:** nothing. A systemd too old for some hardening options skips them and runs the unit anyway.
-
-## Details
-
-### Options and reasons
-
-- **`--allow-other`** lets users other than root read the files. Without it only root can, and SMB guests and NFS get "Permission denied". It is the default when sacdfs runs as root, so the settings file does not name it.
-- **`--index-cache`:** a boot script has no `HOME`, so without it sacdfs logs "no seek index cache" and works without one. The cache folder keeps seeks fast after a remount. The systemd unit keeps its cache in `/var/cache/sacdfs`.
-- **Settings file next to the program:** `/etc/default` is not kept across restarts on all NAS systems (QNAP's is a RAM disk), so `SACDFS_CONF` names this file. The systemd unit reads `/etc/default/sacdfs` instead (the example is `sacdfs.conf.example` in the archive and in [`deploy`](../../deploy)).
-- **`SACDFS_OPTIONS`** takes any other [options](../options.md), separated by spaces. Keep the file to plain `NAME=value` lines: systemd reads it too.
-- **The settings file is data, not a script.** `sacdfs-ctl` reads it as `NAME=value` lines and never runs it as shell code. A value may be in single quotes (`'/volume1/R&B'`; keep `'` and `\` out of paths, because `sacdfs-ctl` and systemd read them differently), in double quotes without `$` or `` ` ``, or bare. It knows `SACDFS_IMAGES`, `SACDFS_MOUNT`, `SACDFS_OPTIONS`, `SACDFS_INDEX_CACHE`, `SACDFS_BIN`, `SACDFS_PIDFILE`, `SACDFS_LOG` and `SACDFS_STOP_WAIT`; it ignores other names with a warning, and stops on `$(...)`, `` `...` `` or a line it cannot read.
-- **Only root may be able to change what root runs.** Run as root, `sacdfs-ctl` refuses to start, stop or report if the settings file, the program, `sacdfs-ctl` itself, or any folder above them is owned by another user or writable by its group or by others (a folder with the sticky bit, such as `/tmp`, is allowed). The message names the folder and the fix. This is why sacdfs's folder sits at the top of the data volume and not inside a shared folder ([GHSA-wfjg-pqhm-4mm2](https://github.com/dsd-toolbox/sacdfs/security/advisories/GHSA-wfjg-pqhm-4mm2)).
-- **After a restart,** a mount that sacdfs left behind is cleared by the next start. A client on macOS must mount its share again after any sacdfs restart ([deployment guide](../deployment.md#smb-and-restarts)).
-- **The systemd unit** loads FUSE if `/dev/fuse` is missing, makes the folder to mount on, restarts sacdfs if it crashes, clears any mount left behind after a stop, and limits what sacdfs may do (only the rights to mount and to read your images, no devices but `/dev/fuse`, a system call filter). If a file on the mount is still open at stop, sacdfs exits `--stop-grace` seconds (10 by default) after SIGTERM; if you raise it, raise `TimeoutStopSec` and `SACDFS_STOP_WAIT` too. What each option does: [systemd unit](../deployment.md#systemd-unit).
-- **Containers instead:** [docker-podman.md](docker-podman.md) and the NAS guides' container sections.
+- **You see:** `sacdfs: FUSE is not loaded: /dev/fuse does not exist.` **Do this:**
+  `modprobe fuse`, on a Synology `insmod /lib/modules/fuse.ko` if that fails, then start
+  sacdfs again.
+- **You see:** `no properly formatted SHA256 checksum lines found`, or
+  `gzip: stdin: not in gzip format`. **Do this:** the download saved an error page. Delete
+  the two files and do step 3 again later.
+- **You see:** `the folder to mount on, /volume1/sacd, does not exist.` **Do this:**
+  `mkdir -p /volume1/sacd`, then start sacdfs again.
+- **You see:** `./sacdfs: not found`. **Do this:** use the full path,
+  `/volume1/sacdfs/sacdfs`.
+- **You see:** `Permission denied` when a share or an app opens the folder. **Do this:**
+  sacdfs was not started as root. Stop it, check that `id -u` prints `0`, and start it
+  again.
+- **You see:** `sacdfs-ctl: not run as root: ... can be written by its group or by other users`.
+  **Do this:** another user could change a file that root runs. Do what the message says,
+  or move sacdfs's folder to the top of the data volume.
+- **You see:** `umount: ... Device or resource busy`. **Do this:** a share, an app or your
+  own login is inside the folder. Stop that, or type `cd /`, then try again.
+- **You see:** `Illegal instruction`. **Do this:** you have the `x86_64-v3` archive on a
+  CPU without AVX2. Use the `x86_64` archive ([archives](packages.md#binaries)).
+- **You see:** `systemctl is-active sacdfs` prints `failed`. **Do this:** read
+  `journalctl -u sacdfs -n 20`. The usual cause is a wrong path in `/etc/default/sacdfs`.
+  Correct it and type `systemctl restart sacdfs`.
+- **Anything else:** [troubleshooting](../troubleshooting.md).
 
 ## See also
 
-- [Install guide](README.md)
-- [The installer](installer.md)
-- [Deployment reference](../deployment.md)
-- [Beta testing](../beta-testing.md)
+- [The installer](README.md#the-installer-one-line)
+- [Release archives](packages.md#binaries)
+- [The container](../deployment.md)
+- [Players](../clients.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

@@ -23,7 +23,7 @@ jobs:
   fuzz:
     name: clusterfuzzlite (address)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55  # two builds of at most 12 minutes, 24 minutes of fuzzing, the rest
     permissions:
       contents: read
     steps:
@@ -38,6 +38,25 @@ jobs:
             cfl-corpus-
             fuzz-corpus-
       - name: Build fuzzers
+        # Normally 6 to 8 minutes. On 25 Dec 2026 it stood still until the job's own limit, so it has a limit here and one second try.
+        id: build
+        continue-on-error: true  # the second try decides
+        timeout-minutes: 12
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1  # v1
+        with:
+          language: rust
+          sanitizer: address
+          github-token: ${{ github.token }}
+      - name: Clear what the first build left
+        if: steps.build.outcome != 'success'
+        run: |
+          echo "::warning::the first build failed or ran into its limit: building once more"
+          docker ps
+          docker ps -q | xargs -r docker kill
+          sudo rm -rf build-out
+      - name: Build fuzzers (second try)
+        if: steps.build.outcome != 'success'
+        timeout-minutes: 12
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1  # v1
         with:
           language: rust

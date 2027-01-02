@@ -3,7 +3,7 @@
 //! Tag corrections from a metadata sidecar (#895, #899): the foobar2000 "metabase" file
 //! `<image name without extension>.xml` next to an image, read as a layer between the disc's own
 //! text and the tags directory ([`crate::tags`]). sacdfs only reads it; the mount stays
-//! read-only. The plan and the format are in `docs/research/sidecar-formats.md`.
+//! read-only. The plan and the format are in `docs/research/sidecar-formats.md` at v0.12.0.
 //!
 //! ```xml
 //! <root><store id="C7D3E02E..." type="SACD" version="1.2">
@@ -592,6 +592,9 @@ pub fn parse_with(bytes: &[u8], limits: Limits) -> Result<Parsed, String> {
 
 // ---- mapping to the tag layer ----
 
+/// The frame of the original release date.
+const ORIGINAL_DATE: &str = "TDOR";
+
 /// The key of the tag layer for a foobar2000 field name.
 fn key_for(name: &str, replaygain: bool) -> String {
     let lower = name.to_lowercase();
@@ -607,6 +610,12 @@ fn key_for(name: &str, replaygain: bool) -> String {
         "tracknumber" | "track" | "track number" => "track".to_owned(),
         "discnumber" | "disc" | "disc number" => "disc".to_owned(),
         "comment" => "COMM".to_owned(),
+        "originaldate" | "original release date" | "originalyear" => ORIGINAL_DATE.to_owned(),
+        "bpm" => "TBPM".to_owned(),
+        "initialkey" => "TKEY".to_owned(),
+        // The descriptions MusicBrainz Picard writes, which other tag editors follow.
+        "acoustid_id" => "TXXX:Acoustid Id".to_owned(),
+        "acoustid_fingerprint" => "TXXX:Acoustid Fingerprint".to_owned(),
         "musicbrainz_albumid" => "TXXX:MusicBrainz Album Id".to_owned(),
         "musicbrainz_artistid" => "TXXX:MusicBrainz Artist Id".to_owned(),
         "musicbrainz_albumartistid" => "TXXX:MusicBrainz Album Artist Id".to_owned(),
@@ -634,6 +643,16 @@ fn fields_of(list: &[(String, String, bool)]) -> Fields {
             _ => {
                 let key = key_for(name, *rg);
                 if crate::tags::Key::of(&key).is_none() {
+                    continue;
+                }
+                // These frames hold one value, so two are never joined: of the original date the
+                // fuller one counts (a date before a year), of the others the first.
+                if matches!(key.as_str(), ORIGINAL_DATE | "TBPM" | "TKEY") {
+                    let value = value.trim();
+                    let old = out.entry(key.clone()).or_default();
+                    if old.is_empty() || (key == ORIGINAL_DATE && value.len() > old.len()) {
+                        value.clone_into(old);
+                    }
                     continue;
                 }
                 // A name given twice: its values together, as a tagger shows several values.
@@ -683,7 +702,13 @@ pub fn apply(p: &Parsed, toc: &Toc) -> (Sidecar, Vec<u32>) {
         }
     }
     for (&id, list) in &p.tracks {
-        let fields = fields_of(list);
+        let mut fields = fields_of(list);
+        // The disc (id 0) comes first. A track's bare year does not hide the disc's full date.
+        if let (Some(disc), Some(own)) = (file.album.get(ORIGINAL_DATE), fields.get(ORIGINAL_DATE)) {
+            if !own.is_empty() && disc.starts_with(own.as_str()) {
+                fields.remove(ORIGINAL_DATE);
+            }
+        }
         if fields.is_empty() {
             continue;
         }
@@ -944,6 +969,71 @@ mod tests {
         assert_eq!(f["TXXX:CUSTOM_NOTE"], "n");
         assert_eq!(f["TXXX:replaygain_track_gain"], "-6.20 dB");
         assert!(f.keys().all(|k| crate::tags::Key::of(k).is_some()));
+    }
+
+    fn fields(list: &[(&str, &str)]) -> Fields {
+        fields_of(&list.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned(), false)).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn facts_with_a_standard_frame_get_it() {
+        // 1204.
+        let f = fields(&[
+            ("ORIGINALDATE", "1959-08-17"),
+            ("BPM", "136"),
+            ("InitialKey", "Gm"),
+            ("isrc", "USSM15900113"),
+            ("musicbrainz_releasegroupid", "rg"),
+            ("acoustid_id", "aid"),
+            ("acoustid_fingerprint", "AQAD"),
+        ]);
+        let want = [
+            ("TBPM", "136"),
+            ("TDOR", "1959-08-17"),
+            ("TKEY", "Gm"),
+            ("TXXX:Acoustid Fingerprint", "AQAD"),
+            ("TXXX:Acoustid Id", "aid"),
+            ("TXXX:MusicBrainz Release Group Id", "rg"),
+            ("isrc", "USSM15900113"),
+        ];
+        assert_eq!(f.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), want);
+        assert!(f.keys().all(|k| crate::tags::Key::of(k).is_some()));
+    }
+
+    #[test]
+    fn the_fullest_original_date_counts() {
+        let (date, release, year) = ("originaldate", "original release date", "originalyear");
+        for (list, want) in [
+            (&[(year, "1959")][..], "1959"),
+            (&[(release, "1959-08-17")], "1959-08-17"),
+            (&[(year, "1959"), (date, "1959-08-17")], "1959-08-17"),
+            (&[(date, "1959-08-17"), (year, "1959")], "1959-08-17"),
+            (&[(date, "1959-08"), (release, "1959-08-17")], "1959-08-17"),
+            (&[(date, "1959-08-17"), (release, "1959-08-17")], "1959-08-17"),
+            (&[(date, ""), (year, "1959")], "1959"),
+            (&[(date, "1959-08-17"), (year, "")], "1959-08-17"),
+            (&[(date, "")], ""),
+        ] {
+            assert_eq!(fields(list)["TDOR"], want, "{list:?}");
+        }
+        assert_eq!(fields(&[("bpm", "136"), ("bpm", "68")])["TBPM"], "136", "one number");
+    }
+
+    #[test]
+    fn a_tracks_year_does_not_hide_the_discs_full_date() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/images/full-text.iso");
+        let disc = crate::disc::Disc::open(&image, 0, crate::disc::Tuning::default()).unwrap();
+        let toc = disc.toc();
+        let (slot, number) = (toc.areas[0].slot, toc.areas[0].tracks[0].number);
+        for (own, want) in [("1959", "1959-08-17"), ("1961", "1961"), ("1959-08-18", "1959-08-18"), ("", "")]
+        {
+            let x = doc(&format!(
+                "<track id=\"1\"><meta name=\"originalyear\" value=\"{own}\"/></track>\
+                 <track id=\"0\"><meta name=\"originaldate\" value=\"1959-08-17\"/></track>"
+            ));
+            let (side, _) = apply(&parse(x.as_bytes()).unwrap(), toc);
+            assert_eq!(side.file.fields_for(slot, number)["TDOR"], want, "{own:?}");
+        }
     }
 
     #[test]

@@ -28,6 +28,10 @@ class Covered(unittest.TestCase):
         self.assertTrue(tpl.covered("Apache-2.0 WITH LLVM-exception", IDS))
         self.assertTrue(tpl.covered("MIT/Apache-2.0", IDS))
 
+    def test_the_winfsp_crates_are_covered(self):
+        self.assertTrue(tpl.covered("LGPL-3.0-only", IDS))
+        self.assertFalse(tpl.covered("LGPL-2.1-only", IDS))
+
     def test_unknown_and_empty(self):
         self.assertFalse(tpl.covered("Zlib", IDS))
         self.assertFalse(tpl.covered(None, IDS))
