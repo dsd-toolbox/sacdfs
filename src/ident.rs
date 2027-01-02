@@ -207,7 +207,7 @@ const fn up_changes(mult: u32) -> u32 {
 }
 
 /// The modification time shown for the file of the upsampled view made from `plain` at `mult`: the plain
-/// file's ([`mtime`]), moved on by what changed in the view itself ([`up_changes`]). *Why:* a file with the
+/// file's ([`mtime`]), moved on by what changed in the view itself (`up_changes`). *Why:* a file with the
 /// same name, size and time but other bytes is one that a sync tool never copies again.
 pub fn up_mtime(plain: &TrackFile, mult: u32) -> SystemTime {
     dated(plain, file_version(plain) + up_changes(mult), 0)
