@@ -200,6 +200,87 @@ fn the_times_of_the_view_files_move_with_their_bytes() {
     }
 }
 
+/// The step of the view's files is seen whatever is the newest thing in the folder: the image, the folder
+/// itself, or a metadata sidecar (tags are often written long after the image), and with WAV files shown too,
+/// whose own times are later. Each file and folder is compared with a mount without the view, which shows
+/// the times of 0.12.5.
+#[test]
+fn a_newer_sidecar_or_folder_does_not_hide_the_step_of_the_view_files() {
+    use sacdfs::ident::FILLED_STEP;
+    use sacdfs::tree::{Node, Output, ROOT};
+    use sacdfs::upsample::cache::{Cache, Limits};
+    use sacdfs::upsample::{EngineRenderer, Setup};
+    use std::time::{Duration, SystemTime};
+    let dir = tempfile::tempdir().unwrap();
+    let case = cases().into_iter().find(|c| c["id"] == "dsd-stereo-mch-2048").unwrap();
+    let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let newer = old + Duration::from_secs(10_000_000);
+    let set = |p: &std::path::Path, t| std::fs::File::open(p).unwrap().set_modified(t).unwrap();
+    let engine = Arc::new(Engine::new(1, 1 << 20).unwrap());
+    for newest in ["image", "folder", "sidecar"] {
+        let lib = dir.path().join(newest);
+        std::fs::create_dir(&lib).unwrap();
+        let iso = lib.join("disc.iso");
+        std::fs::copy(image(&case), &iso).unwrap();
+        set(&iso, old);
+        if newest == "sidecar" {
+            let xml = lib.join("disc.xml");
+            let id = sacdfs::sidecar_tags::toc_id(&iso).unwrap();
+            let meta = r#"<track id="0"><meta name="genre" value="Jazz"/></track>"#;
+            let store = format!(r#"<root><store id="{id}" type="SACD" version="1.2">{meta}</store></root>"#);
+            std::fs::write(&xml, store).unwrap();
+            set(&xml, newer);
+        }
+        set(&lib, if newest == "folder" { newer } else { old });
+        for (kind, output) in [("dsf", Output::dsf_only()), ("dsf+wav", Output::default())] {
+            let tree = |mults: &[u32]| {
+                let setup = (!mults.is_empty()).then(|| {
+                    let renderer = Arc::new(EngineRenderer { engine: engine.clone() });
+                    let cache = dir.path().join(format!("cache-{newest}-{kind}-{}", mults.len()));
+                    let cache = Cache::open(&cache, Limits::new(1 << 30, 0), READ_WAIT, 1, renderer).unwrap();
+                    Arc::new(Setup { mults: mults.to_vec(), cache })
+                });
+                Tree::with_options(SourceDir::scan(&lib).unwrap(), Default::default(), output)
+                    .with_upsample(setup)
+            };
+            let time = |t: &Tree, ino: u64| t.mtime(&t.get(ino).unwrap());
+            // The DSF file in `folder` of the image, and the times of it and of every folder above it.
+            let times = |t: &Tree, folder: &str| {
+                let top = t.children(ROOT).unwrap()[0].ino;
+                let folder = child(t, top, folder).ino;
+                let files = t.children(folder).unwrap();
+                let file = files.iter().find(|e| e.name.to_string_lossy().ends_with(".dsf")).unwrap().ino;
+                let tagged = match &*t.get(file).unwrap() {
+                    Node::File(f) => f.tags.is_some(),
+                    Node::Up(u) => u.plain.tags.is_some(),
+                    _ => panic!("not a track file"),
+                };
+                assert_eq!(tagged, newest == "sidecar");
+                (time(t, file), [folder, top, ROOT].map(|i| time(t, i)))
+            };
+            let (file, folders) = times(&tree(&[]), "Stereo");
+            if newest == "sidecar" {
+                assert_eq!(file, newer, "the sidecar's time is the newest");
+            }
+            let all = tree(&[128, 256, 512]);
+            let only512 = tree(&[512]);
+            for (t, mult, moved, above) in [
+                (&all, 128, FILLED_STEP, FILLED_STEP),
+                (&all, 256, FILLED_STEP, FILLED_STEP),
+                (&all, 512, Duration::ZERO, FILLED_STEP),
+                (&only512, 512, Duration::ZERO, Duration::ZERO),
+            ] {
+                let what = format!("newest: {newest}, {kind}, DSD{mult}");
+                let (f, d) = times(t, &format!("Stereo [DSD{mult}]"));
+                assert_eq!(f, file + moved, "{what}");
+                assert_eq!(d, folders.map(|d| d + above), "{what}: the folders");
+                assert!(d.iter().all(|d| *d >= f), "{what}: a folder older than its file");
+                assert_eq!(times(t, "Stereo").0, file, "{what}: the plain file");
+            }
+        }
+    }
+}
+
 /// A cache folder with a finished file of the engine before (0.12.5: dsd-upsample 0.3.1): the new version
 /// has another key for the same track, renders its own file and serves only that. The old file is a file
 /// like any other to the cache and goes when the room is needed.
